@@ -160,6 +160,8 @@ The [delayed read-value experiment](../../docs/experiments/retrieval/associative
 
 The [LoCoMo adjacency experiment](../../docs/experiments/retrieval/learned-adjacency-locomo-2026-11-27.md) learns typed rule adjacency and measures discovery of rule-missed cross-session evidence under a shared candidate budget.
 
+The [PersonaMem v2 adjacency experiment](../../docs/experiments/retrieval/learned-adjacency-personamem-2026-11-27.md) applies the same runner to the pinned 500-question slice and separates recall of explicit forget directives from recall of other turns in the episode.
+
 ## Historical output and reproducibility
 
 Reports land in `evals/results/retrieval/<run-id>/` (gitignored):

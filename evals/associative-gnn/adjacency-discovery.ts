@@ -10,12 +10,15 @@ import { mean, percentileNearestRank } from "../../tools/parts/stats.ts";
 import {
   discoveryCases,
   loadConversations,
+  LOCOMO_ADJACENCY,
   maskedGroups,
   PAIR_FEATURES,
+  PERSONA_ADJACENCY,
   PRIMARY,
   READS,
   TYPES,
   WINDOW,
+  type AdjacencyStudy,
   type Conversation,
   type DiscoveryCase,
   type PairCandidate,
@@ -28,7 +31,8 @@ import {
   type BinaryExample,
   type BinaryModel,
 } from "./adjacency-model.ts";
-import { openLocalBgeEmbedder } from "./bge-embedder.ts";
+import { loadPersonaConversations, PERSONA_QUESTION_LIMIT } from "./adjacency-personamem.ts";
+import { openLocalBgeEmbedder, type LocalBgeHandle } from "./bge-embedder.ts";
 
 const ARMS = [
   "query_vector",
@@ -48,15 +52,15 @@ interface Prepared {
   readonly test: Readonly<Record<Mode, readonly DiscoveryCase[]>>;
 }
 
-function prepare(conversation: Conversation): Prepared {
+function prepare(conversation: Conversation, study: AdjacencyStudy): Prepared {
   const masked = maskedGroups(conversation);
   return {
     conversation,
     masked,
-    train: discoveryCases(conversation, "training"),
+    train: discoveryCases(conversation, "training", study),
     test: {
-      frozen: discoveryCases(conversation, "frozen"),
-      known_anchor: discoveryCases(conversation, "known_anchor"),
+      frozen: discoveryCases(conversation, "frozen", study),
+      known_anchor: discoveryCases(conversation, "known_anchor", study),
     },
   };
 }
@@ -86,18 +90,19 @@ function fitUtility(cases: readonly DiscoveryCase[], types?: readonly BinaryMode
   return fitBinary(rows);
 }
 
-function fit(train: readonly Prepared[]) {
+function fit(train: readonly Prepared[], study: AdjacencyStudy) {
   const typed = train.flatMap(({ masked }) => masked.flatMap(({ candidates }) => candidates));
-  const types = TYPES.map((_, index) =>
+  const types = study.types.map((type) =>
     fitBinary(
       typed.map(({ features, labels }) => ({
         features,
-        positive: labels[index]!,
+        positive: labels[TYPES.indexOf(type)]!,
       })),
     ),
   );
   const cases = train.flatMap(({ train }) => train);
   return {
+    relationTypes: study.types,
     types,
     utility: fitUtility(cases),
     utilityWithTypes: fitUtility(cases, types),
@@ -108,19 +113,20 @@ function fit(train: readonly Prepared[]) {
 type Models = ReturnType<typeof fit>;
 
 function rankMasked(group: TypedGroup, models: Models) {
-  return TYPES.flatMap((type, index) => {
+  return models.relationTypes.flatMap((type, index) => {
+    const labelIndex = TYPES.indexOf(type);
     const rows = group.candidates.map(({ id, features, labels }) => ({
       id,
       vector: features[0]!,
       model: scoreBinary(models.types[index]!, features),
-      positive: labels[index]!,
+      positive: labels[labelIndex]!,
     }));
     return (["vector", "model"] as const).map((arm) => ({
       conversation: group.conversation,
       source: group.source,
       type,
       arm,
-      positives: group.ruleCounts[index]!,
+      positives: group.ruleCounts[labelIndex]!,
       poolPositives: rows.filter(({ positive }) => positive).length,
       positions: rows
         .toSorted((a, b) => b[arm] - a[arm] || a.id.localeCompare(b.id))
@@ -173,6 +179,9 @@ function rankDiscovery(item: DiscoveryCase, arm: Arm, models: Models) {
     gold,
     top1: Number(links[0]?.evidence ?? false),
     coEvidence: links.filter(({ coEvidence }) => coEvidence).length,
+    forgetHits: item.question.forgetEvidence?.filter((id) =>
+      links.some(({ target }) => target === id),
+    ).length,
     unconfirmed: links.filter(({ annotated }) => !annotated).length,
     fullEvidence: item.question.evidence.every(
       (id) => item.primary.includes(id) || links.some(({ target }) => target === id),
@@ -205,6 +214,8 @@ function evaluateQuestion(
     id: item.question.id,
     question: item.question.question,
     category: item.question.category,
+    updated: item.question.updated,
+    forgetEvidence: item.question.forgetEvidence,
     evidence: item.question.evidence,
     primary: item.primary,
     exposedGold: item.exposedGold,
@@ -236,9 +247,9 @@ function evaluateHeldout(test: readonly Prepared[], models: Models) {
   };
 }
 
-function summarizeMasked(rows: readonly Masked[]) {
+function summarizeMasked(rows: readonly Masked[], study: AdjacencyStudy) {
   return Object.fromEntries(
-    TYPES.map((type) => [
+    study.types.map((type) => [
       type,
       Object.fromEntries(
         (["vector", "model"] as const).map((arm) => {
@@ -282,6 +293,7 @@ function summarizeQuestionArms(eligible: readonly Question[]) {
           fullEvidence: count(({ fullEvidence }) => fullEvidence),
           gold: rows.reduce((sum, row) => sum + row.gold, 0),
           coEvidence: rows.reduce((sum, row) => sum + row.coEvidence, 0),
+          forgetHits: count(({ forgetHits }) => (forgetHits ?? 0) > 0),
           reads: rows.reduce((sum, row) => sum + row.links.length, 0),
           unconfirmed: rows.reduce((sum, row) => sum + row.unconfirmed, 0),
           casesBeatingVector: count(({ gold }, index) => gold > baseline[index]!.gold),
@@ -304,10 +316,13 @@ function summarizeQuestions(rows: readonly Question[]) {
     0,
   );
   return {
-    crossSessionQuestions: rows.length,
+    questions: rows.length,
     questionsWithExposedEvidence: rows.filter(({ exposedGold }) => exposedGold.length > 0).length,
     eligible: eligible.length,
     inPool: eligible.filter(({ inPool }) => inPool).length,
+    ruleMissedForget: eligible.filter(({ forgetEvidence, missedGold }) =>
+      forgetEvidence?.some((id) => missedGold.includes(id)),
+    ).length,
     ceiling: candidateCeiling,
     p95PrepareMs: percentileNearestRank(
       eligible.map(({ preparationMs }) => preparationMs),
@@ -317,10 +332,25 @@ function summarizeQuestions(rows: readonly Question[]) {
   };
 }
 
-export function runAdjacency(conversations: readonly Conversation[]) {
+function personaStrata(questions: readonly Question[]) {
+  const frozen = questions.filter(({ mode }) => mode === "frozen");
+  const strata = {
+    no_primary_evidence: frozen.filter(({ exposedGold }) => exposedGold.length === 0),
+    partial_primary_evidence: frozen.filter(
+      ({ exposedGold, evidence }) => exposedGold.length > 0 && exposedGold.length < evidence.length,
+    ),
+    updated_preference: frozen.filter(({ updated }) => updated === true),
+    stable_preference: frozen.filter(({ updated }) => updated === false),
+  };
+  return Object.fromEntries(
+    Object.entries(strata).map(([key, rows]) => [key, summarizeQuestions(rows)]),
+  );
+}
+
+export function runAdjacency(conversations: readonly Conversation[], study = LOCOMO_ADJACENCY) {
   assert.ok(conversations.length >= 2);
   assert.equal(new Set(conversations.map(({ id }) => id)).size, conversations.length);
-  const prepared = conversations.map(prepare);
+  const prepared = conversations.map((conversation) => prepare(conversation, study));
   const folds = Math.min(5, prepared.length);
   const masked: Masked[] = [];
   const questions: Question[] = [];
@@ -328,7 +358,7 @@ export function runAdjacency(conversations: readonly Conversation[]) {
   for (let fold = 0; fold < folds; fold += 1) {
     const train = prepared.filter((_, index) => index % folds !== fold);
     const test = prepared.filter((_, index) => index % folds === fold);
-    const models = fit(train);
+    const models = fit(train, study);
     const results = evaluateHeldout(test, models);
     masked.push(...results.masked);
     questions.push(...results.questions);
@@ -344,7 +374,7 @@ export function runAdjacency(conversations: readonly Conversation[]) {
   );
   return {
     folds: foldNotes,
-    masked: summarizeMasked(masked),
+    masked: summarizeMasked(masked, study),
     maskedTrials: masked,
     discovery: Object.fromEntries(
       TEST_MODES.map((mode) => [
@@ -366,6 +396,7 @@ export function runAdjacency(conversations: readonly Conversation[]) {
       ]),
     ),
     questions,
+    strata: study.target === "preference-episode" ? personaStrata(questions) : {},
   };
 }
 
@@ -384,36 +415,57 @@ function formatMasked(result: Result) {
   ];
 }
 
-function formatDiscovery(mode: string, row: Result["discovery"][string]) {
+function formatDiscovery(mode: string, row: Result["discovery"][string], study: AdjacencyStudy) {
+  const persona = study.target === "preference-episode";
+  const pairLabel = persona ? "Cross-chunk gold pairs" : "Cross-session gold pairs";
   return [
     `## ${mode}`,
     "",
-    `${row.eligible} of ${row.crossSessionQuestions} cross-session questions have a missed target after an exposed gold turn. ${row.inPool} have one in the shared candidate window. The budgeted gold ceiling is ${row.ceiling}. Shared preparation p95 is ${row.p95PrepareMs.toFixed(2)} ms.`,
+    `${row.eligible} of ${row.questions} questions have a rule-missed target. ${row.inPool} have one in the shared candidate window. The budgeted gold ceiling is ${row.ceiling}. Shared preparation p95 is ${row.p95PrepareMs.toFixed(2)} ms.`,
+    ...(persona && row.ruleMissedForget
+      ? [`${row.ruleMissedForget} questions have a rule-missed explicit forget directive.`]
+      : []),
     "",
-    "| Arm | Hits@1 | Hits@3 | New gold | Cross-session gold pairs | Exact reads | Unconfirmed | Wins / losses vs anchor vector | Rank p95 ms |",
-    "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+    `| Arm | Hits@1 | Hits@3 | New gold | ${pairLabel} |${persona ? " Forget hits@3 |" : ""} Exact reads | Unconfirmed | Wins / losses vs anchor vector | Rank p95 ms |`,
+    `| --- | ---: | ---: | ---: | ---: |${persona ? " ---: |" : ""} ---: | ---: | ---: | ---: |`,
     ...Object.entries(row.methods).map(
       ([arm, metric]) =>
-        `| ${arm} | ${metric.top1} | ${metric.hit3} | ${metric.gold} | ${metric.coEvidence} | ${metric.reads} | ${metric.unconfirmed} | ${metric.casesBeatingVector} / ${metric.casesLosingToVector} | ${metric.p95RankMs.toFixed(3)} |`,
+        `| ${arm} | ${metric.top1} | ${metric.hit3} | ${metric.gold} | ${metric.coEvidence} |${persona ? ` ${metric.forgetHits} |` : ""} ${metric.reads} | ${metric.unconfirmed} | ${metric.casesBeatingVector} / ${metric.casesLosingToVector} | ${metric.p95RankMs.toFixed(3)} |`,
     ),
     "",
   ];
 }
 
-function summary(result: Result) {
+function summary(result: Result, study: AdjacencyStudy, name: string) {
+  const evidence =
+    study.target === "preference-episode"
+      ? "Evidence counts aligned user turns from official preference episodes."
+      : "Evidence is counted by official source turn IDs.";
   return [
-    "# Learned adjacency on LoCoMo",
+    `# Learned adjacency on ${name}`,
     "",
-    `Conversation-disjoint folds. Candidate window ${WINDOW}, frozen primary ${PRIMARY}, supplementary read cap ${READS}. Exact evidence is counted by official source turn IDs. Unconfirmed reads include records without a positive annotation.`,
+    `Conversation-disjoint folds. Candidate window ${WINDOW}, frozen primary ${PRIMARY}, supplementary read cap ${READS}. ${evidence} Unconfirmed reads include records without a positive annotation.`,
     "",
     "## Masked rule links",
     "",
     ...formatMasked(result),
     "",
-    ...Object.entries(result.discovery).flatMap(([mode, row]) => formatDiscovery(mode, row)),
+    ...Object.entries({ ...result.discovery, ...result.strata }).flatMap(([mode, row]) =>
+      formatDiscovery(mode, row, study),
+    ),
     "[Per-conversation results, model weights, and original evidence turns](report.json)",
     "",
   ].join("\n");
+}
+
+async function loadLocomoInputs(root: string, embedder: LocalBgeHandle, limit: number) {
+  const path = join(root, "official/LoCoMo/data/locomo10.json");
+  return {
+    path,
+    sha256: createHash("sha256").update(readFileSync(path)).digest("hex"),
+    conversations: await loadConversations(path, embedder, limit),
+    alignment: undefined,
+  };
 }
 
 async function main() {
@@ -422,43 +474,61 @@ async function main() {
       benchmark: { type: "string" },
       out: { type: "string" },
       conversations: { type: "string" },
+      dataset: { type: "string", default: "locomo" },
+      questions: { type: "string" },
     },
   });
   if (!values.benchmark || !values.out)
     throw new Error(
-      "Usage: adjacency-discovery.ts --benchmark <root> --out <dir> [--conversations N]",
+      "Usage: adjacency-discovery.ts --benchmark <root> --out <dir> [--dataset locomo|personamem] [--conversations N] [--questions N]",
     );
   const root = resolve(values.benchmark);
   const out = resolve(values.out);
-  const path = join(root, "official/LoCoMo/data/locomo10.json");
-  const digest = createHash("sha256").update(readFileSync(path)).digest("hex");
+  assert.ok(
+    values.dataset === "locomo" || values.dataset === "personamem",
+    "Unknown adjacency dataset",
+  );
+  const persona = values.dataset === "personamem";
+  assert.ok(persona || values.questions === undefined, "--questions is specific to PersonaMem v2");
+  const name = persona ? "PersonaMem v2" : "LoCoMo";
+  const study = persona ? PERSONA_ADJACENCY : LOCOMO_ADJACENCY;
+  const limit =
+    values.conversations === undefined
+      ? undefined
+      : requirePositiveInteger(values.conversations, "conversations");
+  const questions = requirePositiveInteger(values.questions ?? PERSONA_QUESTION_LIMIT, "questions");
   const embedder = openLocalBgeEmbedder(join(root, "shared-embedding-cache.sqlite"), root);
   assert.ok(embedder, "Local BGE model or a populated cache is required");
   try {
-    const conversations = await loadConversations(
-      path,
-      embedder,
-      requirePositiveInteger(values.conversations ?? 10, "conversations"),
-    );
-    const result = runAdjacency(conversations);
+    const data = persona
+      ? await loadPersonaConversations(
+          join(root, "official/OmniMemEval/data/personamem_v2"),
+          embedder,
+          questions,
+          limit,
+        )
+      : await loadLocomoInputs(root, embedder, limit ?? 10);
+    const result = runAdjacency(data.conversations, study);
     const report = {
       generatedAt: new Date().toISOString(),
       revision: execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim(),
       dirty: execFileSync("git", ["status", "--porcelain"], { encoding: "utf8" }).trim() !== "",
       llmCalls: 0,
-      source: { path, sha256: digest, embedding: embedder.indexId },
+      source: { dataset: name, path: data.path, sha256: data.sha256, embedding: embedder.indexId },
+      alignment: data.alignment,
       options: {
         primary: PRIMARY,
         window: WINDOW,
         reads: READS,
         pairFeatures: PAIR_FEATURES,
-        types: TYPES,
+        types: study.types,
+        sampleQuestions: persona ? questions : undefined,
       },
       ...result,
     };
     mkdirSync(out, { recursive: true });
     writeJsonAtomic(join(out, "report.json"), report);
-    writeFileSync(join(out, "summary.md"), summary(result), "utf8");
+    writeFileSync(join(out, "summary.md"), summary(result, study, name), "utf8");
     console.log(`Wrote ${result.questions.length} question evaluations to ${out}`);
   } finally {
     embedder.close();

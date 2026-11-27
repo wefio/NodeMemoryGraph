@@ -135,6 +135,8 @@ node --experimental-strip-types evals/associative-gnn/five-benchmark-pareto.ts -
 
 [LoCoMo 邻接实验](../../docs/experiments/retrieval/learned-adjacency-locomo-2026-11-27.zh-CN.md)学习分类型的规则邻接，并在同一候选预算下测量规则漏掉的跨会话证据能否找回。
 
+[PersonaMem v2 邻接实验](../../docs/experiments/retrieval/learned-adjacency-personamem-2026-11-27.zh-CN.md)用同一个工具评估固定的前 500 题，并将明确忘记指令与片段内其他话轮的召回分别计数。
+
 ## 历史输出与可复现性
 
 报告落在 `evals/results/retrieval/<run-id>/`（被 git 忽略）：

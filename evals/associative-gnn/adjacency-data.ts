@@ -21,6 +21,15 @@ export type LinkType = (typeof TYPES)[number];
 export const PRIMARY = 3;
 export const WINDOW = 50;
 export const READS = 3;
+export interface AdjacencyStudy {
+  readonly types: readonly LinkType[];
+  readonly target: "cross-session" | "preference-episode";
+}
+export const LOCOMO_ADJACENCY: AdjacencyStudy = { types: TYPES, target: "cross-session" };
+export const PERSONA_ADJACENCY: AdjacencyStudy = {
+  types: ["turn", "concept"],
+  target: "preference-episode",
+};
 type Vector = Float32Array;
 export type Features = readonly number[];
 
@@ -31,12 +40,14 @@ export interface Document extends RerankCandidate {
   readonly terms: ReadonlySet<string>;
 }
 
-interface SourceQuestion {
+export interface SourceQuestion {
   readonly id: string;
   readonly question: string;
   readonly category: string;
   readonly evidence: readonly string[];
   readonly vector: Vector;
+  readonly updated?: boolean;
+  readonly forgetEvidence?: readonly string[];
 }
 
 export interface Conversation {
@@ -48,7 +59,7 @@ export interface Conversation {
 }
 type Rules = Readonly<Record<LinkType, ReadonlySet<string>>>;
 
-type Turn = Omit<Document, "terms" | "vector">;
+export type Turn = Omit<Document, "terms" | "vector">;
 
 function calendarDay(date?: string): string {
   assert.ok(date);
@@ -94,6 +105,34 @@ async function encode(texts: readonly string[], fn: (batch: string[]) => Promise
   return encoded;
 }
 
+export async function encodeConversation(
+  id: string,
+  turns: readonly Turn[],
+  sourceQuestions: readonly Omit<SourceQuestion, "vector">[],
+  embedder: LocalBgeHandle,
+): Promise<Conversation> {
+  const vectors = await encode(
+    turns.map(({ statement }) => statement),
+    embedder.embedDocuments,
+  );
+  const queries = await encode(
+    sourceQuestions.map(({ question }) => question),
+    embedder.embedQueries,
+  );
+  const documents = turns.map((turn, index): Document => ({
+    ...turn,
+    vector: vectors[index]!,
+    terms: new Set(searchTerms(normalize(turn.statement))),
+  }));
+  return {
+    id,
+    documents,
+    byId: new Map(documents.map((doc) => [doc.id, doc])),
+    questions: sourceQuestions.map((question, index) => ({ ...question, vector: queries[index]! })),
+    relations: new Map(),
+  };
+}
+
 export async function loadConversations(data: string, embedder: LocalBgeHandle, limit: number) {
   const groups = new Map<string, BenchmarkCase[]>();
   for (const item of loadLocomo(data)) {
@@ -114,31 +153,9 @@ export async function loadConversations(data: string, embedder: LocalBgeHandle, 
         ? [{ id: item.id, question: item.question, category: item.category, evidence }]
         : [];
     });
-    const vectors = await encode(
-      turns.map(({ statement }) => statement),
-      embedder.embedDocuments,
-    );
-    const questions = await encode(
-      crossSession.map(({ question }) => question),
-      embedder.embedQueries,
-    );
-    const documents = turns.map((turn, index): Document => ({
-      ...turn,
-      vector: vectors[index]!,
-      terms: new Set(searchTerms(normalize(turn.statement))),
-    }));
-    conversations.push({
-      id,
-      documents,
-      byId: new Map(documents.map((doc) => [doc.id, doc])),
-      questions: crossSession.map((question, index) => ({
-        ...question,
-        vector: questions[index]!,
-      })),
-      relations: new Map(),
-    });
+    conversations.push(await encodeConversation(id, turns, crossSession, embedder));
     console.log(
-      `Encoded ${id}: ${documents.length} turns, ${questions.length} cross-session questions`,
+      `Encoded ${id}: ${turns.length} turns, ${crossSession.length} cross-session questions`,
     );
   }
   return conversations;
@@ -177,8 +194,9 @@ export function rulesFrom(conversation: Conversation, anchor: Document): Rules {
   return rules;
 }
 
-export function neighbours(conversation: Conversation, anchor: Document) {
-  return new Set(Object.values(rulesFrom(conversation, anchor)).flatMap((linked) => [...linked]));
+function neighbours(conversation: Conversation, anchor: Document, types: readonly LinkType[]) {
+  const rules = rulesFrom(conversation, anchor);
+  return new Set(types.flatMap((type) => [...rules[type]]));
 }
 
 function lexicalOverlap(a: ReadonlySet<string>, b: ReadonlySet<string>): number {
@@ -188,7 +206,10 @@ function lexicalOverlap(a: ReadonlySet<string>, b: ReadonlySet<string>): number 
 }
 
 function startsWithReference(doc: Document): boolean {
-  const text = doc.statement.slice(doc.speaker ? doc.speaker.length + 2 : 0);
+  const prefix = `${doc.speaker}: `;
+  const text = doc.statement.startsWith(prefix)
+    ? doc.statement.slice(prefix.length)
+    : doc.statement;
   return /^(it|they|that|this|those|these|yes|no|yeah|so|and|but|actually)\b/iu.test(text);
 }
 
@@ -309,15 +330,17 @@ function missedGoldFor(
   primary: readonly Document[],
   exposedGold: readonly string[],
   ruleLinked: ReadonlySet<string>,
+  study: AdjacencyStudy,
 ) {
   return question.evidence.filter(
     (id) =>
       !primary.some((doc) => doc.id === id) &&
       !ruleLinked.has(id) &&
-      exposedGold.some(
-        (source) =>
-          conversation.byId.get(source)!.sessionId !== conversation.byId.get(id)!.sessionId,
-      ),
+      (study.target === "preference-episode" ||
+        exposedGold.some(
+          (source) =>
+            conversation.byId.get(source)!.sessionId !== conversation.byId.get(id)!.sessionId,
+        )),
   );
 }
 
@@ -325,10 +348,12 @@ function discoveryCase(
   conversation: Conversation,
   question: SourceQuestion,
   mode: SourceMode,
+  study: AdjacencyStudy,
 ): DiscoveryCase {
   const ranked = scoreVector(conversation.documents, question.vector);
+  const persona = study.target === "preference-episode";
   const primary =
-    mode === "frozen"
+    mode === "frozen" || (mode === "training" && persona)
       ? ranked.slice(0, PRIMARY).map(({ doc }) => doc)
       : [conversation.documents.find(({ id }) => question.evidence.includes(id))!];
   const exposedGold = question.evidence.filter((id) => primary.some((doc) => doc.id === id));
@@ -336,11 +361,14 @@ function discoveryCase(
   const ruleLinked =
     mode === "training"
       ? new Set<string>()
-      : new Set(primary.flatMap((doc) => [...neighbours(conversation, doc)]));
-  const missedGold = missedGoldFor(conversation, question, primary, exposedGold, ruleLinked);
+      : new Set(primary.flatMap((doc) => [...neighbours(conversation, doc, study.types)]));
+  const missedGold = missedGoldFor(conversation, question, primary, exposedGold, ruleLinked, study);
   const anchors = primary.map((doc) => ({ doc, score: cosineScorer(doc.vector) }));
   const eligible = ranked.filter(
-    ({ doc }) => !ruleLinked.has(doc.id) && !primary.some(({ id }) => id === doc.id),
+    ({ doc }) =>
+      (!persona || doc.speaker === "user") &&
+      !ruleLinked.has(doc.id) &&
+      !primary.some(({ id }) => id === doc.id),
   );
   const candidates = eligible
     .map(({ doc, score }) => candidateFor(doc, score, anchors))
@@ -359,6 +387,12 @@ function discoveryCase(
   };
 }
 
-export function discoveryCases(conversation: Conversation, mode: SourceMode): DiscoveryCase[] {
-  return conversation.questions.map((question) => discoveryCase(conversation, question, mode));
+export function discoveryCases(
+  conversation: Conversation,
+  mode: SourceMode,
+  study = LOCOMO_ADJACENCY,
+): DiscoveryCase[] {
+  return conversation.questions.map((question) =>
+    discoveryCase(conversation, question, mode, study),
+  );
 }
