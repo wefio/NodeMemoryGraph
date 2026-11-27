@@ -138,7 +138,17 @@ question type, BEAM by capability, and PersonaMem by preference type.
   nDCG@20, -latencyMs.mean]` into `findParetoOptimalGraphs` instead of optimizing
   a single scalar cutoff.
 
-## Output and reproducibility
+## Associative retrieval Pareto sweep
+
+Run the [associative sweep](../associative-gnn/five-benchmark-pareto.ts) from the repository root with the five pinned datasets, their matching indexed stores, the shared BGE query cache, and a local offline BGE environment under the benchmark root.
+
+```powershell
+node --experimental-strip-types evals/associative-gnn/five-benchmark-pareto.ts --root D:/Github/.benchmarks --out D:/Github/.benchmarks/results/associative-pareto
+```
+
+The sweep migrates isolated copies of the stores and trains the joint GAT on eight LongMemEval cases outside the pinned evaluation split. The report compares ranked nDCG@20 with p95 search and page-rendering time. It also measures evidence coverage from selected records and displayed cues against latency and rendered characters. Use `--smoke-per-dataset 2` to check the inputs and execution path with two scored questions per dataset.
+
+## Historical output and reproducibility
 
 Reports land in `evals/results/retrieval/<run-id>/` (gitignored):
 `report.json` (manifest + per-question id/query/ranks for spot checks) and

@@ -283,7 +283,8 @@ export function prepareCompactSearchSurface(
 ): PreparedInformationOutput {
   const retrievalNote = degradedRetrievalNote(context.retrieval);
   const bookmarks = (context.tesserae ?? []).map(bookmarkInformationView);
-  if (context.candidates.length === 0 && bookmarks.length === 0) {
+  const cueViews = prepareAssociativeCueViews(context, options.memoryReferences);
+  if (context.candidates.length + bookmarks.length + cueViews.length === 0) {
     return prepareMemorySurface([
       { purpose: "diagnostic", body: retrievalNote },
       {
@@ -296,7 +297,6 @@ export function prepareCompactSearchSurface(
     ]);
   }
   const timeline = projectTemporalChain(context.candidates);
-  const cueViews = prepareAssociativeCueViews(context, options.memoryReferences);
   return prepareMemorySurface([
     { purpose: "guidance", body: options.preamble ?? "" },
     {

@@ -18,6 +18,7 @@ import {
   ENGINE_SEARCH_REGISTRY,
 } from "../../src/core/memory/search-compute-graph.ts";
 import type { ComputeGraphSpec } from "../../src/core/compute-graph.ts";
+import { assessMemoryWrite, MemoryWriteRejected } from "../../src/core/write-policy.ts";
 import type { AssociativeTrainingSample } from "../../src/lab/associative-gnn.ts";
 import { removeTempDirectory } from "../../tests/helpers/temp-directory.ts";
 import { mean, percentileNearestRank } from "../../tools/parts/stats.ts";
@@ -78,6 +79,24 @@ function buildCaseSessions(
   return selected.slice(0, maxSessions);
 }
 
+function userTurnSnippet(turn: LongMemTurn): string {
+  return turn.role === "user" ? turn.content.trim().slice(0, 220) : "";
+}
+
+/** Training requires an eligible positive inside the same bounded input used for scoring. */
+export function hasLongMemTrainingEvidence(item: LongMemCase): boolean {
+  return buildCaseSessions(item).some((session) =>
+    session.turns.some((turn) => {
+      const statement = userTurnSnippet(turn);
+      return (
+        !!statement &&
+        (session.isAnswer || !!turn.has_answer) &&
+        assessMemoryWrite({ statement }).allowed
+      );
+    }),
+  );
+}
+
 function normalizeIsoDate(raw: string): string {
   const m = /(\d{4})[/-](\d{1,2})[/-](\d{1,2})/.exec(raw);
   if (!m) return "2026-01-01T12:00:00.000Z";
@@ -116,14 +135,20 @@ async function seedSessionTurns(
   const eventTime = normalizeIsoDate(sess.date);
   let prevMemId: string | null = null;
   for (const turn of sess.turns) {
-    if (turn.role !== "user" || !turn.content.trim()) continue;
-    const snippet = turn.content.trim().slice(0, 220);
-    const written = await engine.remember({
-      statement: snippet,
-      eventTime,
-      scope: { qid: questionId },
-      supersedeScan: false,
-    });
+    const snippet = userTurnSnippet(turn);
+    if (!snippet) continue;
+    const written = await engine
+      .remember({
+        statement: snippet,
+        eventTime,
+        scope: { qid: questionId },
+        supersedeScan: false,
+      })
+      .catch((error: unknown) => {
+        if (!(error instanceof MemoryWriteRejected)) throw error;
+        return undefined;
+      });
+    if (!written) continue;
     if (turn.has_answer || sess.isAnswer) answerMemoryIds.add(written.memory.id);
     if (prevMemId && prevMemId !== written.memory.id) {
       await engine.linkMemories({

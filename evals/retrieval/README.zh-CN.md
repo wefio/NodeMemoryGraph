@@ -113,7 +113,17 @@ PersonaMem 按偏好类型。
   `[R@1, R@20, R@100, MRR(Q), nDCG@20, -latencyMs.mean]`，以一次过滤找出质量与延迟
   无支配解。
 
-## 输出与可复现性
+## 联想检索的帕累托评估
+
+在仓库根目录运行[联想检索评估](../associative-gnn/five-benchmark-pareto.ts)。评估目录需包含五套固定数据、匹配的索引库、共享 BGE 查询向量缓存和本地离线 BGE 环境。
+
+```powershell
+node --experimental-strip-types evals/associative-gnn/five-benchmark-pareto.ts --root D:/Github/.benchmarks --out D:/Github/.benchmarks/results/associative-pareto
+```
+
+评估在索引库的隔离副本上执行，联合 GAT 采用固定测试集之外的八道 LongMemEval 题训练。报告比较 nDCG@20 与搜索及页面渲染的 p95 延迟，也比较入选记录和已展示线索的证据覆盖、延迟与渲染字符数。可用 `--smoke-per-dataset 2` 对每套数据先检查两道可评分题。
+
+## 历史输出与可复现性
 
 报告落在 `evals/results/retrieval/<run-id>/`（被 git 忽略）：
 `report.json`（manifest 加逐问题的 id/query/ranks，供抽查）与 `table.md`。

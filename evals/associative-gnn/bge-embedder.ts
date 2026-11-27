@@ -1,5 +1,6 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { createInterface } from "node:readline";
 import type { MemoryBackend, MemoryVectorQuery } from "../../src/core/memory/backend.ts";
 import { CachedOmniEmbeddingClient } from "../omnimemeval/embedding-cache.ts";
@@ -38,7 +39,7 @@ class PythonBgeWorker {
 
   private ensureStarted(): ChildProcessWithoutNullStreams {
     if (this.#proc) return this.#proc;
-    const proc = spawn(this.#pythonExe, ["-u", "-c", WORKER_SCRIPT], {
+    const proc = spawn(this.#pythonExe, ["-X", "utf8", "-u", "-c", WORKER_SCRIPT], {
       stdio: ["pipe", "pipe", "pipe"],
     });
     const rl = createInterface({ input: proc.stdout });
@@ -101,10 +102,10 @@ export interface LocalBgeHandle {
   close(): void;
 }
 
-export function resolveBgePythonPath(): string | undefined {
+export function resolveBgePythonPath(benchmarkRoot = ".benchmarks"): string | undefined {
   for (const candidate of [
-    ".benchmarks/bge-venv/Scripts/python.exe",
-    ".benchmarks/bge-venv/bin/python",
+    join(benchmarkRoot, "bge-venv/Scripts/python.exe"),
+    join(benchmarkRoot, "bge-venv/bin/python"),
   ]) {
     if (existsSync(candidate)) return candidate;
   }
@@ -113,8 +114,9 @@ export function resolveBgePythonPath(): string | undefined {
 
 export function openLocalBgeEmbedder(
   cacheDbPath = ".benchmarks/shared-embedding-cache.sqlite",
+  benchmarkRoot?: string,
 ): LocalBgeHandle | undefined {
-  const pyPath = resolveBgePythonPath();
+  const pyPath = resolveBgePythonPath(benchmarkRoot);
   if (!pyPath && !existsSync(cacheDbPath)) return undefined;
   const worker = new PythonBgeWorker(pyPath ?? "python");
   const cached = new CachedOmniEmbeddingClient(cacheDbPath, worker, { cacheOnly: !pyPath });

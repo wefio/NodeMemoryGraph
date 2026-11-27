@@ -40,6 +40,76 @@ import { removeTempDirectory } from "../helpers/temp-directory.ts";
 
 const NOW = "2026-11-27T10:00:00.000Z";
 
+test("associative reranking retains a direct hit beyond the recent subgraph window", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "nmg-assoc-seed-window-"));
+  t.after(() => removeTempDirectory(dir));
+  const backend = await openMemoryBackend({
+    kind: "sqlite",
+    path: join(dir, "mem.sqlite"),
+    namespace: "seed-window",
+  });
+  try {
+    let now = "2026-11-26T10:00:00.000Z";
+    const engine = new MemoryEngine(backend, () => now);
+    const hit = await engine.remember({ statement: "UNIQUEAUTH502 appears at ingress." });
+    now = NOW;
+    for (let i = 0; i < 160; i += 1) {
+      await engine.remember({ statement: `Unrelated backlog note sequence ${i}` });
+    }
+    const result = await engine.search("UNIQUEAUTH502", {
+      searchGraph: ASSOCIATIVE_SPREADING_SEARCH_GRAPH,
+    });
+    assert.ok(result.results.some(({ memory }) => memory.id === hit.memory.id));
+    assert.equal(result.associative?.subgraphNodes, 160);
+  } finally {
+    await backend.close();
+  }
+});
+
+test("associative outlet only discloses cues from the requested node", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "nmg-assoc-cue-node-"));
+  t.after(() => removeTempDirectory(dir));
+  const backend = await openMemoryBackend({
+    kind: "sqlite",
+    path: join(dir, "mem.sqlite"),
+    namespace: "cue-node",
+  });
+  try {
+    const engine = new MemoryEngine(backend, () => NOW);
+    const seed = await engine.remember({
+      nodeName: "Auth",
+      statement: "Gateway ERR_502 at ingress",
+    });
+    const cue = await engine.remember({
+      nodeName: "Auth",
+      statement: "Rotate ingress credentials.",
+    });
+    const other = await engine.remember({ nodeName: "Kernel", statement: "Raise backlog cap." });
+    for (const target of [cue, other]) {
+      await engine.linkMemories({
+        sourceMemoryId: seed.memory.id,
+        targetMemoryId: target.memory.id,
+        type: "causes",
+        weight: 0.9,
+        direction: "source->target",
+      });
+    }
+    const options = {
+      searchGraph: ASSOCIATIVE_OUTLET_SLOTTED_SEARCH_GRAPH,
+      associativeParams: { cueActivationThreshold: 0.1 },
+    };
+    const unfiltered = await engine.search("ERR_502", options);
+    assert.ok(unfiltered.associativeCues?.some(({ memoryId }) => memoryId === other.memory.id));
+    const filtered = await engine.search("ERR_502", { ...options, nodeName: "Auth" });
+    assert.deepEqual(
+      filtered.associativeCues?.map(({ memoryId }) => memoryId),
+      [cue.memory.id],
+    );
+  } finally {
+    await backend.close();
+  }
+});
+
 function makeRecord(id: string, statement: string, opts: Partial<MemoryRecord> = {}): MemoryRecord {
   return {
     id,

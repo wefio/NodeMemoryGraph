@@ -40,6 +40,8 @@ analyze_search_query -> recall_primary_candidates -> recall_temporal_window
 
 ## 认识论与安全边界
 
+- 子图抽取先为直接召回的种子保留容量，再从近期记忆窗口填入其余节点。
+- 线索出口遵循检索的精确 `nodeName` 筛选。显式搜索页先为主结果和书签分配额度，再按顺序加入剩余额度容纳的线索。页面只有线索时也会渲染该出口。
 - 激活 `skill`、`procedure` 或 `tool` 节点仅在 `MemoryContext` 中向 Agent 披露对应文本信息，绝不直接调用工具或执行命令。
 - 激活分值不改变任何记忆的 `truthStatus`、`confidence`、`residence`、关系稳定性或访问权限，`searchableMemory` 的作用域与会话隔离约束始终在入图前执行。
 - 所有联想图配方均作为显式 `opt-in` 实验变体注册在 `NMG_NAMED_RECIPES`（`src/integration/runtime-config.ts`）。

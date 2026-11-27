@@ -39,17 +39,26 @@ export function fitExplicitSearchPage(
   };
   const sizing = { ...page, activeGraph: PREVIEW_GRAPH };
   const references = input.persistTrace === false ? undefined : createMemoryReferences(sizing);
-  const size = (slice: Pick<MemoryContext, "results" | "tesserae">) =>
+  const size = (slice: Pick<MemoryContext, "results" | "tesserae" | "associativeCues">) =>
     renderSearchHeaders({ ...sizing, ...slice, memoryReferences: references }).length;
   const results = fittingPrefix(
     page.results,
-    (results) => size({ results, tesserae: undefined }) <= characters,
+    (results) => size({ results, tesserae: undefined, associativeCues: undefined }) <= characters,
   );
   const tesserae = fittingPrefix(
     page.tesserae ?? [],
-    (tesserae) => size({ results, tesserae }) <= characters,
+    (tesserae) => size({ results, tesserae, associativeCues: undefined }) <= characters,
   );
-  return { ...page, results, tesserae: page.tesserae ? tesserae : undefined };
+  const associativeCues = fittingPrefix(
+    page.associativeCues ?? [],
+    (associativeCues) => size({ results, tesserae, associativeCues }) <= characters,
+  );
+  return {
+    ...page,
+    results,
+    tesserae: page.tesserae ? tesserae : undefined,
+    ...(page.associativeCues ? { associativeCues } : {}),
+  };
 }
 
 function fittingPrefix<T>(items: readonly T[], fits: (items: T[]) => boolean): T[] {

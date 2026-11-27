@@ -173,7 +173,7 @@ function makeMgrReferenceScorer(): AssociativeScorerLike {
   };
 }
 
-async function buildCounterfactualTrainSamples(
+export async function buildCounterfactualTrainSamples(
   worlds: readonly BuiltDomainWorld[],
 ): Promise<AssociativeTrainingSample[]> {
   const samples: AssociativeTrainingSample[] = [];
@@ -216,6 +216,21 @@ async function buildCounterfactualTrainSamples(
   }
   if (samples.length === 0) throw new Error("Expected non-empty counterfactual training samples");
   return samples;
+}
+
+export function trainAssociativeModel(
+  model: AssociativeGraphNetwork,
+  samples: readonly AssociativeTrainingSample[],
+  epochs: number,
+) {
+  let initialLoss = 0;
+  let finalLoss = 0;
+  for (let epoch = 0; epoch < epochs; epoch += 1) {
+    const { meanLoss } = model.trainEpoch(samples, { learningRate: 0.04 });
+    if (epoch === 0) initialLoss = meanLoss;
+    finalLoss = meanLoss;
+  }
+  return { initialLoss, finalLoss };
 }
 
 interface ArmSpec {
@@ -611,10 +626,11 @@ async function evaluateDenseLongMemBench(input: {
         hiddenDim: 16,
         numLayers: 2,
       });
-      const jointSamples = [...input.trainSamples, ...denseConvTrain];
-      for (let e = 0; e < input.epochs; e += 1) {
-        gnnJointDense.trainEpoch(jointSamples, { learningRate: 0.04 });
-      }
+      trainAssociativeModel(
+        gnnJointDense,
+        [...input.trainSamples, ...denseConvTrain],
+        input.epochs,
+      );
       denseBge = await evaluateRealCorpusSlice({
         trainedModel: input.gnnTrained,
         jointDenseModel: gnnJointDense,
@@ -652,17 +668,6 @@ export async function runAssociativeBenchmark(
 
   try {
     const trainSamples = await buildCounterfactualTrainSamples(trainWorlds);
-    const trainEpochs = (model: AssociativeGraphNetwork) => {
-      let initialLoss = 0;
-      let finalLoss = 0;
-      for (let e = 0; e < epochs; e += 1) {
-        const res = model.trainEpoch(trainSamples, { learningRate: 0.04 });
-        if (e === 0) initialLoss = res.meanLoss;
-        finalLoss = res.meanLoss;
-      }
-      return { initialLoss, finalLoss };
-    };
-
     const gnnUntrained = new AssociativeGraphNetwork({
       id: "gat-untrained",
       hiddenDim: 16,
@@ -673,7 +678,7 @@ export async function runAssociativeBenchmark(
       hiddenDim: 16,
       numLayers: 2,
     });
-    const { initialLoss, finalLoss } = trainEpochs(gnnTrained);
+    const { initialLoss, finalLoss } = trainAssociativeModel(gnnTrained, trainSamples, epochs);
 
     const gnnNoEdgeFeat = new AssociativeGraphNetwork({
       id: "gat-no-edge-feat",
@@ -681,7 +686,7 @@ export async function runAssociativeBenchmark(
       numLayers: 2,
       useEdgeFeatures: false,
     });
-    trainEpochs(gnnNoEdgeFeat);
+    trainAssociativeModel(gnnNoEdgeFeat, trainSamples, epochs);
 
     const gnnNoRegGate = new AssociativeGraphNetwork({
       id: "gat-no-reg-gate",
@@ -689,7 +694,7 @@ export async function runAssociativeBenchmark(
       numLayers: 2,
       useRegulatoryGate: false,
     });
-    trainEpochs(gnnNoRegGate);
+    trainAssociativeModel(gnnNoRegGate, trainSamples, epochs);
 
     const arms: ArmSpec[] = [
       { armId: "M0:default-search", category: "baseline", graph: DEFAULT_ENGINE_SEARCH_GRAPH },

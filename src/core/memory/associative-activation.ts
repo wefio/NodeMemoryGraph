@@ -420,10 +420,14 @@ function mergeSeedRecords(
   seeds: readonly MemorySearchResult[],
   maxSubgraphNodes: number,
 ): MemoryRecord[] {
-  const memMap = new Map(memories.map((m) => [m.id, m]));
+  const memMap = new Map<string, MemoryRecord>();
   for (const hit of seeds) {
-    if (!memMap.has(hit.memory.id)) memMap.set(hit.memory.id, hit.memory);
+    memMap.set(hit.memory.id, hit.memory);
     if (hit.node.id && !nodesById.has(hit.node.id)) nodesById.set(hit.node.id, hit.node);
+  }
+  for (const memory of memories) {
+    if (memMap.size >= maxSubgraphNodes) break;
+    if (!memMap.has(memory.id)) memMap.set(memory.id, memory);
   }
   return [...memMap.values()].slice(0, maxSubgraphNodes);
 }
@@ -2002,17 +2006,17 @@ function collectNonDirectAssociativeWinners(
   primaryById: ReadonlyMap<string, MemorySearchResult>,
   threshold: number,
   cueCodePoints: number,
+  nodeName?: string,
 ): { winners: AssociativeCueItem[]; nonSimilarIds: string[]; classCounts: Record<string, number> } {
   const { subgraph, activations, suppressedIds, paths } = propagation;
-  const suppressedSet = new Set(suppressedIds);
+  const excludedIds = new Set([...primaryById.keys(), ...suppressedIds]);
   const scored: Array<{ node: AssociativeGraphNode; score: number }> = [];
   const classCounts: Record<string, number> = {};
   for (let i = 0; i < subgraph.nodes.length; i += 1) {
     const node = subgraph.nodes[i]!;
+    if (nodeName && node.node.canonicalName !== nodeName) continue;
     const score = activations[i] ?? 0;
-    if (score < threshold || primaryById.has(node.memory.id) || suppressedSet.has(node.memory.id)) {
-      continue;
-    }
+    if (score < threshold || excludedIds.has(node.memory.id)) continue;
     scored.push({ node, score });
   }
   scored.sort((a, b) => b.score - a.score || a.node.memory.id.localeCompare(b.node.memory.id));
@@ -2116,6 +2120,7 @@ async function packProtectedOutletDisclosure(
     primaryById,
     cueThreshold,
     cueCodePoints,
+    analysis.options.nodeName,
   );
   const cues =
     mode === "residual_budget"

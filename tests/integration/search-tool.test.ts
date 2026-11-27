@@ -2,8 +2,40 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { NmgMethod } from "../../src/cli/protocol.ts";
 import type { MemoryContext } from "../../src/core/types.ts";
-import { createSearchTool } from "../../src/integration/search-tool.ts";
+import { fitExplicitSearchPage } from "../../src/integration/explicit-search-page.ts";
+import { createSearchTool, renderSearchHeaders } from "../../src/integration/search-tool.ts";
 import { searchResultFixture } from "../helpers/search-result.ts";
+
+test("explicit search fits primary hits before cues and renders a cue-only page", () => {
+  const main = searchResultFixture("primary", "Gateway ERR_502 on auth ingress");
+  const cue = {
+    memoryId: "associative-cue",
+    nodeName: "Kernel",
+    infoClass: "knowledge" as const,
+    hop: 1,
+    activation: 0.6,
+    cue: "Raise kernel backlog cap to 4096.",
+    previewComplete: true,
+    path: [],
+  };
+  const primary: MemoryContext = { results: [main], relations: [] };
+  const request = { query: "ERR_502", limit: 1, persistTrace: false };
+  const budget = { maxCharacters: 240 };
+  assert.deepEqual(fitExplicitSearchPage(primary, request, budget).results, [main]);
+  const fitted = fitExplicitSearchPage({ ...primary, associativeCues: [cue] }, request, budget);
+  assert.deepEqual(fitted.results, [main]);
+  assert.equal(fitted.associativeCues?.length, 0);
+  assert.ok(renderSearchHeaders(fitted).length <= budget.maxCharacters);
+
+  const cueOnly = fitExplicitSearchPage(
+    { ...primary, results: [], associativeCues: [cue] },
+    request,
+    {
+      maxCharacters: 300,
+    },
+  );
+  assert.match(renderSearchHeaders(cueOnly), /\[assoc:knowledge\].*Raise kernel backlog/u);
+});
 
 test("explicit search sends the bound request and formats a folded provider degradation without network", async () => {
   const requests: Array<{ method: NmgMethod; params: Record<string, unknown>; cli?: string[] }> =

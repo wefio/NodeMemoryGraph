@@ -40,6 +40,8 @@ analyze_search_query -> recall_primary_candidates -> recall_temporal_window
 
 ## Epistemic and security invariants
 
+- Subgraph extraction reserves capacity for direct recall seeds before filling the remaining slots from the recent-memory window.
+- The cue outlet respects the search's exact `nodeName` filter. Explicit search pages fit primary results and bookmarks before cues, then admit the cue prefix that fits the remaining page budget. A page with only cues still renders the outlet.
 - Activating a `skill`, `procedure`, or `tool` entry only exposes text in `MemoryContext`; associative retrieval never invokes external tools or binaries.
 - Activation never raises `truthStatus`, `confidence`, `residence`, or relation stability and never leaks records hidden by `searchableMemory` (`scope`, `sessionId`, retention, or time windows).
 - All associative search recipes remain opt-in variants registered in `NMG_NAMED_RECIPES` (`src/integration/runtime-config.ts`).
