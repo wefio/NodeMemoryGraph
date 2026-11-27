@@ -123,6 +123,8 @@ node --experimental-strip-types evals/associative-gnn/five-benchmark-pareto.ts -
 
 评估在索引库的隔离副本上执行，联合 GAT 采用固定测试集之外的八道 LongMemEval 题训练。报告比较 nDCG@20 与搜索及页面渲染的 p95 延迟，也比较入选记录和已展示线索的证据覆盖、延迟与渲染字符数。可用 `--smoke-per-dataset 2` 对每套数据先检查两道可评分题。
 
+所有配置共用显式搜索页的字符预算，最多容纳 20 条主结果，允许全部为 tier-2 记录。重排配置提高初步 token 上限，由共用的页面预算决定文本准入。
+
 ## 历史输出与可复现性
 
 报告落在 `evals/results/retrieval/<run-id>/`（被 git 忽略）：

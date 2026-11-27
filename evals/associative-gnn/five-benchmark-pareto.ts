@@ -48,6 +48,8 @@ import { buildCounterfactualTrainSamples, trainAssociativeModel } from "./run.ts
 import { createDomainWorld, EVAL_NOW, TRAIN_DOMAINS } from "./worlds.ts";
 
 const LIMIT = 20;
+// The explicit page supplies the shared text cap. Let all 20 slots admit tier-2 evidence.
+const PRIMARY_BUDGET = { maxNodes: LIMIT, maxTierBudget: LIMIT, maxTokens: 100_000 };
 const EPOCHS = 24;
 const DIMENSIONS = 384;
 const KS = [1, 5, 10, 20];
@@ -161,7 +163,7 @@ async function measure(
     question.query,
     {
       limit: LIMIT,
-      activeGraphBudget: { maxNodes: LIMIT },
+      activeGraphBudget: PRIMARY_BUDGET,
       searchGraph: arm.graph,
       associativeModel: arm.model,
       associativeParams: arm.params,
@@ -359,6 +361,7 @@ async function main() {
       benchmarkRoot: root,
       indexId: BGE_SMALL_INDEX_ID,
       primaryLimit: LIMIT,
+      primaryActiveGraphBudget: PRIMARY_BUDGET,
       smokePerDataset: maxQuestions ?? null,
       clock: EVAL_NOW,
       training: manifest,
