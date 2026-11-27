@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-27T05:43:51.713Z",
+  "generatedAt": "2026-11-27T06:11:28.536Z",
   "budget": {
     "limit": 6,
     "maxTokens": 650,
@@ -37,29 +37,29 @@
       "avgTotalSteps": 2.1667,
       "avgRounds": 0,
       "meanStateBytes": 0,
-      "p50LatencyMs": 1.743,
-      "p95LatencyMs": 2.042
+      "p50LatencyMs": 1.707,
+      "p95LatencyMs": 2.055
     },
     {
       "armId": "M1:world-info-recursive",
       "category": "associative",
       "tasks": 48,
-      "firstTrySuccessRate": 0.6042,
+      "firstTrySuccessRate": 0.4583,
       "resolvedRate": 0.8333,
-      "recallAtK": 0.8854,
-      "nonSimilarRecall": 0.8646,
-      "conjunctiveWinRate": 0.75,
-      "skillToolRecall": 0.9792,
+      "recallAtK": 0.8125,
+      "nonSimilarRecall": 0.8125,
+      "conjunctiveWinRate": 0.875,
+      "skillToolRecall": 0.9479,
       "supersededLeakRate": 0.1667,
-      "irrelevantActivationRate": 0.2153,
-      "falsePropagationRate": 0.2431,
-      "avgExtraSearches": 0.2292,
+      "irrelevantActivationRate": 0.2326,
+      "falsePropagationRate": 0.2604,
+      "avgExtraSearches": 0.375,
       "avgExtraToolCalls": 0.1667,
-      "avgTotalSteps": 1.3958,
+      "avgTotalSteps": 1.5417,
       "avgRounds": 2,
       "meanStateBytes": 0,
-      "p50LatencyMs": 3.174,
-      "p95LatencyMs": 4.778
+      "p50LatencyMs": 3.153,
+      "p95LatencyMs": 5.119
     },
     {
       "armId": "M2:weighted-spreading",
@@ -79,8 +79,8 @@
       "avgTotalSteps": 1.3333,
       "avgRounds": 3,
       "meanStateBytes": 0,
-      "p50LatencyMs": 3.028,
-      "p95LatencyMs": 3.432
+      "p50LatencyMs": 3.204,
+      "p95LatencyMs": 3.674
     },
     {
       "armId": "M3a:stateful-cmr",
@@ -100,8 +100,8 @@
       "avgTotalSteps": 1.3333,
       "avgRounds": 3,
       "meanStateBytes": 647,
-      "p50LatencyMs": 3.038,
-      "p95LatencyMs": 3.566
+      "p50LatencyMs": 3.037,
+      "p95LatencyMs": 3.564
     },
     {
       "armId": "M4a:gnn-gat-untrained",
@@ -121,8 +121,8 @@
       "avgTotalSteps": 1.4792,
       "avgRounds": 2,
       "meanStateBytes": 0,
-      "p50LatencyMs": 3.306,
-      "p95LatencyMs": 3.831
+      "p50LatencyMs": 3.394,
+      "p95LatencyMs": 3.835
     },
     {
       "armId": "M4b:gnn-gat-trained",
@@ -142,8 +142,8 @@
       "avgTotalSteps": 1,
       "avgRounds": 2,
       "meanStateBytes": 0,
-      "p50LatencyMs": 3.379,
-      "p95LatencyMs": 4.016
+      "p50LatencyMs": 3.251,
+      "p95LatencyMs": 3.681
     },
     {
       "armId": "M4c:ablate-no-edge-feat",
@@ -163,8 +163,8 @@
       "avgTotalSteps": 1,
       "avgRounds": 2,
       "meanStateBytes": 0,
-      "p50LatencyMs": 3.4,
-      "p95LatencyMs": 4.159
+      "p50LatencyMs": 3.228,
+      "p95LatencyMs": 3.781
     },
     {
       "armId": "M4d:ablate-no-reg-gate",
@@ -184,8 +184,8 @@
       "avgTotalSteps": 1,
       "avgRounds": 2,
       "meanStateBytes": 0,
-      "p50LatencyMs": 3.635,
-      "p95LatencyMs": 4.076
+      "p50LatencyMs": 3.3,
+      "p95LatencyMs": 3.798
     },
     {
       "armId": "Ref-HA:hierarchical-activation",
@@ -205,8 +205,8 @@
       "avgTotalSteps": 2.3333,
       "avgRounds": 1,
       "meanStateBytes": 0,
-      "p50LatencyMs": 3.224,
-      "p95LatencyMs": 3.791
+      "p50LatencyMs": 3.421,
+      "p95LatencyMs": 4.026
     },
     {
       "armId": "Ref-MGR:mgr-greedy",
@@ -226,8 +226,8 @@
       "avgTotalSteps": 2.2708,
       "avgRounds": 3.52,
       "meanStateBytes": 0,
-      "p50LatencyMs": 3.517,
-      "p95LatencyMs": 4.147
+      "p50LatencyMs": 3.226,
+      "p95LatencyMs": 4.082
     }
   ],
   "postGrowthGeneralization": [
@@ -249,29 +249,29 @@
       "avgTotalSteps": 2.1667,
       "avgRounds": 0,
       "meanStateBytes": 0,
-      "p50LatencyMs": 2.189,
-      "p95LatencyMs": 2.59
+      "p50LatencyMs": 2.4,
+      "p95LatencyMs": 7.01
     },
     {
       "armId": "M1:world-info-recursive",
       "category": "associative",
       "tasks": 48,
-      "firstTrySuccessRate": 0.2708,
-      "resolvedRate": 0.7292,
-      "recallAtK": 0.6667,
-      "nonSimilarRecall": 0.6146,
-      "conjunctiveWinRate": 0.375,
-      "skillToolRecall": 0.9271,
+      "firstTrySuccessRate": 0.3542,
+      "resolvedRate": 0.75,
+      "recallAtK": 0.7188,
+      "nonSimilarRecall": 0.6875,
+      "conjunctiveWinRate": 0.625,
+      "skillToolRecall": 0.9479,
       "supersededLeakRate": 0.1667,
-      "irrelevantActivationRate": 0.1771,
-      "falsePropagationRate": 0.2049,
-      "avgExtraSearches": 0.6667,
+      "irrelevantActivationRate": 0.2083,
+      "falsePropagationRate": 0.2361,
+      "avgExtraSearches": 0.5625,
       "avgExtraToolCalls": 0.1667,
-      "avgTotalSteps": 1.8333,
+      "avgTotalSteps": 1.7292,
       "avgRounds": 2,
       "meanStateBytes": 0,
-      "p50LatencyMs": 4.132,
-      "p95LatencyMs": 5.078
+      "p50LatencyMs": 4.016,
+      "p95LatencyMs": 4.884
     },
     {
       "armId": "M2:weighted-spreading",
@@ -291,8 +291,8 @@
       "avgTotalSteps": 1.7083,
       "avgRounds": 3,
       "meanStateBytes": 0,
-      "p50LatencyMs": 3.79,
-      "p95LatencyMs": 4.217
+      "p50LatencyMs": 3.763,
+      "p95LatencyMs": 6.437
     },
     {
       "armId": "M3a:stateful-cmr",
@@ -312,8 +312,8 @@
       "avgTotalSteps": 1.7083,
       "avgRounds": 3,
       "meanStateBytes": 659,
-      "p50LatencyMs": 3.761,
-      "p95LatencyMs": 4.431
+      "p50LatencyMs": 3.802,
+      "p95LatencyMs": 5.139
     },
     {
       "armId": "M4a:gnn-gat-untrained",
@@ -333,8 +333,8 @@
       "avgTotalSteps": 1.8333,
       "avgRounds": 2,
       "meanStateBytes": 0,
-      "p50LatencyMs": 4.447,
-      "p95LatencyMs": 5.102
+      "p50LatencyMs": 4.452,
+      "p95LatencyMs": 4.916
     },
     {
       "armId": "M4b:gnn-gat-trained",
@@ -354,8 +354,8 @@
       "avgTotalSteps": 1,
       "avgRounds": 2,
       "meanStateBytes": 0,
-      "p50LatencyMs": 4.368,
-      "p95LatencyMs": 4.686
+      "p50LatencyMs": 4.391,
+      "p95LatencyMs": 4.748
     }
   ],
   "sequentialExperience": [
@@ -369,9 +369,9 @@
     {
       "armId": "M1:world-info-sticky",
       "unseenFinalSuccessRate": 0,
-      "avgStepsAcrossEpisodes": 2.0313,
-      "misleadingAssociationRate": 0.3542,
-      "endStateBytes": 1086
+      "avgStepsAcrossEpisodes": 2.0938,
+      "misleadingAssociationRate": 0.3958,
+      "endStateBytes": 1158
     },
     {
       "armId": "M3a:cmr-static",
@@ -431,35 +431,35 @@
       "cases": 16,
       "answerSessionRecallAt8": 0.8125,
       "multiEvidenceCoverage": 0.3361,
-      "p50Ms": 1.66
+      "p50Ms": 1.673
     },
     {
       "armId": "M1:world-info-recursive",
       "cases": 16,
       "answerSessionRecallAt8": 0.75,
-      "multiEvidenceCoverage": 0.2972,
-      "p50Ms": 5.523
+      "multiEvidenceCoverage": 0.2868,
+      "p50Ms": 5.333
     },
     {
       "armId": "M2:weighted-spreading",
       "cases": 16,
       "answerSessionRecallAt8": 1,
       "multiEvidenceCoverage": 0.2847,
-      "p50Ms": 4.66
+      "p50Ms": 4.849
     },
     {
       "armId": "M3a:stateful-cmr",
       "cases": 16,
       "answerSessionRecallAt8": 1,
       "multiEvidenceCoverage": 0.2847,
-      "p50Ms": 4.462
+      "p50Ms": 4.22
     },
     {
       "armId": "M4b:gnn-struct-trained",
       "cases": 16,
       "answerSessionRecallAt8": 0.5,
       "multiEvidenceCoverage": 0.1028,
-      "p50Ms": 8.169
+      "p50Ms": 8.225
     }
   ],
   "realCorpusDenseBgeSlice": [
@@ -468,48 +468,179 @@
       "cases": 16,
       "answerSessionRecallAt8": 1,
       "multiEvidenceCoverage": 0.6986,
-      "p50Ms": 6.599
+      "p50Ms": 6.448
     },
     {
       "armId": "M1:world-info-recursive",
       "cases": 16,
       "answerSessionRecallAt8": 1,
       "multiEvidenceCoverage": 0.6986,
-      "p50Ms": 14.036
+      "p50Ms": 14.79
     },
     {
       "armId": "M2:weighted-spreading",
       "cases": 16,
       "answerSessionRecallAt8": 1,
       "multiEvidenceCoverage": 0.6986,
-      "p50Ms": 11.765
+      "p50Ms": 12.251
     },
     {
       "armId": "M3a:stateful-cmr",
       "cases": 16,
       "answerSessionRecallAt8": 1,
       "multiEvidenceCoverage": 0.6986,
-      "p50Ms": 12.335
+      "p50Ms": 12.488
     },
     {
       "armId": "M4b:gnn-struct-trained",
       "cases": 16,
       "answerSessionRecallAt8": 0.9375,
       "multiEvidenceCoverage": 0.4128,
-      "p50Ms": 17.679
+      "p50Ms": 18.707
     },
     {
       "armId": "M4f:gnn-joint-dense-trained",
       "cases": 16,
       "answerSessionRecallAt8": 1,
       "multiEvidenceCoverage": 0.6986,
-      "p50Ms": 18.326
+      "p50Ms": 17.711
     }
   ],
+  "disclosureBudgetExperiment": {
+    "structuredOperational": [
+      {
+        "armId": "A:baseline-primary-only",
+        "tasks": 48,
+        "firstTrySuccessRate": 0.1667,
+        "primaryPreservedRate": 1,
+        "combinedRecallAtK": 0.3333,
+        "interferenceRate": 0.1667,
+        "avgDisclosedCueChars": 0,
+        "avgUsefulGets": 0,
+        "avgWastedGets": 0,
+        "avgFallbackSearches": 0.6667,
+        "avgTotalTokens": 333,
+        "p50Ms": 1.659
+      },
+      {
+        "armId": "B:tavern-residual-spread",
+        "tasks": 48,
+        "firstTrySuccessRate": 0.1667,
+        "primaryPreservedRate": 1,
+        "combinedRecallAtK": 0.5833,
+        "interferenceRate": 0.1667,
+        "avgDisclosedCueChars": 281.3,
+        "avgUsefulGets": 0,
+        "avgWastedGets": 0.7083,
+        "avgFallbackSearches": 0.6667,
+        "avgTotalTokens": 512,
+        "p50Ms": 3.338
+      },
+      {
+        "armId": "C1:outlet-slotted-160c-spread",
+        "tasks": 48,
+        "firstTrySuccessRate": 0.2292,
+        "primaryPreservedRate": 1,
+        "combinedRecallAtK": 0.5625,
+        "interferenceRate": 0.1667,
+        "avgDisclosedCueChars": 122.1,
+        "avgUsefulGets": 0.3958,
+        "avgWastedGets": 0.1042,
+        "avgFallbackSearches": 0.6042,
+        "avgTotalTokens": 405,
+        "p50Ms": 3.285
+      },
+      {
+        "armId": "C2:outlet-slotted-320c-gnn",
+        "tasks": 48,
+        "firstTrySuccessRate": 0.4167,
+        "primaryPreservedRate": 1,
+        "combinedRecallAtK": 0.7917,
+        "interferenceRate": 0.1667,
+        "avgDisclosedCueChars": 235.9,
+        "avgUsefulGets": 0.5208,
+        "avgWastedGets": 0.75,
+        "avgFallbackSearches": 0.4167,
+        "avgTotalTokens": 470,
+        "p50Ms": 4.045
+      },
+      {
+        "armId": "R0:global-pool-rerank-gnn",
+        "tasks": 48,
+        "firstTrySuccessRate": 0.9375,
+        "primaryPreservedRate": 0,
+        "combinedRecallAtK": 0.9688,
+        "interferenceRate": 0,
+        "avgDisclosedCueChars": 0,
+        "avgUsefulGets": 0,
+        "avgWastedGets": 0,
+        "avgFallbackSearches": 0.0625,
+        "avgTotalTokens": 252,
+        "p50Ms": 4.417
+      }
+    ],
+    "realLongMemDense": [
+      {
+        "armId": "A:baseline-hybrid-bge",
+        "cases": 16,
+        "answerSessionRecallAt8": 1,
+        "multiEvidenceCoverage": 0.7267,
+        "avgDisclosedCueChars": 0,
+        "avgUsefulGets": 0,
+        "avgWastedGets": 0,
+        "avgTotalTokens": 527,
+        "p50Ms": 5.359
+      },
+      {
+        "armId": "B:tavern-residual-900c",
+        "cases": 16,
+        "answerSessionRecallAt8": 1,
+        "multiEvidenceCoverage": 0.7267,
+        "avgDisclosedCueChars": 0,
+        "avgUsefulGets": 0,
+        "avgWastedGets": 0,
+        "avgTotalTokens": 527,
+        "p50Ms": 10.712
+      },
+      {
+        "armId": "C1:outlet-slotted-160c",
+        "cases": 16,
+        "answerSessionRecallAt8": 1,
+        "multiEvidenceCoverage": 0.7458,
+        "avgDisclosedCueChars": 128.9,
+        "avgUsefulGets": 0.1875,
+        "avgWastedGets": 0.8125,
+        "avgTotalTokens": 668,
+        "p50Ms": 10.596
+      },
+      {
+        "armId": "C2:outlet-slotted-320c",
+        "cases": 16,
+        "answerSessionRecallAt8": 1,
+        "multiEvidenceCoverage": 0.7771,
+        "avgDisclosedCueChars": 309,
+        "avgUsefulGets": 0.4375,
+        "avgWastedGets": 2.5,
+        "avgTotalTokens": 889,
+        "p50Ms": 10.138
+      },
+      {
+        "armId": "R0:global-rerank-struct-ood",
+        "cases": 16,
+        "answerSessionRecallAt8": 0.6875,
+        "multiEvidenceCoverage": 0.1528,
+        "avgDisclosedCueChars": 0,
+        "avgUsefulGets": 0,
+        "avgWastedGets": 0,
+        "avgTotalTokens": 131,
+        "p50Ms": 13.773
+      }
+    ]
+  },
   "engineeringAttribution": {
     "sqliteVsPortableParity": true,
-    "sqlitePushdownP50Ms": 3.845,
-    "portableFallbackP50Ms": 5.401,
+    "sqlitePushdownP50Ms": 3.78,
+    "portableFallbackP50Ms": 5.085,
     "multiRecipePrefixCacheHits": 12,
     "multiRecipeExecutedNodes": 7
   }

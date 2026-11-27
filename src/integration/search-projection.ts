@@ -1,6 +1,11 @@
 import { createHash } from "node:crypto";
 
-import type { TesseraHit, MemoryContext, MemorySearchResult } from "../core/types.ts";
+import type {
+  AssociativeInfoClass,
+  TesseraHit,
+  MemoryContext,
+  MemorySearchResult,
+} from "../core/types.ts";
 import type { SessionDisclosureLevel } from "../core/session-active-graph.ts";
 import { logicalChainCount, logicalChainNames } from "./chain-projection.ts";
 import { evidenceRecordParts } from "./evidence-rendering.ts";
@@ -40,11 +45,21 @@ export interface CompactSearchCandidate {
   userProfile?: true;
 }
 
+export interface CompactAssociativeCue {
+  id: string;
+  node: string;
+  infoClass: AssociativeInfoClass;
+  hop: number;
+  cue: string;
+  previewComplete?: true;
+}
+
 export interface CompactSearchContext {
   userProfile?: MemoryContext["userProfile"];
   neighborhoodAnchorId?: string;
   recallDisplayMode?: MemoryContext["recallDisplayMode"];
   candidates: CompactSearchCandidate[];
+  associativeCues?: CompactAssociativeCue[];
   logicalChainCount: number;
   activeGraphId: string | null;
   deferredMemoryIds: string[];
@@ -101,6 +116,18 @@ export function compactSearchContext(context: MemoryContext): CompactSearchConte
         ...(userProfile ? { userProfile: true as const } : {}),
       };
     }),
+    ...(context.associativeCues?.length
+      ? {
+          associativeCues: context.associativeCues.map((item) => ({
+            id: item.memoryId,
+            node: item.nodeName,
+            infoClass: item.infoClass,
+            hop: item.hop,
+            cue: item.cue,
+            ...(item.previewComplete ? { previewComplete: true as const } : {}),
+          })),
+        }
+      : {}),
     logicalChainCount: logicalChainCount(context),
     activeGraphId: context.activeGraph?.id ?? null,
     deferredMemoryIds: context.progressiveDisclosure?.deferredMemoryIds ?? [],

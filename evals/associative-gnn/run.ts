@@ -44,7 +44,11 @@ import {
   loadLongMemMultiSessionSlice,
   type RealCorpusArmSummary,
 } from "./real-corpus-slice.ts";
-import { openLocalBgeEmbedder } from "./bge-embedder.ts";
+import { openLocalBgeEmbedder, type LocalBgeHandle } from "./bge-embedder.ts";
+import {
+  evaluateDisclosureBudgetExperiment,
+  type DisclosureExperimentResult,
+} from "./disclosure-ablation.ts";
 import {
   type BenchmarkTask,
   type BuiltDomainWorld,
@@ -116,6 +120,7 @@ export interface AssociativeEvalReport {
   }>;
   readonly realCorpusLongMemSlice: readonly RealCorpusArmSummary[];
   readonly realCorpusDenseBgeSlice: readonly RealCorpusArmSummary[];
+  readonly disclosureBudgetExperiment?: DisclosureExperimentResult;
   readonly engineeringAttribution: {
     readonly sqliteVsPortableParity: boolean;
     readonly sqlitePushdownP50Ms: number;
@@ -574,9 +579,11 @@ async function evaluateDenseLongMemBench(input: {
   readonly epochs: number;
   readonly gnnTrained: AssociativeGraphNetwork;
   readonly trainSamples: readonly AssociativeTrainingSample[];
+  readonly heldoutWorlds: readonly BuiltDomainWorld[];
 }): Promise<{
   readonly lexical: readonly RealCorpusArmSummary[];
   readonly denseBge: readonly RealCorpusArmSummary[];
+  readonly disclosureBudgetExperiment: DisclosureExperimentResult;
 }> {
   const realTrainCount = input.realCasesCount > 0 ? Math.min(8, input.realCasesCount) : 0;
   const realTrainCases = loadLongMemMultiSessionSlice(undefined, realTrainCount, 0);
@@ -589,9 +596,13 @@ async function evaluateDenseLongMemBench(input: {
     trainedModel: input.gnnTrained,
     cases: realHeldoutCases,
   });
-  const bgeEmbedder =
+  const bgeEmbedder: LocalBgeHandle | undefined =
     input.useRealEmbeddings && realHeldoutCases.length > 0 ? openLocalBgeEmbedder() : undefined;
   let denseBge: RealCorpusArmSummary[] = [];
+  let disclosureBudgetExperiment: DisclosureExperimentResult = {
+    structuredOperational: [],
+    realLongMemDense: [],
+  };
   try {
     if (bgeEmbedder) {
       const denseConvTrain = await buildLongMemTrainSamples(realTrainCases, bgeEmbedder);
@@ -611,10 +622,16 @@ async function evaluateDenseLongMemBench(input: {
         embedder: bgeEmbedder,
       });
     }
+    disclosureBudgetExperiment = await evaluateDisclosureBudgetExperiment({
+      heldoutWorlds: input.heldoutWorlds,
+      realHeldoutCases,
+      gnnTrained: input.gnnTrained,
+      embedder: bgeEmbedder,
+    });
   } finally {
     bgeEmbedder?.close();
   }
-  return { lexical, denseBge };
+  return { lexical, denseBge, disclosureBudgetExperiment };
 }
 
 export async function runAssociativeBenchmark(
@@ -786,14 +803,18 @@ export async function runAssociativeBenchmark(
     ];
     const sequentialExperience = await evaluateSequentialExperience(heldoutWorlds, seqArms);
     const clickAttributionAblation = await evaluateClickAttributionAblation(heldoutWorlds);
-    const { lexical: realCorpusLongMemSlice, denseBge: realCorpusDenseBgeSlice } =
-      await evaluateDenseLongMemBench({
-        useRealEmbeddings: options.useRealEmbeddings !== false,
-        realCasesCount: options.realCases ?? 12,
-        epochs,
-        gnnTrained,
-        trainSamples,
-      });
+    const {
+      lexical: realCorpusLongMemSlice,
+      denseBge: realCorpusDenseBgeSlice,
+      disclosureBudgetExperiment,
+    } = await evaluateDenseLongMemBench({
+      useRealEmbeddings: options.useRealEmbeddings !== false,
+      realCasesCount: options.realCases ?? 12,
+      epochs,
+      gnnTrained,
+      trainSamples,
+      heldoutWorlds,
+    });
 
     const engineeringAttribution = await measureEngineeringAttribution(heldoutWorlds[0]!);
 
@@ -819,6 +840,7 @@ export async function runAssociativeBenchmark(
       clickAttributionAblation,
       realCorpusLongMemSlice,
       realCorpusDenseBgeSlice,
+      disclosureBudgetExperiment,
       engineeringAttribution,
     };
   } finally {

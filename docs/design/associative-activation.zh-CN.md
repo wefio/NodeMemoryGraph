@@ -36,7 +36,7 @@ analyze_search_query -> recall_primary_candidates -> recall_temporal_window
 - **确定性递归触发（`propagate_world_info_recursive`）**：基于关键词与 `recall_trigger` 进行多深度递归匹配，支持防循环停机、`AND`/`NOT` 门控、`sticky`/`cooldown`/`delay` 时序与 `preventRecursion` 截断。
 - **加权合取扩散（`propagate_weighted_spreading`）**：沿 `conductive` 边执行带阻尼与出度扇出稀释（`1 + log(outDegree)`）的多轮扩散，采用饱和累积 $1 - \exp(-\kappa \cdot \text{condSum})$ 汇聚多线索交汇信号，并沿 `supersedes`、`contradicts`、`exception_to` 执行 `regulatory` 抑制。
 - **带累积状态的 CMR 漂移（`propagate_stateful_cmr`）**：优先在对齐的原生稠密空间执行单位范数泄漏上下文漂移，并与衰减迹混合后再进行扩散传播。
-- **有界披露打包与点击归因（`pack_associative_disclosure`、`updateClickAttributionPlasticity`）**：执行 `inclusionGroup` 互斥竞争与 `ActiveGraphBudget` 截断，在 `search-projection.ts` 对非直接命中的多跳结果输出中性 `[assoc]` 标记与 `previewComplete`；点击归因仅对被跳过的**截断**末端边施加抑制，严格保护完整短摘要免受“好放弃（Good Abandonment）”误惩罚。
+- **有界披露打包、独立线索出口与点击归因（`pack_associative_disclosure`、`updateClickAttributionPlasticity`）**：执行 `inclusionGroup` 互斥竞争并支持三种披露模式：（1）`ActiveGraphBudget` 预算重排；（2）类 SillyTavern 主检索保护残余预算（`residual_budget`，`associative-tavern-residual-v1`），不重排直接命中并在剩余字符额度内按跳数顺序追加短线索且溢出即止；（3）分类分槽独立出口（`dedicated_outlet`，`associative-outlet-slotted-v1`），在 `MemoryContext.associativeCues` 交替曝光知识／经验槽与技能／流程／工具／约束槽的极简 `[assoc:<class>]` 线索供按需 `nmg get`。点击归因仅对被跳过的**截断**末端边施加衰减，严格保护完整短摘要免受好放弃（Good Abandonment）误惩罚。
 
 ## 认识论与安全边界
 

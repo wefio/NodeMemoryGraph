@@ -70,7 +70,28 @@ Disjoint split: `8` training conversations (used for `M4f`), `16` held-out test 
 | `M4b:gnn-struct-trained` | Dense `bge-small-en-v1.5` (OOD) | 0.9375 | 0.4128 | 17.679 |
 | `M4f:gnn-joint-dense-trained` | Dense `bge-small-en-v1.5` (joint) | 1.0000 | 0.6986 | 18.326 |
 
-Real `384d` dense embeddings double `M0` multi-evidence coverage (`0.3361 -> 0.6986`), and joint operational + dense-conversational supervision (`M4f`) completely heals `M4b`'s OOD coverage drop (`0.4128 -> 0.6986`), tying `M0` accuracy while keeping `M0` faster on plain conversations (`6.599 ms` vs `18.326 ms`).
+Real `384d` dense embeddings double `M0` multi-evidence coverage (`0.3361 -> 0.6986`), and joint operational + dense-conversational supervision (`M4f`) completely heals `M4b`'s OOD coverage drop (`0.4128 -> 0.6986`), tying `M0` accuracy while keeping `M0` faster on plain conversations (`6.599 ms` vs `18.707 ms` / `17.711 ms`).
+
+### Priority-protected residual budget vs dedicated slotted `[assoc:<class>]` cue outlet (`A` / `B` / `C1` / `C2` / `R0`)
+
+Comparing unmodified primary hits (`A`), SillyTavern greedy round-priority residual (`B`, `900c` total ceiling, stop on overflow), NMG slotted context/action `[assoc:<class>]` outlet (`C1: 160c` spreading, `C2: 320c` GNN), and global pool reranking (`R0`) across both held-out structured tasks (`48`) and `LongMemEval` dense BGE conversations (`16`):
+
+| Dataset & Arm | Primary kept | First-try / Recall@8 | Combined / Coverage | Cue chars | Useful `get` | Wasted `get` | Total tokens |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Structured `A:baseline-primary-only` | 1.0000 | 0.1667 | 0.3333 | 0.0 | 0.0000 | 0.0000 | 333 |
+| Structured `B:tavern-residual-spread` | 1.0000 | 0.1667 | 0.5833 | 281.3 | 0.0000 | 0.7083 | 512 |
+| Structured `C1:outlet-slotted-160c-spread` | 1.0000 | 0.2292 | 0.5625 | 122.1 | 0.3958 | 0.1042 | 405 |
+| Structured `C2:outlet-slotted-320c-gnn` | 1.0000 | 0.4167 | 0.7917 | 235.9 | 0.5208 | 0.7500 | 470 |
+| Structured `R0:global-pool-rerank-gnn` | 0.0000 | 0.9375 | 0.9688 | 0.0 | 0.0000 | 0.0000 | 252 |
+| `LongMemEval` `A:baseline-hybrid-bge` | 1.0000 | 1.0000 | 0.7267 | 0.0 | 0.0000 | 0.0000 | 527 |
+| `LongMemEval` `B:tavern-residual-900c` | 1.0000 | 1.0000 | 0.7267 | 0.0 | 0.0000 | 0.0000 | 527 |
+| `LongMemEval` `C1:outlet-slotted-160c` | 1.0000 | 1.0000 | 0.7458 | 128.9 | 0.1875 | 0.8125 | 668 |
+| `LongMemEval` `C2:outlet-slotted-320c` | 1.0000 | 1.0000 | 0.7771 | 309.0 | 0.4375 | 2.5000 | 889 |
+| `LongMemEval` `R0:global-rerank-struct-ood` | 0.0000 | 0.6875 | 0.1528 | 0.0 | 0.0000 | 0.0000 | 131 |
+
+Key trade-offs established:
+- **Zero OOD eviction under `B`/`C1`/`C2`:** Unlike `R0` (which drops `LongMemEval` multi-evidence coverage from `0.7267` to `0.1528`), keeping primary hits frozen lets `C1` (`+128.9c`) and `C2` (`+309.0c`) strictly improve real conversational coverage (`0.7267 -> 0.7458 -> 0.7771`) with zero primary loss, trading extra `get` follow-ups (`0.81`–`2.50` wasted `get`s -> `668`–`889` total tokens).
+- **Slotted `[assoc:<class>]` cures Tavern hop-1 hub starvation:** Under `B`, greedy hop-1 admission spends `281.3` chars on 1-hop partial/hub decoys (`0.0000` useful skill `get`s); slotting context + action queues in `C1` (`122.1` chars, `0.1042` wasted `get`s) and `C2` (`235.9` chars, `0.4167` first-try success) preserves room for multi-hop skills. Conversely, when primary top-K itself surfaces an active `exception_to` trap (`0.1667` baseline interference), only explicit regulatory suppression (`R0`) suppresses it.
 
 ## Attribution and reproduction
 

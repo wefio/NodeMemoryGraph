@@ -7,7 +7,9 @@ import { ComputeMemoCache, runGraphExperiments } from "../../src/core/compute-gr
 import {
   ASSOCIATIVE_CMR_SEARCH_GRAPH,
   ASSOCIATIVE_GNN_SEARCH_GRAPH,
+  ASSOCIATIVE_OUTLET_SLOTTED_SEARCH_GRAPH,
   ASSOCIATIVE_SPREADING_SEARCH_GRAPH,
+  ASSOCIATIVE_TAVERN_RESIDUAL_SEARCH_GRAPH,
   ASSOCIATIVE_WORLD_INFO_SEARCH_GRAPH,
   associativeMetaMarker,
   buildAssociativeSubgraph,
@@ -596,6 +598,50 @@ test("Dense embedding subgraph geometry, [assoc] surface provenance, and Good-Ab
       (naive.edges.get(`${cue.memory.id}->${shortFix.memory.id}`)?.deltaWeight ?? 0) < 0,
       "naive CTR wrongly penalizes short preview",
     );
+
+    // Priority-protected SillyTavern residual budget & dedicated slotted [assoc:<class>] outlet
+    const baseline = await engine.search("ERR_502", { scope: { svc: "auth" }, limit: 6 });
+    const residual = await engine.search(
+      "ERR_502",
+      {
+        scope: { svc: "auth" },
+        limit: 6,
+        searchGraph: ASSOCIATIVE_TAVERN_RESIDUAL_SEARCH_GRAPH,
+        associativeParams: { primaryBudgetChars: 180, cueActivationThreshold: 0.25 },
+      },
+      { indexId: "dense-v1", vector: [1, 0, 0, 0], mode: "hybrid" },
+    );
+    assert.deepEqual(
+      residual.results.map((r) => r.memory.id),
+      baseline.results.map((r) => r.memory.id),
+      "Tavern residual mode leaves primary hits completely untouched",
+    );
+    assert.equal(residual.associative?.disclosureMode, "residual_budget");
+    assert.equal(residual.associativeCues?.[0]?.memoryId, shortFix.memory.id);
+    assert.equal(
+      residual.associativeCues?.some((c) => c.memoryId === longGuide.memory.id),
+      false,
+      "stop-on-first-overflow drops hop-2 longGuide rather than stuffing past residual cap",
+    );
+
+    const slotted = await engine.search(
+      "ERR_502",
+      {
+        scope: { svc: "auth" },
+        limit: 6,
+        searchGraph: ASSOCIATIVE_OUTLET_SLOTTED_SEARCH_GRAPH,
+        associativeParams: { outletMaxChars: 320, cueActivationThreshold: 0.25 },
+      },
+      { indexId: "dense-v1", vector: [1, 0, 0, 0], mode: "hybrid" },
+    );
+    assert.deepEqual(
+      slotted.results.map((r) => r.memory.id),
+      baseline.results.map((r) => r.memory.id),
+      "Dedicated slotted outlet preserves primary hits untouched",
+    );
+    const outletRendered = renderSearchSurface(slotted);
+    assert.ok(outletRendered.includes("Associative cues (on-demand via nmg_get):"));
+    assert.ok(outletRendered.includes("[assoc:knowledge]"));
   } finally {
     await backend.close();
   }

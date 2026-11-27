@@ -19,8 +19,8 @@ NodeMemoryGraph 在 `DEFAULT_ENGINE_SEARCH_GRAPH` 中可高效召回直接语义
 
 1. **在统一计算引擎内组合算子**：将局部子图抽取、原生稠密向量几何抽取（`MemorySnapshotPort.vectorEmbeddings` ＋ `semantic_knn`）、确定性世界书门控、加权扩散、有状态 CMR 漂移、结构化模型打分与 `ActiveGraphBudget` 打包归属 `MEMORY_COMPUTE_CONTRACTS["memory.associative_activation"]` 与 `NMG_NAMED_RECIPES`。将稠密余弦、局部 z-score 与边一致性编码为维度无关的 `14` 维节点／`12` 维边特征，使训练后的 GAT 跨嵌入模型维度通用。
 2. **将可训练神经网络隔离在 `src/lab/`**：通过 `AssociativeScorerLike` 结构接口将 `AssociativeGraphNetwork`（基于 `src/core/autodiff.ts` 的多层查询条件边感知 GAT）保留在 `src/lab/associative-gnn.ts`，满足 `tests/core/compute-architecture-guardrails.test.ts` 零反向依赖护栏。
-3. **四层状态分离与截断感知点击归因**：严格隔离持久内容、语义关系、`associative_prior` 可塑性覆层（`updateOutcomeVerifiedPlasticity`、`updateClickAttributionPlasticity`）与临时 `AssociativeSessionState`。在搜索投影上为非直接命中项输出中性 `[assoc]` 来源标记与 `previewComplete`，保护完整短摘要免受误惩罚，仅对被跳过的**截断**末端边施加负面衰减。
-4. **保持 `DEFAULT_ENGINE_SEARCH_GRAPH` 作为 L0 默认路径**：联合运维世界与 `bge-small-en-v1.5` 稠密对话图训练后的 `M4f` 彻底消除了单域 GAT 在 `LongMemEval` 上的覆盖率回退（`1.00` Recall@8、`0.6986` 多证据覆盖率追平 `M0`），但其端到端中位耗时约为默认路径的 `2.8` 倍（`18.33 ms` vs `6.60 ms`），因此继续作为按需配方保留。
+3. **四层状态分离、主检索保护独立出口与截断感知点击归因**：严格隔离持久内容、语义关系、`associative_prior` 可塑性覆层与临时 `AssociativeSessionState`。通过解耦内部图计算、激活阈值与短线索披露（支持 SillyTavern 式主检索保护残余预算 `associative-tavern-residual-v1` 与分类分槽 `[assoc:<class>]` 独立出口 `associative-outlet-slotted-v1`），保证主检索结果零挤出并交由 `nmg get` 按需读取全文；保护 `previewComplete` 短摘要免受好放弃误惩罚。
+4. **保持 `DEFAULT_ENGINE_SEARCH_GRAPH` 作为 L0 默认路径**：联合稠密训练（`M4f`）修复分布外覆盖率回退，且分槽出口（`C1-160c`、`C2-320c`）在主检索零损失前提下把 `LongMemEval` 多证据覆盖率由 `0.7267` 进一步抬升至 `0.7458`／`0.7771`，但需权衡 `+129c~+309c` 额外上下文及下游误点 `get` 开销（总 token `527 -> 668/889`），因此保留为按需配方。
 
 ## 考虑过的替代方案
 

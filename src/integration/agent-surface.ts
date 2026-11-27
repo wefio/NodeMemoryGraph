@@ -29,6 +29,7 @@ import {
 } from "./evidence-rendering.ts";
 import { shortActiveGraphId } from "./memory-reference.ts";
 import {
+  type CompactAssociativeCue,
   compactRetrievalReason,
   compactSearchContext,
   type CompactSearchCandidate,
@@ -295,6 +296,7 @@ export function prepareCompactSearchSurface(
     ]);
   }
   const timeline = projectTemporalChain(context.candidates);
+  const cueViews = prepareAssociativeCueViews(context, options.memoryReferences);
   return prepareMemorySurface([
     { purpose: "guidance", body: options.preamble ?? "" },
     {
@@ -310,6 +312,7 @@ export function prepareCompactSearchSurface(
     ),
     { purpose: "material", body: timeline.text },
     ...bookmarks,
+    ...cueViews,
     {
       purpose: "guidance",
       body:
@@ -346,6 +349,33 @@ function candidateInformationView(
     purpose: "material",
     source: { kind: "memory", memoryId: candidate.id, activeGraphId: activeGraphId ?? undefined },
     body: searchCandidateLine(candidate, activeGraphId ? references : undefined, presentation),
+    preview: true,
+  };
+}
+
+function prepareAssociativeCueViews(
+  context: CompactSearchContext,
+  references: SearchSurfaceOptions["memoryReferences"],
+): InformationView[] {
+  const cues = context.associativeCues;
+  if (!cues?.length) return [];
+  return [
+    { purpose: "guidance", body: "Associative cues (on-demand via nmg_get):" },
+    ...cues.map((cue) => associativeCueInformationView(cue, context.activeGraphId, references)),
+  ];
+}
+
+function associativeCueInformationView(
+  cue: CompactAssociativeCue,
+  activeGraphId: string | null | undefined,
+  references: SearchSurfaceOptions["memoryReferences"],
+): InformationView {
+  const key =
+    activeGraphId && references && Object.hasOwn(references, cue.id) ? references[cue.id]! : cue.id;
+  return {
+    purpose: "material",
+    source: { kind: "memory", memoryId: cue.id, activeGraphId: activeGraphId ?? undefined },
+    body: `- [assoc:${cue.infoClass}] \`${key}\` ${cue.cue}`,
     preview: true,
   };
 }
@@ -422,6 +452,13 @@ export function compactSearchInformationViews(
     views.push({
       ...bookmarkInformationView(tessera),
       requiredLabels: ["[bookmark; not exact evidence]"],
+    });
+  }
+  for (const cue of compact.associativeCues ?? []) {
+    views.push({
+      ...associativeCueInformationView(cue, compact.activeGraphId, references),
+      requiredLabels: labels,
+      automaticRecall: economical ? economyLimit : "full",
     });
   }
   const retrievalNote = degradedRetrievalNote(compact.retrieval);

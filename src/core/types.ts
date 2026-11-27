@@ -16,12 +16,25 @@ export interface AssociativeMetaAttributes {
   readonly toolRef?: string;
 }
 
+export interface AssociativeCueItem {
+  readonly memoryId: string;
+  readonly nodeName: string;
+  readonly infoClass: AssociativeInfoClass;
+  readonly hop: number;
+  readonly activation: number;
+  readonly cue: string;
+  readonly previewComplete: boolean;
+  readonly path: EdgePathStep[];
+}
+
 export interface AssociativeActivationSummary {
   readonly mechanism: string;
   readonly subgraphNodes: number;
   readonly subgraphEdges: number;
   readonly rounds: number;
   readonly converged: boolean;
+  readonly disclosureMode?: "rerank" | "residual_budget" | "dedicated_outlet";
+  readonly disclosedCueChars?: number;
   readonly disclosedIds: readonly string[];
   readonly discoveredNonSimilarIds: readonly string[];
   readonly suppressedIds: readonly string[];
@@ -1075,6 +1088,8 @@ export interface MemoryContext {
   filterUsage?: RetrievalFilterUsage;
   /** Ephemeral associative activation telemetry and session-state handoff (read-only). */
   associative?: AssociativeActivationSummary;
+  /** Short multi-hop cues placed in a priority-protected or slotted outlet without displacing primary hits. */
+  associativeCues?: readonly AssociativeCueItem[];
 }
 
 export interface ActiveGraphBudget {

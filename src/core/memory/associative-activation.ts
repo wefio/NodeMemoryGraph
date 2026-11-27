@@ -12,6 +12,7 @@ import { activeGraphBudget, selectWithinActiveGraphBudget } from "../store/activ
 import { lexicalTextScore, searchTerms } from "../store/search-ranking.ts";
 import type {
   AssociativeActivationSummary,
+  AssociativeCueItem,
   AssociativeInfoClass,
   AssociativeMetaAttributes,
   EdgePathStep,
@@ -186,6 +187,7 @@ export interface ExpandedAssociativeState {
   readonly relations: NodeRelation[];
   readonly exactMiss: boolean;
   readonly associative?: AssociativeActivationSummary;
+  readonly associativeCues?: readonly AssociativeCueItem[];
 }
 
 export interface AssociativePropagationParams {
@@ -199,6 +201,11 @@ export interface AssociativePropagationParams {
   readonly contextBlend?: number;
   readonly traceWeight?: number;
   readonly model?: AssociativeScorerLike;
+  readonly disclosureMode?: "rerank" | "residual_budget" | "dedicated_outlet";
+  readonly primaryBudgetChars?: number;
+  readonly outletMaxChars?: number;
+  readonly cueCodePoints?: number;
+  readonly cueActivationThreshold?: number;
 }
 
 function clamp01(value: number): number {
@@ -1436,6 +1443,7 @@ function bestConductiveIncomingStep(
   scored: AssociativeScorerResult,
 ): EdgePathStep[] {
   let bestSrc: AssociativeGraphEdge | undefined;
+  let bestSrcIdx = -1;
   let bestScore = -1;
   for (const edgeIdx of subgraph.incomingByNode[targetIdx]!) {
     const edge = subgraph.edges[edgeIdx]!;
@@ -1446,16 +1454,19 @@ function bestConductiveIncomingStep(
     if (w > bestScore) {
       bestScore = w;
       bestSrc = edge;
+      bestSrcIdx = srcIdx;
     }
   }
   if (!bestSrc) return [];
+  const srcNode = bestSrcIdx >= 0 ? subgraph.nodes[bestSrcIdx] : undefined;
+  const hop = srcNode && (srcNode.seedScore >= 0.35 || srcNode.lexicalSim >= 0.35) ? 1 : 2;
   return [
     {
       relationId: bestSrc.id,
       sourceNodeId: bestSrc.sourceMemoryId,
       targetNodeId: bestSrc.targetMemoryId,
       relationType: toEdgeStepType(bestSrc.relationType),
-      hop: 1,
+      hop,
     },
   ];
 }
@@ -1952,8 +1963,193 @@ export async function packAssociativeDisclosure(
       subgraphEdges: propagation.subgraph.edges.length,
       rounds: propagation.rounds,
       converged: propagation.converged,
+      disclosureMode: "rerank",
       disclosedIds,
       discoveredNonSimilarIds: nonSimilar.filter((id) => disclosedIds.includes(id)),
+      suppressedIds: propagation.suppressedIds,
+      activatedInfoClasses: classCounts,
+      stateBytes: estimateAssociativeStateBytes(
+        propagation.nextSessionState ?? session,
+        plasticity,
+      ),
+      ...(propagation.nextSessionState ? { nextSessionState: propagation.nextSessionState } : {}),
+    },
+  };
+}
+
+function formatShortAssociativeCue(
+  statement: string,
+  maxCodePoints: number,
+): { cue: string; previewComplete: boolean } {
+  const normalized = statement.replace(/\s+/gu, " ").trim();
+  const chars = Array.from(normalized);
+  if (chars.length <= maxCodePoints) return { cue: normalized, previewComplete: true };
+  return {
+    cue: `${chars
+      .slice(0, Math.max(8, maxCodePoints - 1))
+      .join("")
+      .trimEnd()}…`,
+    previewComplete: false,
+  };
+}
+
+function cueCostChars(item: AssociativeCueItem): number {
+  return item.cue.length + item.infoClass.length + 22;
+}
+
+function collectNonDirectAssociativeWinners(
+  propagation: AssociativePropagationOutput,
+  primaryById: ReadonlyMap<string, MemorySearchResult>,
+  threshold: number,
+  cueCodePoints: number,
+): { winners: AssociativeCueItem[]; nonSimilarIds: string[]; classCounts: Record<string, number> } {
+  const { subgraph, activations, suppressedIds, paths } = propagation;
+  const suppressedSet = new Set(suppressedIds);
+  const scored: Array<{ node: AssociativeGraphNode; score: number }> = [];
+  const classCounts: Record<string, number> = {};
+  for (let i = 0; i < subgraph.nodes.length; i += 1) {
+    const node = subgraph.nodes[i]!;
+    const score = activations[i] ?? 0;
+    if (score < threshold || primaryById.has(node.memory.id) || suppressedSet.has(node.memory.id)) {
+      continue;
+    }
+    scored.push({ node, score });
+  }
+  scored.sort((a, b) => b.score - a.score || a.node.memory.id.localeCompare(b.node.memory.id));
+  const wonGroups = new Set<string>();
+  const winners: AssociativeCueItem[] = [];
+  const nonSimilarIds: string[] = [];
+  for (const { node, score } of scored) {
+    const group = node.meta.inclusionGroup;
+    if (group) {
+      if (wonGroups.has(group)) continue;
+      wonGroups.add(group);
+    }
+    const edgePath = paths.get(node.memory.id) ?? [];
+    const hop = edgePath.length > 0 ? edgePath[edgePath.length - 1]!.hop || 1 : 1;
+    const { cue, previewComplete } = formatShortAssociativeCue(
+      node.memory.statement,
+      cueCodePoints,
+    );
+    if (node.lexicalSim < 0.15) nonSimilarIds.push(node.memory.id);
+    classCounts[node.meta.infoClass] = (classCounts[node.meta.infoClass] ?? 0) + 1;
+    winners.push({
+      memoryId: node.memory.id,
+      nodeName: node.node.canonicalName,
+      infoClass: node.meta.infoClass,
+      hop,
+      activation: Number(score.toFixed(4)),
+      cue,
+      previewComplete,
+      path: edgePath,
+    });
+  }
+  return { winners, nonSimilarIds, classCounts };
+}
+
+/** SillyTavern-style greedy round-priority residual admission: stops cleanly on first overflow. */
+function selectTavernResidualCues(
+  winners: readonly AssociativeCueItem[],
+  primary: readonly MemorySearchResult[],
+  primaryBudgetChars: number,
+): AssociativeCueItem[] {
+  const usedPrimary = primary.reduce((sum, item) => {
+    const len = Array.from(item.memory.statement.replace(/\s+/gu, " ").trim()).length;
+    return sum + Math.min(len, 160) + 24;
+  }, 0);
+  let remaining = Math.max(0, primaryBudgetChars - usedPrimary);
+  const byRound = [...winners].sort(
+    (a, b) => a.hop - b.hop || b.activation - a.activation || a.memoryId.localeCompare(b.memoryId),
+  );
+  const admitted: AssociativeCueItem[] = [];
+  for (const item of byRound) {
+    const cost = cueCostChars(item);
+    if (cost > remaining) break;
+    admitted.push(item);
+    remaining -= cost;
+  }
+  return admitted;
+}
+
+/** Slotted dedicated outlet: interleaves context bridges with action/skill/tool cues within outlet budget. */
+function selectSlottedOutletCues(
+  winners: readonly AssociativeCueItem[],
+  outletMaxChars: number,
+): AssociativeCueItem[] {
+  const contextSlot = winners.filter(
+    (item) => item.infoClass === "knowledge" || item.infoClass === "experience",
+  );
+  const actionSlot = winners.filter(
+    (item) => item.infoClass !== "knowledge" && item.infoClass !== "experience",
+  );
+  const ordered: AssociativeCueItem[] = [];
+  const maxLen = Math.max(contextSlot.length, actionSlot.length);
+  for (let i = 0; i < maxLen; i += 1) {
+    if (contextSlot[i]) ordered.push(contextSlot[i]!);
+    if (actionSlot[i]) ordered.push(actionSlot[i]!);
+  }
+  let used = 0;
+  const admitted: AssociativeCueItem[] = [];
+  for (const item of ordered) {
+    const cost = cueCostChars(item);
+    if (used + cost > outletMaxChars) continue;
+    admitted.push(item);
+    used += cost;
+  }
+  return admitted;
+}
+
+/** Preserve primary search results untouched while exposing bounded [assoc:<class>] cues. */
+async function packProtectedOutletDisclosure(
+  port: MemorySnapshotPort,
+  propagation: AssociativePropagationOutput,
+  primary: readonly MemorySearchResult[],
+  analysis: AnalyzedQueryLike,
+  params: AssociativePropagationParams,
+): Promise<ExpandedAssociativeState> {
+  const primaryById = new Map(primary.map((item) => [item.memory.id, item]));
+  const mode = params.disclosureMode === "residual_budget" ? "residual_budget" : "dedicated_outlet";
+  const cueThreshold = clamp01(params.cueActivationThreshold ?? params.activationThreshold ?? 0.34);
+  const cueCodePoints = Math.max(24, Math.floor(params.cueCodePoints ?? 72));
+  const { winners, nonSimilarIds, classCounts } = collectNonDirectAssociativeWinners(
+    propagation,
+    primaryById,
+    cueThreshold,
+    cueCodePoints,
+  );
+  const cues =
+    mode === "residual_budget"
+      ? selectTavernResidualCues(winners, primary, params.primaryBudgetChars ?? 900)
+      : selectSlottedOutletCues(winners, params.outletMaxChars ?? 160);
+  const finalPrimary = primary.every((item) => item.evidence)
+    ? [...primary]
+    : await attachEvidenceToCandidates(
+        port,
+        primary as unknown as SearchCandidate[],
+        propagation.subgraph.nodes.map((n) => n.memory),
+      );
+  const cueIds = cues.map((c) => c.memoryId);
+  const disclosedIds = [...finalPrimary.map((r) => r.memory.id), ...cueIds];
+  const disclosedCueChars = cues.reduce((sum, item) => sum + cueCostChars(item), 0);
+  const session = analysis.options.associativeSession as AssociativeSessionState | undefined;
+  const plasticity = analysis.options.associativePlasticity as
+    AssociativePlasticityOverlay | undefined;
+
+  return {
+    results: finalPrimary,
+    relations: [],
+    exactMiss: false,
+    associativeCues: cues,
+    associative: {
+      mechanism: propagation.mechanism,
+      subgraphNodes: propagation.subgraph.nodes.length,
+      subgraphEdges: propagation.subgraph.edges.length,
+      rounds: propagation.rounds,
+      converged: propagation.converged,
+      disclosureMode: mode,
+      disclosedCueChars,
+      disclosedIds,
+      discoveredNonSimilarIds: nonSimilarIds.filter((id) => cueIds.includes(id)),
       suppressedIds: propagation.suppressedIds,
       activatedInfoClasses: classCounts,
       stateBytes: estimateAssociativeStateBytes(
@@ -2136,13 +2332,18 @@ export function registerAssociativeSearchOperators(
       const candidates = inputs.candidates as SearchBatchLike;
       const analysis = inputs.analysis as AnalyzedQueryLike;
       if (candidates.exactMiss) return { results: [], relations: [], exactMiss: true };
-      const threshold = clamp01(
-        Number(
-          (analysis.options.associativeParams?.activationThreshold as number | undefined) ??
-            params.activationThreshold ??
-            0.25,
-        ),
-      );
+      const merged = mergeAssociativeParams(analysis, params);
+      const mode = merged.disclosureMode ?? "rerank";
+      if (mode === "residual_budget" || mode === "dedicated_outlet") {
+        return packProtectedOutletDisclosure(
+          port,
+          inputs.propagation as AssociativePropagationOutput,
+          candidates.results,
+          analysis,
+          merged,
+        );
+      }
+      const threshold = clamp01(Number(merged.activationThreshold ?? 0.25));
       return packAssociativeDisclosure(
         port,
         inputs.propagation as AssociativePropagationOutput,
@@ -2156,7 +2357,11 @@ export function registerAssociativeSearchOperators(
   return registry;
 }
 
-function buildAssociativeRecipe(id: string, propagateOp: string): ComputeGraphSpec {
+function buildAssociativeRecipe(
+  id: string,
+  propagateOp: string,
+  packParams?: Readonly<Record<string, unknown>>,
+): ComputeGraphSpec {
   return {
     id,
     nodes: [
@@ -2165,7 +2370,12 @@ function buildAssociativeRecipe(id: string, propagateOp: string): ComputeGraphSp
       { id: "temporal", op: "recall_temporal_window", contract: "memory.candidate_recall" },
       { id: "subgraph", op: "extract_associative_subgraph", contract: "memory.graph_projection" },
       { id: "propagate", op: propagateOp, contract: "memory.associative_activation" },
-      { id: "pack", op: "pack_associative_disclosure", contract: "memory.neighborhood_expand" },
+      {
+        id: "pack",
+        op: "pack_associative_disclosure",
+        contract: "memory.neighborhood_expand",
+        ...(packParams ? { params: packParams } : {}),
+      },
       { id: "assemble", op: "assemble_search_context", contract: "memory.context_assemble" },
     ],
     edges: [
@@ -2202,6 +2412,26 @@ export const ASSOCIATIVE_CMR_SEARCH_GRAPH = buildAssociativeRecipe(
 export const ASSOCIATIVE_GNN_SEARCH_GRAPH = buildAssociativeRecipe(
   "associative-gnn-gat-v1",
   "propagate_associative_model",
+);
+export const ASSOCIATIVE_TAVERN_RESIDUAL_SEARCH_GRAPH = buildAssociativeRecipe(
+  "associative-tavern-residual-v1",
+  "propagate_associative_model",
+  {
+    disclosureMode: "residual_budget",
+    primaryBudgetChars: 900,
+    cueActivationThreshold: 0.34,
+    cueCodePoints: 72,
+  },
+);
+export const ASSOCIATIVE_OUTLET_SLOTTED_SEARCH_GRAPH = buildAssociativeRecipe(
+  "associative-outlet-slotted-v1",
+  "propagate_associative_model",
+  {
+    disclosureMode: "dedicated_outlet",
+    outletMaxChars: 160,
+    cueActivationThreshold: 0.34,
+    cueCodePoints: 72,
+  },
 );
 
 /** Clone a search ComputeRegistry with cacheable prefix reads for multi-recipe prefix memo experiments. */

@@ -46,7 +46,7 @@ import {
   registerAssociativeSearchOperators,
   type ExpandedAssociativeState,
 } from "./associative-activation.ts";
-import type { AssociativeActivationSummary } from "../types.ts";
+import type { AssociativeActivationSummary, AssociativeCueItem } from "../types.ts";
 
 export interface EngineSearchInput {
   readonly text: string;
@@ -77,6 +77,7 @@ export interface ExpandedSearchState {
   readonly relations: NodeRelation[];
   readonly exactMiss: boolean;
   readonly associative?: AssociativeActivationSummary;
+  readonly associativeCues?: readonly AssociativeCueItem[];
 }
 
 async function lexicalRecall(
@@ -721,6 +722,7 @@ function buildSearchRegistry(): ComputeRegistry<MemorySnapshotPort> {
         retrieval: { mode: analysis.semantic ? "hybrid" : "lexical", degraded: false },
         ...(tesserae.length ? { tesserae } : {}),
         ...(expanded.associative ? { associative: expanded.associative } : {}),
+        ...(expanded.associativeCues?.length ? { associativeCues: expanded.associativeCues } : {}),
       };
     },
     readOp("memory.context_assemble"),
