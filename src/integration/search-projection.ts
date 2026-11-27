@@ -35,6 +35,8 @@ export interface CompactSearchCandidate {
   expiresAt: string | null;
   chains: string[];
   neighborhood?: MemorySearchResult["neighborhood"];
+  associative?: true;
+  previewComplete?: true;
   userProfile?: true;
 }
 
@@ -55,6 +57,21 @@ export interface CompactSearchContext {
   retrieval?: MemoryContext["retrieval"];
 }
 
+function isAssociativeCandidate(result: MemorySearchResult): boolean {
+  return result.recallReason === "learned_route" && Boolean(result.path?.length);
+}
+
+function isPreviewComplete(
+  memory: MemorySearchResult["memory"],
+  preview: string,
+  chains: readonly string[],
+): boolean {
+  if ((memory.markers ?? []).some((marker) => marker.kind === "forget") || chains.length > 0) {
+    return false;
+  }
+  return preview === memory.statement.replace(/\s+/gu, " ").trim();
+}
+
 /** Agent-facing search projection. Exact records and evidence remain behind `nmg get`. */
 export function compactSearchContext(context: MemoryContext): CompactSearchContext {
   return {
@@ -63,6 +80,10 @@ export function compactSearchContext(context: MemoryContext): CompactSearchConte
     ...(context.recallDisplayMode ? { recallDisplayMode: context.recallDisplayMode } : {}),
     candidates: context.results.map((result) => {
       const userProfile = isUserProfileRecord(result.memory);
+      const preview = compactMemoryPreview(context, result.memory, userProfile);
+      const chains = logicalChainNames(result);
+      const associative = isAssociativeCandidate(result);
+      const previewComplete = associative && isPreviewComplete(result.memory, preview, chains);
       return {
         id: result.memory.id,
         node: result.node.canonicalName,
@@ -70,11 +91,13 @@ export function compactSearchContext(context: MemoryContext): CompactSearchConte
         open: result.memory.resolution === "open" || result.memory.resolution === "reopened",
         external: (result.memory.markers ?? []).some((marker) => marker.kind === "external_source"),
         forgotten: (result.memory.markers ?? []).some((marker) => marker.kind === "forget"),
-        preview: compactMemoryPreview(context, result.memory, userProfile),
+        preview,
         eventTime: result.memory.eventTime,
         expiresAt: result.memory.expiresAt ?? result.memory.validUntil,
-        chains: logicalChainNames(result),
+        chains,
         ...(result.neighborhood ? { neighborhood: result.neighborhood } : {}),
+        ...(associative ? { associative: true as const } : {}),
+        ...(previewComplete ? { previewComplete: true as const } : {}),
         ...(userProfile ? { userProfile: true as const } : {}),
       };
     }),

@@ -11,31 +11,31 @@ NodeMemoryGraph retrieves direct semantic, lexical, and single-hop relational ca
 
 1. Root causes, past incidents, skills, tools, or operational constraints share zero lexical overlap with symptom queries.
 2. Correct activation depends on conjunctive multi-parent cues, regulatory suppression of stale bypasses, or slot exclusion (`inclusionGroup`) rather than raw cosine proximity.
-3. Unvalidated multi-hop message passing can still over-activate hub neighbors or degrade out-of-distribution on loose conversational transcripts.
+3. Without native dense embeddings or multi-distribution training, uncalibrated multi-hop message passing degrades out-of-distribution on noisy conversational co-token graphs (`LongMemEval`), while naive click-through attribution punishes concise short answers that agents read directly from previews ("Good Abandonment").
 
-Introducing a parallel graph store, a custom neural runtime, or replacing the `L0` production search default before verifying topology sensitivity would fragment ownership and regress open-domain recall.
+Introducing a parallel graph store, binding GAT weights to one fixed embedding dimension, or replacing `L0` production defaults prematurely would fragment ownership and hurt conversational latency.
 
 ## Decision
 
-1. **Compose within the unified compute engine:** Express local subgraph extraction, deterministic World-Info gating (`sticky`, `cooldown`, `delay`, `AND`/`NOT` triggers), weighted conductive/regulatory spreading activation, stateful CMR working-context drift, structural model scoring, and `ActiveGraphBudget` packing as public operators under `MEMORY_COMPUTE_CONTRACTS["memory.associative_activation"]` and `ENGINE_SEARCH_REGISTRY`, lowered via `project_memories_with_topology` and `NMG_NAMED_RECIPES` (`associative-world-info-v1`, `associative-spreading-v1`, `associative-cmr-stateful-v1`, `associative-gnn-gat-v1`).
-2. **Isolate trainable neural weights in `src/lab/`:** Keep `AssociativeGraphNetwork` (multi-layer query-conditioned edge-aware GAT implemented with `COMPILED_OPS`-compatible `Tensor` incidence ops from `src/core/autodiff.ts`) inside `src/lab/associative-gnn.ts` behind structural typing (`AssociativeScorerLike`), preserving `tests/core/compute-architecture-guardrails.test.ts` zero-coupling rules.
-3. **Enforce four-way epistemic state separation:** Strictly isolate durable memory records, semantic `NodeRelation` / `MemoryRelationRecord` edges, outcome-verified `associative_prior` plasticity overlays (`AssociativePlasticityOverlay`), and ephemeral session context (`AssociativeSessionState`). Activation adjusts search disclosure order only—never invoking tools, never raising `truthConfidence`, and never bypassing scope/session visibility.
-4. **Keep `DEFAULT_ENGINE_SEARCH_GRAPH` as L0 default:** Structured domain worlds benefit strongly from associative GNN propagation, whereas noisy co-token conversational graphs (`LongMemEval`) favor lexical-hybrid defaults; retain associative graphs as opt-in named recipes.
+1. **Compose within the unified compute engine:** Express local subgraph extraction, native dense vector geometry (`MemorySnapshotPort.vectorEmbeddings` + `semantic_knn`), deterministic World-Info gating, weighted spreading, stateful CMR drift, structural model scoring, and `ActiveGraphBudget` packing under `MEMORY_COMPUTE_CONTRACTS["memory.associative_activation"]` and `NMG_NAMED_RECIPES`. Encode subgraph vectors into dimension-invariant `14d` node and `12d` edge geometry features so weights generalize across embedder dimensions.
+2. **Isolate trainable neural weights in `src/lab/`:** Keep `AssociativeGraphNetwork` (multi-layer query-conditioned edge-aware GAT over `src/core/autodiff.ts`) inside `src/lab/associative-gnn.ts` behind `AssociativeScorerLike`, preserving `tests/core/compute-architecture-guardrails.test.ts` zero-coupling rules.
+3. **Enforce four-way state separation with truncation-aware attribution:** Strictly separate persistent truth, semantic edges, `associative_prior` plasticity overlays (`updateOutcomeVerifiedPlasticity`, `updateClickAttributionPlasticity`), and ephemeral `AssociativeSessionState`. Render a neutral `[assoc]` badge and track `previewComplete` on compact projections so `get` click attribution never penalizes unclicked complete short answers and only attributes negative blame to terminal edges of skipped truncated previews.
+4. **Keep `DEFAULT_ENGINE_SEARCH_GRAPH` as L0 default:** Joint operational + dense conversational training (`M4f` with `bge-small-en-v1.5`) eliminates the OOD multi-evidence coverage drop of single-domain GATs (`1.00` Recall@8 and `0.6986` coverage matching `M0` on `LongMemEval`), yet carries `~2.8x` median latency (`18.33 ms` vs `6.60 ms`); keep associative recipes opt-in until latency and online credit assignment justify wider promotion.
 
 ## Alternatives considered
 
-1. **Promote `associative-gnn-gat-v1` to `DEFAULT_ENGINE_SEARCH_GRAPH`:** Rejected after evaluating `LongMemEval` conversational slices where uncalibrated co-token edges lowered multi-evidence coverage and recall relative to hybrid defaults.
-2. **Build a dedicated external PyTorch/Python sidecar or separate memory graph table:** Rejected to keep zero extra LLM/sidecar dependencies, sub-5 ms Windows/portable execution, and unified `PLAN_CACHE` / `ComputeMemoCache` prefix sharing.
-3. **Allow ungated Hebbian co-activation learning:** Rejected in favor of external counterfactual Rescorla-Wagner supervision (`updateOutcomeVerifiedPlasticity`) because ungated co-activation reinforces misleading distractors.
+1. **Promote `associative-gnn-gat-v1` to `DEFAULT_ENGINE_SEARCH_GRAPH`:** Rejected because even after joint dense training eliminates accuracy regression, sub-10 ms fast hybrid defaults still win latency on ordinary conversational recall.
+2. **Project raw `384d`/`1536d` embedding vectors directly inside GAT input weights:** Rejected because every embedding provider switch or upgrade would invalidate persisted `AssociativeGnnState` checkpoints; dimension-invariant native-cosine geometry features keep weights portable.
+3. **Allow ungated Hebbian co-activation or naive CTR attribution:** Rejected because ungated Hebbian amplifies distracting hubs and naive CTR falsely penalizes `100%` of short Good-Abandonment bridge previews (`0.0000` retention vs `1.0000` under truncation-cascade protection).
 
 ## Consequences
 
-- Callers opt into deterministic recursive gating, stateful CMR, or zero-shot inductive GAT scoring via `NMG_NAMED_RECIPES` without changing storage schemas or L0 production search.
-- Existing `HA` and `MGR` prototypes remain experimental references while canonical associative operators absorb reusable stateful gating, regulatory inhibition, and bounded disclosure.
+- Callers opt into deterministic recursive gating, stateful CMR, or zero-shot inductive GAT scoring via `NMG_NAMED_RECIPES` and any dense embedding index without changing storage schemas or L0 production defaults.
+- Downstream `[assoc]` previews surface associative provenance without inducing sycophancy or requiring a separate feedback tool round.
 
 ## Deferred
 
-- **Live multi-step agent credit assignment:** Attributing terminal task outcomes to intermediate associative hops across real multi-turn tool executions without synthetic proxies.
-- **Dense embedding feature alignment:** Tracking how inductive GAT node/edge projections generalize when callers switch between hashing embeddings and dense provider vectors across model upgrades.
+- **Live multi-step agent credit assignment:** Combining truncation-aware `get` click signals with objective downstream outcomes so concise Good-Abandonment facts are not out-competed by frequently clicked procedural cards.
+- **Dense vs hybrid joint calibration at scale:** Evaluating larger multi-hop conversational benchmarks once dense indexing spans `10k+` heterogeneous memories per workspace.
 - **Ultra-dense hub sampling:** Adaptive degree-stratified neighbor sampling inside SQLite pushdown when personal stores exceed tens of thousands of co-occurring edges per node.
 - **Governed overlay promotion:** Defining explicit contradiction/validation thresholds for promoting long-lived `associative_prior` weights into reviewed `NodeRelation` proposals.

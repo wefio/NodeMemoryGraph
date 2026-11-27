@@ -8,13 +8,20 @@ import {
   ASSOCIATIVE_SPREADING_SEARCH_GRAPH,
   ASSOCIATIVE_WORLD_INFO_SEARCH_GRAPH,
   type AssociativeScorerLike,
+  type AssociativeSubgraph,
 } from "../../src/core/memory/associative-activation.ts";
 import { MemoryEngine } from "../../src/core/memory/engine.ts";
+import { createSnapshotPort } from "../../src/core/memory/hydration.ts";
 import { openMemoryBackend } from "../../src/core/memory/open.ts";
-import { DEFAULT_ENGINE_SEARCH_GRAPH } from "../../src/core/memory/search-compute-graph.ts";
+import {
+  DEFAULT_ENGINE_SEARCH_GRAPH,
+  ENGINE_SEARCH_REGISTRY,
+} from "../../src/core/memory/search-compute-graph.ts";
 import type { ComputeGraphSpec } from "../../src/core/compute-graph.ts";
+import type { AssociativeTrainingSample } from "../../src/lab/associative-gnn.ts";
 import { removeTempDirectory } from "../../tests/helpers/temp-directory.ts";
 import { mean, percentileNearestRank } from "../../tools/parts/stats.ts";
+import { buildBgeQueryVector, indexBackendWithBge, type LocalBgeHandle } from "./bge-embedder.ts";
 
 interface LongMemTurn {
   readonly role: string;
@@ -22,7 +29,7 @@ interface LongMemTurn {
   readonly has_answer?: boolean;
 }
 
-interface LongMemCase {
+export interface LongMemCase {
   readonly question_id: string;
   readonly question_type: string;
   readonly question: string;
@@ -38,6 +45,12 @@ export interface RealCorpusArmSummary {
   readonly answerSessionRecallAt8: number;
   readonly multiEvidenceCoverage: number;
   readonly p50Ms: number;
+}
+
+interface InsertedTurn {
+  id: string;
+  text: string;
+  sessionId: string;
 }
 
 function buildCaseSessions(
@@ -91,12 +104,6 @@ function topSharedToken(a: string, b: string): string | null {
     if (wordsA.has(word)) return word;
   }
   return null;
-}
-
-interface InsertedTurn {
-  id: string;
-  text: string;
-  sessionId: string;
 }
 
 async function seedSessionTurns(
@@ -163,50 +170,38 @@ async function linkCrossSessionCoTokens(
 async function seedLongMemCase(
   engine: MemoryEngine,
   item: LongMemCase,
-): Promise<{ answerMemoryIds: Set<string>; answerSessions: Set<string> }> {
+): Promise<{ answerMemoryIds: Set<string> }> {
   const sessions = buildCaseSessions(item);
   const answerMemoryIds = new Set<string>();
-  const answerSessions = new Set(item.answer_session_ids);
   const inserted: InsertedTurn[] = [];
   for (const sess of sessions) {
     await seedSessionTurns(engine, item.question_id, sess, answerMemoryIds, inserted);
   }
   await linkCrossSessionCoTokens(engine, inserted);
-  return { answerMemoryIds, answerSessions };
+  return { answerMemoryIds };
 }
 
 export function loadLongMemMultiSessionSlice(
   datasetPath = "evals/longmemeval/data/longmemeval_s_cleaned.json",
   maxCases = 12,
+  offset = 0,
 ): LongMemCase[] {
-  if (!existsSync(datasetPath)) return [];
+  if (!existsSync(datasetPath) || maxCases <= 0) return [];
   const raw = JSON.parse(readFileSync(datasetPath, "utf8")) as LongMemCase[];
   return raw
     .filter((c) => c.question_type === "multi-session" || c.question_type === "knowledge-update")
-    .slice(0, maxCases);
+    .slice(offset, offset + maxCases);
 }
 
-export async function evaluateRealCorpusSlice(
-  trainedModel: AssociativeScorerLike,
-  maxCases = 12,
-): Promise<RealCorpusArmSummary[]> {
-  const cases = loadLongMemMultiSessionSlice(undefined, maxCases);
-  if (cases.length === 0) return [];
-
-  const arms: Array<{ id: string; graph: ComputeGraphSpec; model?: AssociativeScorerLike }> = [
-    { id: "M0:default-search", graph: DEFAULT_ENGINE_SEARCH_GRAPH },
-    { id: "M1:world-info-recursive", graph: ASSOCIATIVE_WORLD_INFO_SEARCH_GRAPH },
-    { id: "M2:weighted-spreading", graph: ASSOCIATIVE_SPREADING_SEARCH_GRAPH },
-    { id: "M3a:stateful-cmr", graph: ASSOCIATIVE_CMR_SEARCH_GRAPH },
-    { id: "M4b:gnn-gat-trained", graph: ASSOCIATIVE_GNN_SEARCH_GRAPH, model: trainedModel },
-  ];
-
-  const stats = new Map<string, { recalls: number[]; fullCov: number[]; times: number[] }>(
-    arms.map((a) => [a.id, { recalls: [], fullCov: [], times: [] }]),
-  );
-
+/** Build conversational GAT training samples on a disjoint training split (with optional dense BGE embeddings). */
+export async function buildLongMemTrainSamples(
+  cases: readonly LongMemCase[],
+  embedder?: LocalBgeHandle,
+): Promise<AssociativeTrainingSample[]> {
+  const samples: AssociativeTrainingSample[] = [];
+  const extractor = ENGINE_SEARCH_REGISTRY.get("extract_associative_subgraph");
   for (const item of cases) {
-    const dir = mkdtempSync(join(tmpdir(), "nmg-lme-assoc-"));
+    const dir = mkdtempSync(join(tmpdir(), "nmg-lme-train-"));
     const backend = await openMemoryBackend({
       kind: "sqlite",
       path: join(dir, "mem.sqlite"),
@@ -216,14 +211,114 @@ export async function evaluateRealCorpusSlice(
       const engine = new MemoryEngine(backend, () => "2026-11-27T10:00:00.000Z");
       const { answerMemoryIds } = await seedLongMemCase(engine, item);
       if (answerMemoryIds.size === 0) continue;
-      for (const arm of arms) {
-        const t0 = performance.now();
-        const res = await engine.search(item.question, {
+      const semantic = embedder
+        ? (await indexBackendWithBge(backend, embedder),
+          await buildBgeQueryVector(embedder, item.question))
+        : undefined;
+      const primary = await engine.search(
+        item.question,
+        {
           scope: { qid: item.question_id },
           limit: 8,
-          searchGraph: arm.graph,
-          ...(arm.model ? { associativeModel: arm.model } : {}),
-        });
+          searchGraph: DEFAULT_ENGINE_SEARCH_GRAPH,
+        },
+        semantic,
+      );
+      const view = await backend.openRead();
+      try {
+        const port = createSnapshotPort(backend, view, "2026-11-27T10:00:00.000Z");
+        const subgraph = (await extractor(
+          {
+            candidates: { results: primary.results, exactMiss: false },
+            analysis: {
+              text: item.question,
+              limit: 8,
+              options: { scope: { qid: item.question_id }, limit: 8 },
+              callerNow: "2026-11-27T10:00:00.000Z",
+              ...(semantic ? { semantic } : {}),
+              baseQuery: { kind: "memory", scope: { qid: item.question_id }, limit: 160 },
+            },
+          },
+          port,
+          { maxSubgraphNodes: 160 },
+        )) as AssociativeSubgraph;
+        const utilityByMemoryId = new Map<string, number>();
+        for (const node of subgraph.nodes) {
+          utilityByMemoryId.set(node.memory.id, answerMemoryIds.has(node.memory.id) ? 1 : 0);
+        }
+        samples.push({ subgraph, utilityByMemoryId });
+      } finally {
+        await backend.closeRead(view);
+      }
+    } finally {
+      await backend.close();
+      removeTempDirectory(dir);
+    }
+  }
+  return samples;
+}
+
+export async function evaluateRealCorpusSlice(options: {
+  readonly trainedModel: AssociativeScorerLike;
+  readonly jointDenseModel?: AssociativeScorerLike;
+  readonly cases: readonly LongMemCase[];
+  readonly embedder?: LocalBgeHandle;
+}): Promise<RealCorpusArmSummary[]> {
+  if (options.cases.length === 0) return [];
+  const arms: Array<{ id: string; graph: ComputeGraphSpec; model?: AssociativeScorerLike }> = [
+    {
+      id: options.embedder ? "M0:default-hybrid-bge" : "M0:default-search",
+      graph: DEFAULT_ENGINE_SEARCH_GRAPH,
+    },
+    { id: "M1:world-info-recursive", graph: ASSOCIATIVE_WORLD_INFO_SEARCH_GRAPH },
+    { id: "M2:weighted-spreading", graph: ASSOCIATIVE_SPREADING_SEARCH_GRAPH },
+    { id: "M3a:stateful-cmr", graph: ASSOCIATIVE_CMR_SEARCH_GRAPH },
+    {
+      id: "M4b:gnn-struct-trained",
+      graph: ASSOCIATIVE_GNN_SEARCH_GRAPH,
+      model: options.trainedModel,
+    },
+    ...(options.jointDenseModel
+      ? [
+          {
+            id: "M4f:gnn-joint-dense-trained",
+            graph: ASSOCIATIVE_GNN_SEARCH_GRAPH,
+            model: options.jointDenseModel,
+          },
+        ]
+      : []),
+  ];
+  const stats = new Map<string, { recalls: number[]; fullCov: number[]; times: number[] }>(
+    arms.map((a) => [a.id, { recalls: [], fullCov: [], times: [] }]),
+  );
+
+  for (const item of options.cases) {
+    const dir = mkdtempSync(join(tmpdir(), "nmg-lme-eval-"));
+    const backend = await openMemoryBackend({
+      kind: "sqlite",
+      path: join(dir, "mem.sqlite"),
+      namespace: "lme",
+    });
+    try {
+      const engine = new MemoryEngine(backend, () => "2026-11-27T10:00:00.000Z");
+      const { answerMemoryIds } = await seedLongMemCase(engine, item);
+      if (answerMemoryIds.size === 0) continue;
+      const semantic = options.embedder
+        ? (await indexBackendWithBge(backend, options.embedder),
+          await buildBgeQueryVector(options.embedder, item.question))
+        : undefined;
+      for (const arm of arms) {
+        const t0 = performance.now();
+        const res = await engine.search(
+          item.question,
+          {
+            scope: { qid: item.question_id },
+            limit: 8,
+            searchGraph: arm.graph,
+            ...(arm.model ? { associativeModel: arm.model } : {}),
+          },
+          semantic,
+        );
         const dt = performance.now() - t0;
         const found = new Set(res.results.map((r) => r.memory.id));
         const hits = [...answerMemoryIds].filter((id) => found.has(id)).length;

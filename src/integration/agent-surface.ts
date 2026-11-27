@@ -369,7 +369,11 @@ function searchCandidateLine(
   const key = searchMemoryReference(candidate, references);
   const flags = [
     candidate.userProfile ? "[profile]" : "",
-    candidate.neighborhood ? `[${candidate.neighborhood.replaceAll("_", " ")}]` : "",
+    candidate.associative
+      ? "[assoc]"
+      : candidate.neighborhood
+        ? `[${candidate.neighborhood.replaceAll("_", " ")}]`
+        : "",
     presentation.timeLabel ? `[${presentation.timeLabel}]` : "",
     !presentation.searchPage && candidate.external ? "[external]" : "",
     candidate.open ? "[open]" : "",

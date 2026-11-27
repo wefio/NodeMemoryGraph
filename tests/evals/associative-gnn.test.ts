@@ -13,6 +13,7 @@ test("Associative GNN & spreading benchmark slice executes with finite isolated 
     heldoutLimit: 2,
     epochs: 8,
     realCases: 0,
+    useRealEmbeddings: false,
   });
   const smokePath = join(dir, "report.json");
   writeFileSync(smokePath, JSON.stringify(report), "utf8");

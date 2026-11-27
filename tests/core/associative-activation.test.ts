@@ -17,9 +17,12 @@ import {
   propagateStatefulCmr,
   propagateWeightedSpreading,
   propagateWorldInfoRecursive,
+  updateClickAttributionPlasticity,
   updateOutcomeVerifiedPlasticity,
   updateUngatedHebbianPlasticity,
 } from "../../src/core/memory/associative-activation.ts";
+import { renderSearchSurface } from "../../src/integration/agent-surface.ts";
+import { compactSearchContext } from "../../src/integration/search-projection.ts";
 import { MemoryEngine } from "../../src/core/memory/engine.ts";
 import { createSnapshotPort } from "../../src/core/memory/hydration.ts";
 import { openMemoryBackend } from "../../src/core/memory/open.ts";
@@ -458,6 +461,141 @@ test("SQLite pushdown parity, cross-session isolation, and shared prefix memoiza
     await backend.closeRead(viewAfter);
     const dummyCache = new ComputeMemoCache();
     assert.equal(dummyCache.size, 0);
+  } finally {
+    await backend.close();
+  }
+});
+
+test("Dense embedding subgraph geometry, [assoc] surface provenance, and Good-Abandonment click attribution", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "nmg-assoc-dense-"));
+  t.after(() => removeTempDirectory(dir));
+  const backend = await openMemoryBackend({
+    kind: "sqlite",
+    path: join(dir, "mem.sqlite"),
+    namespace: "dense-test",
+  });
+
+  try {
+    const engine = new MemoryEngine(backend, () => NOW);
+    const cue = await engine.remember({
+      statement: "Gateway ERR_502 on auth ingress",
+      scope: { svc: "auth" },
+      recallTriggers: ["ERR_502"],
+    });
+    const shortFix = await engine.remember({
+      statement: "Raise kernel backlog cap to 4096.",
+      scope: { svc: "auth" },
+    });
+    const longGuide = await engine.remember({
+      statement:
+        "Detailed multi-step diagnostic verification playbook with exhaustive socket timeout inspection and TLS handshake replay steps for auth cluster recovery",
+      scope: { svc: "auth" },
+    });
+    await engine.linkMemories({
+      sourceMemoryId: cue.memory.id,
+      targetMemoryId: shortFix.memory.id,
+      type: "causes",
+      weight: 0.9,
+      direction: "source->target",
+    });
+
+    // Save deterministic 4D dense unit vectors; query [1,0,0,0] only hits cue, while shortFix <-> longGuide link via semantic_knn (0.92)
+    const docs = backend.vectorIndex!.pending("dense-v1", 20);
+    const vecMap = new Map<string, number[]>([
+      [cue.memory.id, [1, 0, 0, 0]],
+      [shortFix.memory.id, [0, 1, 0, 0]],
+      [longGuide.memory.id, [0, 0.92, 0.3919, 0]],
+    ]);
+    backend.vectorIndex!.save(
+      "dense-v1",
+      docs,
+      docs.map((d) => vecMap.get(d.id)!),
+    );
+
+    const view = await backend.openRead();
+    const port = createSnapshotPort(backend, view, NOW);
+    const fetched = port.vectorEmbeddings!([cue.memory.id, longGuide.memory.id], "dense-v1", 4);
+    assert.equal(fetched.size, 2);
+    assert.ok(fetched.get(longGuide.memory.id)![1]! > 0.9);
+    await backend.closeRead(view);
+
+    const res = await engine.search(
+      "ERR_502",
+      { scope: { svc: "auth" }, limit: 6, searchGraph: ASSOCIATIVE_SPREADING_SEARCH_GRAPH },
+      { indexId: "dense-v1", vector: [1, 0, 0, 0], mode: "hybrid" },
+    );
+    const compact = compactSearchContext({ ...res, searchPreviewCodePoints: 90 });
+    const rendered = renderSearchSurface({ ...res, searchPreviewCodePoints: 90 });
+    const fixEntry = compact.candidates.find((c) => c.id === shortFix.memory.id)!;
+    const guideEntry = compact.candidates.find((c) => c.id === longGuide.memory.id)!;
+    assert.equal(fixEntry.associative, true);
+    assert.equal(fixEntry.previewComplete, true);
+    assert.equal(guideEntry.associative, true);
+    assert.equal(guideEntry.previewComplete, undefined);
+    assert.ok(rendered.includes("[assoc]"));
+
+    // Good Abandonment protection: unclicked complete short preview must NOT incur negative LTD
+    const longPath = [
+      {
+        relationId: "r-l",
+        sourceNodeId: cue.memory.id,
+        targetNodeId: longGuide.memory.id,
+        relationType: "related_to" as const,
+        hop: 1,
+      },
+    ];
+    const fixPath = [
+      {
+        relationId: "r-f",
+        sourceNodeId: cue.memory.id,
+        targetNodeId: shortFix.memory.id,
+        relationType: "causes" as const,
+        hop: 1,
+      },
+    ];
+    const clickedLower = new Set(["lower-item"]);
+    // Good Abandonment protection: unclicked complete short preview must NOT incur negative LTD
+    const downstreamFromFixPath = [
+      fixPath[0]!,
+      {
+        relationId: "r-d",
+        sourceNodeId: shortFix.memory.id,
+        targetNodeId: "downstream-truncated",
+        relationType: "related_to" as const,
+        hop: 2,
+      },
+    ];
+    const disclosed = [
+      { memoryId: shortFix.memory.id, previewComplete: true, path: fixPath },
+      { memoryId: longGuide.memory.id, previewComplete: false, path: longPath },
+      { memoryId: "downstream-truncated", previewComplete: false, path: downstreamFromFixPath },
+      { memoryId: "lower-item", previewComplete: false, path: longPath },
+    ];
+    const smart = updateClickAttributionPlasticity(
+      createAssociativePlasticityOverlay(),
+      disclosed,
+      clickedLower,
+      { turn: 1 },
+    );
+    const naive = updateClickAttributionPlasticity(
+      createAssociativePlasticityOverlay(),
+      disclosed,
+      clickedLower,
+      { turn: 1, naivePunishAllUnclicked: true },
+    );
+    assert.equal(
+      smart.edges.get(`${cue.memory.id}->${shortFix.memory.id}`),
+      undefined,
+      "complete short preview incurs zero LTD even across downstream hops",
+    );
+    assert.ok(
+      (smart.edges.get(`${shortFix.memory.id}->downstream-truncated`)?.deltaWeight ?? 0) < 0,
+      "terminal skipped edge still decays",
+    );
+    assert.ok(
+      (naive.edges.get(`${cue.memory.id}->${shortFix.memory.id}`)?.deltaWeight ?? 0) < 0,
+      "naive CTR wrongly penalizes short preview",
+    );
   } finally {
     await backend.close();
   }

@@ -37,13 +37,18 @@ import { searchableMemory, unboundMemoryNode } from "./model.ts";
 
 export const ASSOCIATIVE_META_MARKER = "associative_meta";
 export const ASSOCIATIVE_HASH_DIM = 32;
-export const ASSOCIATIVE_NODE_FEAT_DIM = 12;
-export const ASSOCIATIVE_EDGE_FEAT_DIM = 10;
+export const ASSOCIATIVE_NODE_FEAT_DIM = 14;
+export const ASSOCIATIVE_EDGE_FEAT_DIM = 12;
 
 const SHARED_HASHER = new HashingVectorEmbedder(ASSOCIATIVE_HASH_DIM);
 
 export type AssociativeEdgeRelationType =
-  NodeRelationType | "shared_concept" | "sequential" | "same_state" | "associative_prior";
+  | NodeRelationType
+  | "shared_concept"
+  | "sequential"
+  | "same_state"
+  | "associative_prior"
+  | "semantic_knn";
 
 export type AssociativeEdgeAuthority = "explicit" | "inferred" | "associative_prior";
 export type AssociativeEdgeChannel = "conductive" | "regulatory";
@@ -69,6 +74,7 @@ export interface AssociativeGraphNode {
   readonly lexicalSim: number;
   readonly vectorSim: number;
   readonly hashVector: Float32Array;
+  readonly denseVector?: Float32Array;
   readonly nodeFeatures: Float32Array;
 }
 
@@ -108,6 +114,7 @@ export interface AssociativeSessionState {
   readonly sessionId: string;
   readonly turn: number;
   readonly contextVector: Float32Array;
+  readonly denseContextVector?: Float32Array;
   readonly recentTurns: readonly string[];
   readonly nodeTraces: ReadonlyMap<string, AssociativeNodeTrace>;
   readonly maxTrackedNodes: number;
@@ -164,7 +171,7 @@ export interface AnalyzedQueryLike {
   readonly limit: number;
   readonly options: MemoryQueryOptions;
   readonly callerNow: string;
-  readonly semantic?: unknown;
+  readonly semantic?: { readonly indexId: string; readonly vector: readonly number[] };
   readonly exact?: RegExp;
   readonly baseQuery: MemoryEntityQuery;
 }
@@ -236,7 +243,7 @@ export function estimateAssociativeStateBytes(
 ): number {
   let bytes = 0;
   if (session) {
-    bytes += session.contextVector.byteLength;
+    bytes += session.contextVector.byteLength + (session.denseContextVector?.byteLength ?? 0);
     bytes += session.recentTurns.reduce((sum, item) => sum + item.length * 2, 0);
     bytes += session.nodeTraces.size * 72;
   }
@@ -370,6 +377,7 @@ function buildNodeFeatureVector(
 function buildEdgeFeatureVector(
   edge: Omit<AssociativeGraphEdge, "edgeFeatures">,
   isSeedSource: boolean,
+  denseCoherence = 0.5,
 ): Float32Array {
   const arr = new Float32Array(ASSOCIATIVE_EDGE_FEAT_DIM);
   arr[0] = clamp01(edge.weight);
@@ -387,6 +395,8 @@ function buildEdgeFeatureVector(
   arr[7] = edge.authority === "associative_prior" ? 1 : 0;
   arr[8] = clamp01(1 / Math.max(1, edge.fanDilution));
   arr[9] = isSeedSource ? 1 : 0;
+  arr[10] = clamp01(denseCoherence);
+  arr[11] = edge.relationType === "semantic_knn" ? 1 : 0;
   return arr;
 }
 
@@ -769,6 +779,52 @@ function addPlasticityEdges(
   }
 }
 
+function addSemanticKnnEdges(
+  edges: Map<string, Omit<AssociativeGraphEdge, "edgeFeatures">>,
+  nodes: readonly AssociativeGraphNode[],
+  threshold = 0.68,
+): void {
+  const denseNodes = nodes.filter((node) => Boolean(node.denseVector));
+  if (denseNodes.length < 2) return;
+  for (let i = 0; i < denseNodes.length; i += 1) {
+    const src = denseNodes[i]!;
+    const ranked: Array<{ id: string; sim: number }> = [];
+    for (let j = 0; j < denseNodes.length; j += 1) {
+      if (i === j) continue;
+      const tgt = denseNodes[j]!;
+      const sim = cosineSimilarity(src.denseVector!, tgt.denseVector!);
+      if (sim >= threshold) ranked.push({ id: tgt.memory.id, sim });
+    }
+    ranked.sort((a, b) => b.sim - a.sim || a.id.localeCompare(b.id));
+    for (const hit of ranked.slice(0, 2)) {
+      addDirectedCandidateEdge(
+        edges,
+        src.memory.id,
+        hit.id,
+        "semantic_knn",
+        "inferred",
+        "conductive",
+        hit.sim * 0.85,
+        true,
+      );
+    }
+  }
+}
+
+function applySubgraphDenseGeometry(nodes: readonly AssociativeGraphNode[]): void {
+  if (nodes.length === 0) return;
+  let sum = 0;
+  for (const node of nodes) sum += node.vectorSim;
+  const mean = sum / nodes.length;
+  let sq = 0;
+  for (const node of nodes) sq += (node.vectorSim - mean) ** 2;
+  const std = Math.max(0.05, Math.sqrt(sq / nodes.length));
+  for (const node of nodes) {
+    node.nodeFeatures[12] = clamp01(0.5 + (node.vectorSim - mean) / (2 * std));
+    node.nodeFeatures[13] = node.denseVector ? 1 : 0;
+  }
+}
+
 function buildSingleGraphNode(
   memory: MemoryRecord,
   node: MemoryNode,
@@ -777,6 +833,8 @@ function buildSingleGraphNode(
   queryNorm: string,
   terms: readonly string[],
   queryHashVector: Float32Array,
+  queryDenseVector: Float32Array | undefined,
+  denseVector: Float32Array | undefined,
   nowMs: number,
 ): AssociativeGraphNode {
   const meta = extractAssociativeNodeMeta(memory, node);
@@ -791,9 +849,13 @@ function buildSingleGraphNode(
   const hashVec = hashTextVector(`${memory.statement} ${meta.triggers.join(" ")}`);
   const seedScore = seedHit ? clamp01(seedHit.combinedScore / maxSeedScore) : 0;
   const triggerHit = meta.triggers.some((t) => queryNorm.includes(normalize(t))) ? 1 : 0;
+  const nativeDenseSim =
+    queryDenseVector && denseVector && queryDenseVector.length === denseVector.length
+      ? clamp01(cosineSimilarity(queryDenseVector, denseVector))
+      : undefined;
   const rawVectorSim = seedHit?.vectorScore
     ? clamp01(seedHit.vectorScore)
-    : Math.max(0, (cosineSimilarity(queryHashVector, hashVec) - 0.28) / 0.72);
+    : (nativeDenseSim ?? Math.max(0, (cosineSimilarity(queryHashVector, hashVec) - 0.28) / 0.72));
   return {
     memory,
     node,
@@ -802,6 +864,7 @@ function buildSingleGraphNode(
     lexicalSim,
     vectorSim: rawVectorSim,
     hashVector: hashVec,
+    ...(denseVector ? { denseVector } : {}),
     nodeFeatures: buildNodeFeatureVector(
       memory,
       node,
@@ -813,6 +876,15 @@ function buildSingleGraphNode(
       nowMs,
     ),
   };
+}
+
+function pairDenseCoherence(
+  src: AssociativeGraphNode | undefined,
+  tgt: AssociativeGraphNode | undefined,
+): number {
+  if (!src?.denseVector || !tgt?.denseVector) return 0.5;
+  if (src.denseVector.length !== tgt.denseVector.length) return 0.5;
+  return clamp01(cosineSimilarity(src.denseVector, tgt.denseVector));
 }
 
 function finalizeSubgraphEdges(
@@ -841,18 +913,23 @@ function finalizeSubgraphEdges(
   for (const raw of rawEdges.values()) {
     const fanDilution =
       raw.fanDilution > 0 ? 1 + Math.log(Math.max(1, outDegree.get(raw.sourceMemoryId) ?? 1)) : 1;
+    const sIdx = nodeIndexById.get(raw.sourceMemoryId);
+    const tIdx = nodeIndexById.get(raw.targetMemoryId);
+    const coherence = pairDenseCoherence(
+      sIdx !== undefined ? nodes[sIdx] : undefined,
+      tIdx !== undefined ? nodes[tIdx] : undefined,
+    );
     const finalized: AssociativeGraphEdge = {
       ...raw,
       fanDilution,
       edgeFeatures: buildEdgeFeatureVector(
         { ...raw, fanDilution },
         seedSet.has(raw.sourceMemoryId),
+        coherence,
       ),
     };
     const idx = edges.length;
     edges.push(finalized);
-    const sIdx = nodeIndexById.get(finalized.sourceMemoryId);
-    const tIdx = nodeIndexById.get(finalized.targetMemoryId);
     if (sIdx !== undefined && tIdx !== undefined) {
       outgoingByNode[sIdx]!.push(idx);
       incomingByNode[tIdx]!.push(idx);
@@ -870,6 +947,8 @@ export function buildAssociativeSubgraph(input: {
   readonly nodeRelations: readonly NodeRelation[];
   readonly memoryRelations: readonly MemoryRelationRecord[];
   readonly plasticity?: AssociativePlasticityOverlay;
+  readonly queryDenseVector?: Float32Array;
+  readonly denseVectorsById?: ReadonlyMap<string, Float32Array>;
 }): AssociativeSubgraph {
   const queryNorm = normalize(input.queryText);
   const terms = searchTerms(queryNorm);
@@ -887,6 +966,8 @@ export function buildAssociativeSubgraph(input: {
     const node = memory.nodeId
       ? (input.nodesById.get(memory.nodeId) ?? fallbackNode)
       : fallbackNode;
+    const rawDense = input.denseVectorsById?.get(memory.id);
+    const denseVec = rawDense ? normalizeUnitVector(rawDense) : undefined;
     const built = buildSingleGraphNode(
       memory,
       node,
@@ -895,18 +976,22 @@ export function buildAssociativeSubgraph(input: {
       queryNorm,
       terms,
       queryHashVector,
+      input.queryDenseVector,
+      denseVec,
       nowMs,
     );
     nodeIndexById.set(memory.id, nodes.length);
     nodes.push(built);
     if (node.id) pushGroupEntry(nodesByExplicitNodeId, node.id, memory.id);
   }
+  applySubgraphDenseGeometry(nodes);
 
   const visibleIds = new Set(nodes.map((n) => n.memory.id));
   const rawEdges = new Map<string, Omit<AssociativeGraphEdge, "edgeFeatures">>();
   addExplicitMemoryRelationEdges(rawEdges, visibleIds, input.memoryRelations);
   addNodeRelationEdges(rawEdges, nodesByExplicitNodeId, input.nodeRelations);
   addInferredStructureEdges(rawEdges, nodes, visibleIds);
+  addSemanticKnnEdges(rawEdges, nodes);
   addPlasticityEdges(rawEdges, visibleIds, input.plasticity);
 
   const seedSet = new Set(input.seeds.map((s) => s.memory.id));
@@ -964,7 +1049,8 @@ function toEdgeStepType(type: AssociativeEdgeRelationType): NodeRelationType {
     type === "shared_concept" ||
     type === "sequential" ||
     type === "same_state" ||
-    type === "associative_prior"
+    type === "associative_prior" ||
+    type === "semantic_knn"
   ) {
     return "related_to";
   }
@@ -1179,9 +1265,13 @@ function applySessionSeedPrior(
   contextBlend: number,
   traceWeight: number,
 ): number {
-  const next = clamp01(
-    base + contextBlend * Math.max(0, cosineSimilarity(session.contextVector, node.hashVector)),
-  );
+  const ctxSim =
+    session.denseContextVector &&
+    node.denseVector &&
+    session.denseContextVector.length === node.denseVector.length
+      ? cosineSimilarity(session.denseContextVector, node.denseVector)
+      : cosineSimilarity(session.contextVector, node.hashVector);
+  const next = clamp01(base + contextBlend * Math.max(0, ctxSim));
   const trace = session.nodeTraces.get(node.memory.id);
   if (!trace) return next;
   if (trace.stickyUntilTurn >= currentTurn) return Math.max(next, 0.65);
@@ -1509,6 +1599,34 @@ function updateNodeTraceMap(
   return nextTraces;
 }
 
+function computeNextDenseContextVector(
+  prevVec: Float32Array | undefined,
+  subgraph: AssociativeSubgraph,
+  activatedIds: readonly string[],
+  beta: number,
+): Float32Array | undefined {
+  const denseSample = subgraph.nodes.find((n) => n.denseVector)?.denseVector;
+  if (!denseSample) return prevVec;
+  const dim = denseSample.length;
+  const retrievedVec = new Float32Array(dim);
+  let count = 0;
+  for (const id of activatedIds) {
+    const idx = subgraph.nodeIndexById.get(id);
+    const dv = idx !== undefined ? subgraph.nodes[idx]!.denseVector : undefined;
+    if (!dv || dv.length !== dim) continue;
+    for (let d = 0; d < dim; d += 1) retrievedVec[d] += dv[d]!;
+    count += 1;
+  }
+  if (count === 0) return prevVec;
+  const normRetrieved = normalizeUnitVector(retrievedVec);
+  const basePrev = prevVec && prevVec.length === dim ? prevVec : new Float32Array(dim);
+  const nextContext = new Float32Array(dim);
+  for (let d = 0; d < dim; d += 1) {
+    nextContext[d] = (1 - beta) * basePrev[d]! + beta * normRetrieved[d]!;
+  }
+  return normalizeUnitVector(nextContext);
+}
+
 /** Advance ephemeral CMR unit-norm context vector + sticky/cooldown/delay state without touching persistence. */
 export function advanceAssociativeSessionState(
   prev: AssociativeSessionState,
@@ -1516,12 +1634,14 @@ export function advanceAssociativeSessionState(
   activatedIds: readonly string[],
   options: { readonly driftBeta?: number; readonly traceDecay?: number } = {},
 ): AssociativeSessionState {
+  const beta = clamp01(options.driftBeta ?? 0.35);
   const nextTurn = prev.turn + 1;
-  const contextVector = computeNextContextVector(
-    prev.contextVector,
+  const contextVector = computeNextContextVector(prev.contextVector, subgraph, activatedIds, beta);
+  const denseContextVector = computeNextDenseContextVector(
+    prev.denseContextVector,
     subgraph,
     activatedIds,
-    clamp01(options.driftBeta ?? 0.35),
+    beta,
   );
   const nodeTraces = updateNodeTraceMap(
     prev.nodeTraces,
@@ -1535,6 +1655,7 @@ export function advanceAssociativeSessionState(
     sessionId: prev.sessionId,
     turn: nextTurn,
     contextVector,
+    ...(denseContextVector ? { denseContextVector } : {}),
     recentTurns: [...prev.recentTurns, subgraph.queryText].slice(-4),
     nodeTraces,
     maxTrackedNodes: prev.maxTrackedNodes,
@@ -1619,6 +1740,106 @@ export function updateUngatedHebbianPlasticity(
   }
   trimPlasticityEdges(nextEdges, overlay.maxEdges);
   return { ...overlay, edges: nextEdges };
+}
+
+export interface AssociativeDisclosedItem {
+  readonly memoryId: string;
+  readonly previewComplete: boolean;
+  readonly path?: readonly EdgePathStep[];
+}
+
+function clickedPairsWithShortcut(
+  item: AssociativeDisclosedItem,
+): Array<{ readonly sourceMemoryId: string; readonly targetMemoryId: string }> {
+  const path = item.path;
+  if (!path?.length) return [];
+  const pairs = path.map((step) => ({
+    sourceMemoryId: step.sourceNodeId,
+    targetMemoryId: step.targetNodeId,
+  }));
+  if (path.length > 1) {
+    pairs.push({ sourceMemoryId: path[0]!.sourceNodeId, targetMemoryId: item.memoryId });
+  }
+  return pairs;
+}
+
+function unclickedTerminalPair(
+  item: AssociativeDisclosedItem,
+  protectedIds: ReadonlySet<string>,
+  naiveMode: boolean,
+): Array<{ readonly sourceMemoryId: string; readonly targetMemoryId: string }> {
+  const lastStep = item.path?.at(-1);
+  if (!lastStep) return [];
+  if (!naiveMode && protectedIds.has(lastStep.targetNodeId)) return [];
+  return [{ sourceMemoryId: lastStep.sourceNodeId, targetMemoryId: lastStep.targetNodeId }];
+}
+
+function unclickedClickRate(
+  naive: boolean,
+  maxClickedRank: number,
+  rank: number,
+  lr: number,
+): { predicted: number; rate: number } | undefined {
+  if (naive) return { predicted: 0.55, rate: lr };
+  if (maxClickedRank > rank) return { predicted: 0.55, rate: lr * 0.75 };
+  if (maxClickedRank === -1) return { predicted: 0.35, rate: lr * 0.35 };
+  return undefined;
+}
+
+function analyzeClickContext(
+  disclosed: readonly AssociativeDisclosedItem[],
+  inspectedIds: ReadonlySet<string>,
+  naive: boolean,
+): { maxClickedRank: number; protectedIds: Set<string> } {
+  let maxClickedRank = -1;
+  const protectedIds = new Set<string>();
+  for (let i = 0; i < disclosed.length; i += 1) {
+    const entry = disclosed[i]!;
+    if (inspectedIds.has(entry.memoryId)) maxClickedRank = i;
+    if (inspectedIds.has(entry.memoryId) || (!naive && entry.previewComplete)) {
+      protectedIds.add(entry.memoryId);
+    }
+  }
+  return { maxClickedRank, protectedIds };
+}
+
+/** Truncation- and skip-above-aware `get` click attribution: protects complete previews from Good Abandonment LTD. */
+export function updateClickAttributionPlasticity(
+  overlay: AssociativePlasticityOverlay,
+  disclosed: readonly AssociativeDisclosedItem[],
+  inspectedIds: ReadonlySet<string>,
+  options: {
+    readonly turn?: number;
+    readonly learningRate?: number;
+    readonly naivePunishAllUnclicked?: boolean;
+  } = {},
+): AssociativePlasticityOverlay {
+  const lr = clamp01(options.learningRate ?? 0.16);
+  const turn = options.turn ?? 0;
+  const naive = Boolean(options.naivePunishAllUnclicked);
+  const { maxClickedRank, protectedIds } = analyzeClickContext(disclosed, inspectedIds, naive);
+  let current = overlay;
+  for (let rank = 0; rank < disclosed.length; rank += 1) {
+    const item = disclosed[rank]!;
+    if (!item.path?.length) continue;
+    if (inspectedIds.has(item.memoryId)) {
+      current = updateOutcomeVerifiedPlasticity(current, clickedPairsWithShortcut(item), 1, 0.25, {
+        learningRate: lr,
+        turn,
+      });
+      continue;
+    }
+    if (!naive && item.previewComplete) continue;
+    const pairs = unclickedTerminalPair(item, protectedIds, naive);
+    const decay = unclickedClickRate(naive, maxClickedRank, rank, lr);
+    if (pairs.length > 0 && decay) {
+      current = updateOutcomeVerifiedPlasticity(current, pairs, 0, decay.predicted, {
+        learningRate: decay.rate,
+        turn,
+      });
+    }
+  }
+  return current;
 }
 
 function selectCompetitiveRankedItems(
@@ -1834,6 +2055,19 @@ export function registerAssociativeSearchOperators(
         params.$loweredTarget === "sqlite_pushdown",
         maxSubgraphNodes,
       );
+      const semantic = analysis.semantic;
+      const queryDenseVector =
+        semantic && semantic.vector.length > 0
+          ? normalizeUnitVector(Float32Array.from(semantic.vector))
+          : undefined;
+      const denseVectorsById =
+        queryDenseVector && semantic && port.vectorEmbeddings
+          ? port.vectorEmbeddings(
+              rows.memories.map((m) => m.id),
+              semantic.indexId,
+              queryDenseVector.length,
+            )
+          : undefined;
       return buildAssociativeSubgraph({
         queryText: analysis.text,
         now: port.now,
@@ -1844,6 +2078,8 @@ export function registerAssociativeSearchOperators(
         memoryRelations: rows.memoryRelations,
         plasticity: analysis.options.associativePlasticity as
           AssociativePlasticityOverlay | undefined,
+        ...(queryDenseVector ? { queryDenseVector } : {}),
+        ...(denseVectorsById ? { denseVectorsById } : {}),
       });
     },
     ASSOCIATIVE_OPERATOR_META.extract_associative_subgraph,

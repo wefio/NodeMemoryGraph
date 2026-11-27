@@ -11,15 +11,16 @@ Associative recall extends the standard `ComputeGraphSpec` search DAG (`src/core
 
 ```text
 analyze_search_query -> recall_primary_candidates -> recall_temporal_window
-  -> extract_associative_subgraph (SQLite topology pushdown or portable scan)
+  -> extract_associative_subgraph (SQLite topology pushdown or portable scan + dense vectorsForIds)
   -> propagate_* (world_info_recursive | weighted_spreading | stateful_cmr | associative_model)
   -> pack_associative_disclosure (threshold, inclusionGroup mutex, ActiveGraphBudget)
-  -> assemble_search_context
+  -> assemble_search_context -> compactSearchContext ([assoc] + previewComplete)
 ```
 
-- **Backend lowering parity:** `extract_associative_subgraph` declares `relational_query` (`project_memories_with_topology`) so `SQLITE_BACKEND_ADAPTER` lowers extraction to a single snapshot SQL read while `PORTABLE_BACKEND_ADAPTER` scans identically filtered records.
-- **Unified informational node classes:** Memories carry ordinary facts (`knowledge`), `experience`, `procedure`, `skill`, `tool`, and `constraint` classes via `MemoryType`, `MemoryNodeKind`, `recall_trigger` markers, and optional `associative_meta` marker attributes (`inclusionGroup`, `stickyTurns`, `cooldownTurns`, `delayTurns`, `requireAllTriggers`, `excludeTriggers`, `preventRecursion`, `toolRef`).
-- **Inductive neural scoring boundary:** `src/core/memory/associative-activation.ts` defines the structural `AssociativeScorerLike` interface (`id`, `scoreSubgraph`), allowing `AssociativeGraphNetwork` in `src/lab/associative-gnn.ts` to run differentiable message passing over core `autodiff` primitives without introducing core-to-lab dependencies.
+- **Backend lowering parity:** `extract_associative_subgraph` declares `relational_query` (`project_memories_with_topology`) so `SQLITE_BACKEND_ADAPTER` lowers extraction to a single snapshot SQL read, batches stored embeddings through `MemorySnapshotPort.vectorEmbeddings` (`SqliteMemoryVectors.vectorsForIds`), and falls back identically to `PORTABLE_BACKEND_ADAPTER`.
+- **Dimension-invariant dense geometry:** When semantic query and document embeddings are present, `buildAssociativeSubgraph` computes high-dimensional cosines and subgraph z-margins on the raw embedding dimensions, adds sparse inferred `semantic_knn` edges (`cosine >= 0.68`, top-2), and encodes dimension-invariant 14-d node / 12-d edge geometry features so learned GAT weights transfer across embedding sizes (`384d`/`768d`/`1536d`).
+- **Unified informational node classes:** Memories unify `knowledge`, `experience`, `procedure`, `skill`, `tool`, and `constraint` classes via `MemoryType`, `MemoryNodeKind`, `recall_trigger` markers, and `associative_meta` (`inclusionGroup`, `stickyTurns`, `cooldownTurns`, `delayTurns`, `requireAllTriggers`, `excludeTriggers`, `preventRecursion`, `toolRef`).
+- **Inductive neural scoring boundary:** `src/core/memory/associative-activation.ts` defines the structural `AssociativeScorerLike` interface (`id`, `scoreSubgraph`), allowing `AssociativeGraphNetwork` in `src/lab/associative-gnn.ts` to run differentiable message passing over core `autodiff` primitives without core-to-lab dependencies.
 
 ## Four-way state separation
 
@@ -27,15 +28,15 @@ analyze_search_query -> recall_primary_candidates -> recall_temporal_window
 | --- | --- | --- |
 | Persistent memory content | `MemoryRecord` and `HistoryRecord` in STG/LTG | Read-only during retrieval and propagation |
 | Authoritative semantic edges | `NodeRelation` and `MemoryRelationRecord` (`explicit`) | Propagation never creates or strengthens causal or factual edges |
-| Learnable weights and plasticity | Shared `AssociativeGnnState` weights and `AssociativePlasticityOverlay` (`epistemicKind: "associative_prior"`) | Plasticity entries remain separate from truth relations and respond only to outcome-verified prediction error or explicit training steps |
-| Ephemeral session activation state | `AssociativeSessionState` (bounded unit-norm CMR context vector, decaying node traces, `sticky`/`cooldown`/`delay` turns) | Memory-resident, caller/session scoped, evicted by trace cap |
+| Learnable weights and plasticity | Shared `AssociativeGnnState` weights and `AssociativePlasticityOverlay` (`epistemicKind: "associative_prior"`) | Separate from truth relations; updated only by counterfactual outcomes or truncation-aware `get` click attribution (`updateClickAttributionPlasticity`) |
+| Ephemeral session activation state | `AssociativeSessionState` (bounded unit-norm hash + native dense CMR context vectors, decaying traces, `sticky`/`cooldown`/`delay` turns) | Memory-resident, caller/session scoped, evicted by trace cap |
 
 ## Propagation operators and competition
 
-- **Deterministic recursive rules (`propagate_world_info_recursive`):** Keyword/cue triggers cascade recursively across statements and explicit conductive edges with cycle guards, `AND`/`NOT` trigger gates, `sticky`/`cooldown`/`delay` schedules, and `preventRecursion` stops.
+- **Deterministic recursive rules (`propagate_world_info_recursive`):** Keyword/cue triggers cascade across statements and explicit conductive edges with cycle guards, `AND`/`NOT` trigger gates, `sticky`/`cooldown`/`delay` schedules, and `preventRecursion` stops.
 - **Conjunctive weighted spreading (`propagate_weighted_spreading`):** Damped multi-round propagation over `conductive` edges attenuated by outgoing `fanDilution` (`1 + log(outDegree)`), saturating sum `1 - exp(-kappa * condSum)` to surface multi-clue intersections, and `regulatory` inhibition along `supersedes`, `contradicts`, and `exception_to` edges.
-- **Stateful CMR drift (`propagate_stateful_cmr`):** Combines query signals with unit-normalized leaky context integration and decayed node traces before spreading.
-- **Budgeted competition (`pack_associative_disclosure`):** Enforces `inclusionGroup` mutual exclusion (retaining only the top-ranked member per group) and `ActiveGraphBudget` token/node ceilings, recording provenance `EdgePathStep[]` chains on disclosed entries.
+- **Stateful CMR drift (`propagate_stateful_cmr`):** Mixes query cues with unit-normalized leaky context integration (preferring native dense embeddings when aligned) and decayed traces before spreading.
+- **Budgeted disclosure and click attribution (`pack_associative_disclosure`, `updateClickAttributionPlasticity`):** Enforces `inclusionGroup` mutual exclusion and `ActiveGraphBudget` caps, emits neutral `[assoc]` flags and `previewComplete` on non-direct hits in `search-projection.ts`, and protects concise `previewComplete` hits from false Good-Abandonment LTD while applying skip-above terminal-edge decay only to unclicked truncated previews.
 
 ## Epistemic and security invariants
 

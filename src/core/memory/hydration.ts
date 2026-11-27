@@ -116,6 +116,11 @@ export interface MemorySnapshotPort {
     query: MemoryEntityQuery,
     semantic: MemoryVectorQuery,
   ) => MemoryVectorCandidate[];
+  readonly vectorEmbeddings?: (
+    ids: readonly string[],
+    indexId: string,
+    dimensions: number,
+  ) => Map<string, Float32Array>;
 }
 
 /** Construct a narrow read-only snapshot port stamped with namespace, revision, and clock. */
@@ -180,6 +185,12 @@ export function createSnapshotPort(
       ? {
           vectorCandidates: (query, semantic) =>
             backend.vectorIndex!.candidates(view, query, semantic),
+          ...(backend.vectorIndex.vectorsForIds
+            ? {
+                vectorEmbeddings: (ids, indexId, dimensions) =>
+                  backend.vectorIndex!.vectorsForIds!(view, ids, indexId, dimensions),
+              }
+            : {}),
         }
       : {}),
   };

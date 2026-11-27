@@ -306,6 +306,29 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
       Array.from(acc.entries(), ([id, v]) => [id, 0.8 * v.max + 0.2 * (v.sum / v.count)]),
     );
   }
+
+  vectorsForIds(
+    view: MemoryReadView,
+    ids: readonly string[],
+    indexId: string,
+    dimensions: number,
+  ): Map<string, Float32Array> {
+    if (!ids.length || dimensions <= 0) return new Map<string, Float32Array>();
+    const unique = [...new Set(ids)];
+    const rows = this.reader(view)
+      .prepare(
+        `SELECT v.id, v.vector FROM json_each(?) wanted
+        CROSS JOIN nmg_memory_vectors v ON v.namespace=? AND v.model=?
+          AND v.id=wanted.value AND v.dimensions=?`,
+      )
+      .all(JSON.stringify(unique), this.namespace, indexId, dimensions) as StoreRow[];
+    const out = new Map<string, Float32Array>();
+    for (const row of rows) {
+      const vec = Float32Array.from(scoringVector(row));
+      if (vec.length === dimensions) out.set(String(row.id), vec);
+    }
+    return out;
+  }
 }
 
 const INDEXABLE_MEMORY = `m.status <> 'deleted' AND m.storage_state = '' AND m.has_forget = 0`;

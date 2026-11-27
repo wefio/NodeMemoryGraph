@@ -11,31 +11,31 @@ NodeMemoryGraph 在 `DEFAULT_ENGINE_SEARCH_GRAPH` 中可高效召回直接语义
 
 1. 根因知识、历史经验、Skill、工具定义或操作约束与症状查询不存在词面重叠。
 2. 正确激活依赖多线索合取汇聚、对过期旁路规则的抑制性门控或槽位互斥（`inclusionGroup`），而非单纯余弦相似度。
-3. 未经验证的多跳消息传递仍可能在枢纽节点上过度扩散，或在松散对话转录上因分布外边噪声而退化。
+3. 若缺少真实稠密向量或跨分布训练，多跳传播在带噪声的对话共词图（`LongMemEval`）上会因分布外漂移掉点；同时若采用朴素点击率反馈，则会把 Agent 直接从摘要读完而未点 `get` 的高质量短答案（“好放弃 / Good Abandonment”）误判为负样本。
 
-若在完成拓扑敏感性验证前新建独立图存储、神经网络引擎或直接替换 L0 生产默认检索图，将割裂模块边界并回退开放域召回表现。
+若在解决上述问题前新建独立图存储、把 GNN 权重锁死到固定向量维度或直接替换 L0 生产默认检索图，将割裂边界并拖慢常态检索。
 
 ## 决策
 
-1. **在统一计算引擎内组合算子**：将局部子图抽取、确定性世界书门控（`sticky`、`cooldown`、`delay`、`AND`/`NOT` 触发条件）、加权导电／抑制传播、有状态 CMR 工作上下文漂移、结构化模型打分与 `ActiveGraphBudget` 打包抽象为公共算子，归属 `MEMORY_COMPUTE_CONTRACTS["memory.associative_activation"]` 与 `ENGINE_SEARCH_REGISTRY`，接入 `project_memories_with_topology` 下推并在 `NMG_NAMED_RECIPES` 中注册四个按需配方（`associative-world-info-v1`、`associative-spreading-v1`、`associative-cmr-stateful-v1`、`associative-gnn-gat-v1`）。
-2. **将可训练神经网络隔离在 `src/lab/`**：通过 `AssociativeScorerLike` 结构接口将 `AssociativeGraphNetwork`（基于 `src/core/autodiff.ts` 兼容 `COMPILED_OPS` 的 `Tensor` 关联矩阵构建的多层查询条件边感知 GAT）保留在 `src/lab/associative-gnn.ts`，满足 `tests/core/compute-architecture-guardrails.test.ts` 的零反向依赖护栏。
-3. **严格执行四层认知状态分离**：将持久记忆内容、语义 `NodeRelation`／`MemoryRelationRecord` 边、外部结果验证的 `associative_prior` 可塑性覆盖层（`AssociativePlasticityOverlay`）与临时会话工作记忆（`AssociativeSessionState`）严格隔离；激活仅影响检索披露排序，不触发工具调用、不改写事实置信度、不突破作用域或会话可见性边界。
-4. **保持 `DEFAULT_ENGINE_SEARCH_GRAPH` 作为 L0 默认路径**：结构化域知识图谱受益于可学习 GAT 传播，但在噪声共词对话语料（`LongMemEval`）上混合默认检索仍占优；未验证前只作为可选项配方暴露。
+1. **在统一计算引擎内组合算子**：将局部子图抽取、原生稠密向量几何抽取（`MemorySnapshotPort.vectorEmbeddings` ＋ `semantic_knn`）、确定性世界书门控、加权扩散、有状态 CMR 漂移、结构化模型打分与 `ActiveGraphBudget` 打包归属 `MEMORY_COMPUTE_CONTRACTS["memory.associative_activation"]` 与 `NMG_NAMED_RECIPES`。将稠密余弦、局部 z-score 与边一致性编码为维度无关的 `14` 维节点／`12` 维边特征，使训练后的 GAT 跨嵌入模型维度通用。
+2. **将可训练神经网络隔离在 `src/lab/`**：通过 `AssociativeScorerLike` 结构接口将 `AssociativeGraphNetwork`（基于 `src/core/autodiff.ts` 的多层查询条件边感知 GAT）保留在 `src/lab/associative-gnn.ts`，满足 `tests/core/compute-architecture-guardrails.test.ts` 零反向依赖护栏。
+3. **四层状态分离与截断感知点击归因**：严格隔离持久内容、语义关系、`associative_prior` 可塑性覆层（`updateOutcomeVerifiedPlasticity`、`updateClickAttributionPlasticity`）与临时 `AssociativeSessionState`。在搜索投影上为非直接命中项输出中性 `[assoc]` 来源标记与 `previewComplete`，保护完整短摘要免受误惩罚，仅对被跳过的**截断**末端边施加负面衰减。
+4. **保持 `DEFAULT_ENGINE_SEARCH_GRAPH` 作为 L0 默认路径**：联合运维世界与 `bge-small-en-v1.5` 稠密对话图训练后的 `M4f` 彻底消除了单域 GAT 在 `LongMemEval` 上的覆盖率回退（`1.00` Recall@8、`0.6986` 多证据覆盖率追平 `M0`），但其端到端中位耗时约为默认路径的 `2.8` 倍（`18.33 ms` vs `6.60 ms`），因此继续作为按需配方保留。
 
 ## 考虑过的替代方案
 
-1. **将 `associative-gnn-gat-v1` 直接设为 `DEFAULT_ENGINE_SEARCH_GRAPH`**：已否决。在带启发式共词边的 `LongMemEval` 对话子集上，未经校准的扩散导致多证据覆盖率与召回率低于混合默认检索。
-2. **引入独立 Python/PyTorch 边车服务或专用图存储表**：已否决。会破坏零额外模型调用、Windows 原生零容器执行与统一 `PLAN_CACHE`／`ComputeMemoCache` 前缀复用。
-3. **采用无门控 Hebbian 共激活更新**：已否决。实验表明无门控共激活会把误导性干扰节点权重同步放大，需改为外部反事实结果监督的 Rescorla-Wagner 可塑性门控（`updateOutcomeVerifiedPlasticity`）。
+1. **将 `associative-gnn-gat-v1` 直接设为 `DEFAULT_ENGINE_SEARCH_GRAPH`**：已否决。即便联合稠密训练追平精度，在日常普通对话查询上仍需付出额外近 12 ms 传播成本，不应默认替代快速混合检索。
+2. **将 `384d`/`1536d` 原始向量直接送入 GAT 第一层线性权重**：已否决。每次更换嵌入模型维度都会让既有模型检查点失效；采用原生空间计算标量几何的方案保持完全跨维度可迁移。
+3. **采用无门控 Hebbian 或朴素点击率负反馈**：已否决。实验表明无门控 Hebbian 会强化干扰枢纽，而朴素 CTR 会将 `100%` 的完整短摘要好放弃样本误打成负权（保留率 `0.0000` vs 截断保护机制的 `1.0000`）。
 
 ## 后果
 
-- 调用方可通过 `NMG_NAMED_RECIPES` 按需启用确定性世界书门控、有状态 CMR 或零样本归纳式 GAT 打分，无需修改底层表结构或影响 L0 默认路径。
-- 现有 `HA` 与 `MGR` 原型保留为实验对照基线，可复用的有状态门控、抑制门控与有界披露能力由公共联想算子接管。
+- 调用方可通过 `NMG_NAMED_RECIPES` 按需配合任意已索引稠密向量模型启用递归门控、有状态 CMR 或零样本归纳 GAT，无需修改表结构或影响 L0 默认路径。
+- 紧凑搜索页面向 Agent 明确提示 `[assoc]` 联想来源而不增加讨好偏置或额外打标工具轮次。
 
 ## 延后事项
 
-- **真实多步 Agent 信用分配**：将多轮真实工具执行链的终局成败准确归因于中间联想跳步，替代合成反事实代理评估。
-- **稠密向量特征漂移**：当外部嵌入模型升级或切换哈希与稠密向量通道时，考察归纳式 GAT 投影权重的迁移稳定性。
+- **实时多步 Agent 混合信用分配**：将截断感知 `get` 点击信号与客观下游成败信号联合建模，防止频繁被点开的流程卡片反向压低只看不点的完整根因短句。
+- **大规模跨分布联合校准**：在万级以上异构混合记忆库上验证多域联合稠密 GAT 的耗时与边界。
 - **高密度枢纽自适应采样**：当个人记忆库出现数万条共现边时的分度分层有界邻居采样策略。
 - **可塑性到正式关系的治理晋升**：定义长期稳定的 `associative_prior` 权重在矛盾校验后晋升为待审 `NodeRelation` 提案的规则边界。

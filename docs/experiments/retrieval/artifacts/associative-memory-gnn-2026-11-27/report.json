@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-27T05:02:01.934Z",
+  "generatedAt": "2026-11-27T05:43:51.713Z",
   "budget": {
     "limit": 6,
     "maxTokens": 650,
@@ -15,8 +15,8 @@
   "training": {
     "samples": 72,
     "epochs": 24,
-    "initialLoss": 1.2837,
-    "finalLoss": 0.4126
+    "initialLoss": 1.2749,
+    "finalLoss": 0.2762
   },
   "heldoutArms": [
     {
@@ -37,29 +37,29 @@
       "avgTotalSteps": 2.1667,
       "avgRounds": 0,
       "meanStateBytes": 0,
-      "p50LatencyMs": 1.686,
-      "p95LatencyMs": 2.204
+      "p50LatencyMs": 1.743,
+      "p95LatencyMs": 2.042
     },
     {
       "armId": "M1:world-info-recursive",
       "category": "associative",
       "tasks": 48,
-      "firstTrySuccessRate": 0.5625,
-      "resolvedRate": 0.8125,
-      "recallAtK": 0.8542,
-      "nonSimilarRecall": 0.8542,
-      "conjunctiveWinRate": 0.625,
+      "firstTrySuccessRate": 0.6042,
+      "resolvedRate": 0.8333,
+      "recallAtK": 0.8854,
+      "nonSimilarRecall": 0.8646,
+      "conjunctiveWinRate": 0.75,
       "skillToolRecall": 0.9792,
       "supersededLeakRate": 0.1667,
-      "irrelevantActivationRate": 0.2396,
-      "falsePropagationRate": 0.2674,
-      "avgExtraSearches": 0.2917,
+      "irrelevantActivationRate": 0.2153,
+      "falsePropagationRate": 0.2431,
+      "avgExtraSearches": 0.2292,
       "avgExtraToolCalls": 0.1667,
-      "avgTotalSteps": 1.4583,
+      "avgTotalSteps": 1.3958,
       "avgRounds": 2,
       "meanStateBytes": 0,
-      "p50LatencyMs": 3.143,
-      "p95LatencyMs": 3.82
+      "p50LatencyMs": 3.174,
+      "p95LatencyMs": 4.778
     },
     {
       "armId": "M2:weighted-spreading",
@@ -79,8 +79,8 @@
       "avgTotalSteps": 1.3333,
       "avgRounds": 3,
       "meanStateBytes": 0,
-      "p50LatencyMs": 2.997,
-      "p95LatencyMs": 3.521
+      "p50LatencyMs": 3.028,
+      "p95LatencyMs": 3.432
     },
     {
       "armId": "M3a:stateful-cmr",
@@ -100,29 +100,29 @@
       "avgTotalSteps": 1.3333,
       "avgRounds": 3,
       "meanStateBytes": 647,
-      "p50LatencyMs": 2.97,
-      "p95LatencyMs": 3.411
+      "p50LatencyMs": 3.038,
+      "p95LatencyMs": 3.566
     },
     {
       "armId": "M4a:gnn-gat-untrained",
       "category": "gnn",
       "tasks": 48,
       "firstTrySuccessRate": 0.6667,
-      "resolvedRate": 0.7083,
-      "recallAtK": 0.8542,
-      "nonSimilarRecall": 0.8542,
+      "resolvedRate": 0.8542,
+      "recallAtK": 0.7604,
+      "nonSimilarRecall": 0.6771,
       "conjunctiveWinRate": 0,
-      "skillToolRecall": 0.8333,
-      "supersededLeakRate": 0.1667,
-      "irrelevantActivationRate": 0.2222,
-      "falsePropagationRate": 0.25,
-      "avgExtraSearches": 0.2917,
-      "avgExtraToolCalls": 0.1667,
-      "avgTotalSteps": 1.4583,
+      "skillToolRecall": 0.8542,
+      "supersededLeakRate": 0,
+      "irrelevantActivationRate": 0.1944,
+      "falsePropagationRate": 0.1944,
+      "avgExtraSearches": 0.4792,
+      "avgExtraToolCalls": 0,
+      "avgTotalSteps": 1.4792,
       "avgRounds": 2,
       "meanStateBytes": 0,
-      "p50LatencyMs": 3.253,
-      "p95LatencyMs": 3.723
+      "p50LatencyMs": 3.306,
+      "p95LatencyMs": 3.831
     },
     {
       "armId": "M4b:gnn-gat-trained",
@@ -135,15 +135,15 @@
       "conjunctiveWinRate": 1,
       "skillToolRecall": 1,
       "supersededLeakRate": 0,
-      "irrelevantActivationRate": 0.1118,
-      "falsePropagationRate": 0.1118,
+      "irrelevantActivationRate": 0.1406,
+      "falsePropagationRate": 0.1406,
       "avgExtraSearches": 0,
       "avgExtraToolCalls": 0,
       "avgTotalSteps": 1,
       "avgRounds": 2,
       "meanStateBytes": 0,
-      "p50LatencyMs": 3.193,
-      "p95LatencyMs": 3.635
+      "p50LatencyMs": 3.379,
+      "p95LatencyMs": 4.016
     },
     {
       "armId": "M4c:ablate-no-edge-feat",
@@ -156,15 +156,15 @@
       "conjunctiveWinRate": 1,
       "skillToolRecall": 1,
       "supersededLeakRate": 0,
-      "irrelevantActivationRate": 0.1049,
-      "falsePropagationRate": 0.1049,
+      "irrelevantActivationRate": 0.1326,
+      "falsePropagationRate": 0.1326,
       "avgExtraSearches": 0,
       "avgExtraToolCalls": 0,
       "avgTotalSteps": 1,
       "avgRounds": 2,
       "meanStateBytes": 0,
-      "p50LatencyMs": 3.319,
-      "p95LatencyMs": 4.464
+      "p50LatencyMs": 3.4,
+      "p95LatencyMs": 4.159
     },
     {
       "armId": "M4d:ablate-no-reg-gate",
@@ -177,15 +177,15 @@
       "conjunctiveWinRate": 1,
       "skillToolRecall": 1,
       "supersededLeakRate": 0,
-      "irrelevantActivationRate": 0.1014,
-      "falsePropagationRate": 0.1014,
+      "irrelevantActivationRate": 0.1271,
+      "falsePropagationRate": 0.1271,
       "avgExtraSearches": 0,
       "avgExtraToolCalls": 0,
       "avgTotalSteps": 1,
       "avgRounds": 2,
       "meanStateBytes": 0,
-      "p50LatencyMs": 3.287,
-      "p95LatencyMs": 3.753
+      "p50LatencyMs": 3.635,
+      "p95LatencyMs": 4.076
     },
     {
       "armId": "Ref-HA:hierarchical-activation",
@@ -205,8 +205,8 @@
       "avgTotalSteps": 2.3333,
       "avgRounds": 1,
       "meanStateBytes": 0,
-      "p50LatencyMs": 3.211,
-      "p95LatencyMs": 4.186
+      "p50LatencyMs": 3.224,
+      "p95LatencyMs": 3.791
     },
     {
       "armId": "Ref-MGR:mgr-greedy",
@@ -226,8 +226,8 @@
       "avgTotalSteps": 2.2708,
       "avgRounds": 3.52,
       "meanStateBytes": 0,
-      "p50LatencyMs": 3.21,
-      "p95LatencyMs": 4.001
+      "p50LatencyMs": 3.517,
+      "p95LatencyMs": 4.147
     }
   ],
   "postGrowthGeneralization": [
@@ -249,29 +249,29 @@
       "avgTotalSteps": 2.1667,
       "avgRounds": 0,
       "meanStateBytes": 0,
-      "p50LatencyMs": 2.12,
-      "p95LatencyMs": 2.404
+      "p50LatencyMs": 2.189,
+      "p95LatencyMs": 2.59
     },
     {
       "armId": "M1:world-info-recursive",
       "category": "associative",
       "tasks": 48,
-      "firstTrySuccessRate": 0.3542,
-      "resolvedRate": 0.7917,
-      "recallAtK": 0.7396,
-      "nonSimilarRecall": 0.75,
-      "conjunctiveWinRate": 1,
-      "skillToolRecall": 0.9167,
+      "firstTrySuccessRate": 0.2708,
+      "resolvedRate": 0.7292,
+      "recallAtK": 0.6667,
+      "nonSimilarRecall": 0.6146,
+      "conjunctiveWinRate": 0.375,
+      "skillToolRecall": 0.9271,
       "supersededLeakRate": 0.1667,
-      "irrelevantActivationRate": 0.1875,
-      "falsePropagationRate": 0.2153,
-      "avgExtraSearches": 0.5208,
+      "irrelevantActivationRate": 0.1771,
+      "falsePropagationRate": 0.2049,
+      "avgExtraSearches": 0.6667,
       "avgExtraToolCalls": 0.1667,
-      "avgTotalSteps": 1.6875,
+      "avgTotalSteps": 1.8333,
       "avgRounds": 2,
       "meanStateBytes": 0,
-      "p50LatencyMs": 4.003,
-      "p95LatencyMs": 4.652
+      "p50LatencyMs": 4.132,
+      "p95LatencyMs": 5.078
     },
     {
       "armId": "M2:weighted-spreading",
@@ -291,8 +291,8 @@
       "avgTotalSteps": 1.7083,
       "avgRounds": 3,
       "meanStateBytes": 0,
-      "p50LatencyMs": 3.985,
-      "p95LatencyMs": 5.861
+      "p50LatencyMs": 3.79,
+      "p95LatencyMs": 4.217
     },
     {
       "armId": "M3a:stateful-cmr",
@@ -312,29 +312,29 @@
       "avgTotalSteps": 1.7083,
       "avgRounds": 3,
       "meanStateBytes": 659,
-      "p50LatencyMs": 3.842,
-      "p95LatencyMs": 5.792
+      "p50LatencyMs": 3.761,
+      "p95LatencyMs": 4.431
     },
     {
       "armId": "M4a:gnn-gat-untrained",
       "category": "gnn",
       "tasks": 48,
-      "firstTrySuccessRate": 0.2083,
-      "resolvedRate": 0.5625,
-      "recallAtK": 0.4896,
-      "nonSimilarRecall": 0.4583,
+      "firstTrySuccessRate": 0.3333,
+      "resolvedRate": 0.6667,
+      "recallAtK": 0.5833,
+      "nonSimilarRecall": 0.5833,
       "conjunctiveWinRate": 0,
-      "skillToolRecall": 0.75,
+      "skillToolRecall": 1,
       "supersededLeakRate": 0.1667,
-      "irrelevantActivationRate": 0.2153,
-      "falsePropagationRate": 0.2431,
-      "avgExtraSearches": 0.8958,
+      "irrelevantActivationRate": 0.1944,
+      "falsePropagationRate": 0.2222,
+      "avgExtraSearches": 0.6667,
       "avgExtraToolCalls": 0.1667,
-      "avgTotalSteps": 2.0625,
+      "avgTotalSteps": 1.8333,
       "avgRounds": 2,
       "meanStateBytes": 0,
-      "p50LatencyMs": 4.476,
-      "p95LatencyMs": 5.166
+      "p50LatencyMs": 4.447,
+      "p95LatencyMs": 5.102
     },
     {
       "armId": "M4b:gnn-gat-trained",
@@ -354,8 +354,8 @@
       "avgTotalSteps": 1,
       "avgRounds": 2,
       "meanStateBytes": 0,
-      "p50LatencyMs": 4.373,
-      "p95LatencyMs": 4.787
+      "p50LatencyMs": 4.368,
+      "p95LatencyMs": 4.686
     }
   ],
   "sequentialExperience": [
@@ -399,50 +399,117 @@
       "unseenFinalSuccessRate": 1,
       "avgStepsAcrossEpisodes": 1,
       "misleadingAssociationRate": 0,
-      "endStateBytes": 1326
+      "endStateBytes": 1470
+    }
+  ],
+  "clickAttributionAblation": [
+    {
+      "armId": "C0:no-click-feedback",
+      "goodAbandonmentRetentionRate": 1,
+      "bridgeRecallAtK": 0.125,
+      "unseenFinalSuccessRate": 0.125,
+      "misleadingAssociationRate": 0.1458
+    },
+    {
+      "armId": "C1:naive-ctr-punish-unclicked",
+      "goodAbandonmentRetentionRate": 0,
+      "bridgeRecallAtK": 0,
+      "unseenFinalSuccessRate": 0,
+      "misleadingAssociationRate": 0.1667
+    },
+    {
+      "armId": "C2:truncation-cascade-ctr",
+      "goodAbandonmentRetentionRate": 1,
+      "bridgeRecallAtK": 0,
+      "unseenFinalSuccessRate": 0,
+      "misleadingAssociationRate": 0.1667
     }
   ],
   "realCorpusLongMemSlice": [
     {
       "armId": "M0:default-search",
-      "cases": 10,
-      "answerSessionRecallAt8": 0.9,
-      "multiEvidenceCoverage": 0.4278,
-      "p50Ms": 1.723
+      "cases": 16,
+      "answerSessionRecallAt8": 0.8125,
+      "multiEvidenceCoverage": 0.3361,
+      "p50Ms": 1.66
     },
     {
       "armId": "M1:world-info-recursive",
-      "cases": 10,
-      "answerSessionRecallAt8": 0.9,
-      "multiEvidenceCoverage": 0.3444,
-      "p50Ms": 5.71
+      "cases": 16,
+      "answerSessionRecallAt8": 0.75,
+      "multiEvidenceCoverage": 0.2972,
+      "p50Ms": 5.523
     },
     {
       "armId": "M2:weighted-spreading",
-      "cases": 10,
-      "answerSessionRecallAt8": 0.9,
-      "multiEvidenceCoverage": 0.2111,
-      "p50Ms": 4.193
+      "cases": 16,
+      "answerSessionRecallAt8": 1,
+      "multiEvidenceCoverage": 0.2847,
+      "p50Ms": 4.66
     },
     {
       "armId": "M3a:stateful-cmr",
-      "cases": 10,
-      "answerSessionRecallAt8": 0.9,
-      "multiEvidenceCoverage": 0.2111,
-      "p50Ms": 3.949
+      "cases": 16,
+      "answerSessionRecallAt8": 1,
+      "multiEvidenceCoverage": 0.2847,
+      "p50Ms": 4.462
     },
     {
-      "armId": "M4b:gnn-gat-trained",
-      "cases": 10,
-      "answerSessionRecallAt8": 0.7,
-      "multiEvidenceCoverage": 0.1417,
-      "p50Ms": 8.293
+      "armId": "M4b:gnn-struct-trained",
+      "cases": 16,
+      "answerSessionRecallAt8": 0.5,
+      "multiEvidenceCoverage": 0.1028,
+      "p50Ms": 8.169
+    }
+  ],
+  "realCorpusDenseBgeSlice": [
+    {
+      "armId": "M0:default-hybrid-bge",
+      "cases": 16,
+      "answerSessionRecallAt8": 1,
+      "multiEvidenceCoverage": 0.6986,
+      "p50Ms": 6.599
+    },
+    {
+      "armId": "M1:world-info-recursive",
+      "cases": 16,
+      "answerSessionRecallAt8": 1,
+      "multiEvidenceCoverage": 0.6986,
+      "p50Ms": 14.036
+    },
+    {
+      "armId": "M2:weighted-spreading",
+      "cases": 16,
+      "answerSessionRecallAt8": 1,
+      "multiEvidenceCoverage": 0.6986,
+      "p50Ms": 11.765
+    },
+    {
+      "armId": "M3a:stateful-cmr",
+      "cases": 16,
+      "answerSessionRecallAt8": 1,
+      "multiEvidenceCoverage": 0.6986,
+      "p50Ms": 12.335
+    },
+    {
+      "armId": "M4b:gnn-struct-trained",
+      "cases": 16,
+      "answerSessionRecallAt8": 0.9375,
+      "multiEvidenceCoverage": 0.4128,
+      "p50Ms": 17.679
+    },
+    {
+      "armId": "M4f:gnn-joint-dense-trained",
+      "cases": 16,
+      "answerSessionRecallAt8": 1,
+      "multiEvidenceCoverage": 0.6986,
+      "p50Ms": 18.326
     }
   ],
   "engineeringAttribution": {
     "sqliteVsPortableParity": true,
-    "sqlitePushdownP50Ms": 3.485,
-    "portableFallbackP50Ms": 4.513,
+    "sqlitePushdownP50Ms": 3.845,
+    "portableFallbackP50Ms": 5.401,
     "multiRecipePrefixCacheHits": 12,
     "multiRecipeExecutedNodes": 7
   }

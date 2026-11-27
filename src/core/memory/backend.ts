@@ -336,6 +336,12 @@ export interface MemoryVectorIndex {
     query: MemoryEntityQuery,
     semantic: MemoryVectorQuery,
   ): MemoryVectorCandidate[];
+  vectorsForIds?(
+    view: MemoryReadView,
+    ids: readonly string[],
+    indexId: string,
+    dimensions: number,
+  ): Map<string, Float32Array>;
 }
 
 export class MemoryOperationConflict extends Error {

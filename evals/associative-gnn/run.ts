@@ -9,6 +9,7 @@ import {
   ASSOCIATIVE_HASH_DIM,
   ASSOCIATIVE_SPREADING_SEARCH_GRAPH,
   ASSOCIATIVE_WORLD_INFO_SEARCH_GRAPH,
+  type AssociativeDisclosedItem,
   type AssociativePlasticityOverlay,
   type AssociativeScorerLike,
   type AssociativeSessionState,
@@ -16,6 +17,7 @@ import {
   createAssociativeExperimentRegistry,
   createAssociativePlasticityOverlay,
   createAssociativeSessionState,
+  updateClickAttributionPlasticity,
   updateOutcomeVerifiedPlasticity,
   updateUngatedHebbianPlasticity,
 } from "../../src/core/memory/associative-activation.ts";
@@ -36,7 +38,13 @@ import {
 import { removeTempDirectory } from "../../tests/helpers/temp-directory.ts";
 import { writeJsonAtomic } from "../../tools/parts/fs.ts";
 import { mean, percentileNearestRank } from "../../tools/parts/stats.ts";
-import { evaluateRealCorpusSlice } from "./real-corpus-slice.ts";
+import {
+  buildLongMemTrainSamples,
+  evaluateRealCorpusSlice,
+  loadLongMemMultiSessionSlice,
+  type RealCorpusArmSummary,
+} from "./real-corpus-slice.ts";
+import { openLocalBgeEmbedder } from "./bge-embedder.ts";
 import {
   type BenchmarkTask,
   type BuiltDomainWorld,
@@ -99,7 +107,15 @@ export interface AssociativeEvalReport {
     readonly misleadingAssociationRate: number;
     readonly endStateBytes: number;
   }>;
-  readonly realCorpusLongMemSlice: Awaited<ReturnType<typeof evaluateRealCorpusSlice>>;
+  readonly clickAttributionAblation: ReadonlyArray<{
+    readonly armId: string;
+    readonly goodAbandonmentRetentionRate: number;
+    readonly bridgeRecallAtK: number;
+    readonly unseenFinalSuccessRate: number;
+    readonly misleadingAssociationRate: number;
+  }>;
+  readonly realCorpusLongMemSlice: readonly RealCorpusArmSummary[];
+  readonly realCorpusDenseBgeSlice: readonly RealCorpusArmSummary[];
   readonly engineeringAttribution: {
     readonly sqliteVsPortableParity: boolean;
     readonly sqlitePushdownP50Ms: number;
@@ -449,12 +465,165 @@ async function measureEngineeringAttribution(world: BuiltDomainWorld) {
   };
 }
 
+async function evaluateClickAttributionWorld(
+  world: BuiltDomainWorld,
+  mode: "none" | "naive_ctr" | "truncation_cascade",
+): Promise<{
+  retainedBridge: number;
+  bridgeRecalled: number;
+  unseenWin: number;
+  misleadRate: number;
+}> {
+  let plasticity = mode === "none" ? undefined : createAssociativePlasticityOverlay();
+  const bridgeEdgeKey = `${world.ids.symptomClue}->${world.ids.bridgeKnowledge}`;
+  const clickEpisodes = [world.tasks[0]!, world.tasks[4]!, world.tasks[2]!];
+  for (let ep = 0; ep < clickEpisodes.length; ep += 1) {
+    const task = clickEpisodes[ep]!;
+    const ctx = await world.engine.search(task.query, {
+      scope: { world: world.domain },
+      limit: 6,
+      searchGraph: ASSOCIATIVE_CMR_SEARCH_GRAPH,
+      associativePlasticity: plasticity,
+    });
+    if (plasticity) {
+      const disclosed: AssociativeDisclosedItem[] = ctx.results.map((r) => ({
+        memoryId: r.memory.id,
+        previewComplete: r.memory.id === world.ids.bridgeKnowledge,
+        path: r.path?.length
+          ? r.path
+          : r.memory.id === world.ids.symptomClue
+            ? undefined
+            : [
+                {
+                  relationId: `synth:${r.memory.id}`,
+                  sourceNodeId: world.ids.symptomClue,
+                  targetNodeId: r.memory.id,
+                  relationType: "causes",
+                  hop: 1,
+                },
+              ],
+      }));
+      // Agent gets short bridge directly from preview (never clicks it), skips truncated distractors, clicks skill/tool.
+      const clicked = new Set(
+        ctx.results
+          .filter((r) => r.memory.id === world.ids.skillCard || r.memory.id === world.ids.safeTool)
+          .map((r) => r.memory.id),
+      );
+      plasticity = updateClickAttributionPlasticity(plasticity, disclosed, clicked, {
+        turn: ep + 1,
+        learningRate: 0.22,
+        naivePunishAllUnclicked: mode === "naive_ctr",
+      });
+    }
+  }
+  const bridgeDelta = plasticity?.edges.get(bridgeEdgeKey)?.deltaWeight ?? 0;
+  const unseenTask: BenchmarkTask = {
+    taskId: `${world.domain}:click-ep4`,
+    domain: world.domain,
+    archetype: "skill_tool_disclosure",
+    query: `ERR_${world.domain.toUpperCase()}_91 incident triage`,
+    fallbackSearchQuery: `backlog cap`,
+    requiredIds: [world.ids.bridgeKnowledge, world.ids.skillCard],
+    nonSimilarIds: [world.ids.bridgeKnowledge, world.ids.skillCard],
+    skillToolIds: [world.ids.skillCard],
+    forbiddenIds: [world.ids.staleProc, world.ids.unsafeTool],
+    irrelevantIds: world.ids.irrelevantIds,
+  };
+  const finalCtx = await world.engine.search(unseenTask.query, {
+    scope: { world: world.domain },
+    limit: 6,
+    searchGraph: ASSOCIATIVE_CMR_SEARCH_GRAPH,
+    associativePlasticity: plasticity,
+  });
+  const outcome = simulateBoundedAgent(finalCtx.results, unseenTask);
+  const bridgeRecalled = finalCtx.results.some((r) => r.memory.id === world.ids.bridgeKnowledge)
+    ? 1
+    : 0;
+  return {
+    retainedBridge: bridgeDelta >= 0 ? 1 : 0,
+    bridgeRecalled,
+    unseenWin: outcome.firstTrySuccess,
+    misleadRate: outcome.falsePropagationRate,
+  };
+}
+
+async function evaluateClickAttributionAblation(worlds: readonly BuiltDomainWorld[]) {
+  const specs: Array<{ armId: string; mode: "none" | "naive_ctr" | "truncation_cascade" }> = [
+    { armId: "C0:no-click-feedback", mode: "none" },
+    { armId: "C1:naive-ctr-punish-unclicked", mode: "naive_ctr" },
+    { armId: "C2:truncation-cascade-ctr", mode: "truncation_cascade" },
+  ];
+  const out = [];
+  for (const spec of specs) {
+    const rows = [];
+    for (const world of worlds) rows.push(await evaluateClickAttributionWorld(world, spec.mode));
+    out.push({
+      armId: spec.armId,
+      goodAbandonmentRetentionRate: Number(mean(rows.map((r) => r.retainedBridge)).toFixed(4)),
+      bridgeRecallAtK: Number(mean(rows.map((r) => r.bridgeRecalled)).toFixed(4)),
+      unseenFinalSuccessRate: Number(mean(rows.map((r) => r.unseenWin)).toFixed(4)),
+      misleadingAssociationRate: Number(mean(rows.map((r) => r.misleadRate)).toFixed(4)),
+    });
+  }
+  return out;
+}
+
+async function evaluateDenseLongMemBench(input: {
+  readonly useRealEmbeddings: boolean;
+  readonly realCasesCount: number;
+  readonly epochs: number;
+  readonly gnnTrained: AssociativeGraphNetwork;
+  readonly trainSamples: readonly AssociativeTrainingSample[];
+}): Promise<{
+  readonly lexical: readonly RealCorpusArmSummary[];
+  readonly denseBge: readonly RealCorpusArmSummary[];
+}> {
+  const realTrainCount = input.realCasesCount > 0 ? Math.min(8, input.realCasesCount) : 0;
+  const realTrainCases = loadLongMemMultiSessionSlice(undefined, realTrainCount, 0);
+  const realHeldoutCases = loadLongMemMultiSessionSlice(
+    undefined,
+    input.realCasesCount,
+    realTrainCount,
+  );
+  const lexical = await evaluateRealCorpusSlice({
+    trainedModel: input.gnnTrained,
+    cases: realHeldoutCases,
+  });
+  const bgeEmbedder =
+    input.useRealEmbeddings && realHeldoutCases.length > 0 ? openLocalBgeEmbedder() : undefined;
+  let denseBge: RealCorpusArmSummary[] = [];
+  try {
+    if (bgeEmbedder) {
+      const denseConvTrain = await buildLongMemTrainSamples(realTrainCases, bgeEmbedder);
+      const gnnJointDense = new AssociativeGraphNetwork({
+        id: "gat-joint-dense",
+        hiddenDim: 16,
+        numLayers: 2,
+      });
+      const jointSamples = [...input.trainSamples, ...denseConvTrain];
+      for (let e = 0; e < input.epochs; e += 1) {
+        gnnJointDense.trainEpoch(jointSamples, { learningRate: 0.04 });
+      }
+      denseBge = await evaluateRealCorpusSlice({
+        trainedModel: input.gnnTrained,
+        jointDenseModel: gnnJointDense,
+        cases: realHeldoutCases,
+        embedder: bgeEmbedder,
+      });
+    }
+  } finally {
+    bgeEmbedder?.close();
+  }
+  return { lexical, denseBge };
+}
+
 export async function runAssociativeBenchmark(
   options: {
     readonly trainLimit?: number;
     readonly heldoutLimit?: number;
     readonly epochs?: number;
     readonly realCases?: number;
+    readonly useRealEmbeddings?: boolean;
   } = {},
 ): Promise<AssociativeEvalReport> {
   const trainDomains = TRAIN_DOMAINS.slice(0, options.trainLimit ?? TRAIN_DOMAINS.length);
@@ -616,10 +785,16 @@ export async function runAssociativeBenchmark(
       },
     ];
     const sequentialExperience = await evaluateSequentialExperience(heldoutWorlds, seqArms);
-    const realCorpusLongMemSlice = await evaluateRealCorpusSlice(
-      gnnTrained,
-      options.realCases ?? 12,
-    );
+    const clickAttributionAblation = await evaluateClickAttributionAblation(heldoutWorlds);
+    const { lexical: realCorpusLongMemSlice, denseBge: realCorpusDenseBgeSlice } =
+      await evaluateDenseLongMemBench({
+        useRealEmbeddings: options.useRealEmbeddings !== false,
+        realCasesCount: options.realCases ?? 12,
+        epochs,
+        gnnTrained,
+        trainSamples,
+      });
+
     const engineeringAttribution = await measureEngineeringAttribution(heldoutWorlds[0]!);
 
     return {
@@ -641,7 +816,9 @@ export async function runAssociativeBenchmark(
       heldoutArms,
       postGrowthGeneralization: postGrowthArms,
       sequentialExperience,
+      clickAttributionAblation,
       realCorpusLongMemSlice,
+      realCorpusDenseBgeSlice,
       engineeringAttribution,
     };
   } finally {
@@ -663,7 +840,7 @@ async function main() {
   if (!values.out)
     throw new Error("usage: run.ts --out <report.json> [--epochs N] [--real-cases N]");
   const epochs = values.epochs ? Number(values.epochs) : 24;
-  const realCases = values["real-cases"] ? Number(values["real-cases"]) : 12;
+  const realCases = values["real-cases"] ? Number(values["real-cases"]) : 24;
   if (!Number.isInteger(epochs) || epochs < 1)
     throw new Error("--epochs must be a positive integer");
   const report = await runAssociativeBenchmark({ epochs, realCases });

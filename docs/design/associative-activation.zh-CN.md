@@ -11,13 +11,14 @@
 
 ```text
 analyze_search_query -> recall_primary_candidates -> recall_temporal_window
-  -> extract_associative_subgraph（SQLite 拓扑下推或便携扫描）
+  -> extract_associative_subgraph（SQLite 拓扑下推或便携扫描 + vectorsForIds 稠密向量）
   -> propagate_*（world_info_recursive | weighted_spreading | stateful_cmr | associative_model）
   -> pack_associative_disclosure（阈值过滤、inclusionGroup 互斥与 ActiveGraphBudget 约束）
-  -> assemble_search_context
+  -> assemble_search_context -> compactSearchContext（[assoc] 标记与 previewComplete）
 ```
 
-- **后端降级等价性**：`extract_associative_subgraph` 声明 `relational_query`（`project_memories_with_topology`），允许 `SQLITE_BACKEND_ADAPTER` 下推为单快照查询，并在 `PORTABLE_BACKEND_ADAPTER` 上按相同可见性规则回退执行。
+- **后端降级等价性**：`extract_associative_subgraph` 声明 `relational_query`（`project_memories_with_topology`），允许 `SQLITE_BACKEND_ADAPTER` 下推单快照查询并通过 `MemorySnapshotPort.vectorEmbeddings`（`SqliteMemoryVectors.vectorsForIds`）批量读取稠密向量，并在 `PORTABLE_BACKEND_ADAPTER` 上按相同可见性规则回退执行。
+- **维度无关的稠密几何特征**：当查询与文档稠密向量可用时，`buildAssociativeSubgraph` 在原生向量维度上计算查询余弦相似度与子图内部局部 z-score 裕量，补建稀疏 `semantic_knn` 导电边（余弦 $\ge 0.68$，Top-2），并将边语义一致性压成维度无关的 14 维节点／12 维边几何特征，确保 GAT 权重可跨嵌入维度（`384d`/`768d`/`1536d`）迁移。
 - **统一可披露信息模型**：通过既有的 `MemoryType`、`MemoryNodeKind`、`recall_trigger` 标记以及 `associative_meta` 元数据（`inclusionGroup`、`stickyTurns`、`cooldownTurns`、`delayTurns`、`requireAllTriggers`、`excludeTriggers`、`preventRecursion`、`toolRef`），在同一图中统一表达 `knowledge`、`experience`、`procedure`、`skill`、`tool` 与 `constraint`。
 - **归纳式神经评分边界**：`src/core/memory/associative-activation.ts` 仅定义结构化接口 `AssociativeScorerLike`，`src/lab/associative-gnn.ts` 中的 `AssociativeGraphNetwork` 基于公共 `autodiff` 原语实现可微消息传递，不引入核心层对实验层的反向依赖。
 
@@ -27,15 +28,15 @@ analyze_search_query -> recall_primary_candidates -> recall_temporal_window
 | --- | --- | --- |
 | 持久记忆内容 | STG/LTG 中的 `MemoryRecord` 与 `HistoryRecord` | 检索与联想传播期间严格只读 |
 | 语义与结构关系 | `NodeRelation` 与 `MemoryRelationRecord`（`explicit`） | 激活传播绝不自动写入或提升因果／事实边权重 |
-| 可学习参数与可塑性权重 | 共享归纳参数 `AssociativeGnnState` 与稀疏可塑性覆层 `AssociativePlasticityOverlay`（`epistemicKind: "associative_prior"`） | 与事实关系严格分表／分对象存放，仅在外部结果验证或显式训练时更新 |
-| 临时会话激活状态 | `AssociativeSessionState`（单位范数 CMR 上下文向量、衰减节点迹、`sticky`/`cooldown`/`delay` 轮次台账） | 驻留内存，按会话与追踪上限有界淘汰 |
+| 可学习参数与可塑性权重 | 共享归纳参数 `AssociativeGnnState` 与稀疏可塑性覆层 `AssociativePlasticityOverlay`（`epistemicKind: "associative_prior"`） | 与事实关系严格隔离；仅在外部结果验证或截断感知 `get` 点击归因（`updateClickAttributionPlasticity`）时更新 |
+| 临时会话激活状态 | `AssociativeSessionState`（有界单位范数哈希＋原生稠密 CMR 上下文向量、衰减迹、`sticky`/`cooldown`/`delay` 台账） | 驻留内存，按会话与追踪上限有界淘汰 |
 
 ## 传播算子与竞争规则
 
 - **确定性递归触发（`propagate_world_info_recursive`）**：基于关键词与 `recall_trigger` 进行多深度递归匹配，支持防循环停机、`AND`/`NOT` 门控、`sticky`/`cooldown`/`delay` 时序与 `preventRecursion` 截断。
 - **加权合取扩散（`propagate_weighted_spreading`）**：沿 `conductive` 边执行带阻尼与出度扇出稀释（`1 + log(outDegree)`）的多轮扩散，采用饱和累积 $1 - \exp(-\kappa \cdot \text{condSum})$ 汇聚多线索交汇信号，并沿 `supersedes`、`contradicts`、`exception_to` 执行 `regulatory` 抑制。
-- **带累积状态的 CMR 漂移（`propagate_stateful_cmr`）**：将当前查询向量与会话单位范数上下文漂移向量及衰减迹混合后再进行扩散传播。
-- **有界披露打包（`pack_associative_disclosure`）**：执行 `inclusionGroup` 组内赢家通吃互斥竞争与 `ActiveGraphBudget` 预算截断，并在召回项上保留 `EdgePathStep[]` 溯源路径。
+- **带累积状态的 CMR 漂移（`propagate_stateful_cmr`）**：优先在对齐的原生稠密空间执行单位范数泄漏上下文漂移，并与衰减迹混合后再进行扩散传播。
+- **有界披露打包与点击归因（`pack_associative_disclosure`、`updateClickAttributionPlasticity`）**：执行 `inclusionGroup` 互斥竞争与 `ActiveGraphBudget` 截断，在 `search-projection.ts` 对非直接命中的多跳结果输出中性 `[assoc]` 标记与 `previewComplete`；点击归因仅对被跳过的**截断**末端边施加抑制，严格保护完整短摘要免受“好放弃（Good Abandonment）”误惩罚。
 
 ## 认识论与安全边界
 
