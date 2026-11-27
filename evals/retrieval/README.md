@@ -158,6 +158,8 @@ The [adaptive policy experiment](../../docs/experiments/retrieval/adaptive-assoc
 
 The [delayed read-value experiment](../../docs/experiments/retrieval/associative-propagation-credit-2026-11-27.md) holds the retrieval schedule fixed and compares propagation scorers under matched clue interventions.
 
+The [LoCoMo adjacency experiment](../../docs/experiments/retrieval/learned-adjacency-locomo-2026-11-27.md) learns typed rule adjacency and measures discovery of rule-missed cross-session evidence under a shared candidate budget.
+
 ## Historical output and reproducibility
 
 Reports land in `evals/results/retrieval/<run-id>/` (gitignored):

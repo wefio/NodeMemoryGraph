@@ -133,6 +133,8 @@ node --experimental-strip-types evals/associative-gnn/five-benchmark-pareto.ts -
 
 [延迟读取收益实验](../../docs/experiments/retrieval/associative-propagation-credit-2026-11-27.zh-CN.md)固定检索调度，在配对的线索干预下比较传播打分器。
 
+[LoCoMo 邻接实验](../../docs/experiments/retrieval/learned-adjacency-locomo-2026-11-27.zh-CN.md)学习分类型的规则邻接，并在同一候选预算下测量规则漏掉的跨会话证据能否找回。
+
 ## 历史输出与可复现性
 
 报告落在 `evals/results/retrieval/<run-id>/`（被 git 忽略）：
