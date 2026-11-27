@@ -1,6 +1,35 @@
 import type { PerfSnapshot } from "./perf.ts";
 import type { BoardNoticeMetadata } from "./board-notifications.ts";
 
+export type AssociativeInfoClass =
+  "knowledge" | "experience" | "procedure" | "skill" | "tool" | "constraint";
+
+export interface AssociativeMetaAttributes {
+  readonly infoClass?: AssociativeInfoClass;
+  readonly inclusionGroup?: string;
+  readonly stickyTurns?: number;
+  readonly cooldownTurns?: number;
+  readonly delayTurns?: number;
+  readonly requireAllTriggers?: readonly string[];
+  readonly excludeTriggers?: readonly string[];
+  readonly preventRecursion?: boolean;
+  readonly toolRef?: string;
+}
+
+export interface AssociativeActivationSummary {
+  readonly mechanism: string;
+  readonly subgraphNodes: number;
+  readonly subgraphEdges: number;
+  readonly rounds: number;
+  readonly converged: boolean;
+  readonly disclosedIds: readonly string[];
+  readonly discoveredNonSimilarIds: readonly string[];
+  readonly suppressedIds: readonly string[];
+  readonly activatedInfoClasses: Readonly<Record<string, number>>;
+  readonly stateBytes: number;
+  readonly nextSessionState?: unknown;
+}
+
 export type { PerfSnapshot } from "./perf.ts";
 
 export type HistoryRole = "user" | "assistant" | "tool" | "system" | "explicit" | "session";
@@ -1044,6 +1073,8 @@ export interface MemoryContext {
   timings?: PerfSnapshot;
   /** Effective filters and their candidate reduction, when filtering was applied. */
   filterUsage?: RetrievalFilterUsage;
+  /** Ephemeral associative activation telemetry and session-state handoff (read-only). */
+  associative?: AssociativeActivationSummary;
 }
 
 export interface ActiveGraphBudget {

@@ -416,6 +416,13 @@ export const MEMORY_COMPUTE_CONTRACTS: readonly ComputeContractSpec[] = [
     outputType: "ExpandedMemoryCandidates",
   },
   {
+    id: "memory.associative_activation",
+    summary:
+      "Propagate bounded multi-hop or neural associative activation over a local memory subgraph without mutating persistence.",
+    inputPorts: ["default", "subgraph", "candidates", "analysis"],
+    outputType: "AssociativePropagationOutput",
+  },
+  {
     id: "memory.context_assemble",
     summary:
       "Attach derived tesserae, chain projections, and retrieval metadata into MemoryContext.",

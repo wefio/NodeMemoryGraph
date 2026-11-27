@@ -96,6 +96,7 @@ test("Static architecture guardrails: layer boundaries, declared operator contra
   }
 
   for (const domainFile of [
+    "associative-activation.ts",
     "hydration.ts",
     "search-compute-graph.ts",
     "view-compute-graphs.ts",
@@ -131,6 +132,12 @@ test("Static architecture guardrails: layer boundaries, declared operator contra
     "recall_temporal_window",
     "expand_search_neighbors",
     "assemble_search_context",
+    "extract_associative_subgraph",
+    "propagate_world_info_recursive",
+    "propagate_weighted_spreading",
+    "propagate_stateful_cmr",
+    "propagate_associative_model",
+    "pack_associative_disclosure",
   ]);
   checkRegistryOps("ENGINE_VIEW", ENGINE_VIEW_REGISTRY, [
     "scan_ordered_get",

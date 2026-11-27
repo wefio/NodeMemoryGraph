@@ -42,6 +42,11 @@ import {
   toRerankCandidateFromRecord,
 } from "./page-stitch-operators.ts";
 import { rankCandidatesForSearch } from "./piecewise-rerank.ts";
+import {
+  registerAssociativeSearchOperators,
+  type ExpandedAssociativeState,
+} from "./associative-activation.ts";
+import type { AssociativeActivationSummary } from "../types.ts";
 
 export interface EngineSearchInput {
   readonly text: string;
@@ -71,6 +76,7 @@ export interface ExpandedSearchState {
   readonly results: MemorySearchResult[];
   readonly relations: NodeRelation[];
   readonly exactMiss: boolean;
+  readonly associative?: AssociativeActivationSummary;
 }
 
 async function lexicalRecall(
@@ -700,7 +706,7 @@ function buildSearchRegistry(): ComputeRegistry<MemorySnapshotPort> {
   registry.register(
     "assemble_search_context",
     async (inputs, port): Promise<MemoryContext> => {
-      const expanded = inputs.expanded as ExpandedSearchState;
+      const expanded = inputs.expanded as ExpandedSearchState | ExpandedAssociativeState;
       const analysis = inputs.analysis as AnalyzedSearchQuery;
       if (expanded.exactMiss) {
         return { results: [], relations: [], retrieval: { mode: "lexical", degraded: false } };
@@ -714,10 +720,13 @@ function buildSearchRegistry(): ComputeRegistry<MemorySnapshotPort> {
         chainEdges: projectResultChains(port, results, stepOptions.sessionId),
         retrieval: { mode: analysis.semantic ? "hybrid" : "lexical", degraded: false },
         ...(tesserae.length ? { tesserae } : {}),
+        ...(expanded.associative ? { associative: expanded.associative } : {}),
       };
     },
     readOp("memory.context_assemble"),
   );
+
+  registerAssociativeSearchOperators(registry);
 
   return registry;
 }

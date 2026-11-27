@@ -1,6 +1,7 @@
 import { attachStateStamp, type ComputeGraphSpec } from "../compute-graph.ts";
 import { TESSERA_REF_MARKER } from "../types.ts";
 import type {
+  ActiveGraphBudget,
   EdgePathStep,
   HistoryRecord,
   MemoryActor,
@@ -58,6 +59,16 @@ export interface MemoryQueryOptions {
   rerankGraph?: ComputeGraphSpec | false;
   /** Optional composable search ComputeGraphSpec overriding the engine default search graph. */
   searchGraph?: ComputeGraphSpec;
+  /** Optional ActiveGraph disclosure budget bounds. */
+  activeGraphBudget?: Partial<ActiveGraphBudget>;
+  /** Ephemeral per-session associative state (CMR context vector + sticky/cooldown/delay ledger). */
+  associativeSession?: unknown;
+  /** Sparse associative plasticity overlay learned from external outcome utility (never factual truth). */
+  associativePlasticity?: unknown;
+  /** Pluggable inductive GNN/GAT associative scorer implementing AssociativeScorerLike. */
+  associativeModel?: unknown;
+  /** Optional per-call parameter overrides for associative activation operators. */
+  associativeParams?: Readonly<Record<string, unknown>>;
 }
 
 export type SearchCandidate = Omit<MemorySearchResult, "evidence" | "evidenceRecords">;

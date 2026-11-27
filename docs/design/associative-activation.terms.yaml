@@ -1,0 +1,14 @@
+version: 2
+terms:
+  - term: associative activation
+    aliases: [联想激活]
+    definition: >-
+      Query-local multi-hop or neural propagation over visible NMG memory subgraphs that adjusts retrieval disclosure order without altering durable storage or truth confidence.
+      在可见 NMG 记忆子图上执行的局部多跳或神经传播机制，仅改变检索披露排序，不修改持久存储或事实置信度。
+    owner: docs/design/associative-activation.md
+    anchor: Execution pipeline and contract ownership
+    status: canonical
+references:
+  - MemoryRecord
+  - MemoryNode
+  - HistoryRecord
