@@ -1,7 +1,9 @@
 import { associativeMetaMarker } from "../../src/core/memory/associative-activation.ts";
 import type { MemoryEngine } from "../../src/core/memory/engine.ts";
 import type { MemoryScope } from "../../src/core/types.ts";
-import type { BenchmarkTask, BuiltDomainWorld } from "./worlds.ts";
+import { deterministicFixtureWrites, type BenchmarkTask, type BuiltDomainWorld } from "./worlds.ts";
+
+export const EVIDENCE_EXPANSION_FIXTURE = "evidence-expansion-v1";
 
 type BridgeKind = "graph_link" | "evidence_locator";
 
@@ -40,18 +42,19 @@ async function seedChain(
   system: string,
   root: string,
 ): Promise<Chain> {
-  const a = await engine.remember({
+  const writes = deterministicFixtureWrites(engine, `${EVIDENCE_EXPANSION_FIXTURE}:${scope.world}`);
+  const a = await writes.remember({
     scope,
     eventTime: "2026-11-14T10:00:00Z",
     statement: `${incident} on ${system}: the first observation recorded marker amberclue.`,
   });
-  const b = await engine.remember({
+  const b = await writes.remember({
     scope,
     eventTime: "2026-11-15T10:00:00Z",
     statement: `${incident} on ${system}: the independent second observation recorded marker violetclue.`,
   });
   const locator = `LOC-${incident.split("-")[1]}-${kind === "graph_link" ? "G" : "E"}9`;
-  const c = await engine.remember({
+  const c = await writes.remember({
     scope,
     eventTime: "2026-11-16T10:00:00Z",
     statement: "The paired observations identify the incident correlation record.",
@@ -61,19 +64,19 @@ async function seedChain(
         : `Cross-check of two independent logs confirmed the ${root}. The incident correlation is linked to the verified remedy.`,
     markers: [associativeMetaMarker({ requireAllTriggers: ["amberclue", "violetclue"] })],
   });
-  const d = await engine.remember({
+  const d = await writes.remember({
     scope,
     eventTime: "2026-11-17T10:00:00Z",
     statement: `${locator} Verified remedy: refresh the affected pointer and confirm the rebuilt output against the archived checksum.`,
     recallTriggers: [locator],
   });
-  const distractor = await engine.remember({
+  const distractor = await writes.remember({
     scope,
     eventTime: "2026-11-18T10:00:00Z",
     statement: "A related monitoring note describes an unrelated periodic dashboard refresh.",
   });
   const link = (sourceMemoryId: string, targetMemoryId: string) =>
-    engine.linkMemories({
+    writes.linkMemories({
       sourceMemoryId,
       targetMemoryId,
       type: "supports",

@@ -100,6 +100,18 @@ export interface SimulationOutcome {
   readonly totalSteps: number;
 }
 
+type FixtureWrites = Pick<MemoryEngine, "remember" | "linkMemories">;
+
+/** Stable operation IDs keep record and relation tie breaks fixed across fresh fixture databases. */
+export function deterministicFixtureWrites(engine: MemoryEngine, fixtureId: string): FixtureWrites {
+  let slot = 0;
+  const next = () => `associative-fixture:${fixtureId}:${slot++}`;
+  return {
+    remember: (input) => engine.remember(input, next()),
+    linkMemories: (input) => engine.linkMemories(input, next()),
+  };
+}
+
 function domainTokens(
   domain: string,
   suffix = "",
@@ -118,7 +130,7 @@ function domainTokens(
 }
 
 async function seedWorldMemories(
-  engine: MemoryEngine,
+  engine: FixtureWrites,
   domain: string,
   suffix = "",
 ): Promise<DomainIdMap> {
@@ -496,7 +508,18 @@ export function buildTasksForIds(ids: DomainIdMap, suffix = ""): BenchmarkTask[]
   ];
 }
 
-export async function createDomainWorld(domain: string): Promise<BuiltDomainWorld> {
+export function createDomainWorld(domain: string): Promise<BuiltDomainWorld> {
+  return openDomainWorld(domain);
+}
+
+export function createDeterministicDomainWorld(
+  domain: string,
+  fixtureId: string,
+): Promise<BuiltDomainWorld> {
+  return openDomainWorld(domain, fixtureId);
+}
+
+async function openDomainWorld(domain: string, fixtureId?: string): Promise<BuiltDomainWorld> {
   const dir = mkdtempSync(join(tmpdir(), `nmg-gnn-world-${domain}-`));
   const backend = await openMemoryBackend({
     kind: "sqlite",
@@ -504,7 +527,8 @@ export async function createDomainWorld(domain: string): Promise<BuiltDomainWorl
     namespace: domain,
   });
   const engine = new MemoryEngine(backend, () => EVAL_NOW);
-  const ids = await seedWorldMemories(engine, domain);
+  const writes = fixtureId ? deterministicFixtureWrites(engine, `${fixtureId}:${domain}`) : engine;
+  const ids = await seedWorldMemories(writes, domain);
   return {
     domain,
     dir,

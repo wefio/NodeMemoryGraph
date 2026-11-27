@@ -12,13 +12,13 @@ The outcome check requires all labeled evidence and excludes cases that expose a
 
 ## Results
 
-The 48 held-out synthetic tasks cover six task archetypes across eight domains. They were reused as a difficult comparison outside the new chain fixtures.
+The 48 held-out synthetic tasks cover six task archetypes across eight domains. Stable write operation IDs fix record identities and ranking tie breaks across independent rebuilds of each fixture database.
 
 | Arm | New gold records per task | Diagnoses supported |
 | --- | ---: | ---: |
 | Frozen primary | 0.00 | 8/48 |
 | Ordinary one-hop | 1.00 | 40/48 |
-| Fixed subgraph | 0.65 | 23/48 |
+| Fixed subgraph | 0.71 | 26/48 |
 | Read then expand | 0.56 | 19/48 |
 
 The causal suite has eight fixtures with an explicit C–D edge and eight with D's lookup key inside C's exact evidence. Both recursive policies reached D in all eight graph-linked cases, and read-then-expand reached D in all eight locator cases. One-hop reached C in all 16 cases. Removing any of A, B, or C from the activation inputs blocked D for both recursive policies while preserving the frozen page. The locator case demonstrates the read-and-query path with explicit fixture keys. The broader held-out set favors ordinary one-hop under these budgets.

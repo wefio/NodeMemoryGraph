@@ -14,19 +14,38 @@ test("evidence expansion CLI keeps the default page fixed and opens a locator be
   const entry = fileURLToPath(
     new URL("../../evals/associative-gnn/evidence-expansion.ts", import.meta.url),
   );
-  execFileSync(process.execPath, [
-    "--experimental-strip-types",
-    entry,
-    "--out",
-    out,
-    "--domains",
-    "1",
-    "--repeats",
-    "1",
-  ]);
-  const report = JSON.parse(readFileSync(join(out, "report.json"), "utf8")) as Awaited<
-    ReturnType<typeof runEvidenceExpansion>
-  >;
+  const run = (name: string) => {
+    const destination = join(out, name);
+    execFileSync(process.execPath, [
+      "--experimental-strip-types",
+      entry,
+      "--out",
+      destination,
+      "--domains",
+      "1",
+      "--repeats",
+      "1",
+    ]);
+    return JSON.parse(readFileSync(join(destination, "report.json"), "utf8")) as Awaited<
+      ReturnType<typeof runEvidenceExpansion>
+    >;
+  };
+  const report = run("initial");
+  const replay = run("fresh-store");
+  assert.deepEqual(
+    replay.cases.map((fixture) => [fixture.task, fixture.primary.ids]),
+    report.cases.map((fixture) => [fixture.task, fixture.primary.ids]),
+  );
+  const choices = (rows: typeof report.trials) =>
+    rows.map(({ taskId, ablation, arm, supplementalIds, diagnosisSuccess, trace }) => [
+      taskId,
+      ablation,
+      arm,
+      supplementalIds,
+      diagnosisSuccess,
+      trace,
+    ]);
+  assert.deepEqual(choices(replay.trials), choices(report.trials));
   assert.equal(report.llmCalls, 0);
   assert.equal(report.cases.length, 8);
   const fixture = report.cases.find(({ suite }) => suite === "evidence_locator")!;

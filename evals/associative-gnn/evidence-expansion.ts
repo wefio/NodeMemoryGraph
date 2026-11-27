@@ -24,8 +24,17 @@ import { removeTempDirectory } from "../../tests/helpers/temp-directory.ts";
 import { writeJsonAtomic } from "../../tools/parts/fs.ts";
 import { requirePositiveInteger } from "../../tools/parts/numbers.ts";
 import { mean, percentileNearestRank } from "../../tools/parts/stats.ts";
-import { buildExplorationCases, type ExplorationCase } from "./evidence-expansion-worlds.ts";
-import { createDomainWorld, EVAL_NOW, HELDOUT_DOMAINS, simulateBoundedAgent } from "./worlds.ts";
+import {
+  buildExplorationCases,
+  EVIDENCE_EXPANSION_FIXTURE,
+  type ExplorationCase,
+} from "./evidence-expansion-worlds.ts";
+import {
+  createDeterministicDomainWorld,
+  EVAL_NOW,
+  HELDOUT_DOMAINS,
+  simulateBoundedAgent,
+} from "./worlds.ts";
 
 const BUDGET = {
   initialAnchors: 3,
@@ -427,7 +436,7 @@ export async function runEvidenceExpansion(options: { domains: number; repeats: 
   assert.ok(Number.isInteger(options.repeats) && options.repeats > 0);
   const cases: Awaited<ReturnType<typeof runCase>>[] = [];
   for (const [index, name] of HELDOUT_DOMAINS.slice(0, options.domains).entries()) {
-    const world = await createDomainWorld(name);
+    const world = await createDeterministicDomainWorld(name, EVIDENCE_EXPANSION_FIXTURE);
     try {
       for (const fixture of await buildExplorationCases(world, index)) {
         cases.push(await runCase(world.engine, fixture, options.repeats));
@@ -449,6 +458,7 @@ export async function runEvidenceExpansion(options: { domains: number; repeats: 
     revision: execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim(),
     dirty: execFileSync("git", ["status", "--porcelain"], { encoding: "utf8" }).trim() !== "",
     synthetic: true,
+    fixtureIdentity: EVIDENCE_EXPANSION_FIXTURE,
     llmCalls: 0,
     budget: BUDGET,
     options,
