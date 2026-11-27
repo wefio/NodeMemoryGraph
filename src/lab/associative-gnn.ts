@@ -66,6 +66,8 @@ export interface AssociativeTrainOptions {
   readonly rankWeight?: number;
   readonly marginTau?: number;
   readonly l2Decay?: number;
+  /** Train on explicit candidate targets in [0, 1], leaving omitted nodes unsupervised. */
+  readonly valueTargets?: boolean;
 }
 
 interface LayerParams {
@@ -306,19 +308,11 @@ function collectSampleIndices(
 
 function buildWeightedBceLoss(
   probs: Tensor,
-  posIndices: readonly number[],
-  negIndices: readonly number[],
+  targets: Float32Array,
+  weights: Float32Array,
   eps: Tensor,
 ): Tensor {
-  const n = posIndices.length + negIndices.length;
-  const targets = new Float32Array(n);
-  const weights = new Float32Array(n);
-  const posWeight = Math.min(4, Math.max(1, negIndices.length / posIndices.length));
-  for (const i of posIndices) {
-    targets[i] = 1;
-    weights[i] = posWeight;
-  }
-  for (const i of negIndices) weights[i] = 1;
+  const n = targets.length;
   const ones = Tensor.fromBuffer(new Float32Array(n).fill(1), 1, n);
   const yVec = Tensor.fromBuffer(targets, 1, n);
   const wVec = Tensor.fromBuffer(weights, 1, n);
@@ -328,6 +322,40 @@ function buildWeightedBceLoss(
     .negate()
     .multiply(wVec)
     .mean();
+}
+
+function supervisedTargets(sample: AssociativeTrainingSample, useValues: boolean) {
+  const { subgraph, utilityByMemoryId } = sample;
+  const targets = new Float32Array(subgraph.nodes.length);
+  const weights = new Float32Array(targets.length);
+  const posIndices: number[] = [];
+  const negIndices: number[] = [];
+  if (useValues) {
+    for (const [index, { memory }] of subgraph.nodes.entries()) {
+      const target = utilityByMemoryId.get(memory.id);
+      if (target === undefined) continue;
+      if (!Number.isFinite(target) || target < 0 || target > 1) {
+        throw new Error(`Invalid associative candidate target for ${memory.id}: ${target}`);
+      }
+      targets[index] = target;
+      (target > 0.5 ? posIndices : negIndices).push(index);
+    }
+    const labeled = posIndices.length + negIndices.length;
+    if (labeled === 0) return null;
+    for (const index of [...posIndices, ...negIndices]) weights[index] = targets.length / labeled;
+  } else {
+    const binary = collectSampleIndices(subgraph, utilityByMemoryId);
+    if (binary.posIndices.length === 0 || binary.negIndices.length === 0) return null;
+    posIndices.push(...binary.posIndices);
+    negIndices.push(...binary.negIndices);
+    const posWeight = Math.min(4, Math.max(1, negIndices.length / posIndices.length));
+    for (const index of posIndices) {
+      targets[index] = 1;
+      weights[index] = posWeight;
+    }
+    for (const index of negIndices) weights[index] = 1;
+  }
+  return { targets, weights, posIndices, negIndices };
 }
 
 function buildHardNegativeRankLoss(
@@ -582,15 +610,13 @@ export class AssociativeGraphNetwork implements AssociativeScorerLike {
     if (sample.subgraph.nodes.length === 0) {
       throw new Error("AssociativeGnn training sample must have at least one node");
     }
-    const { posIndices, negIndices } = collectSampleIndices(
-      sample.subgraph,
-      sample.utilityByMemoryId,
-    );
-    if (posIndices.length === 0 || negIndices.length === 0) return null;
+    const supervised = supervisedTargets(sample, options.valueTargets ?? false);
+    if (!supervised) return null;
+    const { targets, weights, posIndices, negIndices } = supervised;
 
     const { logits, probs } = this.#buildForwardDag(sample.subgraph, sample.plasticity);
     const eps = Tensor.scalar(1e-6);
-    let loss = buildWeightedBceLoss(probs, posIndices, negIndices, eps);
+    let loss = buildWeightedBceLoss(probs, targets, weights, eps);
     const rankWeight = options.rankWeight ?? 0.6;
     const rankLoss =
       rankWeight > 0

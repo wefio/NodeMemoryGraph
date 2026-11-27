@@ -32,6 +32,7 @@ Introducing a parallel graph store, binding GAT weights to one fixed embedding d
 
 - The bounded evidence expansion experiment freezes the complete default page and compares ordinary one-hop discovery, fixed-subgraph propagation, and expansion after reading exact evidence under the same caps.
 - The [adaptive policy experiment](../../experiments/retrieval/adaptive-associative-policy-2026-11-27.md) trains action selection in the evaluation harness. The action policy shares a frozen, applicability-filtered page with fixed baselines and uses the deterministic propagation operator.
+- The [delayed read-value experiment](../../experiments/retrieval/associative-propagation-credit-2026-11-27.md) trains the lab GAT on graded candidate targets. The scorer can also traverse supplied query-local lookup links in the active subgraph.
 - The five-benchmark experiment can widen the ranking window through its own registry. It scores ranks before explicit page fitting, which keeps the display budget from capping @50 and @100.
 
 - Seed-first admission keeps an older direct hit available for propagation when the recent window is full. Fitting cues after primary results and bookmarks extends the protected-outlet guarantee to the explicit search page. Matching the requested node at cue admission applies the same output filter as primary search.

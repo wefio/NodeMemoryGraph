@@ -156,6 +156,8 @@ The [frozen-primary evidence expansion experiment](../../docs/experiments/retrie
 
 The [adaptive policy experiment](../../docs/experiments/retrieval/adaptive-associative-policy-2026-11-27.md) compares a fixed cascade with learned routing and stopping in held-out synthetic domains.
 
+The [delayed read-value experiment](../../docs/experiments/retrieval/associative-propagation-credit-2026-11-27.md) holds the retrieval schedule fixed and compares propagation scorers under matched clue interventions.
+
 ## Historical output and reproducibility
 
 Reports land in `evals/results/retrieval/<run-id>/` (gitignored):

@@ -45,7 +45,7 @@ const FIXTURE = "adaptive-association-v1";
 const ARMS = ["primary", "one_hop", "fixed_cascade", "learned"] as const;
 type Arm = (typeof ARMS)[number];
 type Models = ReadonlyMap<string, PolicyTree>;
-const REWARD = {
+export const REWARD = {
   success: 100000,
   newGold: 10000,
   read: -3000,

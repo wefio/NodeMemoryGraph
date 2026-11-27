@@ -131,6 +131,8 @@ node --experimental-strip-types evals/associative-gnn/five-benchmark-pareto.ts -
 
 [自适应策略实验](../../docs/experiments/retrieval/adaptive-associative-policy-2026-11-27.zh-CN.md)在留出的合成领域中比较固定级联与学习得到的路由和停止策略。
 
+[延迟读取收益实验](../../docs/experiments/retrieval/associative-propagation-credit-2026-11-27.zh-CN.md)固定检索调度，在配对的线索干预下比较传播打分器。
+
 ## 历史输出与可复现性
 
 报告落在 `evals/results/retrieval/<run-id>/`（被 git 忽略）：

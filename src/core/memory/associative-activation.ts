@@ -50,7 +50,14 @@ export type AssociativeEdgeRelationType =
   | "sequential"
   | "same_state"
   | "associative_prior"
-  | "semantic_knn";
+  | "semantic_knn"
+  | "query_association";
+
+export interface AssociativeQueryLink {
+  readonly sourceMemoryId: string;
+  readonly targetMemoryId: string;
+  readonly weight: number;
+}
 
 export type AssociativeEdgeAuthority = "explicit" | "inferred" | "associative_prior";
 export type AssociativeEdgeChannel = "conductive" | "regulatory";
@@ -961,6 +968,7 @@ export function buildAssociativeSubgraph(input: {
   readonly plasticity?: AssociativePlasticityOverlay;
   readonly queryDenseVector?: Float32Array;
   readonly denseVectorsById?: ReadonlyMap<string, Float32Array>;
+  readonly queryLinks?: readonly AssociativeQueryLink[];
 }): AssociativeSubgraph {
   const queryNorm = normalize(input.queryText);
   const terms = searchTerms(queryNorm);
@@ -1005,6 +1013,19 @@ export function buildAssociativeSubgraph(input: {
   addInferredStructureEdges(rawEdges, nodes, visibleIds);
   addSemanticKnnEdges(rawEdges, nodes);
   addPlasticityEdges(rawEdges, visibleIds, input.plasticity);
+  for (const link of input.queryLinks ?? []) {
+    if (!visibleIds.has(link.sourceMemoryId) || !visibleIds.has(link.targetMemoryId)) continue;
+    addDirectedCandidateEdge(
+      rawEdges,
+      link.sourceMemoryId,
+      link.targetMemoryId,
+      "query_association",
+      "inferred",
+      "conductive",
+      link.weight,
+      true,
+    );
+  }
 
   const seedSet = new Set(input.seeds.map((s) => s.memory.id));
   const { edges, incomingByNode, outgoingByNode } = finalizeSubgraphEdges(
@@ -1062,7 +1083,8 @@ function toEdgeStepType(type: AssociativeEdgeRelationType): NodeRelationType {
     type === "sequential" ||
     type === "same_state" ||
     type === "associative_prior" ||
-    type === "semantic_knn"
+    type === "semantic_knn" ||
+    type === "query_association"
   ) {
     return "related_to";
   }
@@ -1099,7 +1121,8 @@ function matchRecursiveTriggerSource(
   }
   for (const edgeIdx of subgraph.incomingByNode[targetIdx]!) {
     const edge = subgraph.edges[edgeIdx]!;
-    if (edge.channel !== "conductive" || edge.authority !== "explicit") continue;
+    const followsRead = edge.relationType === "query_association";
+    if (edge.channel !== "conductive" || (edge.authority !== "explicit" && !followsRead)) continue;
     const srcIdx = subgraph.nodeIndexById.get(edge.sourceMemoryId);
     if (srcIdx !== undefined && frontier.includes(srcIdx)) {
       return {

@@ -218,3 +218,28 @@ test("AssociativeGraphNetwork finite-difference gradient check and convergence",
   const outCloned = cloned.scoreSubgraph(unseen.subgraph);
   assert.deepEqual(Array.from(outCloned.activations), Array.from(out.activations));
 });
+
+test("candidate value targets train on all-negative states and preserve graded supervision", () => {
+  const { subgraph } = buildBridgeSubgraph("graded");
+  const id = "skill_graded";
+  const model = () => new AssociativeGraphNetwork({ hiddenDim: 4, seed: 108 });
+  const low = model();
+  const high = model();
+  const score = (gnn: AssociativeGraphNetwork) =>
+    gnn.scoreSubgraph(subgraph).activations[subgraph.nodeIndexById.get(id)!]!;
+  const untrained = score(low);
+  for (let step = 0; step < 12; step += 1) {
+    low.trainSample({ subgraph, utilityByMemoryId: new Map([[id, 0.1]]) }, { valueTargets: true });
+    high.trainSample({ subgraph, utilityByMemoryId: new Map([[id, 0.4]]) }, { valueTargets: true });
+  }
+  assert.ok(score(low) < score(high) && score(low) < untrained);
+  assert.equal(low.toJSON().trainingSteps, 12);
+  assert.throws(
+    () =>
+      low.trainSample(
+        { subgraph, utilityByMemoryId: new Map([[id, 1.1]]) },
+        { valueTargets: true },
+      ),
+    /Invalid associative candidate target/,
+  );
+});

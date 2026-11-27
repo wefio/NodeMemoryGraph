@@ -7,10 +7,12 @@ import { parseArgs } from "node:util";
 import {
   buildAssociativeSubgraph,
   propagateWorldInfoRecursive,
+  type AssociativeQueryLink,
 } from "../../src/core/memory/associative-activation.ts";
 import type { MemoryEngine } from "../../src/core/memory/engine.ts";
 import type {
   MemoryContext,
+  MemoryRecord,
   MemoryRelationRecord,
   MemoryScope,
   MemorySearchResult,
@@ -110,7 +112,7 @@ export async function freezePrimary(
 
 export type FrozenPrimary = Awaited<ReturnType<typeof freezePrimary>>;
 
-function evidenceText(hit: MemorySearchResult): string {
+export function evidenceText(hit: MemorySearchResult): string {
   return [hit.memory.statement, ...hit.evidenceRecords.map(({ content }) => content)].join("\n");
 }
 
@@ -161,13 +163,13 @@ export class Exploration {
     this.add(this.seeds);
   }
 
-  fork(primary: FrozenPrimary): Exploration {
+  fork(primary: FrozenPrimary, blocked = this.blocked): Exploration {
     const copy = new Exploration(
       this.engine,
       this.scope,
       this.query,
       primary,
-      this.blocked,
+      blocked,
       this.accepts,
     );
     copy.add([...this.candidates.values()]);
@@ -249,15 +251,19 @@ export class Exploration {
   }
 
   async follow(exact: MemorySearchResult) {
-    if (!this.canDiscover()) return;
     const locator = evidenceLocator(exact);
     if (!locator) {
       await this.expand(exact.memory.id);
       return;
     }
+    await this.lookup(exact.memory.id, locator);
+  }
+
+  async lookup(source: string, query: string) {
+    if (!this.canDiscover()) return;
     this.discoveryCalls += 1;
-    this.traces.push({ kind: "lookup", source: exact.memory.id, query: locator });
-    const context = await this.engine.search(locator, {
+    this.traces.push({ kind: "lookup", source, query });
+    const context = await this.engine.search(query, {
       scope: this.scope,
       limit: BUDGET.candidatesPerCall,
     });
@@ -291,18 +297,26 @@ export class Exploration {
     ].join("\n");
   }
 
-  async activeCandidates() {
+  async scoringSubgraph(
+    queryLinks?: readonly AssociativeQueryLink[],
+    adaptMemory: (memory: MemoryRecord) => MemoryRecord = (memory) => memory,
+  ) {
     const candidates = [...this.candidates.values()];
     const read = [...this.opened.values()];
-    const subgraph = buildAssociativeSubgraph({
+    return buildAssociativeSubgraph({
       queryText: this.activationContext(),
       now: EVAL_NOW,
       seeds: [...this.seeds, ...read.map((item) => ({ ...item, combinedScore: 1 }))],
-      memories: candidates.map(({ memory }) => memory),
+      memories: candidates.map(({ memory }) => adaptMemory(memory)),
       nodesById: new Map(candidates.map(({ node }) => [node.id, node])),
       nodeRelations: [...this.nodeRelations.values()],
       memoryRelations: await this.topology(),
+      queryLinks,
     });
+  }
+
+  async activeCandidates() {
+    const subgraph = await this.scoringSubgraph();
     const propagated = propagateWorldInfoRecursive(subgraph, undefined, {
       maxRecursionDepth: BUDGET.activationRounds,
     });
