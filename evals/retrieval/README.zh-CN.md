@@ -129,6 +129,8 @@ node --experimental-strip-types evals/associative-gnn/five-benchmark-pareto.ts -
 
 [冻结主结果的证据扩展实验](../../docs/experiments/retrieval/associative-evidence-expansion-2026-11-27.zh-CN.md)对比三种有界扩展策略，并记录每次后续查询来自哪条已读的原始证据。
 
+[自适应策略实验](../../docs/experiments/retrieval/adaptive-associative-policy-2026-11-27.zh-CN.md)在留出的合成领域中比较固定级联与学习得到的路由和停止策略。
+
 ## 历史输出与可复现性
 
 报告落在 `evals/results/retrieval/<run-id>/`（被 git 忽略）：

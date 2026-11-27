@@ -21,6 +21,7 @@ export interface ExplorationCase {
   readonly limit: number;
   readonly suite: "heldout" | BridgeKind;
   readonly chain?: Chain;
+  readonly control?: "direct_control" | "exception_control";
 }
 
 const SCENARIOS = [

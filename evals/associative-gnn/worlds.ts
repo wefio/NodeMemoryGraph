@@ -133,6 +133,7 @@ async function seedWorldMemories(
   engine: FixtureWrites,
   domain: string,
   suffix = "",
+  conditionExceptions = false,
 ): Promise<DomainIdMap> {
   const { symptomCode, envStack, rootCauseText, skillToolName } = domainTokens(domain, suffix);
   const scope = { world: domain };
@@ -194,6 +195,11 @@ async function seedWorldMemories(
     scope,
     importance: 0.78,
     recallTriggers: [`${domain}${suffix} retry playbook`, symptomCode],
+    ...(conditionExceptions
+      ? {
+          markers: [{ kind: "eval_applicability", attributes: { queryPhrase: "approved bypass" } }],
+        }
+      : {}),
   });
   await engine.linkMemories({
     sourceMemoryId: activeProc.memory.id,
@@ -515,11 +521,16 @@ export function createDomainWorld(domain: string): Promise<BuiltDomainWorld> {
 export function createDeterministicDomainWorld(
   domain: string,
   fixtureId: string,
+  options?: { conditionExceptions: boolean },
 ): Promise<BuiltDomainWorld> {
-  return openDomainWorld(domain, fixtureId);
+  return openDomainWorld(domain, fixtureId, options?.conditionExceptions);
 }
 
-async function openDomainWorld(domain: string, fixtureId?: string): Promise<BuiltDomainWorld> {
+async function openDomainWorld(
+  domain: string,
+  fixtureId?: string,
+  conditionExceptions = false,
+): Promise<BuiltDomainWorld> {
   const dir = mkdtempSync(join(tmpdir(), `nmg-gnn-world-${domain}-`));
   const backend = await openMemoryBackend({
     kind: "sqlite",
@@ -528,7 +539,7 @@ async function openDomainWorld(domain: string, fixtureId?: string): Promise<Buil
   });
   const engine = new MemoryEngine(backend, () => EVAL_NOW);
   const writes = fixtureId ? deterministicFixtureWrites(engine, `${fixtureId}:${domain}`) : engine;
-  const ids = await seedWorldMemories(writes, domain);
+  const ids = await seedWorldMemories(writes, domain, "", conditionExceptions);
   return {
     domain,
     dir,

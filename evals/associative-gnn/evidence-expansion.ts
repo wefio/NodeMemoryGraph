@@ -36,7 +36,7 @@ import {
   simulateBoundedAgent,
 } from "./worlds.ts";
 
-const BUDGET = {
+export const BUDGET = {
   initialAnchors: 3,
   candidateNodes: 24,
   discoveryCalls: 8,
@@ -51,13 +51,19 @@ const BUDGET = {
 const ARMS = ["primary", "one_hop", "fixed_multiround", "read_then_expand"] as const;
 type Arm = (typeof ARMS)[number];
 
-function primaryFingerprint(page: MemoryContext, headers: string): string {
+export function primaryFingerprint(page: MemoryContext, headers: string): string {
   return createHash("sha256")
     .update(JSON.stringify([page.results, headers]))
     .digest("hex");
 }
 
-async function freezePrimary(engine: MemoryEngine, fixture: ExplorationCase) {
+type CandidateFilter = (result: MemorySearchResult) => boolean;
+
+export async function freezePrimary(
+  engine: MemoryEngine,
+  fixture: ExplorationCase,
+  accepts?: CandidateFilter,
+) {
   const request = {
     query: fixture.task.query,
     scope: fixture.scope,
@@ -66,7 +72,15 @@ async function freezePrimary(engine: MemoryEngine, fixture: ExplorationCase) {
   };
   const start = performance.now();
   const results = await engine.search(request.query, request);
-  const fitted = fitExplicitSearchPage(results, request);
+  const excludedIds: string[] = [];
+  const admissible = accepts
+    ? results.results.filter((hit) => {
+        if (accepts(hit)) return true;
+        excludedIds.push(hit.memory.id);
+        return false;
+      })
+    : results.results;
+  const fitted = fitExplicitSearchPage({ ...results, results: admissible }, request);
   const page = portableRecallGraph(fitted, request, performance.now() - start);
   Object.freeze(page.results);
   const headers = renderSearchHeaders(page);
@@ -84,21 +98,33 @@ async function freezePrimary(engine: MemoryEngine, fixture: ExplorationCase) {
       `${fixture.task.taskId} exposes the follow-up key too early`,
     );
   }
-  return { page, headers, latencyMs, ids, fingerprint: primaryFingerprint(page, headers) };
+  return {
+    page,
+    headers,
+    latencyMs,
+    ids,
+    excludedIds,
+    fingerprint: primaryFingerprint(page, headers),
+  };
 }
 
-type FrozenPrimary = Awaited<ReturnType<typeof freezePrimary>>;
+export type FrozenPrimary = Awaited<ReturnType<typeof freezePrimary>>;
 
 function evidenceText(hit: MemorySearchResult): string {
   return [hit.memory.statement, ...hit.evidenceRecords.map(({ content }) => content)].join("\n");
 }
 
+export function evidenceLocator(hit: MemorySearchResult): string | undefined {
+  return /^Lookup: (LOC-[A-Z0-9-]+)$/mu.exec(evidenceText(hit))?.[1];
+}
+
 /** Follow-up routing can read a locator once the exact-evidence reader opens its record. */
-class Exploration {
+export class Exploration {
   readonly engine: MemoryEngine;
   readonly scope: MemoryScope;
   readonly query: string;
   readonly blocked: ReadonlySet<string>;
+  readonly accepts?: CandidateFilter;
   readonly candidates = new Map<string, MemorySearchResult>();
   readonly nodeRelations = new Map<string, NodeRelation>();
   readonly explored = new Set<string>();
@@ -123,21 +149,48 @@ class Exploration {
     query: string,
     primary: FrozenPrimary,
     blocked: ReadonlySet<string>,
+    accepts?: CandidateFilter,
   ) {
     this.engine = engine;
     this.scope = scope;
     this.query = query;
     this.blocked = blocked;
+    this.accepts = accepts;
     this.primaryIds = new Set(primary.ids);
     this.seeds = primary.page.results.filter(({ memory }) => !blocked.has(memory.id));
     this.add(this.seeds);
+  }
+
+  fork(primary: FrozenPrimary): Exploration {
+    const copy = new Exploration(
+      this.engine,
+      this.scope,
+      this.query,
+      primary,
+      this.blocked,
+      this.accepts,
+    );
+    copy.add([...this.candidates.values()]);
+    for (const entry of this.nodeRelations) copy.nodeRelations.set(...entry);
+    for (const id of this.explored) copy.explored.add(id);
+    for (const entry of this.opened) copy.opened.set(...entry);
+    copy.disclosed.push(...this.disclosed);
+    copy.traces.push(...this.traces);
+    copy.evidenceChars = this.evidenceChars;
+    copy.discoveryCalls = this.discoveryCalls;
+    copy.maxActivationRounds = this.maxActivationRounds;
+    copy.topologyReads = this.topologyReads;
+    copy.memoryRelations = this.memoryRelations;
+    return copy;
   }
 
   add(results: readonly MemorySearchResult[]) {
     for (const result of results) {
       if (this.candidates.size >= BUDGET.candidateNodes) return;
       const id = result.memory.id;
-      if (!this.blocked.has(id) && !this.candidates.has(id)) this.candidates.set(id, result);
+      if (!this.blocked.has(id) && !this.candidates.has(id) && (this.accepts?.(result) ?? true)) {
+        this.candidates.set(id, result);
+      }
     }
   }
 
@@ -197,7 +250,7 @@ class Exploration {
 
   async follow(exact: MemorySearchResult) {
     if (!this.canDiscover()) return;
-    const locator = /^Lookup: (LOC-[A-Z0-9-]+)$/mu.exec(evidenceText(exact))?.[1];
+    const locator = evidenceLocator(exact);
     if (!locator) {
       await this.expand(exact.memory.id);
       return;
@@ -230,16 +283,19 @@ class Exploration {
     }
   }
 
+  activationContext(): string {
+    return [
+      this.query,
+      ...this.seeds.map(({ memory }) => memory.statement),
+      ...[...this.opened.values()].map(evidenceText),
+    ].join("\n");
+  }
+
   async activeCandidates() {
     const candidates = [...this.candidates.values()];
     const read = [...this.opened.values()];
-    const queryText = [
-      this.query,
-      ...this.seeds.map(({ memory }) => memory.statement),
-      ...read.map(evidenceText),
-    ].join("\n");
     const subgraph = buildAssociativeSubgraph({
-      queryText,
+      queryText: this.activationContext(),
       now: EVAL_NOW,
       seeds: [...this.seeds, ...read.map((item) => ({ ...item, combinedScore: 1 }))],
       memories: candidates.map(({ memory }) => memory),
@@ -288,10 +344,10 @@ async function runPolicy(arm: Arm, exploration: Exploration) {
   }
 }
 
-type Ablation = "full" | "drop_a" | "drop_b" | "drop_c";
-const ABLATIONS: readonly Ablation[] = ["full", "drop_a", "drop_b", "drop_c"];
+export type Ablation = "full" | "drop_a" | "drop_b" | "drop_c";
+export const ABLATIONS: readonly Ablation[] = ["full", "drop_a", "drop_b", "drop_c"];
 
-function intervention(fixture: ExplorationCase, ablation: Ablation): ReadonlySet<string> {
+export function intervention(fixture: ExplorationCase, ablation: Ablation): ReadonlySet<string> {
   if (ablation === "full") return new Set();
   assert.ok(fixture.chain);
   const key = { drop_a: "a", drop_b: "b", drop_c: "c" } as const;

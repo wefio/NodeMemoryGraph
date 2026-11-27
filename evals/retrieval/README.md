@@ -154,6 +154,8 @@ Pass `--models <models.json>` from a previous run to hold both GAT checkpoints f
 
 The [frozen-primary evidence expansion experiment](../../docs/experiments/retrieval/associative-evidence-expansion-2026-11-27.md) compares three bounded expansion policies and records the exact read that produced each follow-up lookup.
 
+The [adaptive policy experiment](../../docs/experiments/retrieval/adaptive-associative-policy-2026-11-27.md) compares a fixed cascade with learned routing and stopping in held-out synthetic domains.
+
 ## Historical output and reproducibility
 
 Reports land in `evals/results/retrieval/<run-id>/` (gitignored):
