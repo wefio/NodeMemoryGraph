@@ -127,6 +127,8 @@ node --experimental-strip-types evals/associative-gnn/five-benchmark-pareto.ts -
 
 传入上一轮的 `--models <models.json>` 可以固定两份 GAT 检查点。单层联合 GAT 对照保留原双层检查点的第一层消息传递和已训练的读出头。
 
+[冻结主结果的证据扩展实验](../../docs/experiments/retrieval/associative-evidence-expansion-2026-11-27.zh-CN.md)对比三种有界扩展策略，并记录每次后续查询来自哪条已读的原始证据。
+
 ## 历史输出与可复现性
 
 报告落在 `evals/results/retrieval/<run-id>/`（被 git 忽略）：

@@ -152,6 +152,8 @@ Pass `--window 100` to add @50 and @100. The experiment registry admits up to th
 
 Pass `--models <models.json>` from a previous run to hold both GAT checkpoints fixed. The one-layer joint arm keeps the first message-passing layer and the trained readout from the two-layer joint checkpoint.
 
+The [frozen-primary evidence expansion experiment](../../docs/experiments/retrieval/associative-evidence-expansion-2026-11-27.md) compares three bounded expansion policies and records the exact read that produced each follow-up lookup.
+
 ## Historical output and reproducibility
 
 Reports land in `evals/results/retrieval/<run-id>/` (gitignored):

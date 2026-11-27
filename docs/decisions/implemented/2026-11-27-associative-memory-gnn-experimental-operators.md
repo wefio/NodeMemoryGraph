@@ -30,6 +30,7 @@ Introducing a parallel graph store, binding GAT weights to one fixed embedding d
 
 ## Consequences
 
+- The bounded evidence expansion experiment freezes the complete default page and compares ordinary one-hop discovery, fixed-subgraph propagation, and expansion after reading exact evidence under the same caps.
 - The five-benchmark experiment can widen the ranking window through its own registry. It scores ranks before explicit page fitting, which keeps the display budget from capping @50 and @100.
 
 - Seed-first admission keeps an older direct hit available for propagation when the recent window is full. Fitting cues after primary results and bookmarks extends the protected-outlet guarantee to the explicit search page. Matching the requested node at cue admission applies the same output filter as primary search.
