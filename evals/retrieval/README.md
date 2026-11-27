@@ -148,7 +148,9 @@ node --experimental-strip-types evals/associative-gnn/five-benchmark-pareto.ts -
 
 The sweep migrates isolated copies of the stores and trains the joint GAT on eight LongMemEval cases outside the pinned evaluation split. The report compares ranked nDCG@20 with p95 search and page-rendering time. It also measures evidence coverage from selected records and displayed cues against latency and rendered characters. Use `--smoke-per-dataset 2` to check the inputs and execution path with two scored questions per dataset.
 
-All arms share the explicit page character budget and can admit up to 20 primary records, including tier-2 records. In the reranking arms the preliminary token ceiling is set high so the shared page budget controls text admission.
+Pass `--window 100` to add @50 and @100. The experiment registry admits up to the requested number of primary records, including tier-2 records. The scorer measures ranking before the explicit page applies its character budget, and measures disclosure after fitting the page. The ranking frontier uses recall and nDCG at each recorded cutoff, question MRR, All@20, and p95 search plus rendering latency.
+
+Pass `--models <models.json>` from a previous run to hold both GAT checkpoints fixed. The one-layer joint arm keeps the first message-passing layer and the trained readout from the two-layer joint checkpoint.
 
 ## Historical output and reproducibility
 

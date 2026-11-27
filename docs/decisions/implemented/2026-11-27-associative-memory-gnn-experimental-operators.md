@@ -30,6 +30,8 @@ Introducing a parallel graph store, binding GAT weights to one fixed embedding d
 
 ## Consequences
 
+- The five-benchmark experiment can widen the ranking window through its own registry. It scores ranks before explicit page fitting, which keeps the display budget from capping @50 and @100.
+
 - Seed-first admission keeps an older direct hit available for propagation when the recent window is full. Fitting cues after primary results and bookmarks extends the protected-outlet guarantee to the explicit search page. Matching the requested node at cue admission applies the same output filter as primary search.
 
 - Callers opt into deterministic recursive gating, stateful CMR, or zero-shot inductive GAT scoring via `NMG_NAMED_RECIPES` and any dense embedding index without changing storage schemas or L0 production defaults.

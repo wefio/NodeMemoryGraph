@@ -11,6 +11,7 @@ import { recallTriggersFromStoredMarkers } from "../recall-triggers.ts";
 import { activeGraphBudget, selectWithinActiveGraphBudget } from "../store/active-graph.ts";
 import { lexicalTextScore, searchTerms } from "../store/search-ranking.ts";
 import type {
+  ActiveGraphBudget,
   AssociativeActivationSummary,
   AssociativeCueItem,
   AssociativeInfoClass,
@@ -1924,6 +1925,7 @@ export async function packAssociativeDisclosure(
   primary: readonly MemorySearchResult[],
   analysis: AnalyzedQueryLike,
   threshold = 0.25,
+  budget: ActiveGraphBudget = activeGraphBudget(analysis.options),
 ): Promise<ExpandedAssociativeState> {
   const primaryById = new Map(primary.map((item) => [item.memory.id, item]));
   const competitive = selectCompetitiveRankedItems(propagation, primaryById, threshold);
@@ -1940,11 +1942,7 @@ export async function packAssociativeDisclosure(
     hydratedById,
     propagation.paths,
   );
-  const budgeted = selectWithinActiveGraphBudget(
-    assembled,
-    activeGraphBudget(analysis.options),
-    analysis.limit,
-  ).results;
+  const budgeted = selectWithinActiveGraphBudget(assembled, budget, analysis.limit).results;
   const disclosedIds = budgeted.map((item) => item.memory.id);
   const finalResults = budgeted.every((item) => item.evidence)
     ? budgeted
@@ -2242,6 +2240,7 @@ const ASSOCIATIVE_OPERATOR_META: Record<string, ComputeRegisterOptions> = {
 /** Register shared associative extraction, propagation, and disclosure operators onto a ComputeRegistry. */
 export function registerAssociativeSearchOperators(
   registry: ComputeRegistry<MemorySnapshotPort>,
+  disclosureBudget = activeGraphBudget,
 ): ComputeRegistry<MemorySnapshotPort> {
   registry.register(
     "extract_associative_subgraph",
@@ -2355,6 +2354,7 @@ export function registerAssociativeSearchOperators(
         candidates.results,
         analysis,
         threshold,
+        disclosureBudget(analysis.options),
       );
     },
     ASSOCIATIVE_OPERATOR_META.pack_associative_disclosure,
@@ -2442,6 +2442,7 @@ export const ASSOCIATIVE_OUTLET_SLOTTED_SEARCH_GRAPH = buildAssociativeRecipe(
 /** Clone a search ComputeRegistry with cacheable prefix reads for multi-recipe prefix memo experiments. */
 export function createAssociativeExperimentRegistry(
   base: ComputeRegistry<MemorySnapshotPort>,
+  disclosureBudget?: typeof activeGraphBudget,
 ): ComputeRegistry<MemorySnapshotPort> {
   const reg = new ComputeRegistry<MemorySnapshotPort>();
   for (const op of [
@@ -2458,7 +2459,7 @@ export function createAssociativeExperimentRegistry(
       op === "recall_temporal_window";
     reg.register(op, base.get(op), { ...caps, cacheable: cacheablePrefix ? true : caps.cacheable });
   }
-  return registerAssociativeSearchOperators(reg);
+  return registerAssociativeSearchOperators(reg, disclosureBudget);
 }
 
 export function associativeSubgraphDigest(subgraph: AssociativeSubgraph): string {

@@ -12,20 +12,28 @@ import {
   ASSOCIATIVE_SPREADING_SEARCH_GRAPH,
   ASSOCIATIVE_TAVERN_RESIDUAL_SEARCH_GRAPH,
   ASSOCIATIVE_WORLD_INFO_SEARCH_GRAPH,
+  createAssociativeExperimentRegistry,
   createAssociativeSessionState,
 } from "../../src/core/memory/associative-activation.ts";
 import type { MemoryVectorQuery } from "../../src/core/memory/backend.ts";
 import { MemoryEngine } from "../../src/core/memory/engine.ts";
-import type { MemoryQueryOptions } from "../../src/core/memory/hydration.ts";
-import { DEFAULT_ENGINE_SEARCH_GRAPH } from "../../src/core/memory/search-compute-graph.ts";
+import { searchLimit, type MemoryQueryOptions } from "../../src/core/memory/hydration.ts";
+import {
+  DEFAULT_ENGINE_SEARCH_GRAPH,
+  ENGINE_SEARCH_REGISTRY,
+} from "../../src/core/memory/search-compute-graph.ts";
 import {
   LOCAL_MEMORY_NAMESPACE,
   SqliteMemoryBackend,
 } from "../../src/core/memory/sqlite-backend.ts";
+import { activeGraphBudget } from "../../src/core/store/active-graph.ts";
 import { displayExcerpt, SOURCE_EXCERPT_CHARS } from "../../src/integration/evidence-rendering.ts";
 import { fitExplicitSearchPage } from "../../src/integration/explicit-search-page.ts";
 import { renderSearchHeaders } from "../../src/integration/search-tool.ts";
-import { AssociativeGraphNetwork } from "../../src/lab/associative-gnn.ts";
+import {
+  AssociativeGraphNetwork,
+  type AssociativeGnnState,
+} from "../../src/lab/associative-gnn.ts";
 import { removeTempDirectory } from "../../tests/helpers/temp-directory.ts";
 import { writeJsonAtomic } from "../../tools/parts/fs.ts";
 import { requirePositiveInteger } from "../../tools/parts/numbers.ts";
@@ -47,12 +55,26 @@ import {
 import { buildCounterfactualTrainSamples, trainAssociativeModel } from "./run.ts";
 import { createDomainWorld, EVAL_NOW, TRAIN_DOMAINS } from "./worlds.ts";
 
-const LIMIT = 20;
-// The explicit page supplies the shared text cap. Let all 20 slots admit tier-2 evidence.
-const PRIMARY_BUDGET = { maxNodes: LIMIT, maxTierBudget: LIMIT, maxTokens: 100_000 };
 const EPOCHS = 24;
 const DIMENSIONS = 384;
-const KS = [1, 5, 10, 20];
+const KS = [1, 5, 10, 20, 50, 100];
+
+function sweepProfile(window: number) {
+  // The page applies the text cap. The in-process ranking comparison admits all K slots.
+  const rankingBudget = {
+    maxEvidence: window,
+    maxNodes: window,
+    maxTierBudget: window,
+    maxTokens: Number.MAX_SAFE_INTEGER,
+  };
+  const searchRegistry = createAssociativeExperimentRegistry(ENGINE_SEARCH_REGISTRY, (options) => ({
+    ...activeGraphBudget(options),
+    ...rankingBudget,
+  }));
+  return { window, rankingBudget, searchRegistry, cutoffs: KS.filter((k) => k <= window) };
+}
+
+type SweepProfile = ReturnType<typeof sweepProfile>;
 
 interface Arm {
   readonly id: string;
@@ -109,10 +131,43 @@ async function trainModels(datasets: readonly DatasetSpec[], root: string, out: 
   return { structural, joint, manifest };
 }
 
+function loadModels(path: string, datasets: readonly DatasetSpec[]) {
+  type Manifest = Awaited<ReturnType<typeof trainModels>>["manifest"];
+  const source = readFileSync(path);
+  const { structural, joint, ...manifest } = JSON.parse(source.toString("utf8")) as Manifest & {
+    structural: AssociativeGnnState;
+    joint: AssociativeGnnState;
+  };
+  const evaluated = new Set(
+    datasets.find(({ name }) => name === "longmemeval")!.questions.map(({ id }) => id),
+  );
+  const training = new Set(manifest.conversationTrainingIds);
+  if (
+    structural.version !== 1 ||
+    joint.version !== 1 ||
+    joint.numLayers !== 2 ||
+    training.size !== 8 ||
+    [...training].some((id) => evaluated.has(id))
+  ) {
+    throw new Error(`Incompatible GAT checkpoint: ${path}`);
+  }
+  return {
+    structural: AssociativeGraphNetwork.fromJSON(structural, "gat-trained"),
+    joint: AssociativeGraphNetwork.fromJSON(joint, "gat-joint-dense"),
+    manifest,
+    checkpoint: { path: resolve(path), sha256: createHash("sha256").update(source).digest("hex") },
+  };
+}
+
 function comparisonArms(
   structural: AssociativeGraphNetwork,
   joint: AssociativeGraphNetwork,
 ): Arm[] {
+  const state = joint.toJSON();
+  const depth1 = AssociativeGraphNetwork.fromJSON(
+    { ...state, numLayers: 1, layers: state.layers.slice(0, 1) },
+    "gat-joint-depth1",
+  );
   return [
     { id: "default", graph: DEFAULT_ENGINE_SEARCH_GRAPH },
     { id: "recursive", graph: ASSOCIATIVE_WORLD_INFO_SEARCH_GRAPH },
@@ -120,6 +175,7 @@ function comparisonArms(
     { id: "cmr-fresh", graph: ASSOCIATIVE_CMR_SEARCH_GRAPH },
     { id: "gat-structural", graph: ASSOCIATIVE_GNN_SEARCH_GRAPH, model: structural },
     { id: "gat-joint", graph: ASSOCIATIVE_GNN_SEARCH_GRAPH, model: joint },
+    { id: "gat-joint-depth1", graph: ASSOCIATIVE_GNN_SEARCH_GRAPH, model: depth1 },
     { id: "residual-900-spreading", graph: ASSOCIATIVE_TAVERN_RESIDUAL_SEARCH_GRAPH },
     { id: "slotted-160-spreading", graph: ASSOCIATIVE_OUTLET_SLOTTED_SEARCH_GRAPH },
     ...[160, 320].map((outletMaxChars) => ({
@@ -157,13 +213,13 @@ async function measure(
   direction: MatchDirection,
   semantic: MemoryVectorQuery,
   arm: Arm,
+  window: number,
 ) {
   const start = performance.now();
   const result = await engine.search(
     question.query,
     {
-      limit: LIMIT,
-      activeGraphBudget: PRIMARY_BUDGET,
+      limit: window,
       searchGraph: arm.graph,
       associativeModel: arm.model,
       associativeParams: arm.params,
@@ -173,24 +229,27 @@ async function measure(
     },
     semantic,
   );
-  const page = fitExplicitSearchPage(result, { query: question.query, limit: LIMIT });
+  const page = fitExplicitSearchPage(result, { query: question.query, limit: window });
   const contextText = renderSearchHeaders(page);
   const durationMs = performance.now() - start;
-  const ranked = page.results.map(({ memory, evidence }) => [
-    memory.statement,
-    displayExcerpt(evidence.content, SOURCE_EXCERPT_CHARS),
-  ]);
+  const ranked = result.results
+    .slice(0, window)
+    .map(({ memory, evidence }) => [
+      memory.statement,
+      displayExcerpt(evidence.content, SOURCE_EXCERPT_CHARS),
+    ]);
   const cues = (page.associativeCues ?? []).map(({ cue }) => [cue]);
-  return scoreQuestion(
-    {
-      ...question,
-      candidates: [...ranked, ...cues],
-      rankedCandidateCount: ranked.length,
-      contextText,
-      durationMs,
-    },
+  const scored = scoreQuestion(
+    { ...question, candidates: ranked, contextText, durationMs },
     direction,
   );
+  const cueGoldRanks = cues.length
+    ? scoreQuestion({ ...question, candidates: cues }, direction).goldRanks
+    : [];
+  const windowGolds = scored.goldRanks.filter(
+    (rank, index) => (rank !== null && rank <= page.results.length) || cueGoldRanks[index] != null,
+  ).length;
+  return { ...scored, rankedCount: ranked.length, windowGolds };
 }
 
 type EvaluatedRow = Awaited<ReturnType<typeof measure>>;
@@ -212,6 +271,7 @@ async function evaluateDataset(
   root: string,
   snapshots: string,
   queryCache: CachedOmniEmbeddingClient,
+  profile: SweepProfile,
   maxQuestions?: number,
 ) {
   const { answerable, groups } = groupQuestions(dataset.questions, maxQuestions);
@@ -233,7 +293,9 @@ async function evaluateDataset(
     const snapshot = join(snapshots, filename);
     const backend = await migrateStore(source, snapshot);
     try {
-      const engine = new MemoryEngine(backend, () => EVAL_NOW);
+      const engine = new MemoryEngine(backend, () => EVAL_NOW, {
+        searchRegistry: profile.searchRegistry,
+      });
       for (const { question, ordinal } of questions) {
         const vector = vectors[ordinal]!;
         if (vector.length !== DIMENSIONS || !vector.every(Number.isFinite)) {
@@ -245,7 +307,9 @@ async function evaluateDataset(
           const arm = arms[(ordinal + offset) % arms.length]!;
           byArm
             .get(arm.id)!
-            .push(await measure(engine, question, dataset.direction, semantic, arm));
+            .push(
+              await measure(engine, question, dataset.direction, semantic, arm, profile.window),
+            );
         }
         completed += 1;
         if (completed % 100 === 0)
@@ -265,27 +329,33 @@ async function evaluateDataset(
   };
 }
 
-function summarize(rows: readonly EvaluatedRow[]) {
-  const metrics = aggregate(rows, KS);
+function summarize(rows: readonly EvaluatedRow[], cutoffs: readonly number[]) {
+  const metrics = aggregate(rows, cutoffs);
   if (metrics.questionsWithGolds !== rows.length || metrics.golds === 0) {
     throw new Error("Incomplete retrieval scores");
   }
-  const covered = rows.reduce(
-    (sum, row) => sum + row.goldRanks.filter((rank) => rank !== null).length,
-    0,
-  );
-  return { ...metrics, windowEvidenceRecall: covered / metrics.golds };
+  const counts = rows.map(({ rankedCount }) => rankedCount);
+  return {
+    ...metrics,
+    windowEvidenceRecall: rows.reduce((sum, row) => sum + row.windowGolds, 0) / metrics.golds,
+    maxRankedCandidates: Math.max(...counts),
+    meanRankedCandidates: mean(counts),
+  };
 }
 
 type DatasetResult = Awaited<ReturnType<typeof evaluateDataset>>;
 
-function summarizeArms(arms: readonly Arm[], results: ReadonlyMap<string, DatasetResult>) {
+function summarizeArms(
+  arms: readonly Arm[],
+  results: ReadonlyMap<string, DatasetResult>,
+  cutoffs: readonly number[],
+) {
   return arms.map(({ id }) => {
     const perDataset = Object.fromEntries(
       [...results].map(([name, { byArm, questions }]) => {
         const rows = byArm.get(id)!;
         if (rows.length !== questions) throw new Error(`Incomplete results for ${id} on ${name}`);
-        return [name, summarize(rows)];
+        return [name, summarize(rows, cutoffs)];
       }),
     );
     const datasets = Object.values(perDataset);
@@ -293,10 +363,16 @@ function summarizeArms(arms: readonly Arm[], results: ReadonlyMap<string, Datase
     return {
       id,
       perDataset,
-      macroRecall5: mean(datasets.map((m) => m.recallAt["5"]!)),
-      macroRecall20: mean(datasets.map((m) => m.recallAt["20"]!)),
-      macroAll20: mean(datasets.map((m) => m.allAt["20"]!)),
-      macroNdcg20: mean(datasets.map((m) => m.ndcgAt["20"]!)),
+      macroRecallAt: Object.fromEntries(
+        cutoffs.map((k) => [k, mean(datasets.map((m) => m.recallAt[k]!))]),
+      ),
+      macroNdcgAt: Object.fromEntries(
+        cutoffs.map((k) => [k, mean(datasets.map((m) => m.ndcgAt[k]!))]),
+      ),
+      macroAllAt: Object.fromEntries(
+        cutoffs.map((k) => [k, mean(datasets.map((m) => m.allAt[k]!))]),
+      ),
+      macroMrr: mean(datasets.map((m) => m.mrrQuestion)),
       macroWindowEvidenceRecall: mean(datasets.map((m) => m.windowEvidenceRecall)),
       macroContextChars: mean(datasets.map((m) => m.meanContextChars)),
       p95Ms: percentileNearestRank(
@@ -307,11 +383,54 @@ function summarizeArms(arms: readonly Arm[], results: ReadonlyMap<string, Datase
   });
 }
 
+function summarizeFrontiers(
+  arms: ReturnType<typeof summarizeArms>,
+  cutoffs: readonly number[],
+  datasets: readonly string[],
+) {
+  type ArmSummary = (typeof arms)[number];
+  const latency = (a: ArmSummary) => -a.p95Ms;
+  const frontier = (...objectives: Array<(a: ArmSummary) => number>) =>
+    findParetoOptimalGraphs(arms, objectives).map(({ id }) => id);
+  const anchor = cutoffs.includes(20) ? 20 : cutoffs[cutoffs.length - 1]!;
+  return {
+    multiCutoff: frontier(
+      ...cutoffs.map((k) => (a: ArmSummary) => a.macroRecallAt[k]!),
+      ...cutoffs.map((k) => (a: ArmSummary) => a.macroNdcgAt[k]!),
+      (a) => a.macroMrr,
+      (a) => a.macroAllAt[anchor]!,
+      latency,
+    ),
+    atCutoff: Object.fromEntries(
+      cutoffs.map((k) => [
+        k,
+        {
+          recallLatency: frontier((a) => a.macroRecallAt[k]!, latency),
+          ndcgLatency: frontier((a) => a.macroNdcgAt[k]!, latency),
+        },
+      ]),
+    ),
+    datasetNdcgLatency: Object.fromEntries(
+      cutoffs.map((k) => [
+        k,
+        frontier(...datasets.map((d) => (a: ArmSummary) => a.perDataset[d]!.ndcgAt[k]!), latency),
+      ]),
+    ),
+    disclosureQualityLatencyCost: frontier(
+      (a) => a.macroWindowEvidenceRecall,
+      latency,
+      (a) => -a.macroContextChars,
+    ),
+  };
+}
+
 async function main() {
   const { values } = parseArgs({
     options: {
       root: { type: "string" },
       out: { type: "string" },
+      window: { type: "string", default: "20" },
+      models: { type: "string" },
       "smoke-per-dataset": { type: "string" },
     },
   });
@@ -322,6 +441,7 @@ async function main() {
   }
   const root = resolve(values.root);
   const out = resolve(values.out);
+  const profile = sweepProfile(searchLimit(requirePositiveInteger(values.window, "window")));
   const maxQuestions =
     values["smoke-per-dataset"] === undefined
       ? undefined
@@ -339,20 +459,35 @@ async function main() {
     { cacheOnly: true },
   );
   try {
-    console.log("Training structural and joint GAT models");
-    const { structural, joint, manifest } = await trainModels(datasets, root, out);
+    console.log(
+      values.models ? "Loading frozen GAT checkpoints" : "Training structural and joint GAT models",
+    );
+    const models = values.models
+      ? loadModels(values.models, datasets)
+      : await trainModels(datasets, root, out);
+    const { structural, joint, manifest } = models;
     const arms = comparisonArms(structural, joint);
     const results = new Map<string, DatasetResult>();
     for (const dataset of datasets) {
-      const result = await evaluateDataset(dataset, arms, root, snapshots, cache, maxQuestions);
+      const result = await evaluateDataset(
+        dataset,
+        arms,
+        root,
+        snapshots,
+        cache,
+        profile,
+        maxQuestions,
+      );
       results.set(dataset.name, result);
       writeJsonAtomic(join(out, `${dataset.name}.json`), {
         ...result,
-        byArm: Object.fromEntries([...result.byArm].map(([id, rows]) => [id, summarize(rows)])),
+        byArm: Object.fromEntries(
+          [...result.byArm].map(([id, rows]) => [id, summarize(rows, profile.cutoffs)]),
+        ),
       });
       console.log(`${dataset.name}: completed ${result.questions} questions × ${arms.length} arms`);
     }
-    const summaries = summarizeArms(arms, results);
+    const summaries = summarizeArms(arms, results, profile.cutoffs);
     writeJsonAtomic(join(out, "report.json"), {
       generatedAt: new Date().toISOString(),
       revision: execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim(),
@@ -360,30 +495,24 @@ async function main() {
       node: process.version,
       benchmarkRoot: root,
       indexId: BGE_SMALL_INDEX_ID,
-      primaryLimit: LIMIT,
-      primaryActiveGraphBudget: PRIMARY_BUDGET,
+      primaryLimit: profile.window,
+      primaryActiveGraphBudget: profile.rankingBudget,
+      cutoffs: profile.cutoffs,
+      jointDepth1:
+        "Frozen first message-passing layer with the original jointly trained readout head.",
       smokePerDataset: maxQuestions ?? null,
       clock: EVAL_NOW,
       training: manifest,
+      ...("checkpoint" in models ? { checkpoint: models.checkpoint } : {}),
       datasets: Object.fromEntries(
         [...results].map(([name, { byArm: _rows, ...metadata }]) => [name, metadata]),
       ),
       timing:
         "Sequential in-process search, page fitting and rendering. SQLite copies, embeddings, training and scoring excluded.",
       quality:
-        "Ranked golds match selected primary records. Window coverage also counts displayed cue text. No simulated or model-generated answers.",
+        "Ranked golds match the in-process ranking before page fitting. Window coverage counts fitted primary records and displayed cue text. No simulated or model-generated answers.",
       arms: summaries,
-      frontier: {
-        rankQualityLatency: findParetoOptimalGraphs(summaries, [
-          (m) => m.macroNdcg20,
-          (m) => -m.p95Ms,
-        ]).map(({ id }) => id),
-        disclosureQualityLatencyCost: findParetoOptimalGraphs(summaries, [
-          (m) => m.macroWindowEvidenceRecall,
-          (m) => -m.p95Ms,
-          (m) => -m.macroContextChars,
-        ]).map(({ id }) => id),
-      },
+      frontier: summarizeFrontiers(summaries, profile.cutoffs, [...results.keys()]),
     });
     console.log(`Wrote ${join(out, "report.json")}`);
   } finally {
