@@ -22,6 +22,7 @@ import {
   ASSOCIATIVE_TAVERN_RESIDUAL_SEARCH_GRAPH,
   ASSOCIATIVE_WORLD_INFO_SEARCH_GRAPH,
 } from "../core/memory/associative-activation.ts";
+import { ASSOCIATIVE_EXTERNAL_ATTENTION_SEARCH_GRAPH } from "../core/memory/associative-attention.ts";
 import {
   DEFAULT_GET_CONTEXT_GRAPH,
   DEFAULT_NEIGHBORHOOD_GRAPH,
@@ -94,6 +95,7 @@ export const NMG_NAMED_RECIPES: Readonly<Record<string, ComputeGraphSpec>> = {
   "associative-gnn-gat-v1": ASSOCIATIVE_GNN_SEARCH_GRAPH,
   "associative-tavern-residual-v1": ASSOCIATIVE_TAVERN_RESIDUAL_SEARCH_GRAPH,
   "associative-outlet-slotted-v1": ASSOCIATIVE_OUTLET_SLOTTED_SEARCH_GRAPH,
+  "associative-external-attention-v1": ASSOCIATIVE_EXTERNAL_ATTENTION_SEARCH_GRAPH,
 };
 
 export function bindMemoryEngineConfig(config: EffectiveNmgConfig): MemoryEngineGraphOptions {

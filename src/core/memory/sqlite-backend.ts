@@ -43,6 +43,12 @@ import {
   readSqliteLeafPeers,
 } from "./sqlite-leaves.ts";
 import { SqliteMemoryVectors } from "./sqlite-vectors.ts";
+import type { ImplicitCfRecordInput } from "./implicit-cf-graph.ts";
+import {
+  ensureSqliteImplicitCf,
+  readSqliteImplicitCfNeighbors,
+  recordSqliteImplicitCf,
+} from "./sqlite-implicit-cf.ts";
 import {
   ensureSqliteMemoryChains,
   importLegacySqliteChains,
@@ -138,6 +144,16 @@ export class SqliteMemoryBackend implements MemoryBackend {
     this.writer.prepare("INSERT OR IGNORE INTO nmg_memory_head VALUES (?, 0)").run(this.namespace);
     ensureSqliteMemoryChains(this.writer);
     ensureSqliteMemoryAssociations(this.writer);
+    ensureSqliteImplicitCf(this.writer);
+  }
+
+  cfNeighbors(view: MemoryReadView, seedIds: readonly string[], limit?: number) {
+    return readSqliteImplicitCfNeighbors(this.reader(view), this.namespace, seedIds, limit);
+  }
+
+  recordCoActivation(input: Omit<ImplicitCfRecordInput, "namespace">): void {
+    this.assertOpen();
+    recordSqliteImplicitCf(this.writer, { ...input, namespace: this.namespace });
   }
 
   async counts(view: MemoryReadView): Promise<{ memories: number; nodes: number }> {

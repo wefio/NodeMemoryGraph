@@ -30,6 +30,7 @@ import type {
   MemoryVectorQuery,
 } from "./backend.ts";
 import { MemoryOperationConflict } from "./backend.ts";
+import { InMemoryImplicitCfStore, type ImplicitCfRecordInput } from "./implicit-cf-graph.ts";
 import type { GraphProjectionOptions, MemoryGraphProjection } from "./graph-projection.ts";
 import {
   boundedGraphHops,
@@ -146,6 +147,31 @@ export class MemoryEngine {
     this.graphs = graphs;
   }
 
+  private readonly fallbackCf = new InMemoryImplicitCfStore();
+
+  /** Record a behavioral co-use signal; best-effort and never part of factual truth. */
+  recordCoActivation(input: Omit<ImplicitCfRecordInput, "namespace">): void {
+    const now = input.now ?? this.now();
+    try {
+      if (this.backend.recordCoActivation) this.backend.recordCoActivation({ ...input, now });
+      else this.fallbackCf.record({ ...input, namespace: this.backend.namespace, now });
+    } catch {
+      // Associative priors must never fail a read or a write.
+    }
+  }
+
+  private recordWriteClosures(inputs: readonly MemoryInput[], results: readonly RememberResult[]) {
+    const bySession = new Map<string, string[]>();
+    inputs.forEach((input, index) => {
+      const sessionId = input.sessionId?.trim();
+      const id = results[index]?.memory.id;
+      if (sessionId && id) bySession.set(sessionId, [...(bySession.get(sessionId) ?? []), id]);
+    });
+    for (const [sessionId, memoryIds] of bySession) {
+      this.recordCoActivation({ sessionId, memoryIds, signal: "remember_closure" });
+    }
+  }
+
   private effectiveGraphs(): MemoryEngineGraphOptions {
     return { ...this.graphs.configResolver?.(), ...this.graphs };
   }
@@ -168,7 +194,7 @@ export class MemoryEngine {
     }
     const timestamp = this.now();
     await this.validateWrites(inputs, operationId, timestamp);
-    return this.mutate(
+    const results = await this.mutate(
       operationId,
       { action: "remember", inputs: inputs.map(rememberRequest) },
       (plan, graphs) =>
@@ -184,6 +210,8 @@ export class MemoryEngine {
         return result;
       },
     );
+    this.recordWriteClosures(inputs, results);
+    return results;
   }
 
   async get(ids: readonly string[], options: MemoryQueryOptions = {}): Promise<MemoryContext> {
@@ -532,7 +560,11 @@ export class MemoryEngine {
       (plan, graphs) =>
         this.runLifecyclePlan(plan, graphs, { action: "usage", ids, sessionId, now }),
       async () => null,
-    ).then(() => undefined);
+    ).then(() => {
+      if (sessionId && ids.length) {
+        this.recordCoActivation({ sessionId, memoryIds: ids, signal: "co_get" });
+      }
+    });
   }
 
   proposeRelation(input: MemoryRelationProposal): ReturnType<typeof proposeMemoryRelation> {
@@ -573,6 +605,14 @@ export class MemoryEngine {
     });
   }
 
+  private withCfFallback(port: MemorySnapshotPort): MemorySnapshotPort {
+    if (port.cfNeighbors) return port;
+    return {
+      ...port,
+      cfNeighbors: (seedIds, limit) => this.fallbackCf.neighbors(port.namespace, seedIds, limit),
+    };
+  }
+
   private async withSnapshot<T>(
     run: (
       port: MemorySnapshotPort,
@@ -582,7 +622,7 @@ export class MemoryEngine {
   ): Promise<T> {
     const view = await this.backend.openRead();
     try {
-      const port = createSnapshotPort(this.backend, view, this.now());
+      const port = this.withCfFallback(createSnapshotPort(this.backend, view, this.now()));
       const graphs = this.effectiveGraphs();
       return await withRuntimePolicy(
         graphs.runtime,

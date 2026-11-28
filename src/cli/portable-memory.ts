@@ -236,6 +236,41 @@ export class PortableMemoryService {
     return { memoryId: input.memoryId, storageState };
   }
 
+  /** Behavioral co-read signal for reads outside an Active Graph; never changes usage counters. */
+  async recordCoRead(ids: readonly string[], sessionId?: string): Promise<void> {
+    if (!ids.length || !sessionId) return;
+    (await this.engine()).recordCoActivation({ sessionId, memoryIds: ids, signal: "co_get" });
+  }
+
+  /** Best-effort CF feedback, routed to the store that actually holds each memory. */
+  async recordFeedbackCf(input: {
+    sessionId: string;
+    memoryIds: readonly string[];
+    contextMemoryIds?: readonly string[];
+    signal: "helpful" | "contradicted";
+    projectDir?: string;
+  }): Promise<void> {
+    const sessionId = input.sessionId.trim();
+    if (!sessionId) return;
+    const byStore = new Map<MemoryEngine, string[]>();
+    for (const id of input.memoryIds) {
+      try {
+        const store = await this.storeForRecord(id, input);
+        byStore.set(store, [...(byStore.get(store) ?? []), id]);
+      } catch {
+        // Unreadable memories carry no behavioral signal.
+      }
+    }
+    for (const [store, memoryIds] of byStore) {
+      store.recordCoActivation({
+        sessionId,
+        memoryIds,
+        contextMemoryIds: input.contextMemoryIds,
+        signal: input.signal,
+      });
+    }
+  }
+
   async recordUsage(ids: readonly string[], input: NmgGetParams): Promise<void> {
     if (!ids.length) return;
     const project = await this.project(input.projectDir);

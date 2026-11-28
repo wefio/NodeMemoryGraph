@@ -35,6 +35,7 @@ import {
   type MemorySnapshotPort,
   type SearchCandidate,
 } from "./hydration.ts";
+import { registerAssociativeAttentionOperators } from "./associative-attention.ts";
 import { searchableMemory, unboundMemoryNode } from "./model.ts";
 
 export const ASSOCIATIVE_META_MARKER = "associative_meta";
@@ -216,12 +217,12 @@ export interface AssociativePropagationParams {
   readonly cueActivationThreshold?: number;
 }
 
-function clamp01(value: number): number {
+export function clamp01(value: number): number {
   if (!Number.isFinite(value)) return 0;
   return Math.max(0, Math.min(1, value));
 }
 
-function clampRange(value: number, min: number, max: number): number {
+export function clampRange(value: number, min: number, max: number): number {
   if (!Number.isFinite(value)) return min;
   return Math.max(min, Math.min(max, value));
 }
@@ -266,7 +267,7 @@ export function estimateAssociativeStateBytes(
   return bytes;
 }
 
-function normalizeUnitVector(vec: Float32Array): Float32Array {
+export function normalizeUnitVector(vec: Float32Array): Float32Array {
   let normSq = 0;
   for (let i = 0; i < vec.length; i += 1) normSq += vec[i]! * vec[i]!;
   if (normSq <= 0) return vec;
@@ -415,7 +416,7 @@ function buildEdgeFeatureVector(
   return arr;
 }
 
-interface SubgraphSnapshotRows {
+export interface SubgraphSnapshotRows {
   readonly memories: MemoryRecord[];
   readonly nodesById: Map<string, MemoryNode>;
   readonly nodeRelations: NodeRelation[];
@@ -502,7 +503,7 @@ async function fetchNodeAndMemoryRelations(
   return { nodeRelations: [...nodeRelationMap.values()], memoryRelations };
 }
 
-async function fetchSubgraphSnapshotRows(
+export async function fetchSubgraphSnapshotRows(
   port: MemorySnapshotPort,
   analysis: AnalyzedQueryLike,
   seeds: readonly MemorySearchResult[],
@@ -2187,7 +2188,7 @@ async function packProtectedOutletDisclosure(
   };
 }
 
-function mergeAssociativeParams(
+export function mergeAssociativeParams(
   analysis: AnalyzedQueryLike,
   nodeParams: Readonly<Record<string, unknown>>,
 ): AssociativePropagationParams {
@@ -2382,6 +2383,7 @@ export function registerAssociativeSearchOperators(
     },
     ASSOCIATIVE_OPERATOR_META.pack_associative_disclosure,
   );
+  registerAssociativeAttentionOperators(registry);
   return registry;
 }
 

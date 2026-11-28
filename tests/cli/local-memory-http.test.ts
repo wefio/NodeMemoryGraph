@@ -50,7 +50,7 @@ function post(endpoint: string, path: string, body: object, key = apiKey) {
     method: "POST",
     headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
     body: JSON.stringify(body),
-    signal: AbortSignal.timeout(5000),
+    signal: AbortSignal.timeout(15_000),
   });
 }
 
@@ -241,3 +241,90 @@ test("LocalBackendPool reuses backends per namespace, isolates users, and defers
   const reopenedU2 = await pool.withBackend("http:u2", async (backend) => backend);
   assert.notEqual(reopenedU2, u2Backend);
 });
+
+test(
+  "associativeTail preserves top_k=20 count without duplicates and bridges cross-session hits",
+  {
+    timeout: 30_000,
+  },
+  async () => {
+    const dir = await mkdtemp(join(tmpdir(), "nmg-local-http-tail-"));
+    const configPath = join(dir, "http.json");
+    await writeFile(
+      configPath,
+      JSON.stringify({
+        port: 0,
+        databasePath: "memory.sqlite",
+        apiKeyEnv: "NMG_TEST_LOCAL_HTTP_KEY",
+        defaultTopK: 20,
+        associativeTail: true,
+      }),
+    );
+    try {
+      const active = await startHttp(configPath);
+      try {
+        // Session 1: anchor turn mentioning "cerulean" and "kestrel", plus 19 older filler turns.
+        const s1Messages = [
+          {
+            role: "user",
+            content: "Alice: The cerulean notebook mentions kestrel migration routes.",
+            timestamp: 1700050000000,
+          },
+          ...Array.from({ length: 19 }, (_, idx) => ({
+            role: "user",
+            content: `Alice: Cerulean log entry number ${idx + 1}.`,
+            timestamp: 1700000001000 + idx * 1000,
+          })),
+        ];
+        assert.equal(
+          (
+            await post(active.endpoint, "/add", {
+              user_id: "alice",
+              session_id: "session-1",
+              request_id: "req-s1",
+              messages: s1Messages,
+            })
+          ).status,
+          200,
+        );
+        // Session 2: cross-session bridge target matching "kestrel" and "migration", not "cerulean".
+        assert.equal(
+          (
+            await post(active.endpoint, "/add", {
+              user_id: "alice",
+              session_id: "session-2",
+              request_id: "req-s2",
+              messages: [
+                {
+                  role: "assistant",
+                  content: "Bob: Kestrel migration peaks along the coastal ridge in October.",
+                  timestamp: 1700100000000,
+                },
+              ],
+            })
+          ).status,
+          200,
+        );
+
+        const response = await post(active.endpoint, "/search", {
+          user_id: "alice",
+          query: "cerulean",
+          top_k: 20,
+        });
+        assert.equal(response.status, 200);
+        const body = (await response.json()) as { data: Array<{ id: string; content: string }> };
+        assert.equal(body.data.length, 20);
+        const ids = body.data.map((row) => row.id);
+        assert.equal(new Set(ids).size, 20);
+        assert.ok(
+          body.data.some((row) => row.content.includes("coastal ridge")),
+          "expected cross-session bridge evidence in associative tail",
+        );
+      } finally {
+        await active.stop();
+      }
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  },
+);

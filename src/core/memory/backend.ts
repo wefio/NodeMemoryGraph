@@ -19,6 +19,8 @@ import type {
   TopologyProposal,
 } from "../types.ts";
 
+import type { ImplicitCfNeighbor, ImplicitCfRecordInput } from "./implicit-cf-graph.ts";
+
 export const MAX_MEMORY_COMMIT_ENTITIES = 512;
 
 export interface MemoryStateAlias {
@@ -253,6 +255,13 @@ export interface MemoryBackend {
     ids: readonly string[],
     sessionId?: string,
   ): MemoryChainProjection;
+  /** Behavioral co-use priors; separate from factual memories and relations. */
+  cfNeighbors?(
+    view: MemoryReadView,
+    seedIds: readonly string[],
+    limit?: number,
+  ): ImplicitCfNeighbor[];
+  recordCoActivation?(input: Omit<ImplicitCfRecordInput, "namespace">): void;
   openRead(): Promise<MemoryReadView>;
   counts?(view: MemoryReadView): Promise<{ memories: number; nodes: number }>;
   scan(view: MemoryReadView, query: MemoryEntityQuery): Promise<MemoryEntity[]>;

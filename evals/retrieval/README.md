@@ -164,6 +164,8 @@ The [PersonaMem v2 adjacency experiment](../../docs/experiments/retrieval/learne
 
 The [active-state selection experiment](../../docs/experiments/retrieval/task-state-selection-2026-11-27.md) compares three-read rule baselines and tests whether frozen or read-updated context improves the next evidence choice.
 
+The [agent problem-solving external attention study](../../docs/experiments/retrieval/associative-agent-problem-solving-2026-11-28.md) compares all seven associative mechanisms with a live tool-calling agent across fixed and supplemental budget Pareto curves.
+
 ## Historical output and reproducibility
 
 Reports land in `evals/results/retrieval/<run-id>/` (gitignored):

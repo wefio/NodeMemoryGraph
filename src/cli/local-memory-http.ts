@@ -208,6 +208,7 @@ async function respond(
       const engine = new MemoryEngine(backend, undefined, bindMemoryEngineConfig(resolvedConfig));
       const service = new HttpMemoryService(engine, embeddingClient, {
         preprocessMessages: config.preprocessMessages,
+        associativeTail: config.associativeTail,
         capabilities: resolvedConfig,
       });
       return operation === "add" ? addMemory(service, input) : searchMemory(service, input, config);

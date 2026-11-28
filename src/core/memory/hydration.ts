@@ -33,6 +33,7 @@ import type {
   SourceNeighbor,
 } from "./backend.ts";
 import { searchableMemory, unboundMemoryNode } from "./model.ts";
+import type { ImplicitCfNeighbor } from "./implicit-cf-graph.ts";
 
 export interface MemoryQueryOptions {
   scope?: MemoryScope;
@@ -59,6 +60,8 @@ export interface MemoryQueryOptions {
   rerankGraph?: ComputeGraphSpec | false;
   /** Optional composable search ComputeGraphSpec overriding the engine default search graph. */
   searchGraph?: ComputeGraphSpec;
+  /** Set false to disable the default Tier-3 associative cue supplement. */
+  includeAssociativeCues?: boolean;
   /** Optional ActiveGraph disclosure budget bounds. */
   activeGraphBudget?: Partial<ActiveGraphBudget>;
   /** Ephemeral per-session associative state (CMR context vector + sticky/cooldown/delay ledger). */
@@ -98,6 +101,7 @@ export interface MemorySnapshotPort {
     query: MemoryEntityQuery,
   ) => Promise<MemoryEntity[]>;
   readonly chainProjection?: (ids: readonly string[], sessionId?: string) => MemoryChainProjection;
+  readonly cfNeighbors?: (seedIds: readonly string[], limit?: number) => ImplicitCfNeighbor[];
   readonly projectMemories?: (
     query: MemoryRelationalProjectionQuery,
   ) => MemoryRelationalProjectionPage;
@@ -155,6 +159,9 @@ export function createSnapshotPort(
     ...(backend.chainProjection
       ? { chainProjection: (ids, sessionId) => backend.chainProjection!(view, ids, sessionId) }
       : {}),
+    ...(backend.cfNeighbors
+      ? { cfNeighbors: (seedIds, limit) => backend.cfNeighbors!(view, seedIds, limit) }
+      : {}),
     ...(backend.projectMemories
       ? { projectMemories: (query) => backend.projectMemories!(view, query) }
       : {}),
@@ -163,24 +170,7 @@ export function createSnapshotPort(
           projectMemoriesWithTopology: (query) => backend.projectMemoriesWithTopology!(view, query),
         }
       : {}),
-    ...(backend.queryUserProfile
-      ? { queryUserProfile: (query) => backend.queryUserProfile!(view, query) }
-      : {}),
-    ...(backend.profileEvidenceLinks
-      ? {
-          profileEvidenceLinks: (evidenceIds) =>
-            backend.profileEvidenceLinks!(view, evidenceIds, now),
-        }
-      : {}),
-    ...(backend.lexicalSearchPage
-      ? { lexicalSearchPage: (query) => backend.lexicalSearchPage!(view, query) }
-      : {}),
-    ...(backend.orderedGetPage
-      ? { orderedGetPage: (query) => backend.orderedGetPage!(view, query) }
-      : {}),
-    ...(backend.hybridCandidates
-      ? { hybridCandidates: (query, semantic) => backend.hybridCandidates!(view, query, semantic) }
-      : {}),
+    ...optionalQueryMethods(backend, view, now),
     ...(backend.vectorIndex
       ? {
           vectorCandidates: (query, semantic) =>
@@ -200,6 +190,33 @@ export function createSnapshotPort(
     snapshotId: `${backend.namespace}@${view.revision}`,
     extra: { now },
   });
+}
+
+function optionalQueryMethods(
+  backend: MemoryBackend,
+  view: MemoryReadView,
+  now: string,
+): Partial<MemorySnapshotPort> {
+  return {
+    ...(backend.queryUserProfile
+      ? { queryUserProfile: (query) => backend.queryUserProfile!(view, query) }
+      : {}),
+    ...(backend.profileEvidenceLinks
+      ? {
+          profileEvidenceLinks: (evidenceIds) =>
+            backend.profileEvidenceLinks!(view, evidenceIds, now),
+        }
+      : {}),
+    ...(backend.lexicalSearchPage
+      ? { lexicalSearchPage: (query) => backend.lexicalSearchPage!(view, query) }
+      : {}),
+    ...(backend.orderedGetPage
+      ? { orderedGetPage: (query) => backend.orderedGetPage!(view, query) }
+      : {}),
+    ...(backend.hybridCandidates
+      ? { hybridCandidates: (query, semantic) => backend.hybridCandidates!(view, query, semantic) }
+      : {}),
+  };
 }
 
 export function boundedGraphHops(hops = 0): number {

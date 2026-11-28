@@ -139,6 +139,8 @@ node --experimental-strip-types evals/associative-gnn/five-benchmark-pareto.ts -
 
 [活跃状态选择实验](../../docs/experiments/retrieval/task-state-selection-2026-11-27.zh-CN.md)比较三条精读预算下的规则基线，并测量冻结或读后更新的上下文能否改善下一条证据的选择。
 
+[Agent 问题求解外部注意力实验](../../docs/experiments/retrieval/associative-agent-problem-solving-2026-11-28.zh-CN.md)在固定与补充双预算体制下，用真实工具调用 Agent 评测七种联想机制并绘制帕累托前沿。
+
 ## 历史输出与可复现性
 
 报告落在 `evals/results/retrieval/<run-id>/`（被 git 忽略）：

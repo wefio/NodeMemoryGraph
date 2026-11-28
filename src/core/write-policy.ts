@@ -1,4 +1,4 @@
-import type { MemoryType } from "./types.ts";
+import type { MemoryType, MemoryWriteSource } from "./types.ts";
 
 export interface MemoryWriteAssessment {
   allowed: boolean;
@@ -29,7 +29,7 @@ export function containsSecret(text: string): boolean {
 }
 
 const DO_NOT_RETAIN_PATTERNS = [
-  /\b(?:do not|don't|never)\s+(?:retain|remember|store|save)\b/i,
+  /(?<!\b(?:i|we|he|she|they)\s+)\b(?:do not|don't|never)\s+(?:retain|remember|store|save)\b/i,
   /(?:不要|别|请勿)(?:保存|记住|记录|留存)/u,
 ];
 
@@ -107,6 +107,7 @@ export function assessMemoryWrite(input: {
   evidence?: string;
   evidenceSource?: { content: string };
   memoryType?: MemoryType;
+  writeSource?: MemoryWriteSource;
   bypass?: boolean;
   expiresAt?: string;
 }): MemoryWriteAssessment {
@@ -117,6 +118,9 @@ export function assessMemoryWrite(input: {
   // them.
   if (containsSecret(fullText)) {
     return { allowed: false, reason: "secret" };
+  }
+  if (input.writeSource === "import") {
+    return { allowed: true, reason: "allowed" };
   }
   // The intent filters (explicit "do not retain" refusal, transient wording)
   // judge what the model is persisting — the statement — not the verbatim

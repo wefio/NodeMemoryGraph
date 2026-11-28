@@ -42,6 +42,7 @@ import {
   toRerankCandidateFromRecord,
 } from "./page-stitch-operators.ts";
 import { rankCandidatesForSearch } from "./piecewise-rerank.ts";
+import { expandTierThreeAssociativeCues } from "./tiered-associative-cues.ts";
 import {
   registerAssociativeSearchOperators,
   type ExpandedAssociativeState,
@@ -699,7 +700,13 @@ function buildSearchRegistry(): ComputeRegistry<MemorySnapshotPort> {
       if (includeLeaves) {
         await appendLeafPeers(port, withDue, seeds, analysis.baseQuery, stepOptions, budget);
       }
-      return { results: withDue, relations, exactMiss: false };
+      const associativeCues = await expandTierThreeAssociativeCues(port, analysis, withDue);
+      return {
+        results: withDue,
+        relations,
+        exactMiss: false,
+        ...(associativeCues.length ? { associativeCues } : {}),
+      };
     },
     readOp("memory.neighborhood_expand"),
   );
