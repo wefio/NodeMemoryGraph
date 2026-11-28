@@ -161,30 +161,42 @@ export async function loadConversations(data: string, embedder: LocalBgeHandle, 
   return conversations;
 }
 
+const PIVOTS = {
+  turn: turnPivotOperator,
+  day: temporalPivotOperator,
+  concept: conceptPivotOperator,
+};
+
+export function pivotBoosts(
+  conversation: Conversation,
+  anchors: readonly Document[],
+  type: LinkType,
+): ReadonlyMap<string, number> {
+  const anchorIds = new Set(anchors.map(({ id }) => id));
+  const base = [
+    ...anchors.map(({ id }) => ({ id, score: 1 })),
+    ...conversation.documents
+      .filter(({ id }) => !anchorIds.has(id))
+      .map(({ id }) => ({ id, score: 0 })),
+  ];
+  const context: RerankContext = { queryText: "", candidates: conversation.documents };
+  const scored = PIVOTS[type]({ default: base }, context, {
+    anchorTopK: anchors.length,
+    maxRadius: 2,
+  }) as ScoredCandidateId[];
+  return new Map(
+    scored
+      .filter(({ id, score }) => !anchorIds.has(id) && score > 0)
+      .map(({ id, score }) => [id, score]),
+  );
+}
+
 /** Edge labels are positive boosts from the actual operators with only this source as anchor. */
 export function rulesFrom(conversation: Conversation, anchor: Document): Rules {
   const cached = conversation.relations.get(anchor.id);
   if (cached) return cached;
-  const base = [
-    { id: anchor.id, score: 1 },
-    ...conversation.documents
-      .filter(({ id }) => id !== anchor.id)
-      .map(({ id }) => ({ id, score: 0 })),
-  ];
-  const context: RerankContext = { queryText: "", candidates: conversation.documents };
-  const operators = {
-    turn: turnPivotOperator,
-    day: temporalPivotOperator,
-    concept: conceptPivotOperator,
-  };
-  const getNeighbors = (kind: LinkType) => {
-    const scored = operators[kind]({ default: base }, context, { anchorTopK: 1, maxRadius: 2 });
-    return new Set(
-      (scored as ScoredCandidateId[])
-        .filter(({ id, score }) => id !== anchor.id && score > 0)
-        .map(({ id }) => id),
-    );
-  };
+  const getNeighbors = (kind: LinkType) =>
+    new Set(pivotBoosts(conversation, [anchor], kind).keys());
   const rules = {
     turn: getNeighbors("turn"),
     day: getNeighbors("day"),
@@ -244,7 +256,7 @@ export function pairFeatures(source: Document, target: Document, similarity: num
   ];
 }
 
-function scoreVector(documents: readonly Document[], vector: Vector) {
+export function scoreVector(documents: readonly Document[], vector: Vector) {
   const score = cosineScorer(vector);
   return documents
     .map((doc) => ({ doc, score: score(doc.vector) }))

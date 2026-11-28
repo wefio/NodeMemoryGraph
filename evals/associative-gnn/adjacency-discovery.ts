@@ -90,9 +90,9 @@ function fitUtility(cases: readonly DiscoveryCase[], types?: readonly BinaryMode
   return fitBinary(rows);
 }
 
-function fit(train: readonly Prepared[], study: AdjacencyStudy) {
-  const typed = train.flatMap(({ masked }) => masked.flatMap(({ candidates }) => candidates));
-  const types = study.types.map((type) =>
+export function fitRelationTypes(groups: readonly TypedGroup[], study: AdjacencyStudy) {
+  const typed = groups.flatMap(({ candidates }) => candidates);
+  const models = study.types.map((type) =>
     fitBinary(
       typed.map(({ features, labels }) => ({
         features,
@@ -100,13 +100,21 @@ function fit(train: readonly Prepared[], study: AdjacencyStudy) {
       })),
     ),
   );
+  return { models, count: typed.length };
+}
+
+function fit(train: readonly Prepared[], study: AdjacencyStudy) {
+  const { models: types, count } = fitRelationTypes(
+    train.flatMap(({ masked }) => masked),
+    study,
+  );
   const cases = train.flatMap(({ train }) => train);
   return {
     relationTypes: study.types,
     types,
     utility: fitUtility(cases),
     utilityWithTypes: fitUtility(cases, types),
-    counts: { typed: typed.length, utilityCases: cases.filter(hasPoolGold).length },
+    counts: { typed: count, utilityCases: cases.filter(hasPoolGold).length },
   };
 }
 
@@ -458,7 +466,7 @@ function summary(result: Result, study: AdjacencyStudy, name: string) {
   ].join("\n");
 }
 
-async function loadLocomoInputs(root: string, embedder: LocalBgeHandle, limit: number) {
+export async function loadLocomoInputs(root: string, embedder: LocalBgeHandle, limit: number) {
   const path = join(root, "official/LoCoMo/data/locomo10.json");
   return {
     path,

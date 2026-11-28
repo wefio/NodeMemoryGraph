@@ -35,6 +35,7 @@ NodeMemoryGraph 在 `DEFAULT_ENGINE_SEARCH_GRAPH` 中可高效召回直接语义
 - [延迟读取收益实验](../../experiments/retrieval/associative-propagation-credit-2026-11-27.zh-CN.md)用连续候选目标训练 Lab GAT。打分器也可在活跃子图中沿调用方提供的查询内临时检索关联传播。
 - [LoCoMo 邻接实验](../../experiments/retrieval/learned-adjacency-locomo-2026-11-27.zh-CN.md)在留出对话上分别测量已知邻接的恢复和规则漏掉的证据发现。
 - [PersonaMem v2 邻接实验](../../experiments/retrieval/learned-adjacency-personamem-2026-11-27.zh-CN.md)把同样的比较用于对齐的偏好片段，并覆盖冻结主结果里完全没有证据的情形。
+- [活跃状态选择实验](../../experiments/retrieval/task-state-selection-2026-11-27.zh-CN.md)在离线工具中比较规则组合及问句、锚点、冻结状态和读后更新四种打分条件。
 - 五库实验可用独立注册表扩大排名窗口，并在显式搜索页应用预算前计算排名，使 @50 和 @100 能覆盖候选列表的对应位置。
 
 - 子图优先纳入直接命中，使较早的直接命中在近期窗口满载时仍可参与传播。显式搜索页在主结果和书签之后才分配线索额度，线索与主结果遵循相同的节点名称筛选。

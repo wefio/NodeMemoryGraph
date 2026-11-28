@@ -162,6 +162,8 @@ The [LoCoMo adjacency experiment](../../docs/experiments/retrieval/learned-adjac
 
 The [PersonaMem v2 adjacency experiment](../../docs/experiments/retrieval/learned-adjacency-personamem-2026-11-27.md) applies the same runner to the pinned 500-question slice and separates recall of explicit forget directives from recall of other turns in the episode.
 
+The [active-state selection experiment](../../docs/experiments/retrieval/task-state-selection-2026-11-27.md) compares three-read rule baselines and tests whether frozen or read-updated context improves the next evidence choice.
+
 ## Historical output and reproducibility
 
 Reports land in `evals/results/retrieval/<run-id>/` (gitignored):
