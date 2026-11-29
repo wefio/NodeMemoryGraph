@@ -62,6 +62,13 @@ single source of truth (`nmg_sources`, `nmg_nodes`, `nmg_memories`,
    `version` and `sideEffect` flags, `ComputeMemoCache` skips caching unfrozen
    mutable inputs/outputs and `sideEffect` subgraphs, and async graph execution
    runs independent nodes per topological wave in parallel.
+6. **Reuse exact candidate scoring inputs:** Repeated scans on the same reader
+   and SQLite `data_version` reuse packed Float32 vectors and Float64 squared
+   norms. SQLite filters eligible IDs in the reader's snapshot. Scoring
+   uses double-precision accumulation and the maximum/mean blend across primary
+   and chunk vectors. The packed path has a per-matrix and process-wide payload
+   bound. The first scan, explicit ID or node lookups, writer connection reads,
+   and vectors that cannot use the packed format use the SQL scorer.
 
 ## Alternatives considered
 
@@ -76,6 +83,11 @@ single source of truth (`nmg_sources`, `nmg_nodes`, `nmg_memories`,
    `boundaryRelations` preserves pagination speed without silently losing
    cross-page edges.
 
+4. **Using the autodiff SIMD kernel for candidate scoring:** Its per-addition
+   Float32 rounding changes cosine scores. Float32 inputs and Float64
+   accumulation preserve the scorer and eliminate repeated BLOB transfers and
+   norm calculations on repeated scans.
+
 ## Consequences
 
 - Removing or replacing `ComputeGraph` and retrieval scorers leaves all
@@ -85,6 +97,9 @@ single source of truth (`nmg_sources`, `nmg_nodes`, `nmg_memories`,
   `nmg_memory_relations_edge_source` and `nmg_memory_relations_edge_target` so
   SQLite's planner selects index seeks instead of primary-key scans on small
   tables.
+- The matrix cache pays a one-time packing cost on reuse and may fall back to
+  SQL after an unrelated commit in the same database. `data_version` covers
+  vector backfills that leave the logical memory revision unchanged.
 - `onlion` npm scripts that pass `--experimental-transform-types` remain unchanged
   for CI's Node 24 runtime, while Node 26 local verification invokes those test
   scripts directly with `node`.

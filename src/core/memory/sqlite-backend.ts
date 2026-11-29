@@ -475,6 +475,7 @@ export class SqliteMemoryBackend implements MemoryBackend {
   async close(): Promise<void> {
     if (this.closed) return;
     for (const view of [...this.readers.keys()]) await this.closeRead(view);
+    this.vectorIndex.releaseMatrix();
     while (this.idleReaders.length > 0) this.idleReaders.pop()?.close();
     this.writer.close();
     this.closed = true;

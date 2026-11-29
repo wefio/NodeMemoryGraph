@@ -151,6 +151,12 @@ vector candidates. SQLite stores vectors only for memory records. The engine
 ranks visible candidates and loads the selected records' evidence from the
 same snapshot.
 
+For repeated vector candidate scans, SQLite can reuse a bounded in-process
+matrix of stored vectors and squared norms. Reuse is scoped to the namespace,
+embedding index, dimensions, and the reader connection's snapshot. SQL checks
+record eligibility before scoring and loads the selected records from that same
+snapshot.
+
 Leaf context follows imported leaf memberships and records sharing the same
 primary evidence. Peers stay in the seed's scope and obey the request's
 visibility rules. Graph expansion can use leaf context to fill spare slots.
