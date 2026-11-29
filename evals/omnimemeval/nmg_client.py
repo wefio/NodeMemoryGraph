@@ -15,7 +15,7 @@ from datetime import datetime, timezone
 from functools import lru_cache
 from http.client import HTTPException
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
@@ -65,6 +65,34 @@ class NmgRemoteError(RuntimeError):
     def __init__(self, message: str, diagnostic: dict[str, Any]) -> None:
         self.diagnostic = diagnostic
         super().__init__(message + "; diagnostic=" + json.dumps(diagnostic, ensure_ascii=True))
+
+
+def post_add_with_policy_retry(
+    post: Callable[[dict[str, Any]], dict[str, Any]], body: dict[str, Any]
+) -> dict[str, Any] | None:
+    """Retry an atomic Add once after a structured policy rejection."""
+    try:
+        return post(body)
+    except NmgRemoteError as error:
+        diagnostic = error.diagnostic
+        response = diagnostic.get("response_body")
+        rejection = response.get("error") if isinstance(response, dict) else None
+        if diagnostic.get("http_status") != 422 or not isinstance(rejection, dict):
+            raise
+        if rejection.get("code") != "memory_write_rejected":
+            raise
+        messages = body["messages"]
+        indices = rejection.get("rejected_indices")
+        if not isinstance(indices, list) or not indices or any(
+            type(index) is not int or not 0 <= index < len(messages) for index in indices
+        ) or len(set(indices)) != len(indices):
+            raise
+        rejected = set(indices)
+        remaining = [message for index, message in enumerate(messages) if index not in rejected]
+        if not remaining:
+            return None
+        digest = hashlib.sha256(json.dumps([body["request_id"], sorted(rejected)]).encode()).hexdigest()
+        return post({**body, "request_id": "retry:" + digest, "messages": remaining})
 
 
 class NmgClient:
@@ -232,15 +260,18 @@ class NmgClient:
             }
             digest = hashlib.sha256(json.dumps(body, sort_keys=True, ensure_ascii=True).encode()).hexdigest()
             body["request_id"] = "omni:" + digest
-            result = self._post_remote("/add", body)
-            if result.get("success") is not True or any(
-                result.get(key) != body[key] for key in ("request_id", "user_id", "session_id")
-            ):
-                raise RuntimeError("NMG Add success/echo contract mismatch")
-            return result
+            return post_add_with_policy_retry(self._post_add, body) or {"added": 0}
         if operation == "search":
             return self._search_remote(payload["query"], user_id, payload["topK"])
         raise RuntimeError(f"HTTP mode does not support {operation}; remote deletion is disabled")
+
+    def _post_add(self, body: dict[str, Any]) -> dict[str, Any]:
+        result = self._post_remote("/add", body)
+        if result.get("success") is not True or any(
+            result.get(key) != body[key] for key in ("request_id", "user_id", "session_id")
+        ):
+            raise RuntimeError("NMG Add success/echo contract mismatch")
+        return result
 
     def _search_remote(self, query: str, user_id: str, top_k: int) -> dict[str, Any]:
         result = self._post_remote("/search", {

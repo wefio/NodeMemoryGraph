@@ -661,16 +661,22 @@ export class MemoryEngine {
   }
 
   private async validateWrites(inputs: readonly MemoryInput[], operationId: string, now: string) {
+    const rejectedIndices: number[] = [];
+    let firstRejection: MemoryWriteRejected | undefined;
     for (const [slot, input] of inputs.entries()) {
       try {
         validateMemoryInput(input);
       } catch (error) {
-        if (error instanceof MemoryWriteRejected) {
-          await this.recordRejection(input, operationId, slot, error.reason, now);
+        if (!(error instanceof MemoryWriteRejected)) {
+          if (firstRejection) continue;
+          throw error;
         }
-        throw error;
+        firstRejection ??= error;
+        rejectedIndices.push(slot);
+        await this.recordRejection(input, operationId, slot, error.reason, now);
       }
     }
+    if (firstRejection) throw new MemoryWriteRejected(firstRejection.reason, rejectedIndices);
   }
 
   private async recordRejection(

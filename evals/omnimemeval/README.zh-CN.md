@@ -38,6 +38,8 @@ bash scripts/run_lme_eval.sh --lib nmg --env .env.aml \
 
 客户端要求 HTTPS，回环地址可用于本地测试。它拒绝重定向，并在评测用户 ID 前加上 `NMG_OMNI_API_NAMESPACE`。Add 发送由内容生成的请求 ID，并核验同步回执和原样返回的标识。Search 保留服务排序、遵循 `top_k`，并为上游答题模型渲染文本。记忆抽取、检索和向量配置由 NMG HTTP 服务负责。[HTTP 客户端](nmg_client.py)
 
+收到带有有效 `error.rejected_indices` 的原子 HTTP 422 `memory_write_rejected` 后，客户端保留其余消息的顺序，使用确定性生成的新请求 ID 整批重试一次。全部消息都被拒绝时不发送重试。其他拒绝和重试失败继续作为传输错误报告。
+
 Add 保留消息源和会话时间。Search 使用 `event_time` 展示时间，只有字段缺失时才读取兼容别名 `created_at`。显式 null 表示时间未知，已展示的前缀不会重复。结构化响应保留原字段和未渲染的证据。[共享时间证据策略](../../docs/design/design/progressive-retrieval.zh-CN.md#时间证据展示)
 
 传输错误包含请求关联信息、耗时、HTTP 状态和限长的响应体，服务令牌会被脱敏。[HTTP 传输合同测试](../../tests/evals/omnimemeval-http-client-contract.py)

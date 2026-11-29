@@ -30,6 +30,7 @@ class HttpTransportTest(unittest.TestCase):
         self.requests: list[dict] = []
         self.response_override: dict | None = None
         self.response_status = 200
+        self.first_add_rejection: dict | None = None
         self.raw_response: bytes | None = None
         self.content_type = "application/json"
         self.response_headers: dict[str, str] = {}
@@ -51,7 +52,11 @@ class HttpTransportTest(unittest.TestCase):
                 if owner.response_override is not None:
                     response = owner.response_override
                 data = owner.raw_response if owner.raw_response is not None else json.dumps(response).encode("utf-8")
-                self.send_response(owner.response_status)
+                status = owner.response_status
+                if self.path == "/add" and owner.first_add_rejection is not None and len(owner.requests) == 1:
+                    data = json.dumps({"error": owner.first_add_rejection}).encode("utf-8")
+                    status = 422
+                self.send_response(status)
                 self.send_header("Content-Type", owner.content_type)
                 self.send_header("Content-Length", str(len(data)))
                 for key, value in owner.response_headers.items():
@@ -106,6 +111,39 @@ class HttpTransportTest(unittest.TestCase):
         })
         self.response_override = {"data": []}
         self.assertEqual(self.client.search("none", "user-1", 20), "")
+
+    def test_add_retries_the_surviving_messages_in_one_ordered_batch(self) -> None:
+        self.first_add_rejection = {"code": "memory_write_rejected", "rejected_indices": [1, 3]}
+        messages = [{"role": "user", "content": str(i)} for i in range(5)]
+        self.client.add(messages, "user-1", "session-1")
+        first, retry = (request["body"] for request in self.requests)
+        self.assertEqual(first["messages"], messages)
+        self.assertEqual(retry["messages"], [messages[i] for i in (0, 2, 4)])
+        self.assertNotEqual(retry["request_id"], first["request_id"])
+        self.assertEqual(retry["user_id"], first["user_id"])
+        self.assertEqual(retry["session_id"], first["session_id"])
+
+    def test_fully_rejected_add_does_not_submit_an_empty_batch(self) -> None:
+        self.first_add_rejection = {"code": "memory_write_rejected", "rejected_indices": [0, 1]}
+        self.client.add([{"role": "user", "content": str(i)} for i in range(2)], "user-1")
+        self.assertEqual(len(self.requests), 1)
+
+    def test_add_surfaces_422_without_valid_rejection_indices(self) -> None:
+        for indices in (None, [], [False], [0, 0], [1], [-1]):
+            with self.subTest(indices=indices):
+                self.requests.clear()
+                self.first_add_rejection = {"code": "memory_write_rejected", "rejected_indices": indices}
+                with self.assertRaises(MODULE.NmgRemoteError):
+                    self.client.add([{"role": "user", "content": "fact"}], "user-1")
+                self.assertEqual(len(self.requests), 1)
+
+    def test_policy_retry_surfaces_a_second_refusal(self) -> None:
+        self.first_add_rejection = {"code": "memory_write_rejected", "rejected_indices": [0]}
+        self.response_status = 422
+        self.response_override = {"error": self.first_add_rejection}
+        with self.assertRaises(MODULE.NmgRemoteError):
+            self.client.add([{"role": "user", "content": str(i)} for i in range(3)], "user-1")
+        self.assertEqual(len(self.requests), 2)
 
     def test_installed_adapter_uses_its_product_policy_without_a_checkout(self) -> None:
         with tempfile.TemporaryDirectory(prefix="nmg-installed-client-") as directory:

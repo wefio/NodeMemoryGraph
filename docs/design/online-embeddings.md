@@ -102,6 +102,12 @@ requests has one slot reserved for queries. HTTP 429 applies the provider's
 `Retry-After` to both kinds of work in the same process. A recall deadline or a
 disconnected search cancels queued work, HTTP reads and retries.
 
+Document backfill counts embedding windows after long memories are split. The
+OpenAI-compatible client limits each request to its configured batch size. A
+BGE response that declares a smaller maximum lowers the client limit and
+triggers one retry with smaller batches. The vector index publishes the page
+after all its embedding batches succeed.
+
 ## Local response format negotiation
 
 The local daemon keeps separate format records for each endpoint, API model,

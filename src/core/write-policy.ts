@@ -7,11 +7,13 @@ export interface MemoryWriteAssessment {
 
 export class MemoryWriteRejected extends Error {
   readonly reason: MemoryWriteAssessment["reason"];
+  readonly rejectedIndices?: readonly number[];
 
-  constructor(reason: MemoryWriteAssessment["reason"]) {
+  constructor(reason: MemoryWriteAssessment["reason"], rejectedIndices?: readonly number[]) {
     super(`Memory write rejected: ${reason}`);
     this.name = "MemoryWriteRejected";
     this.reason = reason;
+    this.rejectedIndices = rejectedIndices;
   }
 }
 

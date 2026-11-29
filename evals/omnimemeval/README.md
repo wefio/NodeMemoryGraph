@@ -60,6 +60,11 @@ identity echoes. Search preserves service ranking within `top_k` and renders
 text for the upstream reader. The NMG HTTP service owns extraction, retrieval,
 and embedding configuration. [HTTP client](nmg_client.py)
 
+For an atomic HTTP 422 `memory_write_rejected` response with valid
+`error.rejected_indices`, the client retries the remaining messages in order
+as one batch using a deterministic new request ID. A fully rejected batch
+sends no retry. Other refusals and a failed retry surface as transport errors.
+
 Source and session time travel with Add messages. Search uses `event_time`
 for temporal presentation and accepts `created_at` as a compatibility alias
 only when `event_time` is absent. An explicit null remains unknown and existing

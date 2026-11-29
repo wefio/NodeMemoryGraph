@@ -157,6 +157,14 @@ embedding index, dimensions, and the reader connection's snapshot. SQL checks
 record eligibility before scoring and loads the selected records from that same
 snapshot.
 
+The local HTTP listener resolves capability configuration at startup and
+reuses a backend and its memory service per namespace. Active requests retain
+their service through pool eviction. Restart the listener to apply
+configuration changes. If Add fails the write policy, it returns HTTP 422
+with `error.code = "memory_write_rejected"` and the zero-based message
+positions in `error.rejected_indices`. The rejected request writes no
+messages. A client can retry the remaining messages with a new request ID.
+
 Leaf context follows imported leaf memberships and records sharing the same
 primary evidence. Peers stay in the seed's scope and obey the request's
 visibility rules. Graph expansion can use leaf context to fill spare slots.
