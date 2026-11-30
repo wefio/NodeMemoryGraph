@@ -55,8 +55,11 @@ function run(root: string, name: string): Report {
 }
 
 function choice(row: Report["trials"][number]) {
-  const { extraMs: _extra, totalMs: _total, primaryFingerprint: _fingerprint, ...choice } = row;
-  return choice;
+  return Object.fromEntries(
+    Object.entries(row).filter(
+      ([key]) => key !== "extraMs" && key !== "totalMs" && key !== "primaryFingerprint",
+    ),
+  );
 }
 
 function checkApplicability(report: Report) {

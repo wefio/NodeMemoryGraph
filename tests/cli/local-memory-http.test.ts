@@ -322,16 +322,16 @@ test(
     try {
       const active = await startHttp(configPath);
       try {
-        // Session 1: anchor turn mentioning "cerulean" and "kestrel", plus 19 older filler turns.
+        // Give the bridge anchor a higher query term frequency than the 19 filler turns.
         const s1Messages = [
           {
             role: "user",
-            content: "Alice: The cerulean notebook mentions kestrel migration routes.",
+            content: "Alice: Cerulean notebook: cerulean mentions kestrel migration routes.",
             timestamp: 1700050000000,
           },
           ...Array.from({ length: 19 }, (_, idx) => ({
             role: "user",
-            content: `Alice: Cerulean log entry number ${idx + 1}.`,
+            content: `Alice: Cerulean note ${idx + 1}.`,
             timestamp: 1700000001000 + idx * 1000,
           })),
         ];
@@ -376,7 +376,7 @@ test(
         const ids = body.data.map((row) => row.id);
         assert.equal(new Set(ids).size, 20);
         assert.ok(
-          body.data.some((row) => row.content.includes("coastal ridge")),
+          body.data.slice(-2).some((row) => row.content.includes("coastal ridge")),
           "expected cross-session bridge evidence in associative tail",
         );
       } finally {

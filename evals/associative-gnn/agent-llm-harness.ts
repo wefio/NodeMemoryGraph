@@ -340,7 +340,7 @@ function clampScore(value: unknown, max: number): number {
 
 function parseJudgeReply(text: string, truncated: boolean): LlmJudgeVerdict {
   const match = /\{[\s\S]*\}/u.exec(text);
-  let raw: Record<string, unknown> = {};
+  let raw: Record<string, unknown>;
   try {
     raw = match ? (JSON.parse(match[0]) as Record<string, unknown>) : {};
   } catch {

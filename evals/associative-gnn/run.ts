@@ -614,10 +614,7 @@ async function evaluateDenseLongMemBench(input: {
   const bgeEmbedder: LocalBgeHandle | undefined =
     input.useRealEmbeddings && realHeldoutCases.length > 0 ? openLocalBgeEmbedder() : undefined;
   let denseBge: RealCorpusArmSummary[] = [];
-  let disclosureBudgetExperiment: DisclosureExperimentResult = {
-    structuredOperational: [],
-    realLongMemDense: [],
-  };
+  let disclosureBudgetExperiment: DisclosureExperimentResult;
   try {
     if (bgeEmbedder) {
       const denseConvTrain = await buildLongMemTrainSamples(realTrainCases, bgeEmbedder);

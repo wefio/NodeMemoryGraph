@@ -18,11 +18,11 @@ import subprocess
 import sys
 import threading
 import time
-import urllib.error
-import urllib.request
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from http.client import HTTPConnection, HTTPException, HTTPSConnection
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit, urlunsplit
 
 RESURFACE_REPO = Path(r"D:\Github\aml-textual-memory-audit\repos\01_lilysttail__aml-textual-memory")
 DEFAULT_DATA = Path(r"D:\Github\.benchmarks\official\OmniMemEval\data\locomo\locomo10.json")
@@ -66,16 +66,33 @@ def split_evidence_ids(raw: list[str]) -> list[str]:
     return out
 
 
+def http_request(
+    url: str, data: bytes | None, headers: dict[str, str], timeout: float
+) -> tuple[int, bytes]:
+    target = urlsplit(url)
+    if target.scheme not in {"http", "https"} or not target.hostname:
+        raise ValueError("Expected an absolute HTTP(S) endpoint")
+    if target.username is not None or target.password is not None or target.fragment:
+        raise ValueError("HTTP endpoint must not contain credentials or a fragment")
+    connection_type = HTTPSConnection if target.scheme == "https" else HTTPConnection
+    connection = connection_type(target.hostname, target.port, timeout=timeout)
+    path = urlunsplit(("", "", target.path or "/", target.query, ""))
+    try:
+        connection.request("GET" if data is None else "POST", path, body=data, headers=headers)
+        with connection.getresponse() as response:
+            body = response.read() if 200 <= response.status < 300 else response.read(2048)
+            return response.status, body
+    finally:
+        connection.close()
+
+
 def http_json(url: str, payload: dict[str, Any] | None = None, headers: dict[str, str] | None = None, timeout: float = 120.0) -> Any:
     data = None if payload is None else json.dumps(payload, ensure_ascii=False).encode("utf-8")
     hdrs = {"Content-Type": "application/json", **(headers or {})}
-    req = urllib.request.Request(url, data=data, headers=hdrs, method="GET" if payload is None else "POST")
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            return json.loads(resp.read().decode("utf-8"))
-    except urllib.error.HTTPError as err:
-        body = err.read(2048).decode("utf-8", errors="replace")
-        raise RuntimeError(f"HTTP {err.code} on {url}: {body}") from err
+    status, body = http_request(url, data, hdrs, timeout)
+    if not 200 <= status < 300:
+        raise RuntimeError(f"HTTP {status} on {url}: {body.decode('utf-8', errors='replace')}")
+    return json.loads(body.decode("utf-8"))
 
 
 def wait_health(url: str, proc: subprocess.Popen[bytes], label: str) -> None:
@@ -83,11 +100,12 @@ def wait_health(url: str, proc: subprocess.Popen[bytes], label: str) -> None:
         if proc.poll() is not None:
             raise RuntimeError(f"{label} exited early with code {proc.returncode}")
         try:
-            with urllib.request.urlopen(url, timeout=2.0) as r:
-                if r.status == 200:
-                    return
-        except Exception:
-            time.sleep(0.25)
+            status, _ = http_request(url, None, {}, 2.0)
+        except (OSError, HTTPException):
+            status = None
+        if status == 200:
+            return
+        time.sleep(0.25)
     raise RuntimeError(f"{label} health check timed out: {url}")
 
 
@@ -443,14 +461,12 @@ def call_llm(base_url: str, api_key: str, model: str, prompt: str, max_tokens: i
     last_err = ""
     for attempt in range(6):
         try:
-            req = urllib.request.Request(
+            payload = http_json(
                 f"{base_url.rstrip('/')}/chat/completions",
-                data=json.dumps(body).encode("utf-8"),
-                headers={"Content-Type": "application/json", "Authorization": f"Bearer {api_key}"},
-                method="POST",
+                body,
+                {"Authorization": f"Bearer {api_key}"},
+                timeout=90.0,
             )
-            with urllib.request.urlopen(req, timeout=90.0) as resp:
-                payload = json.loads(resp.read().decode("utf-8"))
             choice = payload["choices"][0]
             out = {
                 "text": (choice["message"].get("content") or "").strip(),
