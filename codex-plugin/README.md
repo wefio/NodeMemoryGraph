@@ -3,7 +3,7 @@
 [中文](README.zh-CN.md)
 
 This plugin supplies NMG memory/state tools and native recall, maintained-state
-and coordination hooks. Node.js 22.19+ must be on PATH and a compatible local
+and coordination hooks. Node.js 24+ must be on PATH and a compatible local
 NMG daemon must already be running. The bundled client has no runtime dependency
 on this checkout or node_modules. It never starts or stops a shared daemon.
 

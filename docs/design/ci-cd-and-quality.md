@@ -152,7 +152,7 @@ of copying command lists into every job. Local and CI execution share owners:
   It is excluded from `all-checks-passed`; failure does not block merge, but no
   `continue-on-error` hides it, so the PR check is red on failure. See
   [the decision](../decisions/implemented/2026-09-12-visible-non-blocking-research-track.md).
-- `node-compat`: build/package on minimum supported Node 22.19.
+- `node-compat`: build/package on minimum supported Node 24.
 - `chaos`: Windows resource/daemon fault injection on pushes to `main` only.
   The [decision](../decisions/implemented/2026-09-09-chaos-tests-on-main-pushes.md)
   records the historical one failure in 145 CI runs, on `main`.

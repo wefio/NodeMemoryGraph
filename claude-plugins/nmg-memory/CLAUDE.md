@@ -23,7 +23,7 @@ what this session already saw.
 The MCP server manages the local daemon automatically (JSON-RPC over HTTP;
 ensure on connect, stop only its own process on exit, reuse a compatible existing owner).
 
-Requirements: Node.js ≥ 22.19, `npm install` run in the project.
+Requirements: Node.js ≥ 24, `npm install` run in the project.
 
 ## Performance feedback (off by default)
 

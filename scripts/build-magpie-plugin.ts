@@ -28,7 +28,7 @@ export async function buildMagpiePlugin(options: { output: string; pack?: boolea
     bundle: true,
     format: "esm",
     platform: "node",
-    target: "node22.19",
+    target: "node24",
     metafile: true,
     banner: {
       js: 'import { createRequire as nmgRequire } from "node:module"; const require = nmgRequire(import.meta.url);',

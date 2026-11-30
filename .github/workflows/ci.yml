@@ -68,14 +68,14 @@ jobs:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
         with:
-          node-version: "24"
+          node-version: "26"
           cache: npm
       - run: npm ci
       # Subpackage builds (verify:packages) use pnpm via the dsh/dsh-nmg
-      # pnpm-lock.yaml; corepack is bundled with the Node distribution.
-      - name: Enable corepack pnpm
+      # pnpm-lock.yaml. Provision pnpm independently of the Node distribution.
+      - name: Install pnpm
         run: |
-          corepack enable
+          npm install --global pnpm@11.20.0
           pnpm --version
       - name: Every test suite is run by a CI job, or acknowledged
         run: npm run ci:uncovered-tests
@@ -94,7 +94,7 @@ jobs:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
         with:
-          node-version: "24"
+          node-version: "26"
           cache: npm
           # Two manifests: the service builds its prompt tables with a root-level
           # tool, so both dependency trees are installed.
@@ -118,7 +118,7 @@ jobs:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
         with:
-          node-version: "24"
+          node-version: "26"
           cache: npm
       - run: npm ci
       - name: Test layer partition
@@ -145,14 +145,14 @@ jobs:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
         with:
-          node-version: "24"
+          node-version: "26"
           cache: npm
       - run: npm ci
       - name: Shared research verification contract
         run: npm run verify:research
 
   node-compat:
-    name: Node 22 compatibility
+    name: Node 24 compatibility
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
@@ -161,7 +161,7 @@ jobs:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
         with:
-          node-version: "22.19.0"
+          node-version: "24.0.0"
           cache: npm
       - run: npm ci
       - name: Shared minimum-Node verification contract
@@ -184,7 +184,7 @@ jobs:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
         with:
-          node-version: "24"
+          node-version: "26"
           cache: npm
       - run: npm ci
       - name: Chaos tests (Windows)
@@ -204,7 +204,7 @@ jobs:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
         with:
-          node-version: "24"
+          node-version: "26"
           cache: npm
       - run: npm ci
       - run: npm run docs:check
