@@ -32,115 +32,19 @@ git show <base>:<file> | npx eslint --no-config-lookup --format json \
 
 ### 基线陷阱：在 main 上 gate 是自引用的
 
-`complexity:gate` 的基线默认取与 `origin/main` 的 merge base。在功能分支上
-这是正确的，但**在 main 本身 merge base 就是 HEAD**，于是每个超限都读作
-"unchanged from baseline"，gate 永远报 ok。在 main 上审计或在合并之后，要
-对照实际已落地的状态度量：
+审查已合并的改动时，显式指定实际的改动前提交。例如，在合并提交上运行 `npm run complexity:gate -- --base HEAD^1`。默认基线仍会测量工作树中尚未提交的变化。
 
-```text
-git fetch origin
-npm run complexity:gate -- --base origin/main
-```
+本门禁衡量方法内的分支。先查分支是否来自重复策略、额外状态或职责混杂。当抽取能明确职责或简化依赖时再抽取。共享能力与跨模块改动遵循[仓库开发](../repo-development/SKILL.zh-CN.md#选择开发路径)。若 CodeFactor 单独标记既有方法，检查具体报告并在验证中说明范围。
 
-gate 失败时会点名本 skill；当文件进入 diff 时，CodeFactor 对与基线相比未变
-化的方法也执行同样阈值——仍应降低。
+## 选择修法
 
-如果被标记的方法与基线相比**没有变化**，它是既有债务；但当该文件进入 diff 时，CodeFactor 仍要求它低于阈值——仍应降低复杂度（这是可审查的改进，不是无效改动）。
+- 前置条件或失败边界更清楚时，使用守卫子句，保留清晰的主路径。
+- 职责有实际契约时再抽取。拆开会隐藏数据依赖的步骤应留在一起。
+- 由同一数据契约驱动的选项可用查找表。
+- 简化语法时，保持行为并确认可读性有改善。搬动同一批分支只能说明分数变化。
 
-## 四种技巧（按价值排序）
-
-### 1. Guard clause（守卫子句，快速失败，让主路径线性）
-
-用提前返回代替嵌套 `if` 树。这通常是收益最大的单项改动。
-
-```ts
-// Before — arrow anti-pattern (deep nesting)
-function collect(exec, result) {
-  const name = exec && exec.name
-  if (name) {
-    const fileIndex = ctx.get('fileIndex')
-    if (fileIndex && typeof fileIndex.addScopePath === 'function') {
-      // ... work
-    }
-  }
-}
-
-// After — linear flow
-function collect(exec, result) {
-  const name = exec && exec.name
-  if (!name) return
-  const fileIndex = ctx.get('fileIndex')
-  if (!fileIndex || typeof fileIndex.addScopePath !== 'function') return
-  // ... work at one nesting level
-}
-```
-
-### 2. 组合函数（每个函数只提取一件事）
-
-如果函数执行多项工作——常可从 `// Step 2: ...` 这类注释块看出来——将每项工作提取到小型 helper。调用方负责编排；每个 helper 的分支都较少。
-
-```ts
-// Before: one function with grep + read extraction + recording
-function observe(exec, result) { /* 20+ branches */ }
-
-// After: orchestration + helpers
-function observe(exec, result) {
-  if (!isObservable(exec)) return
-  const index = ctx.get('fileIndex')
-  if (!index) return
-  for (const path of extractPaths(exec, result)) index.addScopePath(path)
-}
-function isObservable(exec) { /* 1 branch */ }
-function extractPaths(exec, result) { /* dispatches to per-tool helpers */ }
-function grepHitPaths(value, args) { /* one tool's extraction */ }
-function readHitPaths(value, args) { /* the other */ }
-```
-
-### 3. 用查找表代替 switch/if 链
-
-将庞大的 `switch` 或长 `if/else` 链替换为以判别值为 key 的 `Record`/`Map`。这样可以完全移除分支。
-
-```ts
-// Before
-if (kind === 'grep') return grepHitPaths(v, a)
-if (kind === 'read') return readHitPaths(v, a)
-return []
-
-// After (when the branches are data-driven)
-const EXTRACTORS = { grep: grepHitPaths, read: readHitPaths }
-return EXTRACTORS[kind] ? EXTRACTORS[kind](v, a) : []
-```
-
-### 4. 现代语言特性（可选链、空值合并）
-
-`value && value.x` 和 `value ? value.x : default` 都构成分支。语义相符时优先使用 `value?.x` 和 `value ?? default`——它们读起来是一个表达式，而不是一次决策。
-
-```ts
-// Before
-const v = result && result.isError ? undefined : result && result.value
-const args = (exec && exec.arguments) || {}
-
-// After
-const v = result && !result.isError ? result.value : undefined   // keep the guard
-const args = exec?.arguments ?? {}
-```
-
-（原始 `&&`/`||` 语义不同的地方不要强行替换——守卫子句和提取函数是可靠的改进；这一步只是可读性润色。）
-
-## 示例（NMG dsh-nmg scope observer）
-
-一次真实修复将 `collectScopePaths` 从 **37 降至阈值以下**：
-
-1. **Guard clause：** 工具名称检查和 FileIndex service 检查改为提前返回，置于任何提取逻辑之前。
-2. **组合函数：** 将函数体拆为 `extractHitPaths`（dispatch）→ `grepHitPaths` / `readHitPaths`（各工具的提取逻辑）。记录器循环仍留在调用方。
-3. 各工具 helper 都保留防御性的 `typeof` 检查，因此行为不变——只减少每个函数中的分支数。
+共享范围观察器的 `collectScopePaths` 是一个例子。提前返回明确了工具和服务的前置条件，提取与分发各有职责，记录步骤留在调用方。
 
 ## 验证
 
-```text
-npx eslint --rule '{"complexity": ["error", 15]}' <changed-file>   # every method ≤ 15
-npm run complexity:gate                                             # diff-aware gate
-npm run check                                                       # types
-```
-
-重构后运行该文件的测试——提取逻辑不得改变行为。如果 CodeFactor 仍标记某方法，检查它是否与已修复的方法**不同**（CodeFactor 会重新扫描整个 diff 文件）。
+跑受影响的契约或行为测试，再对实际基线运行 `npm run complexity:gate`。跨边界改动按[开发流程](../repo-development/SKILL.zh-CN.md#选择开发路径)检查调用契约。

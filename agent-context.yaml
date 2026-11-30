@@ -8,6 +8,28 @@ capabilities:
     entrypoints: [nmg daemon start, nmg search, nmg remember]
     supports: [remember, search, get, session-active-graph, task-board]
 
+  - id: query-embedding
+    aliases: [embedding-provider]
+    summary: Encode queries through the common provider client used by local HTTP and the daemon.
+    paths:
+      - src/core/embedding-provider.ts
+      - src/cli/local-memory-http.ts
+      - src/cli/operator.ts
+      - src/cli/local-memory-embeddings.ts
+    entrypoints: [createEmbeddingClientFromEnv, EmbeddingClient.embedQueries]
+    supports: [query encoding, provider and index identity]
+
+  - id: search-composition
+    aliases: [associative-retrieval]
+    summary: Compose candidate recall, expansion and disclosure using registered search operators and recipe bindings.
+    paths:
+      - src/core/memory/search-compute-graph.ts
+      - src/integration/runtime-config.ts
+      - src/core/memory/associative-activation.ts
+      - src/core/memory/associative-attention.ts
+    entrypoints: [resolveEffectiveNmgConfig, bindMemoryEngineConfig]
+    supports: [memory.search, recipe selection, associative activation]
+
   - id: harness-adapters
     aliases: [agent-integration]
     summary: Connect the shared Agent Surface to Pi, Claude MCP, WorkBuddy, DSH, or OpenCode without moving product policy into an adapter.
@@ -432,6 +454,8 @@ routes:
       - src/integration/memory-http-service.ts
     owners:
       - docs/decisions/implemented/2026-10-22-onlion-aml-cloud-service.md
+      - docs/design/online-embeddings.md
+      - docs/design/unified-architecture/compute-engine.md
     tests:
       [
         tests/cli/local-memory-http.test.ts,

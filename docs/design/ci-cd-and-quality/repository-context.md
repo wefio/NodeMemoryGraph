@@ -41,6 +41,11 @@ For stable entry points that can perform a kind of work, run
 If a name or alias is known, positional `capability:<id-or-alias>` maps it to the
 existing route, owner and verification requirements.
 
+An explicit capability lookup shows source paths, entry points and matching routes.
+A path-only Markdown report shows the selected routes. Run without arguments for
+the full navigation index. Verify actual callers before editing and select
+verification from the changed paths.
+
 `agent-context.yaml` owns module ownership, verification classifications and a
 small capability directory that cannot be reliably inferred. Each capability
 contains only stable IDs/aliases, a short responsibility, code paths, commands

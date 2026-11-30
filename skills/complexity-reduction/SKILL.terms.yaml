@@ -3,10 +3,10 @@ terms:
   - term: self-referential complexity baseline
     aliases: [自引用复杂度基线, gate baseline on main]
     definition: >-
-      On main itself, complexity:gate's default baseline (the merge base with origin/main) equals HEAD, so every violation reads "unchanged from baseline" and the gate always reports ok. Auditing on main or after a merge requires --base origin/main after a fetch.
-      在 main 本身上，complexity:gate 的默认基线（与 origin/main 的 merge base）等于 HEAD，于是每个超限都读作 "unchanged from baseline"，gate 永远报 ok。在 main 上审计或合并之后必须先 fetch 再用 --base origin/main 度量。
+      On synchronized main, the default baseline equals HEAD. It measures working-tree edits. An audit of an already-landed change needs its actual pre-change commit as an explicit base.
+      在与远端同步的 main 上，默认基线等于 HEAD，仍会测量工作树改动。审查已合并的改动时，应显式指定实际的改动前提交。
     owner: skills/complexity-reduction/SKILL.md
-    anchor: Baseline gotcha: the gate is self-referential on main
+    anchor: "Baseline gotcha: the gate is self-referential on main"
     status: canonical
   - term: cyclomatic complexity
     aliases: [complexity score, 圈复杂度]
@@ -22,7 +22,7 @@ terms:
       A condition checked early that returns before the main path, replacing deeper nesting without changing the guarded behavior.
       在主路径前提前检查并返回的条件，用于减少嵌套且不改变受保护行为。
     owner: skills/complexity-reduction/SKILL.md
-    anchor: The four techniques (in order of value)
+    anchor: Choose a repair
     status: canonical
   - term: composed function extraction
     aliases: [extract one responsibility, 组合函数提取]
@@ -30,7 +30,7 @@ terms:
       Move one responsibility from a multi-purpose function into a small helper so the caller orchestrates work and each helper has fewer branches.
       将多职责函数中的一项职责移入小型 helper，使调用方负责编排、各 helper 的分支更少。
     owner: skills/complexity-reduction/SKILL.md
-    anchor: The four techniques (in order of value)
+    anchor: Choose a repair
     status: canonical
   - term: branch lookup-table dispatch
     aliases: [lookup table instead of switch, 分支查找表派发]
@@ -38,7 +38,7 @@ terms:
       Represent data-driven alternatives in a Record or Map keyed by the discriminant instead of a long switch or if/else chain.
       将由数据驱动的分支表示为以判别值为 key 的 Record 或 Map，而不是长 switch 或 if/else 链。
     owner: skills/complexity-reduction/SKILL.md
-    anchor: The four techniques (in order of value)
+    anchor: Choose a repair
     status: canonical
 references:
   - complexity measurement baseline

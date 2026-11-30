@@ -12,6 +12,8 @@
 
 `--apply` 从不默认启用；除非显式指定 `--apply`，reconcile 只生成计划。Contract 状态或验证与设计文档不一致时，应在同次改动中更新 owning document（Skill entry 或本文、[`ci-cd-and-quality.md`](../../../docs/design/ci-cd-and-quality.zh-CN.md)、[RCP decision](../../../docs/decisions/implemented/2026-08-29-repository-control-plane.zh-CN.md)）。改进了工具却不更新文档，Agent 就不会使用它。
 
+用 `npm run agent:context -- <路径>` 查看当前路由。跨宿主或共享能力任务可补充 `capability:<id-or-alias>`，按能力查看实现和消费入口，再核对调用方。命中结果是查找候选，未命中时沿相关接口查定义和引用。能力查询适用于发现，已有改动路径继续负责选择验证范围。
+
 **默认不要递归扫描超大目录。** 这是 Agent 对搜索、inventory、大小估算和仓库观察的操作规则——不是声称运行时会按大小拒绝请求。除非任务明确要求，否则避开已知的大型数据集、benchmark、virtual environment 和生成目录。从命名文件或窄路径开始；不要为了估算某目录是否很大就遍历整个目录。确实需要扫描大树时，先取得针对路径的明确授权，并将扫描限制在授权范围内。宽泛 wildcard 不能替代授权。
 
 对 RCP，应先选择窄的 contract include，再进行观察。目录 pruning 只能避开 include 无法到达的子树，不是大小保护；宽泛 pattern 仍可能触及大树。绝不要为了降低成本而静默省略 scope 内文件，因为这会改变 observation/digest 语义。运行时观察行为由 [RCP truth domains](../../../docs/design/ci-cd-and-quality/repository-control-plane.zh-CN.md) 拥有。

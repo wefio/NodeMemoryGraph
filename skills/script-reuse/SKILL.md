@@ -69,14 +69,14 @@ writeJsonAtomic(values.out, {
 existing example: one routine per file, exporting only functions, imported by
 `scripts/pi-control.ts`, each with its own `tests/scripts/*.test.ts`.
 
-- One routine per file, named after what it does. The entry point imports it
-  instead of inlining it.
+- Put reusable routines at an import boundary that reflects their responsibility.
+  Keep closely coupled routines together when they share a contract.
 - The doc comment says **why it exists** — `pi-timeout.ts` explains that Pi's event
   timeout does not cover a prompt request that never acknowledges — not what the
   signature already says.
 - Bad input throws at the boundary: `parsePiPromptTurns` rejects an empty message
   and a misplaced `--turn`.
-- It has a test.
+- Verify the behavior at the relevant routine or entry-point boundary.
 - Importing a routine does not start a job, parse the caller's arguments, or
   mutate artifacts. Execution effects belong to an explicit entry point.
 
@@ -89,8 +89,9 @@ it. Until then, co-locate it with its only consumer.
 - **A part is an import, not a command.** Do not add an `nmg-rcp` subcommand, an
   npm script, or a new `tools/*.ts` entry point because one task needed a
   composition. Nobody else will call it, and it will rot.
-- **The second definition is the signal.** Reuse the existing owner or extract
-  the shared responsibility when a second consumer needs it. This includes
+- **A second definition prompts a review.** Compare responsibility and reasons
+  to change. Reuse the owner or extract a shared part when actual callers can
+  share a contract at lower total maintenance cost. This includes
   process startup, readiness, retries and cleanup, not only small calculations.
   Keep experiment-specific choices at the caller; do not build a framework for
   hypothetical consumers.
@@ -109,13 +110,17 @@ it. Until then, co-locate it with its only consumer.
 
 ## When a part is missing
 
-Write the script first. Then ask whether a second script needs the same piece. If
-it does, that is when the piece goes on the shelf — and the shelf entry states what
-it does, its signature, and a minimal call.
+After checking the [parts shelf](../../docs/guides/parts.md) and the relevant
+contract or runner, keep new experiment-specific logic with its first consumer.
+Extract shared mechanics when actual consumers can use the same contract.
+Record intentional baseline differences and a check against the common cases.
 
-Use the [parts shelf](../../docs/guides/parts.md) to find callable imports that
-exist now; it is not a backlog of helpers to build. If no entry fits, apply the
-policy above.
+At experiment close, apply the [research disposition](../repo-development/SKILL.md#choose-the-development-path).
+A retained experiment needs a runnable command, inputs and versioned output or
+measured evidence. Reuse the harness for comparisons and keep deliberate
+independent controls distinguishable. Evidence can remain useful after its
+implementation is replaced. Keep the reproducer or durable evidence needed to
+check the conclusion, and handle obsolete duplicate runners at that boundary.
 
 ## Own execution and resume boundaries
 

@@ -45,9 +45,9 @@ change deliberate rather than silent.
   standing order, the owning Skill, or a decision record — and link elsewhere by
   relative Markdown path. If the same rule appears twice, delete the copy and
   link the owner.
-- **Prefer a gate to a reminder.** When a rule must be followed in many places or
-  protected against drift, turn it into one mechanical check at its owner rather
-  than restating it. A rule restated everywhere is a rule enforced nowhere.
+- **Check structure at its owner.** Extend an existing check when the rule has a
+  reliable mechanical criterion. For semantic judgments, ask for concrete evidence
+  at review. Compare the cost of a new check with the drift it can detect.
 - **Keep a new rule reversible and grounded.** Prefer a documented convention
   over entrenched machinery. A rule that needs new space, or replaces an existing
   rule, records what it costs and what it beat.

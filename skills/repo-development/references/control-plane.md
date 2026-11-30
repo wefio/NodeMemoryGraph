@@ -29,6 +29,11 @@ RCP decision) in the
 same change — an improved tool that stays undocumented is a tool agents will
 not reach for.
 
+Use `npm run agent:context -- <path>` for route owners and checks. For shared
+or cross-host work, add `capability:<id-or-alias>` to find implementation and
+consumer entry points. Follow definitions and callers, including when the lookup
+has no match. Use changed paths to select verification scope.
+
 **Do not recursively scan oversized directories by default.** This is an
 Agent operating rule for searches, inventories, size estimation, and repository
 observation—not a claim that the runtime enforces a size-based rejection.
