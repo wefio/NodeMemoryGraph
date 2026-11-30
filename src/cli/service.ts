@@ -111,6 +111,7 @@ import {
   recallLabelsPath,
 } from "../lab/recall-instance.ts";
 import { readRelevanceModel } from "../lab/relevance-model.ts";
+import { contextOutcomeFromFeedback } from "../lab/context-reward.ts";
 import { resolveNmgDataDir } from "./data-path.ts";
 import { PortableMemoryService } from "./portable-memory.ts";
 import {
@@ -411,7 +412,9 @@ export class NmgService {
           parseRecordClaimOutcomesParams(params),
         )) as NmgMethodResult[M];
       case "recordFeedback":
-        return this.#recordFeedback(parseRecordFeedbackParams(params)) as NmgMethodResult[M];
+        return (await this.#recordFeedback(
+          parseRecordFeedbackParams(params),
+        )) as NmgMethodResult[M];
       case "exportMemories": {
         const input = objectParams(params);
         return (await this.#portableMemory.exportMemories({
@@ -735,7 +738,7 @@ export class NmgService {
         [...found].filter((id) => graphIds.has(id)),
         params,
       );
-    }
+    } else await this.#portableMemory.recordCoRead([...found], params.sessionId);
     if (this.#portableMemory.local)
       context.tesserae = await this.#resolveTesseraLines(context.tesserae ?? [], params);
     return { ...context, missingMemoryIds: params.memoryIds.filter((id) => !found.has(id)) };
@@ -1468,7 +1471,9 @@ export class NmgService {
   /** Consume one labeled auto-recall graph (RSCB context-use feedback) into the
    *  daemon-owned online learner. No usable label or no staged decision → not
    *  trained. Best-effort: never breaks the remember path on a foreign graph. */
-  #recordFeedback(params: NmgRecordFeedbackParams): NmgMethodResult["recordFeedback"] {
+  async #recordFeedback(
+    params: NmgRecordFeedbackParams,
+  ): Promise<NmgMethodResult["recordFeedback"]> {
     const result: NmgMethodResult["recordFeedback"] = {
       trained: false,
       activeGraphId: null,
@@ -1478,6 +1483,7 @@ export class NmgService {
       : undefined;
     const owner = resolvedGraphId && this.#sessionActiveGraphs.projectionOwner(resolvedGraphId);
     if (owner && owner !== (params.sessionId?.trim() || "__anonymous__")) return result;
+    if (resolvedGraphId) await this.#recordFeedbackAssociation(params, resolvedGraphId);
     try {
       const learner = this.#getOnlineLearner();
       if (!learner) return result; // online learning disabled
@@ -1502,7 +1508,34 @@ export class NmgService {
     return result;
   }
 
+  /** Behavioral association feedback from context-use labels; never part of factual truth. */
+  async #recordFeedbackAssociation(
+    params: NmgRecordFeedbackParams,
+    graphId: string,
+  ): Promise<void> {
+    const signal = cfSignalFromFeedback(params);
+    if (!signal) return;
+    try {
+      const exposed = this.#exposedGraphMemoryIds(graphId, params.sessionId);
+      await this.#portableMemory.recordFeedbackCf({
+        sessionId: params.sessionId?.trim() || `feedback:${graphId}`,
+        memoryIds: exposed.slice(0, 8),
+        signal,
+      });
+    } catch {
+      // Association feedback must never break the surrounding call.
+    }
+  }
+
+  #exposedGraphMemoryIds(graphId: string, sessionId?: string): string[] {
+    const projection = this.#sessionActiveGraphs.projection(graphId, sessionId);
+    if (projection) return [...projection.graph.memoryIds];
+    if (!this.#portableMemory.local) return [];
+    return [...(this.#getStore().retrievalTrace(graphId, sessionId)?.resultMemoryIds ?? [])];
+  }
+
   async #claimOutcomes(params: NmgRecordClaimOutcomesParams) {
+    let exposedIds: string[] | undefined;
     if (params.activeGraphId) {
       params = {
         ...params,
@@ -1519,11 +1552,43 @@ export class NmgService {
           "INVALID_PARAMS",
           "Claim outcome targets must be exposed by the Active Graph",
         );
+      exposedIds = [...exposed].slice(0, 8);
     }
-    return this.#portableMemory.recordClaimOutcomes(
+    const result = await this.#portableMemory.recordClaimOutcomes(
       params,
       configuredStgConsolidationPolicy(this.#environment, this.#dataDirectory),
     );
+    await this.#recordClaimAssociation(params, exposedIds);
+    return result;
+  }
+
+  async #recordClaimAssociation(
+    params: NmgRecordClaimOutcomesParams,
+    contextMemoryIds: string[] | undefined,
+  ): Promise<void> {
+    const sessionId =
+      params.sessionId?.trim() || `claim:${params.activeGraphId ?? params.semanticTaskId}`;
+    const signals = [
+      ["helpful", "supported"],
+      ["contradicted", "contradicted"],
+    ] as const;
+    for (const [signal, outcome] of signals) {
+      const memoryIds = params.votes
+        .filter((vote) => vote.outcome === outcome)
+        .map((v) => v.memoryId);
+      if (!memoryIds.length) continue;
+      try {
+        await this.#portableMemory.recordFeedbackCf({
+          sessionId,
+          memoryIds,
+          contextMemoryIds,
+          signal,
+          projectDir: params.projectDir,
+        });
+      } catch {
+        // Association feedback must never break outcome recording.
+      }
+    }
   }
 
   #offerSearchCue(params: NmgSearchParams): void {
@@ -3277,4 +3342,15 @@ function optionalMarkers(params: Record<string, unknown>, key: string): MemoryMa
     }
     return { kind, attributes: attributes as MemoryMarker["attributes"] };
   });
+}
+
+/** Map context-use labels to a behavioral association signal, if they carry one. */
+function cfSignalFromFeedback(
+  params: NmgRecordFeedbackParams,
+): "helpful" | "contradicted" | undefined {
+  const outcome = contextOutcomeFromFeedback(params);
+  if (outcome === "falsePositive" || params.userCorrection === true) return "contradicted";
+  const useful = params.expansionUseful === true && params.taskSuccess !== false;
+  if (outcome === "verified" || useful) return "helpful";
+  return undefined;
 }

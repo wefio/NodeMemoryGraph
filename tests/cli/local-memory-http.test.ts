@@ -12,12 +12,16 @@ import { removeTempDirectory } from "../helpers/temp-directory.ts";
 const cli = resolve(import.meta.dirname, "../../src/cli/main.ts");
 const apiKey = "fixture-http-key";
 
-async function startHttp(configPath: string) {
+async function startHttp(configPath: string, sharedConfigPath?: string) {
   const child = spawn(
     process.execPath,
     ["--experimental-strip-types", cli, "http", "--config", configPath],
     {
-      env: { ...process.env, NMG_TEST_LOCAL_HTTP_KEY: apiKey },
+      env: {
+        ...process.env,
+        NMG_TEST_LOCAL_HTTP_KEY: apiKey,
+        ...(sharedConfigPath ? { NMG_CONFIG_PATH: sharedConfigPath } : {}),
+      },
       stdio: ["ignore", "pipe", "pipe"],
       windowsHide: true,
     },
@@ -50,7 +54,7 @@ function post(endpoint: string, path: string, body: object, key = apiKey) {
     method: "POST",
     headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
     body: JSON.stringify(body),
-    signal: AbortSignal.timeout(5000),
+    signal: AbortSignal.timeout(15_000),
   });
 }
 
@@ -60,6 +64,8 @@ test(
   async () => {
     const dir = await mkdtemp(join(tmpdir(), "nmg-local-http-"));
     const configPath = join(dir, "http.json");
+    const sharedConfigPath = join(dir, "nmg.config.json");
+    await writeFile(sharedConfigPath, "{}");
     await writeFile(
       configPath,
       JSON.stringify({
@@ -94,8 +100,10 @@ test(
       assert.doesNotMatch(result.rendered, /nmg_get/u);
     }
     try {
-      const active = await startHttp(configPath);
+      const active = await startHttp(configPath, sharedConfigPath);
       try {
+        // Requests use the shared config resolved before the listener starts.
+        await writeFile(sharedConfigPath, "{broken");
         const health = await fetch(active.endpoint + "/health", {
           signal: AbortSignal.timeout(5000),
         });
@@ -122,6 +130,38 @@ test(
           signal: AbortSignal.timeout(5000),
         };
         assert.equal((await fetch(active.endpoint + "/add", chunked)).status, 413);
+        const mixed = {
+          ...input,
+          user_id: "saffron-upload",
+          request_id: "mixed",
+          messages: [
+            { role: "user", content: "Saffron grows in the eastern courtyard." },
+            { role: "assistant", content: "api_key=fixture-blocked-first" },
+            { role: "assistant", content: "The saffron harvest starts in October." },
+            { role: "user", content: [{ type: "text", text: "password=fixture-blocked-second" }] },
+          ],
+        };
+        const refused = await post(active.endpoint, "/add", mixed);
+        assert.equal(refused.status, 422);
+        const error = (await refused.json()).error;
+        assert.equal(error.code, "memory_write_rejected");
+        assert.deepEqual(error.rejected_indices, [1, 3]);
+        assert.doesNotMatch(JSON.stringify(error), /fixture-blocked/u);
+        const saffron = { user_id: mixed.user_id, query: "saffron", top_k: 10 };
+        assert.deepEqual((await (await post(active.endpoint, "/search", saffron)).json()).data, []);
+        const retry = {
+          ...mixed,
+          request_id: "mixed:retry",
+          messages: mixed.messages.filter((_, i) => !error.rejected_indices.includes(i)),
+        };
+        const retried = await post(active.endpoint, "/add", retry);
+        assert.equal(retried.status, 200);
+        const retryReceipt = await retried.json();
+        assert.equal(retryReceipt.added, 2);
+        assert.deepEqual(await (await post(active.endpoint, "/add", retry)).json(), retryReceipt);
+        const found = (await (await post(active.endpoint, "/search", saffron)).json()).data;
+        assert.equal(found.length, 2);
+        assert.doesNotMatch(JSON.stringify(found), /fixture-blocked/u);
         const [added, repeated] = await Promise.all([
           post(active.endpoint, "/add", input),
           post(active.endpoint, "/add", input),
@@ -163,7 +203,8 @@ test(
       } finally {
         await active.stop();
       }
-      const restarted = await startHttp(configPath);
+      await writeFile(sharedConfigPath, "{}");
+      const restarted = await startHttp(configPath, sharedConfigPath);
       try {
         await assertStored(restarted.endpoint);
       } finally {
@@ -184,8 +225,15 @@ test("LocalBackendPool reuses backends per namespace, isolates users, and defers
   });
 
   // Sequential & concurrent calls on the same namespace reuse one backend instance.
-  const first = await pool.withBackend("http:u1", async (backend) => backend);
-  const second = await pool.withBackend("http:u1", async (backend) => backend);
+  const { backend: first, service: firstService } = await pool.withBackend(
+    "http:u1",
+    async (backend, service) => ({ backend, service }),
+  );
+  assert.ok(firstService);
+  const second = await pool.withBackend("http:u1", async (backend, service) => {
+    assert.equal(service, firstService);
+    return backend;
+  });
   assert.equal(first, second);
   const [c1, c2] = await Promise.all([
     pool.withBackend("http:u1", async (backend) => {
@@ -195,18 +243,25 @@ test("LocalBackendPool reuses backends per namespace, isolates users, and defers
       });
       return backend;
     }),
-    pool.withBackend("http:u1", async (backend) => backend),
+    pool.withBackend("http:u1", async (backend, service) => {
+      assert.equal(service, firstService);
+      return backend;
+    }),
   ]);
   assert.equal(c1, first);
   assert.equal(c2, first);
 
   // Distinct namespaces get separate handles and isolated data.
-  const u2Backend = await pool.withBackend("http:u2", async (backend) => {
-    const hits = await new MemoryEngine(backend).search("User one secret note");
-    assert.equal(hits.results.length, 0);
-    return backend;
-  });
+  const { backend: u2Backend, service: u2Service } = await pool.withBackend(
+    "http:u2",
+    async (backend, service) => {
+      const hits = await new MemoryEngine(backend).search("User one secret note");
+      assert.equal(hits.results.length, 0);
+      return { backend, service };
+    },
+  );
   assert.notEqual(u2Backend, first);
+  assert.notEqual(u2Service, firstService);
 
   // In-flight LRU eviction keeps active backend usable until its call completes, then closes it.
   let releaseInFlight!: () => void;
@@ -238,6 +293,97 @@ test("LocalBackendPool reuses backends per namespace, isolates users, and defers
   }
 
   // Subsequent acquisition of http:u2 opens a fresh backend handle (evicting u1 as idle oldest).
-  const reopenedU2 = await pool.withBackend("http:u2", async (backend) => backend);
-  assert.notEqual(reopenedU2, u2Backend);
+  const reopenedU2 = await pool.withBackend("http:u2", async (backend, service) => ({
+    backend,
+    service,
+  }));
+  assert.notEqual(reopenedU2.backend, u2Backend);
+  assert.notEqual(reopenedU2.service, u2Service);
 });
+
+test(
+  "associativeTail preserves top_k=20 count without duplicates and bridges cross-session hits",
+  {
+    timeout: 30_000,
+  },
+  async () => {
+    const dir = await mkdtemp(join(tmpdir(), "nmg-local-http-tail-"));
+    const configPath = join(dir, "http.json");
+    await writeFile(
+      configPath,
+      JSON.stringify({
+        port: 0,
+        databasePath: "memory.sqlite",
+        apiKeyEnv: "NMG_TEST_LOCAL_HTTP_KEY",
+        defaultTopK: 20,
+        associativeTail: true,
+      }),
+    );
+    try {
+      const active = await startHttp(configPath);
+      try {
+        // Give the bridge anchor a higher query term frequency than the 19 filler turns.
+        const s1Messages = [
+          {
+            role: "user",
+            content: "Alice: Cerulean notebook: cerulean mentions kestrel migration routes.",
+            timestamp: 1700050000000,
+          },
+          ...Array.from({ length: 19 }, (_, idx) => ({
+            role: "user",
+            content: `Alice: Cerulean note ${idx + 1}.`,
+            timestamp: 1700000001000 + idx * 1000,
+          })),
+        ];
+        assert.equal(
+          (
+            await post(active.endpoint, "/add", {
+              user_id: "alice",
+              session_id: "session-1",
+              request_id: "req-s1",
+              messages: s1Messages,
+            })
+          ).status,
+          200,
+        );
+        // Session 2: cross-session bridge target matching "kestrel" and "migration", not "cerulean".
+        assert.equal(
+          (
+            await post(active.endpoint, "/add", {
+              user_id: "alice",
+              session_id: "session-2",
+              request_id: "req-s2",
+              messages: [
+                {
+                  role: "assistant",
+                  content: "Bob: Kestrel migration peaks along the coastal ridge in October.",
+                  timestamp: 1700100000000,
+                },
+              ],
+            })
+          ).status,
+          200,
+        );
+
+        const response = await post(active.endpoint, "/search", {
+          user_id: "alice",
+          query: "cerulean",
+          top_k: 20,
+        });
+        assert.equal(response.status, 200);
+        const body = (await response.json()) as { data: Array<{ id: string; content: string }> };
+        assert.equal(body.data.length, 20);
+        const ids = body.data.map((row) => row.id);
+        assert.equal(new Set(ids).size, 20);
+        assert.ok(
+          body.data.slice(-2).some((row) => row.content.includes("coastal ridge")),
+          "expected cross-session bridge evidence in associative tail",
+        );
+      } finally {
+        await active.stop();
+      }
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  },
+);

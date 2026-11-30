@@ -25,7 +25,9 @@ package would add a release boundary for the same callers.
 The Core source inclusion rule packages autodiff. Feature admission belongs to
 each consumer under the [Lite and Lab design](../../design/design.md).
 
-Core owns the shared matrix-vector kernel. Autodiff uses two Wasm SIMD lanes
-to compute independent rows and preserve the scalar accumulation order.
+Core owns the matrix-vector kernels. Grouping four JavaScript accumulators by
+row reuses each query element with a single output store per row. This layout
+reads the current weights directly, including weights updated in place during
+training, and preserves the scalar accumulation order and rounding.
 The [operator catalogue](../../design/design/learnable-routing-and-differentiable-query-graphs/uop-catalogue.md)
-owns its dispatch conditions and workspace limit.
+owns dispatch conditions and the Wasm workspace limit.

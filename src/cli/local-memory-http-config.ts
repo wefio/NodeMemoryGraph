@@ -17,6 +17,8 @@ export interface LocalMemoryHttpConfig {
   searchMaxCharacters?: number;
   preprocessMessages?: boolean;
   sortResultsByTime?: boolean;
+  /** Optional Tier-3 cross-session tail inside single-shot HTTP search. */
+  associativeTail?: boolean;
   /** Optional L2 adapter overrides layered over shared L1 config. */
   l2Overrides?: NmgLayerConfig;
   effectiveConfigIdentity?: string;
@@ -71,11 +73,13 @@ function parseHttpOptionalOptions(config: JsonObject): Partial<LocalMemoryHttpCo
   const searchMaxCharacters = optionalIntegerOption(config, "searchMaxCharacters", 256, 1_000_000);
   const preprocessMessages = optionalBooleanOption(config, "preprocessMessages");
   const sortResultsByTime = optionalBooleanOption(config, "sortResultsByTime");
+  const associativeTail = optionalBooleanOption(config, "associativeTail");
   return {
     ...(searchPreviewCodePoints !== undefined ? { searchPreviewCodePoints } : {}),
     ...(searchMaxCharacters !== undefined ? { searchMaxCharacters } : {}),
     ...(preprocessMessages !== undefined ? { preprocessMessages } : {}),
     ...(sortResultsByTime !== undefined ? { sortResultsByTime } : {}),
+    ...(associativeTail !== undefined ? { associativeTail } : {}),
   };
 }
 
@@ -96,6 +100,7 @@ export function parseLocalMemoryHttpConfig(
     "searchMaxCharacters",
     "preprocessMessages",
     "sortResultsByTime",
+    "associativeTail",
     "bindings",
     "runtime",
     "allowAlgorithmicOverrides",

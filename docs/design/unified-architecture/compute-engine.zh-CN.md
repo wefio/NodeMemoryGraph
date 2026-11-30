@@ -90,6 +90,7 @@ CPU 放置考虑就绪 CPU 工作量、调用端输入字节数、已观测通�
 | 业务入口 | 生产计算图（`ComputeGraphSpec`） | 注册表与所属模块 |
 | --- | --- | --- |
 | 搜索与上下文组装 | `DEFAULT_ENGINE_SEARCH_GRAPH` | `ENGINE_SEARCH_REGISTRY`（`src/core/memory/search-compute-graph.ts`）；当混合检索 `limit > 80` 时冻结 `1..80` 名，并在 `81..100` 尾段补充相邻源轮次与 `same_state` 关系邻居 |
+| 实验性联想召回 | `NMG_NAMED_RECIPES` 中显式启用的配方 | `ENGINE_SEARCH_REGISTRY` 与[联想激活](../associative-activation.zh-CN.md)（`memory.associative_activation`） |
 | 精确记录与图扩展读取 | `DEFAULT_GET_CONTEXT_GRAPH` | `ENGINE_VIEW_REGISTRY`（`src/core/memory/view-compute-graphs.ts`） |
 | 有界邻域浏览 | `DEFAULT_NEIGHBORHOOD_GRAPH` | `ENGINE_VIEW_REGISTRY`（`src/core/memory/view-compute-graphs.ts`） |
 | 多维关系图按需投影 | `DEFAULT_PROJECT_GRAPH` | `ENGINE_VIEW_REGISTRY`（`src/core/memory/view-compute-graphs.ts`） |

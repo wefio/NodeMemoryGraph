@@ -27,8 +27,11 @@ User-Agent so ordinary API traffic is not identified as Python-urllib.
 
 Remote failures carry bounded, credential-redacted diagnostics through the
 existing exception/logging path. This keeps transport evidence at its owner
-without changing scheduling or retry policy. An HTTP status alone does not
-identify an API error code; absent historical response bodies remain unknown.
+and makes the typed Add refusal available to the retry policy. A local Add
+policy error reports all rejected message positions in one atomic refusal.
+The client uses those positions to retry the eligible messages as a batch,
+which avoids a separate write and embedding request for each eligible message.
+Missing or invalid positions leave the remote error intact.
 
 ## Alternatives considered
 

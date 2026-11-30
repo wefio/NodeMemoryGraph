@@ -1,5 +1,5 @@
 import type { NmgSearchParams } from "../cli/protocol.ts";
-import type { ActiveGraph, MemoryContext } from "../core/types.ts";
+import type { ActiveGraph, AssociativeCueItem, MemoryContext } from "../core/types.ts";
 import { createMemoryReferences } from "./memory-reference.ts";
 import { renderSearchHeaders } from "./search-tool.ts";
 
@@ -39,17 +39,67 @@ export function fitExplicitSearchPage(
   };
   const sizing = { ...page, activeGraph: PREVIEW_GRAPH };
   const references = input.persistTrace === false ? undefined : createMemoryReferences(sizing);
-  const size = (slice: Pick<MemoryContext, "results" | "tesserae">) =>
+  const size = (slice: Pick<MemoryContext, "results" | "tesserae" | "associativeCues">) =>
     renderSearchHeaders({ ...sizing, ...slice, memoryReferences: references }).length;
-  const results = fittingPrefix(
-    page.results,
-    (results) => size({ results, tesserae: undefined }) <= characters,
+  const cueCandidates = dedupCues(page.associativeCues, page.results);
+  const reserved = reservedCueCharacters(characters, cueCandidates.length);
+  const results = fitResultTiers(page.results, characters - reserved, (rows) =>
+    size({ results: rows, tesserae: undefined, associativeCues: undefined }),
   );
   const tesserae = fittingPrefix(
     page.tesserae ?? [],
-    (tesserae) => size({ results, tesserae }) <= characters,
+    (tesserae) => size({ results, tesserae, associativeCues: undefined }) <= characters,
   );
-  return { ...page, results, tesserae: page.tesserae ? tesserae : undefined };
+  const associativeCues = fittingPrefix(
+    dedupCues(cueCandidates, results),
+    (associativeCues) => size({ results, tesserae, associativeCues }) <= characters,
+  );
+  return {
+    ...page,
+    results,
+    tesserae: page.tesserae ? tesserae : undefined,
+    ...(page.associativeCues ? { associativeCues } : {}),
+  };
+}
+
+const CUE_RESERVE_MIN_PAGE = 600;
+const CUE_RESERVE_MAX = 240;
+const CUE_RESERVE_SHARE = 0.18;
+
+function dedupCues(
+  cues: MemoryContext["associativeCues"],
+  results: readonly MemoryContext["results"][number][],
+): AssociativeCueItem[] {
+  const taken = new Set(results.map((item) => item.memory.id));
+  return (cues ?? []).filter((cue) => {
+    if (taken.has(cue.memoryId)) return false;
+    taken.add(cue.memoryId);
+    return true;
+  });
+}
+
+/** Tier 3 keeps a small quota on pages large enough to afford it. */
+function reservedCueCharacters(characters: number, cueCount: number): number {
+  if (!cueCount || characters < CUE_RESERVE_MIN_PAGE) return 0;
+  return Math.min(CUE_RESERVE_MAX, Math.floor(characters * CUE_RESERVE_SHARE));
+}
+
+/** Tier 1 direct hits fill first; Tier 2 neighbors take whatever budget remains. */
+function fitResultTiers(
+  rows: readonly MemoryContext["results"][number][],
+  budget: number,
+  size: (rows: MemoryContext["results"]) => number,
+): MemoryContext["results"] {
+  const direct = rows.filter((row) => !row.neighborhood);
+  const keptDirect = fittingPrefix(direct, (items) => size(items) <= budget);
+  if (!keptDirect.length) return fittingPrefix(rows, (items) => size(items) <= budget);
+  const neighbors = rows.filter((row) => Boolean(row.neighborhood));
+  const keptNeighbors = fittingPrefix(neighbors, (extra) => {
+    const pick = new Set([...keptDirect, ...extra]);
+    return size(rows.filter((row) => pick.has(row))) <= budget;
+  });
+  const pick = new Set([...keptDirect, ...keptNeighbors]);
+  return rows.filter((row) => pick.has(row));
 }
 
 function fittingPrefix<T>(items: readonly T[], fits: (items: T[]) => boolean): T[] {

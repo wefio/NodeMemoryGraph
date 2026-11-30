@@ -5,6 +5,8 @@ import type { MemoryEngine } from "../core/memory/engine.ts";
 import type { MemoryInput } from "../core/memory/model.ts";
 import { saveEmbeddedDocuments } from "../core/memory/vector-backfill.ts";
 import { sortResultsChronologically } from "../core/memory/page-stitch-operators.ts";
+import { normalize } from "../core/memory-normalization.ts";
+import { searchTerms } from "../core/store/search-ranking.ts";
 import type { EmbeddingClient } from "../core/embedding-provider.ts";
 import type { MemoryContext, MemorySearchResult } from "../core/types.ts";
 import { projectAmlMemory, projectAmlMultimodalMemory } from "./aml-projection.ts";
@@ -66,6 +68,7 @@ export class HttpMemoryService {
     writePreprocessGraph?: ComputeGraphSpec;
     profileGraph?: ComputeGraphSpec;
     preprocessMessages?: boolean;
+    associativeTail?: boolean;
     capabilities?: EffectiveNmgConfig;
   };
 
@@ -251,7 +254,10 @@ export class HttpMemoryService {
     } = {},
   ): Promise<{ raw: MemoryContext; page: MemoryContext; profile: string }> {
     if (this.options.allowBackfill !== false) await this.backfillVectors();
-    const raw = await this.searchFeature(query, limit, { now: options.now });
+    const baseRaw = await this.searchFeature(query, limit, { now: options.now });
+    const raw = this.options.associativeTail
+      ? await this.appendCrossSessionTail(query, limit, baseRaw, options.now)
+      : baseRaw;
     const fitted = fitExplicitSearchPage(
       raw,
       { query, limit, persistTrace: false },
@@ -264,6 +270,28 @@ export class HttpMemoryService {
       ? await this.profileSummary(query, options.now)
       : "";
     return { raw, page, profile };
+  }
+
+  /** Tier-3 cross-session tail: bridge via entities discovered in top Tier-1 hits. */
+  private async appendCrossSessionTail(
+    query: string,
+    limit: number,
+    raw: MemoryContext,
+    now?: string,
+  ): Promise<MemoryContext> {
+    const quota = limit >= 20 ? Math.min(4, Math.max(2, Math.floor(limit * 0.1))) : 0;
+    if (!quota || !raw.results.length) return raw;
+    const probeHead = raw.results.slice(0, Math.max(1, limit - quota));
+    const bridge = bridgeQueryFromHits(query, probeHead);
+    if (!bridge) return raw;
+    const extra = await this.searchFeature(bridge, Math.max(40, quota * 10), { now });
+    const tail = selectDiverseTail(probeHead, extra.results, quota);
+    if (!tail.length) return raw;
+    const tailIds = new Set(tail.map((row) => row.memory.id));
+    const head = raw.results
+      .filter((row) => !tailIds.has(row.memory.id))
+      .slice(0, Math.max(1, limit - tail.length));
+    return { ...raw, results: [...head, ...tail] };
   }
 
   async record(id: string) {
@@ -338,4 +366,85 @@ export class HttpMemoryService {
       appended: appended.map((result) => projectHttpMemory(result, queries[0] ?? "")),
     };
   }
+}
+
+function sessionOf(result: MemorySearchResult): string {
+  const attr = result.memory.markers?.find((m) => m.kind === "aml_session")?.attributes?.session_id;
+  return typeof attr === "string" ? attr : "";
+}
+
+const BRIDGE_STOPWORDS = new Set([
+  "have",
+  "that",
+  "with",
+  "this",
+  "from",
+  "they",
+  "what",
+  "when",
+  "were",
+  "been",
+  "there",
+  "would",
+  "could",
+  "think",
+  "really",
+  "definitely",
+  "about",
+  "just",
+  "going",
+  "something",
+  "because",
+  "always",
+  "before",
+  "after",
+  "other",
+  "their",
+  "which",
+  "where",
+  "while",
+]);
+
+function stripSpeakerPrefix(text: string): string {
+  return text.replace(/^[A-Za-z0-9_.-]{1,32}:\s+/u, "");
+}
+
+function bridgeQueryFromHits(query: string, hits: readonly MemorySearchResult[]): string {
+  const known = new Set(searchTerms(normalize(query)));
+  const found: string[] = [];
+  const seen = new Set<string>();
+  for (const hit of hits.filter((row) => !row.neighborhood).slice(0, 3)) {
+    const clean = stripSpeakerPrefix(hit.memory.statement);
+    for (const token of searchTerms(normalize(clean))) {
+      if (token.length < 4 || BRIDGE_STOPWORDS.has(token) || known.has(token) || seen.has(token))
+        continue;
+      seen.add(token);
+      found.push(token);
+      if (found.length >= 5) return found.join(" ");
+    }
+  }
+  return found.join(" ");
+}
+
+function selectDiverseTail(
+  head: readonly MemorySearchResult[],
+  candidates: readonly MemorySearchResult[],
+  quota: number,
+): MemorySearchResult[] {
+  const seenIds = new Set(head.map((row) => row.memory.id));
+  const primarySession = sessionOf(head[0]!);
+  const tailSessions = new Set<string>();
+  const tail: MemorySearchResult[] = [];
+  const cross = candidates.filter((c) => sessionOf(c) !== primarySession);
+  const rest = candidates.filter((c) => sessionOf(c) === primarySession);
+  for (const cand of [...cross, ...rest]) {
+    if (tail.length >= quota) break;
+    if (seenIds.has(cand.memory.id)) continue;
+    const sid = sessionOf(cand);
+    if (sid && tailSessions.has(sid)) continue;
+    seenIds.add(cand.memory.id);
+    if (sid) tailSessions.add(sid);
+    tail.push(cand);
+  }
+  return tail;
 }

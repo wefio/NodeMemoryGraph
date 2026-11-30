@@ -2,10 +2,12 @@ import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import type { EmbeddingClient } from "../../src/core/embedding-provider.ts";
 import { MemoryEngine } from "../../src/core/memory/engine.ts";
 import { openMemoryBackend } from "../../src/core/memory/open.ts";
+import { OpenAIEmbeddingClient } from "../../src/core/openai-embedding.ts";
 import { sourceHttpMessageId } from "../../src/integration/memory-http-protocol.ts";
 import { HttpMemoryService } from "../../src/integration/memory-http-service.ts";
 import { removeTempDirectory } from "../helpers/temp-directory.ts";
@@ -236,5 +238,77 @@ test("HttpMemoryService respects default, explicit, and env-configured backfill 
   } finally {
     if (savedEnv === undefined) delete process.env.NMG_EMBED_BACKFILL_LIMIT;
     else process.env.NMG_EMBED_BACKFILL_LIMIT = savedEnv;
+  }
+});
+
+test("HTTP backfill splits expanded windows at the BGE server cap and retains the learned cap", async (t) => {
+  const directory = mkdtempSync(join(tmpdir(), "nmg-http-embedding-cap-"));
+  const path = join(directory, "memory.sqlite");
+  const backend = await openMemoryBackend({ kind: "sqlite", path, namespace: "http:cap" });
+  const previous = process.env.NMG_EMBED_CHUNK_CHARS;
+  process.env.NMG_EMBED_CHUNK_CHARS = "256";
+  t.after(async () => {
+    if (previous === undefined) delete process.env.NMG_EMBED_CHUNK_CHARS;
+    else process.env.NMG_EMBED_CHUNK_CHARS = previous;
+    await backend.close();
+    removeTempDirectory(directory);
+  });
+  const requests: string[][] = [];
+  const cap = 4;
+  t.mock.method(globalThis, "fetch", async (_url: string, init: RequestInit) => {
+    const { input } = JSON.parse(String(init.body)) as { input: string[] };
+    requests.push(input);
+    if (input.length > cap) {
+      return Response.json(
+        { detail: `one request may contain at most ${cap} strings` },
+        { status: 400 },
+      );
+    }
+    return Response.json({ data: input.map((_, index) => ({ index, embedding: [1, 0] })) });
+  });
+  const client = new OpenAIEmbeddingClient({
+    model: "bge-fixture",
+    profile: "plain",
+    batchSize: 64,
+  });
+  const engine = new MemoryEngine(backend);
+  const writer = new HttpMemoryService(engine);
+  const search = new HttpMemoryService(engine, client, { backfillLimit: 2 });
+  const ingest = async (request: string) => {
+    await writer.rememberBatch(
+      "cap",
+      "session",
+      request,
+      Array.from({ length: 2 }, (_, index) => ({
+        role: "user",
+        content: Array.from(
+          { length: 25 },
+          (_, line) =>
+            `${request} record ${index} includes a separate quartz observation number ${line}.`,
+        ).join(" "),
+        source_message_id: sourceHttpMessageId(request, index),
+      })),
+    );
+    const pending = backend.vectorIndex!.pending(client.indexId, 2);
+    assert.equal(pending.filter(({ chunkIndex }) => chunkIndex === undefined).length, 2);
+    assert.ok(new Set(pending.map(({ text }) => text)).size > cap);
+    assert.equal((await search.searchSingleClause("quartz", 2)).raw.retrieval?.mode, "hybrid");
+    return pending.filter(({ chunkIndex }) => chunkIndex !== undefined).length;
+  };
+  const chunksFirst = await ingest("first");
+  assert.ok(requests[0]!.length > cap);
+  assert.ok(requests.slice(1).every((batch) => batch.length <= cap));
+  const afterFirst = requests.length;
+  const chunksNext = await ingest("second");
+  assert.ok(requests.slice(afterFirst).every((batch) => batch.length <= cap));
+  assert.deepEqual(backend.vectorIndex!.stats(client.indexId), { indexed: 4, pending: 0 });
+  const db = new DatabaseSync(path, { readOnly: true });
+  try {
+    assert.equal(
+      db.prepare("SELECT count(*) AS n FROM nmg_memory_vector_chunks").get()!.n,
+      chunksFirst + chunksNext,
+    );
+  } finally {
+    db.close();
   }
 });

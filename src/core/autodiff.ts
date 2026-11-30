@@ -311,6 +311,43 @@ function evaluate(root: UOp, cache = new Map<UOp, Float32Array>()): Float32Array
   return result;
 }
 
+/** Independent local sums avoid reloading the output for each column.
+ * Round each addition exactly as a store to the scalar Float32 output would. */
+function matvecFourRows(matrix: Float32Array, vector: Float32Array, result: Float32Array): void {
+  const columns = vector.length;
+  const fullRows = result.length - (result.length % 4);
+  let row = 0;
+  for (; row < fullRows; row += 4) {
+    let offset0 = row * columns;
+    let offset1 = offset0 + columns;
+    let offset2 = offset1 + columns;
+    let offset3 = offset2 + columns;
+    let sum0 = 0;
+    let sum1 = 0;
+    let sum2 = 0;
+    let sum3 = 0;
+    for (let column = 0; column < columns; column++) {
+      const coefficient = vector[column]!;
+      sum0 = Math.fround(sum0 + matrix[offset0++]! * coefficient);
+      sum1 = Math.fround(sum1 + matrix[offset1++]! * coefficient);
+      sum2 = Math.fround(sum2 + matrix[offset2++]! * coefficient);
+      sum3 = Math.fround(sum3 + matrix[offset3++]! * coefficient);
+    }
+    result[row] = sum0;
+    result[row + 1] = sum1;
+    result[row + 2] = sum2;
+    result[row + 3] = sum3;
+  }
+  for (; row < result.length; row++) {
+    const offset = row * columns;
+    let sum = 0;
+    for (let column = 0; column < columns; column++) {
+      sum = Math.fround(sum + matrix[offset + column]! * vector[column]!);
+    }
+    result[row] = sum;
+  }
+}
+
 function evaluateMatmul(
   left: Float32Array,
   leftShape: Shape,
@@ -320,6 +357,10 @@ function evaluateMatmul(
   const [leftRows, shared] = leftShape;
   const [, rightColumns] = rightShape;
   const result = new Float32Array(leftRows * rightColumns);
+  if (rightColumns === 1 && leftRows >= 4) {
+    matvecFourRows(left, right, result);
+    return result;
+  }
   if (SIMD_ENABLED && rightColumns === 1 && tryMatvecSimd(left, right, result)) return result;
   for (let row = 0; row < leftRows; row += 1) {
     const leftOffset = row * shared;

@@ -1,6 +1,7 @@
 import { attachStateStamp, type ComputeGraphSpec } from "../compute-graph.ts";
 import { TESSERA_REF_MARKER } from "../types.ts";
 import type {
+  ActiveGraphBudget,
   EdgePathStep,
   HistoryRecord,
   MemoryActor,
@@ -32,6 +33,7 @@ import type {
   SourceNeighbor,
 } from "./backend.ts";
 import { searchableMemory, unboundMemoryNode } from "./model.ts";
+import type { ImplicitCfNeighbor } from "./implicit-cf-graph.ts";
 
 export interface MemoryQueryOptions {
   scope?: MemoryScope;
@@ -58,6 +60,18 @@ export interface MemoryQueryOptions {
   rerankGraph?: ComputeGraphSpec | false;
   /** Optional composable search ComputeGraphSpec overriding the engine default search graph. */
   searchGraph?: ComputeGraphSpec;
+  /** Set false to disable the default Tier-3 associative cue supplement. */
+  includeAssociativeCues?: boolean;
+  /** Optional ActiveGraph disclosure budget bounds. */
+  activeGraphBudget?: Partial<ActiveGraphBudget>;
+  /** Ephemeral per-session associative state (CMR context vector + sticky/cooldown/delay ledger). */
+  associativeSession?: unknown;
+  /** Sparse associative plasticity overlay learned from external outcome utility (never factual truth). */
+  associativePlasticity?: unknown;
+  /** Pluggable inductive GNN/GAT associative scorer implementing AssociativeScorerLike. */
+  associativeModel?: unknown;
+  /** Optional per-call parameter overrides for associative activation operators. */
+  associativeParams?: Readonly<Record<string, unknown>>;
 }
 
 export type SearchCandidate = Omit<MemorySearchResult, "evidence" | "evidenceRecords">;
@@ -87,6 +101,7 @@ export interface MemorySnapshotPort {
     query: MemoryEntityQuery,
   ) => Promise<MemoryEntity[]>;
   readonly chainProjection?: (ids: readonly string[], sessionId?: string) => MemoryChainProjection;
+  readonly cfNeighbors?: (seedIds: readonly string[], limit?: number) => ImplicitCfNeighbor[];
   readonly projectMemories?: (
     query: MemoryRelationalProjectionQuery,
   ) => MemoryRelationalProjectionPage;
@@ -105,6 +120,11 @@ export interface MemorySnapshotPort {
     query: MemoryEntityQuery,
     semantic: MemoryVectorQuery,
   ) => MemoryVectorCandidate[];
+  readonly vectorEmbeddings?: (
+    ids: readonly string[],
+    indexId: string,
+    dimensions: number,
+  ) => Map<string, Float32Array>;
 }
 
 /** Construct a narrow read-only snapshot port stamped with namespace, revision, and clock. */
@@ -139,6 +159,9 @@ export function createSnapshotPort(
     ...(backend.chainProjection
       ? { chainProjection: (ids, sessionId) => backend.chainProjection!(view, ids, sessionId) }
       : {}),
+    ...(backend.cfNeighbors
+      ? { cfNeighbors: (seedIds, limit) => backend.cfNeighbors!(view, seedIds, limit) }
+      : {}),
     ...(backend.projectMemories
       ? { projectMemories: (query) => backend.projectMemories!(view, query) }
       : {}),
@@ -147,6 +170,34 @@ export function createSnapshotPort(
           projectMemoriesWithTopology: (query) => backend.projectMemoriesWithTopology!(view, query),
         }
       : {}),
+    ...optionalQueryMethods(backend, view, now),
+    ...(backend.vectorIndex
+      ? {
+          vectorCandidates: (query, semantic) =>
+            backend.vectorIndex!.candidates(view, query, semantic),
+          ...(backend.vectorIndex.vectorsForIds
+            ? {
+                vectorEmbeddings: (ids, indexId, dimensions) =>
+                  backend.vectorIndex!.vectorsForIds!(view, ids, indexId, dimensions),
+              }
+            : {}),
+        }
+      : {}),
+  };
+  return attachStateStamp(port, {
+    namespace: backend.namespace,
+    revision: view.revision,
+    snapshotId: `${backend.namespace}@${view.revision}`,
+    extra: { now },
+  });
+}
+
+function optionalQueryMethods(
+  backend: MemoryBackend,
+  view: MemoryReadView,
+  now: string,
+): Partial<MemorySnapshotPort> {
+  return {
     ...(backend.queryUserProfile
       ? { queryUserProfile: (query) => backend.queryUserProfile!(view, query) }
       : {}),
@@ -165,19 +216,7 @@ export function createSnapshotPort(
     ...(backend.hybridCandidates
       ? { hybridCandidates: (query, semantic) => backend.hybridCandidates!(view, query, semantic) }
       : {}),
-    ...(backend.vectorIndex
-      ? {
-          vectorCandidates: (query, semantic) =>
-            backend.vectorIndex!.candidates(view, query, semantic),
-        }
-      : {}),
   };
-  return attachStateStamp(port, {
-    namespace: backend.namespace,
-    revision: view.revision,
-    snapshotId: `${backend.namespace}@${view.revision}`,
-    extra: { now },
-  });
 }
 
 export function boundedGraphHops(hops = 0): number {

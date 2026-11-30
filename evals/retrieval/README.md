@@ -138,7 +138,35 @@ question type, BEAM by capability, and PersonaMem by preference type.
   nDCG@20, -latencyMs.mean]` into `findParetoOptimalGraphs` instead of optimizing
   a single scalar cutoff.
 
-## Output and reproducibility
+## Associative retrieval Pareto sweep
+
+Run the [associative sweep](../associative-gnn/five-benchmark-pareto.ts) from the repository root with the five pinned datasets, their matching indexed stores, the shared BGE query cache, and a local offline BGE environment under the benchmark root.
+
+```powershell
+node --experimental-strip-types evals/associative-gnn/five-benchmark-pareto.ts --root D:/Github/.benchmarks --out D:/Github/.benchmarks/results/associative-pareto
+```
+
+The sweep migrates isolated copies of the stores and trains the joint GAT on eight LongMemEval cases outside the pinned evaluation split. The report compares ranked nDCG@20 with p95 search and page-rendering time. It also measures evidence coverage from selected records and displayed cues against latency and rendered characters. Use `--smoke-per-dataset 2` to check the inputs and execution path with two scored questions per dataset.
+
+Pass `--window 100` to add @50 and @100. The experiment registry admits up to the requested number of primary records, including tier-2 records. The scorer measures ranking before the explicit page applies its character budget, and measures disclosure after fitting the page. The ranking frontier uses recall and nDCG at each recorded cutoff, question MRR, All@20, and p95 search plus rendering latency.
+
+Pass `--models <models.json>` from a previous run to hold both GAT checkpoints fixed. The one-layer joint arm keeps the first message-passing layer and the trained readout from the two-layer joint checkpoint.
+
+The [frozen-primary evidence expansion experiment](../../docs/experiments/retrieval/associative-evidence-expansion-2026-11-27.md) compares three bounded expansion policies and records the exact read that produced each follow-up lookup.
+
+The [adaptive policy experiment](../../docs/experiments/retrieval/adaptive-associative-policy-2026-11-27.md) compares a fixed cascade with learned routing and stopping in held-out synthetic domains.
+
+The [delayed read-value experiment](../../docs/experiments/retrieval/associative-propagation-credit-2026-11-27.md) holds the retrieval schedule fixed and compares propagation scorers under matched clue interventions.
+
+The [LoCoMo adjacency experiment](../../docs/experiments/retrieval/learned-adjacency-locomo-2026-11-27.md) learns typed rule adjacency and measures discovery of rule-missed cross-session evidence under a shared candidate budget.
+
+The [PersonaMem v2 adjacency experiment](../../docs/experiments/retrieval/learned-adjacency-personamem-2026-11-27.md) applies the same runner to the pinned 500-question slice and separates recall of explicit forget directives from recall of other turns in the episode.
+
+The [active-state selection experiment](../../docs/experiments/retrieval/task-state-selection-2026-11-27.md) compares three-read rule baselines and tests whether frozen or read-updated context improves the next evidence choice.
+
+The [agent problem-solving external attention study](../../docs/experiments/retrieval/associative-agent-problem-solving-2026-11-28.md) compares all seven associative mechanisms with a live tool-calling agent across fixed and supplemental budget Pareto curves.
+
+## Historical output and reproducibility
 
 Reports land in `evals/results/retrieval/<run-id>/` (gitignored):
 `report.json` (manifest + per-question id/query/ranks for spot checks) and

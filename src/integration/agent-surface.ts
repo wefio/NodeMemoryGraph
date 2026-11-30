@@ -29,6 +29,7 @@ import {
 } from "./evidence-rendering.ts";
 import { shortActiveGraphId } from "./memory-reference.ts";
 import {
+  type CompactAssociativeCue,
   compactRetrievalReason,
   compactSearchContext,
   type CompactSearchCandidate,
@@ -282,7 +283,8 @@ export function prepareCompactSearchSurface(
 ): PreparedInformationOutput {
   const retrievalNote = degradedRetrievalNote(context.retrieval);
   const bookmarks = (context.tesserae ?? []).map(bookmarkInformationView);
-  if (context.candidates.length === 0 && bookmarks.length === 0) {
+  const cueViews = prepareAssociativeCueViews(context, options.memoryReferences);
+  if (context.candidates.length + bookmarks.length + cueViews.length === 0) {
     return prepareMemorySurface([
       { purpose: "diagnostic", body: retrievalNote },
       {
@@ -310,6 +312,7 @@ export function prepareCompactSearchSurface(
     ),
     { purpose: "material", body: timeline.text },
     ...bookmarks,
+    ...cueViews,
     {
       purpose: "guidance",
       body:
@@ -350,6 +353,33 @@ function candidateInformationView(
   };
 }
 
+function prepareAssociativeCueViews(
+  context: CompactSearchContext,
+  references: SearchSurfaceOptions["memoryReferences"],
+): InformationView[] {
+  const cues = context.associativeCues;
+  if (!cues?.length) return [];
+  return [
+    { purpose: "guidance", body: "Associative cues (on-demand via nmg_get):" },
+    ...cues.map((cue) => associativeCueInformationView(cue, context.activeGraphId, references)),
+  ];
+}
+
+function associativeCueInformationView(
+  cue: CompactAssociativeCue,
+  activeGraphId: string | null | undefined,
+  references: SearchSurfaceOptions["memoryReferences"],
+): InformationView {
+  const key =
+    activeGraphId && references && Object.hasOwn(references, cue.id) ? references[cue.id]! : cue.id;
+  return {
+    purpose: "material",
+    source: { kind: "memory", memoryId: cue.id, activeGraphId: activeGraphId ?? undefined },
+    body: `- [assoc:${cue.infoClass}] \`${key}\` ${cue.cue}`,
+    preview: true,
+  };
+}
+
 function bookmarkInformationView(
   tessera: NonNullable<CompactSearchContext["tesserae"]>[number],
 ): InformationView {
@@ -369,7 +399,11 @@ function searchCandidateLine(
   const key = searchMemoryReference(candidate, references);
   const flags = [
     candidate.userProfile ? "[profile]" : "",
-    candidate.neighborhood ? `[${candidate.neighborhood.replaceAll("_", " ")}]` : "",
+    candidate.associative
+      ? "[assoc]"
+      : candidate.neighborhood
+        ? `[${candidate.neighborhood.replaceAll("_", " ")}]`
+        : "",
     presentation.timeLabel ? `[${presentation.timeLabel}]` : "",
     !presentation.searchPage && candidate.external ? "[external]" : "",
     candidate.open ? "[open]" : "",
@@ -418,6 +452,13 @@ export function compactSearchInformationViews(
     views.push({
       ...bookmarkInformationView(tessera),
       requiredLabels: ["[bookmark; not exact evidence]"],
+    });
+  }
+  for (const cue of compact.associativeCues ?? []) {
+    views.push({
+      ...associativeCueInformationView(cue, compact.activeGraphId, references),
+      requiredLabels: labels,
+      automaticRecall: economical ? economyLimit : "full",
     });
   }
   const retrievalNote = degradedRetrievalNote(compact.retrieval);

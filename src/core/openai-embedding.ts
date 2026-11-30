@@ -7,7 +7,7 @@ import {
   type EmbeddingStorageVector,
   type OpenAIEmbeddingRow,
 } from "./embedding-providers/formats.ts";
-import { embeddingHttpTransport } from "./embedding-providers/http.ts";
+import { EmbeddingHttpError, embeddingHttpTransport } from "./embedding-providers/http.ts";
 import type {
   EmbeddingAttemptObserver,
   EmbeddingRequestOptions,
@@ -67,7 +67,7 @@ export class OpenAIEmbeddingClient {
   readonly #apiModel: string;
   readonly indexId: string;
   readonly dimensions?: number;
-  readonly batchSize: number;
+  private requestBatchSize: number;
   readonly chunkConcurrency: number;
   readonly profile: EmbeddingProfileName;
   readonly queryInstruction: string;
@@ -86,7 +86,7 @@ export class OpenAIEmbeddingClient {
     this.#apiModel = rawModel;
     this.model = rawModel.replace(/^BAAI\//i, "");
     this.dimensions = options.dimensions;
-    this.batchSize = Math.max(1, Math.floor(options.batchSize ?? 10));
+    this.requestBatchSize = Math.max(1, Math.floor(options.batchSize ?? 10));
     this.chunkConcurrency = Math.max(1, Math.floor(options.chunkConcurrency ?? 4));
     this.profile = options.profile ?? "qwen3";
     this.queryInstruction =
@@ -120,6 +120,10 @@ export class OpenAIEmbeddingClient {
       dimensions: this.dimensions,
     });
     this.observeAttempt = options.observeAttempt;
+  }
+
+  get batchSize(): number {
+    return this.requestBatchSize;
   }
 
   async embedQueries(inputs: string[], options?: EmbeddingRequestOptions): Promise<number[][]> {
@@ -168,9 +172,22 @@ export class OpenAIEmbeddingClient {
     options: EmbeddingRequestOptions = {},
   ): Promise<EmbeddingStorageVector[]> {
     if (inputs.length === 0) return [];
-    if (inputs.length <= this.batchSize)
-      return this.requestBatch(inputs, extraBody, background, options);
-    return this.requestChunked(inputs, extraBody, background, options);
+    const request = () =>
+      inputs.length <= this.batchSize
+        ? this.requestBatch(inputs, extraBody, background, options)
+        : this.requestChunked(inputs, extraBody, background, options);
+    const attemptedSize = Math.min(inputs.length, this.batchSize);
+    try {
+      return await request();
+    } catch (error) {
+      // BGE declares its actual limit in a 400 response. Learn it for the
+      // lifetime of this client and retry the prepared batch at most once.
+      const limit = bgeBatchLimit(error);
+      if (limit === undefined || limit >= attemptedSize) throw error;
+      options.signal?.throwIfAborted();
+      this.requestBatchSize = Math.min(this.requestBatchSize, limit);
+      return request();
+    }
   }
 
   /**
@@ -284,6 +301,16 @@ export class OpenAIEmbeddingClient {
 
 function toNumberArray(vector: EmbeddingStorageVector): number[] {
   return vector instanceof Float32Array ? Array.from(vector) : vector;
+}
+
+function bgeBatchLimit(error: unknown): number | undefined {
+  if (!(error instanceof EmbeddingHttpError) || error.status !== 400) return;
+  const match =
+    /^\s*\{\s*"detail"\s*:\s*"one request may contain at most ([1-9]\d*) strings"\s*\}\s*$/u.exec(
+      error.detail,
+    );
+  const limit = Number(match?.[1]);
+  if (Number.isSafeInteger(limit)) return limit;
 }
 
 /**

@@ -113,7 +113,35 @@ PersonaMem 按偏好类型。
   `[R@1, R@20, R@100, MRR(Q), nDCG@20, -latencyMs.mean]`，以一次过滤找出质量与延迟
   无支配解。
 
-## 输出与可复现性
+## 联想检索的帕累托评估
+
+在仓库根目录运行[联想检索评估](../associative-gnn/five-benchmark-pareto.ts)。评估目录需包含五套固定数据、匹配的索引库、共享 BGE 查询向量缓存和本地离线 BGE 环境。
+
+```powershell
+node --experimental-strip-types evals/associative-gnn/five-benchmark-pareto.ts --root D:/Github/.benchmarks --out D:/Github/.benchmarks/results/associative-pareto
+```
+
+评估在索引库的隔离副本上执行，联合 GAT 采用固定测试集之外的八道 LongMemEval 题训练。报告比较 nDCG@20 与搜索及页面渲染的 p95 延迟，也比较入选记录和已展示线索的证据覆盖、延迟与渲染字符数。可用 `--smoke-per-dataset 2` 对每套数据先检查两道可评分题。
+
+传入 `--window 100` 可增加 @50 和 @100。实验注册表按指定窗口接纳主记录，允许全部为 tier-2 记录。排名评分使用页面字符预算生效前的候选，披露评分使用预算筛选后的页面。排名前沿纳入各截断点的召回率和 nDCG、问题 MRR、All@20，以及检索加渲染的 p95 延迟。
+
+传入上一轮的 `--models <models.json>` 可以固定两份 GAT 检查点。单层联合 GAT 对照保留原双层检查点的第一层消息传递和已训练的读出头。
+
+[冻结主结果的证据扩展实验](../../docs/experiments/retrieval/associative-evidence-expansion-2026-11-27.zh-CN.md)对比三种有界扩展策略，并记录每次后续查询来自哪条已读的原始证据。
+
+[自适应策略实验](../../docs/experiments/retrieval/adaptive-associative-policy-2026-11-27.zh-CN.md)在留出的合成领域中比较固定级联与学习得到的路由和停止策略。
+
+[延迟读取收益实验](../../docs/experiments/retrieval/associative-propagation-credit-2026-11-27.zh-CN.md)固定检索调度，在配对的线索干预下比较传播打分器。
+
+[LoCoMo 邻接实验](../../docs/experiments/retrieval/learned-adjacency-locomo-2026-11-27.zh-CN.md)学习分类型的规则邻接，并在同一候选预算下测量规则漏掉的跨会话证据能否找回。
+
+[PersonaMem v2 邻接实验](../../docs/experiments/retrieval/learned-adjacency-personamem-2026-11-27.zh-CN.md)用同一个工具评估固定的前 500 题，并将明确忘记指令与片段内其他话轮的召回分别计数。
+
+[活跃状态选择实验](../../docs/experiments/retrieval/task-state-selection-2026-11-27.zh-CN.md)比较三条精读预算下的规则基线，并测量冻结或读后更新的上下文能否改善下一条证据的选择。
+
+[Agent 问题求解外部注意力实验](../../docs/experiments/retrieval/associative-agent-problem-solving-2026-11-28.zh-CN.md)在固定与补充双预算体制下，用真实工具调用 Agent 评测七种联想机制并绘制帕累托前沿。
+
+## 历史输出与可复现性
 
 报告落在 `evals/results/retrieval/<run-id>/`（被 git 忽略）：
 `report.json`（manifest 加逐问题的 id/query/ranks，供抽查）与 `table.md`。

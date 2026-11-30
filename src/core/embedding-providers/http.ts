@@ -28,11 +28,13 @@ type Waiter = {
 
 export class EmbeddingHttpError extends Error {
   readonly status: number;
+  readonly detail: string;
   readonly retryable: boolean;
 
   constructor(status: number, detail: string, retryable = true) {
     super(`embedding server returned ${status}: ${detail}`);
     this.status = status;
+    this.detail = detail;
     this.retryable = retryable;
   }
 }

@@ -243,3 +243,46 @@ test("durable rules that merely touch process words stay allowed", () => {
     );
   }
 });
+
+test("permits declarative human forgetting statements while blocking negative imperatives", () => {
+  assert.deepEqual(
+    assessMemoryWrite({
+      statement: "I don't remember what the card game is called.",
+      memoryType: "event",
+    }),
+    { allowed: true, reason: "allowed" },
+  );
+  assert.deepEqual(
+    assessMemoryWrite({
+      statement: "do not retain this conversation detail",
+      memoryType: "fact",
+    }),
+    { allowed: false, reason: "non_persistent_instruction" },
+  );
+  assert.deepEqual(
+    assessMemoryWrite({
+      statement: "please don't remember my home address",
+      memoryType: "fact",
+    }),
+    { allowed: false, reason: "non_persistent_instruction" },
+  );
+});
+
+test("imported history skips model-intent filters while still blocking secrets", () => {
+  assert.deepEqual(
+    assessMemoryWrite({
+      statement: "For this response only, do not retain my temporary preference.",
+      memoryType: "event",
+      writeSource: "import",
+    }),
+    { allowed: true, reason: "allowed" },
+  );
+  assert.deepEqual(
+    assessMemoryWrite({
+      statement: "The API key is sk-test-nmg-123456",
+      memoryType: "event",
+      writeSource: "import",
+    }),
+    { allowed: false, reason: "secret" },
+  );
+});

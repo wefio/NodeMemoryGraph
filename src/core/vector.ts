@@ -75,7 +75,7 @@ export function cosineScorer(query: ArrayLike<number>): (candidate: ArrayLike<nu
   };
 }
 
-function normalizedDot(dot: number, leftNorm: number, rightNorm: number): number {
+export function normalizedDot(dot: number, leftNorm: number, rightNorm: number): number {
   const denominator = Math.sqrt(leftNorm * rightNorm);
   return denominator === 0 ? 0 : Math.max(-1, Math.min(1, dot / denominator));
 }

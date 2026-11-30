@@ -2,7 +2,7 @@ import { once } from "node:events";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { dirname } from "node:path";
 
-import { createEmbeddingClientFromEnv, type EmbeddingClient } from "../core/embedding-provider.ts";
+import { createEmbeddingClientFromEnv } from "../core/embedding-provider.ts";
 import { MemoryOperationConflict, type MemoryBackend } from "../core/memory/backend.ts";
 import { MemoryEngine } from "../core/memory/engine.ts";
 import { openMemoryBackend } from "../core/memory/open.ts";
@@ -39,29 +39,40 @@ const DEFAULT_BACKEND_POOL_SIZE = 64;
 
 type PoolEntry = {
   promise: Promise<MemoryBackend>;
+  service?: HttpMemoryService;
   active: number;
   closing: boolean;
   closed: boolean;
 };
 
-/** Bounded per-namespace SQLite backend pool shared across local HTTP requests. */
+/** Bounded per-namespace SQLite backend and memory service pool. */
 export class LocalBackendPool {
   private readonly databasePath: string;
   private readonly maxSize: number;
+  private readonly createService: (backend: MemoryBackend) => HttpMemoryService;
   private readonly entries = new Map<string, PoolEntry>();
   private readonly draining = new Set<Promise<void>>();
 
-  constructor(databasePath: string, maxSize = DEFAULT_BACKEND_POOL_SIZE) {
+  constructor(
+    databasePath: string,
+    maxSize = DEFAULT_BACKEND_POOL_SIZE,
+    createService = (backend: MemoryBackend) => new HttpMemoryService(new MemoryEngine(backend)),
+  ) {
     this.databasePath = databasePath;
     this.maxSize = Math.max(1, Math.floor(maxSize));
+    this.createService = createService;
   }
 
-  async withBackend<T>(namespace: string, fn: (backend: MemoryBackend) => Promise<T>): Promise<T> {
+  async withBackend<T>(
+    namespace: string,
+    fn: (backend: MemoryBackend, service: HttpMemoryService) => Promise<T>,
+  ): Promise<T> {
     const entry = this.acquire(namespace);
     entry.active += 1;
     try {
       const backend = await entry.promise;
-      return await fn(backend);
+      entry.service ??= this.createService(backend);
+      return await fn(backend, entry.service);
     } finally {
       entry.active -= 1;
       if (entry.closing && entry.active === 0) await this.trackClose(entry);
@@ -144,9 +155,24 @@ export async function serveLocalMemoryHttp(
 ): Promise<void> {
   const config = await readLocalMemoryHttpConfig(configPath);
   const embeddingClient = createEmbeddingClientFromEnv();
-  const pool = new LocalBackendPool(config.databasePath);
+  const capabilities = resolveEffectiveNmgConfig({
+    l2: config.l2Overrides,
+    l2Source: "http-config",
+    dataDir: dirname(config.databasePath),
+  });
+  const engineConfig = bindMemoryEngineConfig(capabilities);
+  const pool = new LocalBackendPool(
+    config.databasePath,
+    DEFAULT_BACKEND_POOL_SIZE,
+    (backend) =>
+      new HttpMemoryService(new MemoryEngine(backend, undefined, engineConfig), embeddingClient, {
+        preprocessMessages: config.preprocessMessages,
+        associativeTail: config.associativeTail,
+        capabilities,
+      }),
+  );
   const server = createServer({ requestTimeout: BODY_TIMEOUT_MS }, (incoming, outgoing) => {
-    void respond(incoming, outgoing, config, pool, embeddingClient);
+    void respond(incoming, outgoing, config, pool);
   });
   const stop = () => server.close();
   process.once("SIGINT", stop);
@@ -173,7 +199,6 @@ async function respond(
   outgoing: ServerResponse,
   config: LocalMemoryHttpConfig,
   pool: LocalBackendPool,
-  embeddingClient?: EmbeddingClient,
 ) {
   const method = incoming.method ?? "GET";
   try {
@@ -199,17 +224,7 @@ async function respond(
     if (config.apiKey) requireHttpApiKey(request, config.apiKey);
     const input = await readHttpJson(request, config.maxRequestBytes, BODY_TIMEOUT_MS);
     const userId = textField(input.user_id ?? input.userId, "user_id");
-    const resolvedConfig = resolveEffectiveNmgConfig({
-      l2: config.l2Overrides,
-      l2Source: "http-config",
-      dataDir: dirname(config.databasePath),
-    });
-    const result = await pool.withBackend(`http:${httpHash(userId)}`, async (backend) => {
-      const engine = new MemoryEngine(backend, undefined, bindMemoryEngineConfig(resolvedConfig));
-      const service = new HttpMemoryService(engine, embeddingClient, {
-        preprocessMessages: config.preprocessMessages,
-        capabilities: resolvedConfig,
-      });
+    const result = await pool.withBackend(`http:${httpHash(userId)}`, async (_backend, service) => {
       return operation === "add" ? addMemory(service, input) : searchMemory(service, input, config);
     });
     send(outgoing, 200, result);
@@ -293,6 +308,16 @@ async function searchMemory(
 }
 
 function sendError(outgoing: ServerResponse, error: unknown): void {
+  if (error instanceof MemoryWriteRejected) {
+    send(outgoing, 422, {
+      error: {
+        code: "memory_write_rejected",
+        message: error.message,
+        rejected_indices: error.rejectedIndices,
+      },
+    });
+    return;
+  }
   const failure =
     error instanceof HttpError
       ? error
@@ -302,9 +327,7 @@ function sendError(outgoing: ServerResponse, error: unknown): void {
             "request_id_reused",
             "request_id was already used for different content",
           )
-        : error instanceof MemoryWriteRejected
-          ? new HttpError(422, "memory_write_rejected", error.message)
-          : new HttpError(500, "internal_error", "Memory HTTP request failed");
+        : new HttpError(500, "internal_error", "Memory HTTP request failed");
   send(outgoing, failure.status, { error: { code: failure.code, message: failure.message } });
 }
 

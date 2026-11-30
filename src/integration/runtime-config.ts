@@ -15,6 +15,15 @@ import {
 } from "../core/memory/piecewise-rerank.ts";
 import { DEFAULT_ENGINE_SEARCH_GRAPH } from "../core/memory/search-compute-graph.ts";
 import {
+  ASSOCIATIVE_CMR_SEARCH_GRAPH,
+  ASSOCIATIVE_GNN_SEARCH_GRAPH,
+  ASSOCIATIVE_OUTLET_SLOTTED_SEARCH_GRAPH,
+  ASSOCIATIVE_SPREADING_SEARCH_GRAPH,
+  ASSOCIATIVE_TAVERN_RESIDUAL_SEARCH_GRAPH,
+  ASSOCIATIVE_WORLD_INFO_SEARCH_GRAPH,
+} from "../core/memory/associative-activation.ts";
+import { ASSOCIATIVE_EXTERNAL_ATTENTION_SEARCH_GRAPH } from "../core/memory/associative-attention.ts";
+import {
   DEFAULT_GET_CONTEXT_GRAPH,
   DEFAULT_NEIGHBORHOOD_GRAPH,
   DEFAULT_PROJECT_GRAPH,
@@ -80,6 +89,13 @@ export const NMG_NAMED_RECIPES: Readonly<Record<string, ComputeGraphSpec>> = {
   "head-bm25f-r3": HEAD_BM25F_R3_SUBGRAPH,
   "mid-dedup-recency": MID_DEDUP_RECENCY_SUBGRAPH,
   "tail-session-temporal": TAIL_SESSION_TEMPORAL_SUBGRAPH,
+  "associative-world-info-v1": ASSOCIATIVE_WORLD_INFO_SEARCH_GRAPH,
+  "associative-spreading-v1": ASSOCIATIVE_SPREADING_SEARCH_GRAPH,
+  "associative-cmr-stateful-v1": ASSOCIATIVE_CMR_SEARCH_GRAPH,
+  "associative-gnn-gat-v1": ASSOCIATIVE_GNN_SEARCH_GRAPH,
+  "associative-tavern-residual-v1": ASSOCIATIVE_TAVERN_RESIDUAL_SEARCH_GRAPH,
+  "associative-outlet-slotted-v1": ASSOCIATIVE_OUTLET_SLOTTED_SEARCH_GRAPH,
+  "associative-external-attention-v1": ASSOCIATIVE_EXTERNAL_ATTENTION_SEARCH_GRAPH,
 };
 
 export function bindMemoryEngineConfig(config: EffectiveNmgConfig): MemoryEngineGraphOptions {

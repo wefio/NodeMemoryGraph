@@ -22,6 +22,7 @@ SQLite 记忆存储全面切换为以规范化关系表为唯一权威数据源�
 3. **无损往返与派生传播**：`hydrateMemoriesFromRows()` 完整还原所有 `MemoryRecord` 字段、有序标记、显式关系与有序证据引用。删除、撤回、`forget` 标记及 `quarantine`／`dormant` 状态会立即清理 FTS5 与向量（含分块向量）并降级关联边；`rebuildDerivedIndexes()` 可在索引损坏后直接从关系表重建。
 4. **按需图投影**：`projectGraph()` 先在 SQL 完成多条件筛选、排序与分页，再在内存中构图并标明边的 `authority`（`"explicit" | "inferred"`）与 `provenance`，同时显式返回跨页 `boundaryRelations` 与 `page.truncatedRelationCount`。
 5. **存储与算法严格解耦**：纯日期规范化函数迁移至 `src/core/memory-normalization.ts`，算法与计算图模块零导入 SQLite 模块。`ComputeRegistry` 支持算子 `version` 与 `sideEffect` 元数据，`ComputeMemoCache` 对未深冻结的可变输入／输出及 `sideEffect` 节点跳过缓存，异步执行器按拓扑波次并行执行。
+6. **复用精确打分输入**：同一读取连接在 SQLite `data_version` 相同的情况下重复扫描，可以复用连续存放的 Float32 向量和 Float64 平方范数。SQLite 在读取快照内筛选可参与的 ID。打分以双精度累加，沿用主向量与分块向量的最大值和均值加权。矩阵数据有单矩阵和进程总量上限。首次扫描、按指定 ID 或节点查询、写入连接上的读取及无法打包的向量使用 SQL 打分。
 
 ## 考虑过的替代方案
 
@@ -29,8 +30,11 @@ SQLite 记忆存储全面切换为以规范化关系表为唯一权威数据源�
 2. **旧库缺失证据时写入占位文本替代原文**：拒绝，会混淆真实原始证据与恢复元数据。
 3. **跨页图投影始终加载全库边表再分页**：在 `projectGraph` 有界查询中延后采纳；通过返回显式 `boundaryRelations` 与截断计数既保持 SQL 分页延迟，又避免静默丢失跨页边。
 
+4. **复用自动微分的 SIMD 内核**。逐次累加时的 Float32 舍入会改变余弦分数。使用 Float32 输入和 Float64 累加可以保留评分，并省去重复扫描时的 BLOB 传输和范数计算。
+
 ## 后果
 
 - 即使完整移除或替换 `ComputeGraph` 与重排算子，NMG 仍可依托 SQLite 权威关系库独立完成记忆持久化、更新、迁移、导出与恢复。
 - `sqlite-relational.ts` 的节点邻边查询显式使用 `INDEXED BY nmg_memory_relations_edge_source`／`nmg_memory_relations_edge_target`，确保小表和大表下均走边索引而非主键扫描。
+- 第一次复用快照时会产生一次性矩阵构建成本。同库的其他提交也可能使查询回到 SQL 路径。`data_version` 能识别逻辑记忆版本不变时的向量补写。
 - `onlion/package.json` 中的 `--experimental-transform-types` 脚本保持原样以适配 CI 的 Node 24 运行时；本地 Node 26 通过直接执行对应 `.mjs` 测试脚本完成等价验证。

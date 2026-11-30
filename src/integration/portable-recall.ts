@@ -94,7 +94,11 @@ export function portableRecallGraph(
     latencyMs: elapsedMs,
     exhausted: [...exhausted],
   };
-  const memoryIds = results.map((item) => item.memory.id);
+  const resultIds = new Set(results.map((item) => item.memory.id));
+  const cueIds = [...new Set((context.associativeCues ?? []).map((cue) => cue.memoryId))].filter(
+    (id) => !resultIds.has(id),
+  );
+  const memoryIds = [...results.map((item) => item.memory.id), ...cueIds];
   const visible = new Set(memoryIds);
   return {
     ...context,
