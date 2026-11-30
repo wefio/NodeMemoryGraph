@@ -620,22 +620,23 @@ export function formatAgentContext(report: AgentContextReport): string {
     const evidence = report.reconciliation.latestVerification;
     lines.push(`- Evidence: ${evidence.path}${evidence.runId ? ` (${evidence.runId})` : ""}`);
   }
-  if (!report.routes.length) {
+  if (!report.scopes.length && !report.capabilities.length) {
     lines.push("", "## Available routes");
     for (const id of report.availableRoutes) lines.push(`- ${id}`);
     lines.push("", "Run again with `<target-path>` for task-specific owners and checks.");
-  }
-  if (!report.capabilities.length && report.availableCapabilities.length) {
-    lines.push("", "## Available capabilities");
-    for (const capability of report.availableCapabilities) {
-      lines.push(`- capability:${capability.id} — ${capability.summary}`);
-      lines.push(`  - Entrypoints: ${capability.entrypoints.join(", ") || "none"}`);
-      lines.push(`  - Supports: ${capability.supports.join(", ") || "not enumerated"}`);
+    if (report.availableCapabilities.length) {
+      lines.push("", "## Available capabilities");
+      for (const capability of report.availableCapabilities) {
+        lines.push(`- capability:${capability.id} — ${capability.summary}`);
+        lines.push(`  - Entrypoints: ${capability.entrypoints.join(", ") || "none"}`);
+        lines.push(`  - Supports: ${capability.supports.join(", ") || "not enumerated"}`);
+      }
     }
   }
   for (const capability of report.capabilities) {
     lines.push("", `## Capability: ${capability.id}`);
     lines.push(`- Summary: ${capability.summary}`);
+    lines.push(`- Paths: ${capability.paths.join(", ")}`);
     lines.push(`- Entrypoints: ${capability.entrypoints.join(", ") || "none"}`);
     lines.push(`- Supports: ${capability.supports.join(", ") || "not enumerated"}`);
   }

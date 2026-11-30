@@ -7,7 +7,7 @@ description: 安全地修改、测试并提交本仓库。用于任何 NMG 代�
 
 [English](SKILL.md) · [使用的术语](SKILL.terms.yaml)
 
-保持工作流程精简、以证据为基础，并兼顾并行 Agent。代码和逻辑应易于维护。复杂度必须控制在 15 以内。
+保持工作流程精简、以证据为基础，并兼顾并行 Agent。代码和逻辑应易于维护。
 
 ## 仓库治理
 
@@ -18,6 +18,43 @@ description: 安全地修改、测试并提交本仓库。用于任何 NMG 代�
 - 限制仓库开销：除非任务明确要求，否则绝不调用 live LLM、embedding 或完整 benchmark 工作负载。
 - 每项事实只设一个权威写入者。通过 GitHub、Contracts、仓库状态、验证 receipts 和 NMG memory 各自的 owner interface 观察或引用，不要复制到相互竞争的存储中。
 - 在共享或并行 Agent worktree 中，提交前先隔离。先运行 `git status --short`：其他 Agent 的未提交改动或在你操作期间移动的 HEAD 都表示这是共享树。不要在共享树运行 `git add -A` 或 `git commit -a`；只暂存自己负责的路径。worktree 正在被共享时，优先用专用 `git worktree add` 承载自己的改动，只提交自己的文件，并通过只还原自己相对于 HEAD 的文件把共享树交还。悄悄吞并其他 Agent 工作树内容的提交属于协作失败，不是合并。改动落地或放弃后，移除专用 worktree 及其分支（`git worktree remove <path>`，然后 `git branch -D <name>`），避免废弃 worktree 累积。
+
+## 选择开发路径
+
+### 公共路径优先
+
+任务入口不等于实现边界。
+
+在新增、修改或优化能力之前，识别实际涉及的计算、数据、状态和业务语义，检查其他入口及业务是否存在相同职责或共同瓶颈。
+
+- 已有公共机制时，优先复用或改进其权威实现。
+- 存在等价的私有机制时，判断能否通过共享、替换或组合减少重复维护。
+- 具有业务特异性的行为，保留在业务内部，不强制公共化。
+- 性能优化应优先作用于能够覆盖所有适用消费者的公共路径，而不是仅优化发现问题的入口。
+
+验证改动的实际收益范围，检查其他消费者是否受益或发生退化。不要为了扩大共享范围而引入不必要的抽象，也不要在缺乏语义等价证据时强制合并。
+
+业务保持私有，能力按需共享，通用优化尽可能全局生效。
+
+### 正常开发
+
+按[公共路径优先](#公共路径优先)查找相关职责。归属不清时查[路由和能力](references/control-plane.zh-CN.md)。工具任务查相关[公共零件](../../docs/guides/parts.zh-CN.md)。确认最近的契约和数据责任方，做最小连贯改动。涉及共享契约、其他宿主、数据来源或配置边界时，沿该边界扩大查找。
+
+新算法和仍在演化的业务可从局部实现、粗粒度算子或不透明适配器起步。需要组合或替换时，使用现有[计算边界](../../docs/design/unified-architecture/compute-engine.zh-CN.md#节点实现形态与渐进式能力声明)。系统不变量和权威数据沿原有入口处理。受支持的产品配置通过 L0/L1/L2 绑定。局部代码可以直接调用公共契约。
+
+研究时记录假设、对照、基线和停止条件。独立对照与临时编排留在现有 Lab 或评测边界，遵循 [script-reuse](../script-reuse/SKILL.zh-CN.md)。研究结束时明确哪些实现继续维护、哪些作为可复现证据保留、哪些退役。保留有价值的负面证据。转产前确定产品契约、实际调用方、配置责任方和验证方式。
+
+### 架构巩固
+
+出现重复职责、跨业务同步修改、稳定的实验结论、抽象失效或维护成本增长时，检查受影响的调用链，判断是否值得巩固。同一系统不变量出现多个权威实现时，发现后及时处理。规模、节点数和时间可帮助定位检查对象，是否巩固取决于实际影响。
+
+比较语义、职责和变化原因。区分算法选择、策略选择、参数值、实现细节和所有调用方必须遵守的不变量。公共能力需要清楚的输入、输出、约束和副作用边界。实际的复用、优化或统一治理价值要足以覆盖整体维护成本。实现形状不同也要比较行为和调用方。
+
+选择能改善边界的最小改动。可抽取、合并、拆分、内联、替换、将公共能力退回局部或淘汰，并核对剩余调用方与迁移条件。能产生明确收益时，使用现有能力绑定、算子契约、递归子图及后端委托。一个阶段确实需要独立绑定、复用、调度、验证或下推时，再显式表达。外层契约足够时，内部循环和编排可以留在局部。扩展运行时能力前，根据计算契约核对副作用、适用条件、生命周期、结果身份和可移植性。
+
+在现有决策记录或 PR 摘要留下简洁证据，说明责任方、调用方、不变量或差异、所选边界和剩余依赖。可靠的结构约束沿用现有检查，语义问题评审实际调用链。方法级门禁失败参照[复杂度 Skill](../complexity-reduction/SKILL.zh-CN.md)。
+
+收敛算法能力时，用另一个真实算法或变体检查接入成本。按实际需要沿注册、状态管理、预算、候选组织、披露和评测追踪，指出算法自身改动、必要适配和仍在重复的共享机制。语义相同却仍要重写的机制属于未完成的收敛。调用链对照可以支持边界判断，实际投入下降需要另一次接入的证据。没有第二个使用方时，按当前需求设计，并记录待验证的复用边界。
 
 ## 编辑前
 
@@ -49,29 +86,11 @@ description: 安全地修改、测试并提交本仓库。用于任何 NMG 代�
 1. 做最小的连贯改动；可选基础设施放在窄接口 adapter 后。新增或修改环境 gate、mode flag 或非默认功能时，同次改动遵循[隐藏功能登记规则](../../docs/decisions/implemented/2026-09-07-register-hidden-features.zh-CN.md)。
 2. 行为或流程变化时更新 owning design。非平凡改动还须在同次提交中新增或更新至少一条 `docs/decisions/` 记录。非平凡包括改变行为、跨文件或 package 共享的 contract、package/module 结构、流程/工具、测试策略或磁盘/wire/configuration 格式；格式调整、注释措辞、错字修正和无行为变化的依赖升级除外。遵循 [`doc-maintenance`](../doc-maintenance/SKILL.zh-CN.md)。
 3. 先运行定向测试，再运行 `npm run agent:verify`。不带参数时，它会自动检测 Git 改动、选择路由、执行确切的阻塞检查，并用结构化证据覆盖 `.nmg/verification/latest.json`。共享 dirty worktree 中传入 `-- <owned-path>`，将无关改动排除在计划外。只有在有意承担研究或 chaos 成本时才使用 `--include-advisory`。
-4. 长检查应 detached 运行，并在提交前收集。便宜且具有决定性的检查——被改文件的 LSP diagnostics、format、lint、`complexity:gate`、`docs:check`——保持同步运行；代价较高的三项——完整 `mutation:teeth`、`test:product`、`evals/**` suites——在被测代码定稿后立即启动，同时撰写文档并运行便宜的检查：
-
-   ```bash
-   { echo "started=$(date -Is)"; echo "snapshot=$(git rev-parse HEAD)"; } > .temp/x.state
-   (npm run X > .temp/x.log 2>&1; echo "exit=$?" >> .temp/x.state) &
-   echo "pid=$!" >> .temp/x.state
-   ```
-
-   每次启动都应是独立语句，header 在前台运行：`A && B &` 会把整个列表放到后台，导致 state file 被截断在 `pid=` 行后面——这是唯一不能读取的 state。
-
-   启动后立即返回，之后不等待——不 `sleep`、不循环轮询、不偷看它是否已经值得读取：collector 会在下一个自然检查点读取文件，其间把时间用于改动的其他部分。如果没有其他工作，就同步运行检查。
-
-   **Detached run 的 state 有三种结果，不是两种。** _Finished：_ state file 有 `exit=<code>`，该 code 就是结果。_Still running：_ 还没有 `exit=`，且记录的 pid 仍存活（在后续 shell 中运行 `kill -0 <pid>`）；经过时间不是状态，因此不能把运行时间长读成失败。判断仍在工作还是卡住，应查看检查本身的进度，而非时钟。不同检查的进度信号不同，不能互换：npm test lane 会逐项输出 TAP；`mutation:teeth` 只在最后写 summary——其运行中的信号是 lock file 的 `target`（随每个 target 推进），以及替换和恢复文件时 target file 的 mtime。用错进度信号会把正在运行的 sweep 误读为卡住。
-   _Died：_ 没有 `exit=` 且 pid 已消失，因此没有进程写入 code——运行被终止，而且可能在树中留下 mutant；lock 会标出 target，应先对它运行 `git diff`。
-
-   Detached run 会记录它测量的树，collector 会将记录与当前树比较：代码变化后必须重跑。mutation run 正在改写的文件不得编辑或暂存——运行期间 `git status` 会把当前 target 显示为 modified，其中含有 live mutant；此时暂存的是 mutant，不是工作。改动期间的 scoped `--targets=` run 和 push 前的一次完整 run 回答不同问题。测得成本与陷阱见[该决策记录](../../docs/decisions/implemented/2026-09-18-detached-long-checks.zh-CN.md)。
-
-   **运行中的 sweep 会让树不可读，而不只是不可写。** 从替换 target 到恢复 target 之间，目标文件本身_就是_ mutant，因此此窗口运行的 `lint`、`complexity:gate` 和其他检查都针对 mutant——即使检查**通过**，证据也只属于从未存在过的代码。Sweep 现在会在树中声明此状态（`.temp/mutation-lock.json`、`tools/mutation-lock.ts`）；lock 存在时 `npm run agent:verify` 会拒绝运行，而不是检查 mutant；`npm run agent:context` 会报告它。不要从记忆重新推导：这一整类失败见[事后复盘 0003](../../docs/postmortem/0003-checks-read-a-live-mutant.zh-CN.md)。
-
+4. 仅在还有独立工作时后台执行长检查。记录被测工作树、进程和最终退出状态。验证前检查证据是否对应当前改动。Mutation sweep 改写文件期间暂停在同一工作树的读取、验证、编辑和暂存。运行、进度判定与恢复见[长检查决策](../../docs/decisions/implemented/2026-09-18-detached-long-checks.zh-CN.md)。
 5. 研究 adapter 只用 `npm run test:research`；显式生命周期故障测试用 `npm run test:chaos`。两者都不能代替产品测试。
 6. CI、打包或生成输出改动（见[构建与生成产物](references/builds.zh-CN.md)）应在干净 checkout 上验证，或在等价干净树中使用 `--require-clean`。CI 会在 push 和 pull request 时自动运行命名的 `verify:*` package contracts。
 7. 一次提交只包含一个连贯改动和自己负责的文件。提交信息遵循仓库 conventional style（`type(scope): summary`，正文说明改变内容与原因；每次提交一个改动）。提交是提案，不是证明：验证证据（定向测试 + `agent:verify`）才让改动成立，所以没实际运行的检查不能写成已通过。证据没有第三种状态：不能复现的失败，要记录复现尝试和频率，或保持未解决——绝不能用“flaky”标签关闭一个尚无人回答的问题（[事后复盘 0004](../../docs/postmortem/0004-flaky-was-a-clock-boundary.zh-CN.md)）。
-8. 开 PR 时先读 `.github/pull_request_template.md`，并按它填写 PR：根据改动和 `未验证项` 写完三个描述块（What / Why / Changes）。`未验证项` 应列出改动未覆盖的表面——未运行的路由、未构建或启动的平台/环境、build mode，或没有 reproducer 的行为。只有确实没有遗留项时才写 `None.`。这项声明界定范围；它不能替代检查，绿灯 gate 也不使它变得多余。然后在将 PR 标为 ready 前自行检查完成清单中的每一项——该清单与 CI 执行的是同一 contract，可在本地发现 CI 往返才会发现的问题。Draft PR 和 CI 状态由 forge 管理；模板清单是提交者自己的 pre-flight，不能替代 `All checks passed`。
+8. 按 [PR 模板](../../.github/pull_request_template.zh-CN.md)提供改动依据、验证证据和未验证范围，并核对适用项。
 9. 任务完成或明确放弃后，resolve in-flight goal。Board 记录工作是否活跃，不记录逐步历史；Git 和验证证据仍是实际实现状态的来源。
 
 ## 何时阅读操作手册

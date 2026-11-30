@@ -9,7 +9,6 @@ description: Modify, test, and commit this repository safely. Use for any NMG co
 
 Keep the workflow small, evidence-based, and friendly to concurrent Agents.
 The code and logic should be easy to maintain.
-Complexity must be kept within a limit of 15.
 
 ## Repository governance
 
@@ -43,6 +42,89 @@ Complexity must be kept within a limit of 15.
   not a merge. When the change lands or is abandoned, remove the dedicated
   worktree and its branch (`git worktree remove <path>` then `git branch -D
 <name>`) so used-up worktrees do not accumulate.
+
+## Choose the development path
+
+### Prefer shared paths
+
+The task entry point is where discovery starts. Determine the implementation
+boundary from the computation, data, state and business semantics involved.
+Before adding, changing or optimizing a capability, check other entry points
+and business flows for the same responsibility or bottleneck.
+
+- Reuse or improve the authoritative implementation of an existing shared mechanism.
+- For equivalent private mechanisms, consider sharing, replacement or composition to reduce duplicate maintenance.
+- Keep business-specific behavior with the business flow that owns it.
+- Prefer performance changes on the shared path that reaches all applicable consumers.
+
+Verify the actual scope of the benefit, including improvements or regressions
+for other consumers. Widen the boundary when the reuse justifies the abstraction.
+Require evidence of semantic equivalence before merging implementations.
+
+Keep business-specific behavior local, share capabilities as needed and apply
+general optimizations across their applicable consumers.
+
+### Normal development
+
+Follow [shared-path discovery](#prefer-shared-paths) to identify the relevant
+responsibility. Use [scoped routes and capability lookup](references/control-plane.md)
+when ownership is unclear. Check relevant [parts](../../docs/guides/parts.md)
+for tooling. Confirm the nearest contracts and data owners, then make the smallest
+coherent change. Widen discovery when the change touches a shared contract,
+host, data source or configuration boundary.
+
+A new algorithm or an evolving business flow can start as a local implementation,
+a coarse operator or an opaque adapter. Use the existing [compute boundary](../../docs/design/unified-architecture/compute-engine.md#node-realizations-and-progressive-capabilities)
+where composition or substitution matters. Keep owner-controlled invariants and
+authoritative data on their existing paths. Bind supported product configuration
+through L0/L1/L2. Local code can call the public contract directly.
+
+For research, record the hypothesis, comparison, baseline and stop condition.
+Keep independent controls and provisional wiring in the existing Lab or evaluation
+boundary and follow [script-reuse](../script-reuse/SKILL.md). At experiment close,
+identify what to maintain, retain as reproducible evidence, or retire. Preserve
+useful negative evidence. Before promotion, establish the product contract,
+actual callers, configuration owner and verification.
+
+### Architecture consolidation
+
+Review the affected flows when a responsibility repeats, changes require
+cross-business synchronization, an experiment stabilizes, an abstraction stops
+fitting, or maintenance cost grows. Address competing authorities for the same
+system invariant when found. Use these signals and their consequences to decide
+whether to consolidate. Size, node count and elapsed time can guide inspection.
+
+Compare semantics, responsibilities and reasons to change. Separate algorithm
+and policy choices, parameter values, implementation details and invariants that
+all callers must share. A public capability needs a clear input, output,
+constraint and effect boundary. Its actual reuse, optimization or governance
+value must justify the total maintenance cost. Compare behavior and consumers
+even when implementations have different shapes.
+
+Choose the smallest change that improves the boundary. Options include extraction,
+merging, splitting, inlining, substitution, narrowing a public capability back to
+local scope, and retirement. Check remaining callers and migration conditions.
+Use existing bindings, operator contracts, recursive subgraphs or backend
+delegation when they deliver the benefit. Expose stages when independent binding,
+reuse, scheduling, verification or lowering needs them. Keep internal loops
+and orchestration local when their enclosing contract is sufficient. Match
+effects, eligibility, lifetimes, result identity and portability to the compute
+contract before widening runtime capabilities.
+
+Leave concise evidence in the existing decision or PR summary. Name the owner,
+callers, invariant or difference, chosen boundary and any remaining dependency.
+Use existing checks for reliable structural constraints and call-path evidence
+for semantic judgments. The [complexity Skill](../complexity-reduction/SKILL.md)
+covers method-level failures.
+
+For algorithm consolidation, trace a second actual algorithm or variant through
+registration, state, budgets, candidates, disclosure and evaluation as applicable.
+Identify what changes for the algorithm, what needs an adapter and what still
+duplicates shared mechanisms. Where semantics match, record repeated mechanisms
+as unfinished consolidation. A call-path comparison supports a design judgment.
+A demonstrated second integration supports a claim about implementation effort.
+When no second consumer is available, design for the current one and record the
+reuse boundary that remains unverified.
 
 ## Before editing
 
@@ -109,56 +191,10 @@ or remove it when its exit criteria are met.
    In a shared dirty worktree, pass `-- <owned-path>` so unrelated changes
    stay outside the plan. Use `--include-advisory` only when research or chaos cost
    is intentional.
-4. Run long checks detached and collect them before the commit. The cheap decisive
-   checks — LSP diagnostics on touched files, format, lint, `complexity:gate`,
-   `docs:check` — stay synchronous; the expensive three — full `mutation:teeth`,
-   `test:product`, the `evals/**` suites — are launched as soon as the code they measure
-   is final, while the documentation and the cheap lane are written:
-
-   ```bash
-   { echo "started=$(date -Is)"; echo "snapshot=$(git rev-parse HEAD)"; } > .temp/x.state
-   (npm run X > .temp/x.log 2>&1; echo "exit=$?" >> .temp/x.state) &
-   echo "pid=$!" >> .temp/x.state
-   ```
-
-   Each launch is its own statement, header in the foreground: `A && B &` backgrounds the
-   whole list, which truncates the state file after its `pid=` line — the one state that
-   cannot be read.
-
-   A launch returns immediately and is never followed by a wait — no `sleep`, no poll loop,
-   no peeking to see whether the state is worth reading yet: the collector reads it at the
-   next natural checkpoint while the time goes to the rest of the change. With nothing else
-   to do, run the check synchronously instead.
-
-   **Read a detached run's state as three outcomes, not two.** _Finished:_ the state file
-   carries `exit=<code>`, and that code is the result. _Still running:_ no `exit=` yet and
-   the recorded pid is alive (`kill -0 <pid>` from a later shell); elapsed time is not a
-   state, so a long runtime is never read as a failure, and telling working from wedged uses
-   the check's own progress rather than the clock. What that progress *is* depends on the
-   check, and the two are not interchangeable: an npm test lane streams its TAP (one line per
-   test), while `mutation:teeth` writes its summary only at the end — its live signal is the
-   lock file's `target`, which moves as it takes each target, plus the target file's mtime as
-   it substitutes and restores. Measuring progress by the wrong one reads a working sweep as
-   wedged.
-   _Died:_ no `exit=` and the pid is gone, so nothing wrote a code — the run was killed, and
-   it may have left a mutant in the tree; the lock says which target, and `git diff` it first.
-
-   A detached run records the tree it measured, and the collector compares that with the
-   current one: a code change means re-run. Never edit or stage a file a mutation run is
-   rewriting — a running run shows its current target as modified in `git status`, holding a
-   live mutant, and anything staged then is the mutant, not the work — and scoped `--targets=`
-   runs during a change and one full run before a push answer different questions. The measured
-   costs and traps are in
-   [the decision](../../docs/decisions/implemented/2026-09-18-detached-long-checks.md).
-
-   **A running sweep makes the tree unreadable, not only unwritable.** Between its substitution
-   and its restore the target file **is** the mutant, so `lint`, `complexity:gate` and any other
-   check run in that window report on the mutant — and a check that *passes* there is evidence
-   about code that never existed. The sweep now says so in the tree (`.temp/mutation-lock.json`,
-   `tools/mutation-lock.ts`), `npm run agent:verify` refuses while it is held rather than
-   reporting on a mutant, and `npm run agent:context` prints it. Never re-derive that from memory:
-   the whole failure class is [post-mortem 0003](../../docs/postmortem/0003-checks-read-a-live-mutant.md).
-
+4. Run long checks in the background when independent work can proceed. Record the
+   tested tree, process and exit status. Match the evidence to the final change.
+   During mutation sweeps, suspend reads, checks, editing and staging in that
+   worktree. See [long-check execution and recovery](../../docs/decisions/implemented/2026-09-18-detached-long-checks.md).
 5. Use `npm run test:research` only for research adapters; use `npm run test:chaos` for explicit lifecycle
    fault testing. Neither substitutes for product tests.
 6. For CI, packaging, or generated-output changes (see
@@ -174,18 +210,8 @@ or remove it when its exit criteria are met.
    failure that cannot be reproduced is recorded with its reproduction attempt and rate,
    or left open — never as "flaky", which is a label that closes a question nobody
    answered ([post-mortem 0004](../../docs/postmortem/0004-flaky-was-a-clock-boundary.md)).
-8. When opening a pull request, read `.github/pull_request_template.md` and
-   follow it as the PR prompt: fill the three description blocks (What / Why /
-   Changes) from the change plus `未验证项`, which names the surface the change did
-   not exercise — a route that did not run, a platform or environment that was not
-   built or booted, a build mode, or a behavior with no reproducer. Write `None.`
-   only when nothing is outstanding. That declaration states scope; it never
-   replaces a check and a green gate never makes it unnecessary. Then self-check
-   every box in the completion checklist before marking the PR ready — the
-   checklist is the same contract
-   CI enforces, and it catches locally what a CI round-trip would cost. Draft
-   PRs and CI status are owned by the forge; the template checklist is the
-   submitter's own pre-flight, not a substitute for `All checks passed`.
+8. Use the [PR template](../../.github/pull_request_template.md) for change rationale,
+   verification evidence and unverified scope. Check its applicable items.
 9. Resolve the in-flight goal after the task is completed or deliberately
    abandoned. The board records that work is active, not a step-by-step history;
    Git and verification evidence remain the source of actual implementation state.

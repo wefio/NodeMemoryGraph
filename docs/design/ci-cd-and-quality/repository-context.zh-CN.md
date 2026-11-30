@@ -33,6 +33,8 @@ npm run agent:context -- --scope <target-path>
 查看能力目录；知道名称或别名时，用位置参数 `capability:<id-or-alias>` 映射回既有 route、
 owner 和 verification。
 
+显式查能力时，报告显示源码路径、入口及适用路由。只查路径时，Markdown 报告显示相应路由。无参数查看完整导航。修改前应核对实际调用点，验证按实际改动路径选择。
+
 `agent-context.yaml` 维护无法可靠自动推导的模块所有权、验证分类和轻量能力目录。
 每项能力只声明稳定 ID/别名、简短职责、代码路径、入口命令及支持对象，不复制设计、
 完成状态、实验结果或运行中服务状态。`package.json` 拥有 npm 命令；源码、

@@ -38,131 +38,32 @@ stable to parse).
 
 ### Baseline gotcha: the gate is self-referential on main
 
-`complexity:gate` defaults its baseline to the merge base with `origin/main`.
-That is correct on a feature branch, but **on main itself the merge base is
-HEAD**, so every violation reads "unchanged from baseline" and the gate always
-reports ok. When auditing on main, or after a merge, measure against the
-actually landed state:
+When auditing a landed change, select its pre-merge baseline explicitly. For
+example, on a merge commit use `npm run complexity:gate -- --base HEAD^1`.
+The default baseline still measures uncommitted edits against main.
 
-```text
-git fetch origin
-npm run complexity:gate -- --base origin/main
-```
+The gate measures branching within methods. Check first whether the branching
+comes from repeated policy, extra state or mixed responsibilities. Extract a
+helper when it clarifies a responsibility or dependency. Use the
+[development workflow](../repo-development/SKILL.md#choose-the-development-path)
+for shared and cross-module changes. If CodeFactor separately reports a
+pre-existing method, inspect its finding and record the scope in verification.
 
-A failed gate names the skill to consult (this file); CodeFactor enforces the
-same cap on PR diffs even for methods unchanged from the baseline when their
-file is in the diff — reduce them anyway.
+## Choose a repair
 
-If a flagged method is **unchanged from the baseline** it is pre-existing debt,
-but CodeFactor still requires it under the threshold when the file is in the
-diff — reduce it anyway (it is a reviewable improvement, not a no-op).
+- Use guard clauses when they expose a failure boundary and leave a clear main path.
+- Extract a responsibility with a useful contract. Keep dependent steps together
+  when splitting them would hide data dependencies.
+- Use a lookup table when alternatives already come from the same data contract.
+- Simplify syntax when it improves reading and preserves behavior. A lower
+  score from moving the same branches is weak evidence of a better design.
 
-## The four techniques (in order of value)
-
-### 1. Guard clauses (fail fast, keep the main path linear)
-
-Replace nested `if` trees with early returns. This is the single biggest win.
-
-```ts
-// Before — arrow anti-pattern (deep nesting)
-function collect(exec, result) {
-  const name = exec && exec.name
-  if (name) {
-    const fileIndex = ctx.get('fileIndex')
-    if (fileIndex && typeof fileIndex.addScopePath === 'function') {
-      // ... work
-    }
-  }
-}
-
-// After — linear flow
-function collect(exec, result) {
-  const name = exec && exec.name
-  if (!name) return
-  const fileIndex = ctx.get('fileIndex')
-  if (!fileIndex || typeof fileIndex.addScopePath !== 'function') return
-  // ... work at one nesting level
-}
-```
-
-### 2. Composed functions (extract one thing per function)
-
-If a function does multiple things — often signalled by comment blocks like
-`// Step 2: ...` — extract each into a small helper. The caller becomes
-orchestration; each helper has few branches.
-
-```ts
-// Before: one function with grep + read extraction + recording
-function observe(exec, result) { /* 20+ branches */ }
-
-// After: orchestration + helpers
-function observe(exec, result) {
-  if (!isObservable(exec)) return
-  const index = ctx.get('fileIndex')
-  if (!index) return
-  for (const path of extractPaths(exec, result)) index.addScopePath(path)
-}
-function isObservable(exec) { /* 1 branch */ }
-function extractPaths(exec, result) { /* dispatches to per-tool helpers */ }
-function grepHitPaths(value, args) { /* one tool's extraction */ }
-function readHitPaths(value, args) { /* the other */ }
-```
-
-### 3. Lookup tables instead of switch/if chains
-
-Replace bulky `switch` or long `if/else` with a `Record`/`Map` keyed by the
-discriminant. Removes the branching entirely.
-
-```ts
-// Before
-if (kind === 'grep') return grepHitPaths(v, a)
-if (kind === 'read') return readHitPaths(v, a)
-return []
-
-// After (when the branches are data-driven)
-const EXTRACTORS = { grep: grepHitPaths, read: readHitPaths }
-return EXTRACTORS[kind] ? EXTRACTORS[kind](v, a) : []
-```
-
-### 4. Modern language features (optional chaining, nullish coalescing)
-
-`value && value.x` and `value ? value.x : default` are branches. Prefer
-`value?.x` and `value ?? default` where the semantics match — they read as one
-expression, not a decision.
-
-```ts
-// Before
-const v = result && result.isError ? undefined : result && result.value
-const args = (exec && exec.arguments) || {}
-
-// After
-const v = result && !result.isError ? result.value : undefined   // keep the guard
-const args = exec?.arguments ?? {}
-```
-
-(Do not force this where the original `&&`/`||` has different semantics — guard
-clauses and extraction are the reliable wins; this is a readability polish.)
-
-## Worked example (NMG dsh-nmg scope observer)
-
-A real fix reduced `collectScopePaths` from **37 → below threshold**:
-
-1. **Guard clauses**: tool-name check and FileIndex-service check became early
-   returns before any extraction logic.
-2. **Composed functions**: the body was split into
-   `extractHitPaths` (dispatch) → `grepHitPaths` / `readHitPaths` (per-tool
-   extraction). The recorder loop stayed in the caller.
-3. The per-tool helpers each kept their defensive `typeof` checks, so behavior
-   was unchanged — only the branch count per function dropped.
+The shared-scope observer's `collectScopePaths` cleanup is an example. Early
+returns clarified tool and service prerequisites. Extraction and dispatch have
+separate roles, and recording stayed with the caller.
 
 ## Verify
 
-```text
-npx eslint --rule '{"complexity": ["error", 15]}' <changed-file>   # every method ≤ 15
-npm run complexity:gate                                             # diff-aware gate
-npm run check                                                       # types
-```
-
-Run the file's tests after the refactor — the extraction must not change
-behavior. If CodeFactor still flags a method, check whether it is a **different**
-method than the one you fixed (it re-scans the whole diff file).
+Run the affected contract or behavior tests and `npm run complexity:gate` against
+the intended baseline. For a change crossing boundaries, review the caller
+contracts with the [development workflow](../repo-development/SKILL.md#choose-the-development-path).

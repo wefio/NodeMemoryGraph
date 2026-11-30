@@ -65,7 +65,9 @@ The governor samples host CPU times and event-loop pressure. Hysteresis and back
 
 ## Node realizations and progressive capabilities
 
-Every compute node accepts five interchangeable realization forms behind unified port semantics:
+Expose execution boundaries when needed. Implementations can move between local
+code, coarse operators and subgraphs. Preserve contract, state and transaction
+authority. Nodes share port semantics across five forms:
 
 1. Registered operator name (`op: string`) in a `ComputeRegistry`.
 2. Standalone algorithm module (`ComputeOperatorModule` via `registry.registerModule`).

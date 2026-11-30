@@ -9,6 +9,10 @@
 
 **Changes**（关键改动点，按文件或模块列出）：
 
+<!-- 共享变更、研究转产或架构巩固时，在 Changes 或关联决策里说明契约、调用方、所选边界和证据。
+     巩固时补充具体触发信号、要统一的语义、要保留的差异和剩余迁移工作。实验有去向时，注明证据位置。
+     见 skills/repo-development/SKILL.zh-CN.md。 -->
+
 ---
 
 ## 未验证项
@@ -27,37 +31,28 @@
 
 ### 本地质量检查
 
-- [ ] `npm run verify:static` 通过（build / package:check / check / check:lock / lint / format:check / docs:check / agent:context:check / complexity:gate / verify:packages）
-- [ ] `npm run test:product` 通过（或按改动路由跑 `npm run agent:verify -- <路径>`）
 - [ ] 改了依赖或 lockfile 时：`npm run check:lock` 通过、根 `package-lock.json` 已同步、`npm audit --omit=dev --audit-level=high` 无漏洞
 - [ ] 改了子包（`dsh/dsh-nmg` 等）时：`npm run verify:packages` 通过（frozen-lockfile install + build），`pnpm-lock.yaml`/lockfile 随 package.json 同步
 - [ ] 文档改动跑过 `npm run docs:check`；决策/设计改动遵循 doc-maintenance 规范
+- [ ] 已列出本次改动所涉及的文档与责任方，或说明没有涉及的理由。
 - [ ] `## 未验证项` 已填写（无遗留项时写 `None.`）；非平凡改动已携带决策记录
-- [ ] 新代码方法圈复杂度不超阈值（CodeFactor / `npm run complexity:gate`）
 - [ ] 未提交可再生产物：`dist/`、`dsh/dsh-nmg/lib/`、`src/prompts/nmg-prompts.generated.ts`、`.nmg-search-scope` 不入库（见 `docs/decisions/rejected/2026-09-02-track-build-artifacts-in-git.md`）
 
 ### RCP（Repository Control Plane）
 
-<!-- 逐项给出可执行命令：模板是操作层检查表，照命令跑完即完成该项自证。
-     命令细节见 skills/repo-development/SKILL.md 的
-     "Repository Control Plane beyond agent:verify" 节。 -->
+<!-- 操作细节见 skills/repo-development/references/control-plane.zh-CN.md。 -->
 
 - [ ] 首个实质写入前已在 `repo-development` 黑板登记 in-flight goal：
       `nmg board put repo-development "goal=…; approach=…; scope=…" --agent <id> --kind goal`（已 resolve）
 - [ ] 改动路由的 reconcile 已通过并写入证据：
       `npm run agent:verify -- <改动路径>`（或 `nmg-rcp reconcile <contract> --apply --workspace-ready`）
       → `.nmg/verification/latest.json` 覆盖改动路由
-- [ ] CI 全绿是用 RCP 观察确认的，不是人肉轮询：
-      `nmg-rcp forge-status --pr <PR号>` 的 checks 全为 SUCCESS
 - [ ] 只提交本 PR 拥有的文件；未吞并行 Agent 的暂存/工作树改动
       （`git status --short` 核对无他人文件）
 
 ### CI 完成确认
 
-<!-- 用 RCP/forge 观察确认，不逐个 job 轮询。RCP 节的
-     `nmg-rcp forge-status --pr <PR号>` 是权威读法；下面两项是其补充。
-     CI 从 push 到全部检查完成通常约一分半，可稍等后 `nmg-rcp forge-status --pr <PR号>` 复查，
-     不要按固定时长人工反复轮询或把“看起来在跑”当作“已通过”。 -->
+<!-- 使用 RCP/forge 查看汇总结果。 -->
 
 - [ ] `nmg-rcp forge-status --pr <PR号>` 的 `All checks passed` 为 SUCCESS
       （或 CI Status Snapshot `.nmg-ci/status.json`：`conclusion: "success"` 且 `failures: []`）

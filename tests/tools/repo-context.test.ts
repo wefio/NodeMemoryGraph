@@ -510,6 +510,28 @@ test("manual scope survives unavailable Git and reports the inspection failure",
  *  route or is named below on purpose. */
 const INTEGRATION_FILES_WITHOUT_A_ROUTE: string[] = [];
 
+test("an explicit embedding capability lookup discovers both hosts and the shared provider", () => {
+  const root = fileURLToPath(new URL("../../", import.meta.url));
+  const search = "src/integration/memory-http-service.ts";
+  const ordinary = collectAgentContext(root, [search]);
+  const shared = collectAgentContext(root, [search], { capabilities: ["query-embedding"] });
+  assert.deepEqual(ordinary.scopes, [search]);
+  assert.deepEqual(
+    ordinary.routes.map((route) => route.id),
+    ["aml-cloud-service"],
+  );
+  assert.deepEqual(
+    shared.routes.map((route) => route.id),
+    ["core-memory", "daemon-cli", "aml-cloud-service"],
+  );
+  assert.deepEqual(shared.warnings, []);
+  assert.doesNotMatch(formatAgentContext(ordinary), /## Available capabilities/);
+  const rendered = formatAgentContext(shared);
+  assert.match(rendered, /Paths: .*src\/core\/embedding-provider\.ts/);
+  assert.match(rendered, /Paths: .*src\/cli\/local-memory-http\.ts/);
+  assert.match(rendered, /Paths: .*src\/cli\/operator\.ts/);
+});
+
 test("the integration layer's routes claim exactly its files", () => {
   const root = fileURLToPath(new URL("../../", import.meta.url));
   const config = parseYaml(readFileSync(join(root, "agent-context.yaml"), "utf8")) as {
