@@ -132,6 +132,7 @@ test(
         assert.equal((await fetch(active.endpoint + "/add", chunked)).status, 413);
         const mixed = {
           ...input,
+          user_id: "saffron-upload",
           request_id: "mixed",
           messages: [
             { role: "user", content: "Saffron grows in the eastern courtyard." },
@@ -146,7 +147,7 @@ test(
         assert.equal(error.code, "memory_write_rejected");
         assert.deepEqual(error.rejected_indices, [1, 3]);
         assert.doesNotMatch(JSON.stringify(error), /fixture-blocked/u);
-        const saffron = { user_id: input.user_id, query: "saffron", top_k: 10 };
+        const saffron = { user_id: mixed.user_id, query: "saffron", top_k: 10 };
         assert.deepEqual((await (await post(active.endpoint, "/search", saffron)).json()).data, []);
         const retry = {
           ...mixed,

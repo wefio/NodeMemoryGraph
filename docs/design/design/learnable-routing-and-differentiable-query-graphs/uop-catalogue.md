@@ -23,13 +23,17 @@ The names below are the source keys, including `SoftmaxGradient`,
 The kernels assume a valid constructed graph. This table does not add a general
 shape or index validation guarantee.
 
-For a single-column right operand, both evaluators can use the shared
-[Core SIMD kernel](../../../../src/core/matvec-simd.ts). It tries Wasm SIMD
-at two or more rows, at least 128 elements per row and at least 131,072
-multiply-adds. It copies inputs in blocks into a reusable workspace of at most
-4 MiB. The lanes compute separate rows and round to Float32 after each
-addition. Set `NMG_AUTODIFF_SIMD=0` to select the JavaScript path. The
-JavaScript path also handles other shapes and runtimes without SIMD.
+Both evaluators use four independent JavaScript accumulators for
+single-column products with at least four rows. They read the row-major
+matrix directly and handle up to three trailing rows individually. Each
+accumulator rounds to Float32 after every addition.
+
+For two- and three-row single-column products, the shared
+[Core SIMD kernel](../../../../src/core/matvec-simd.ts) can use Wasm SIMD
+when the row length reaches 128 elements and the total reaches 131,072
+multiply-adds. It rounds to Float32 after every addition and copies inputs
+into a reusable workspace of at most 4 MiB. Set `NMG_AUTODIFF_SIMD=0` to use
+the scalar JavaScript path for those shapes.
 
 | Op key | Kernel meaning | Shape |
 | --- | --- | --- |

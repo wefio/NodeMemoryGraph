@@ -30,6 +30,68 @@ test("matrix multiplication preserves rectangular tails and gradients", () => {
   assert.deepEqual([...right.grad], [5, 5, 5, 5, 5, 7, 7, 7, 7, 7, 9, 9, 9, 9, 9]);
 });
 
+test("single-column matmul rounds each addition in full groups and tail rows", () => {
+  const large = 2 ** 24;
+  const matrix = Tensor.matrix(
+    [
+      [large, 1, -large],
+      [1, 2, 3],
+      [4, -2, 1],
+      [-1, -2, -3],
+      [large, 1, -large],
+      [Number.POSITIVE_INFINITY, 1, 0],
+      [Number.NaN, 4, 5],
+    ].flat(),
+    7,
+    3,
+  );
+  assert.deepEqual(
+    matrix.matmul(Tensor.vector([1, 1, 1])).data,
+    Float32Array.of(0, 6, 3, -6, 0, Infinity, NaN),
+  );
+});
+
+test("single-column matmul produces freshly rounded gradients after in-place parameter updates", () => {
+  const rows = 7;
+  const columns = 5;
+  const large = 2 ** 24;
+  const weights = Tensor.matrix(
+    [
+      [large, 3, -2, 1, 0],
+      [1, 0, 1, -3, 4],
+      [-large, -1, 0, 2, 1],
+      [0, 1, -1, 2, 0],
+      [0, 2, 3, 4, 5],
+      [0, 0, -1, 1, -1],
+      [0, -1, 0, 2, 1],
+    ].flat(),
+    rows,
+    columns,
+    true,
+  );
+  const input = Tensor.vector([1, 2, 3, -4, 5], true);
+  const upstream = Tensor.vector([1, 1, 1, 0.5, -1, 2, -2]);
+
+  for (const value of [1, 4, 2]) {
+    weights.data[columns] = value;
+    input.data[0] = value + 0.5;
+    weights.zeroGrad();
+    input.zeroGrad();
+    weights.matmul(input).multiply(upstream).sum().backward();
+    const expectedWeights = new Float32Array(rows * columns);
+    const expectedInput = new Float32Array(columns);
+    for (let row = 0; row < rows; row++) {
+      for (let column = 0; column < columns; column++) {
+        const i = row * columns + column;
+        expectedWeights[i] = upstream.data[row]! * input.data[column]!;
+        expectedInput[column] += weights.data[i]! * upstream.data[row]!;
+      }
+    }
+    assert.deepEqual(weights.grad, expectedWeights);
+    assert.deepEqual(input.grad, expectedInput);
+  }
+});
+
 test("SIMD matvec preserves Float32 accumulation across blocks and odd dimensions", () => {
   const rows = 1025;
   const columns = 1025;

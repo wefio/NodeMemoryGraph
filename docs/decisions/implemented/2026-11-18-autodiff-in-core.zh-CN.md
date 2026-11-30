@@ -21,4 +21,4 @@ Core 的层级激活曾从 Lab 导入共用数值模块。这个路径把数值�
 
 发布包通过 Core 的目录规则包含 autodiff。各项功能按 [Lite 与 Lab 设计](../../design/design.zh-CN.md)决定启用条件。
 
-Core 提供共用的矩阵向量乘内核。Autodiff 使用两个 Wasm SIMD lane 分别计算两行，各行按标量路径的顺序累加。启用条件和工作区上限见[算子目录](../../design/design/learnable-routing-and-differentiable-query-graphs/uop-catalogue.zh-CN.md)。
+Core 提供矩阵向量乘内核。四个 JavaScript 累加器按行分组，复用每个查询元素，每行只写一次输出。内核直接读取当前权重，包括训练时原地更新的权重，并保留标量路径的累加顺序和舍入。分派条件和 Wasm 工作区上限见[算子目录](../../design/design/learnable-routing-and-differentiable-query-graphs/uop-catalogue.zh-CN.md)。
