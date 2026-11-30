@@ -204,11 +204,11 @@ def start_bge_server(out_dir: Path) -> tuple[ServiceProc, str]:
     port = free_port()
     log_fh = open(out_dir / "bge.log", "w", encoding="utf-8")
     cmd = [
-        str(BGE_PYTHON), "-c",
-        f"import sys; sys.path.insert(0, r'{NMG_ROOT / 'evals' / 'omnimemeval'}'); "
-        f"from bge_server import ServerConfig, create_app; import uvicorn; "
-        f"app = create_app(ServerConfig('127.0.0.1', {port}, 'BAAI/bge-m3', None, 256, 256, 5.0, 64)); "
-        f"uvicorn.run(app, host='127.0.0.1', port={port}, log_level='warning')"
+        str(BGE_PYTHON),
+        str(NMG_ROOT / "evals" / "omnimemeval" / "bge_server.py"),
+        "--host", "127.0.0.1",
+        "--port", str(port),
+        "--model", "BAAI/bge-m3",
     ]
     env = {**os.environ, "HF_HUB_OFFLINE": "1", "TRANSFORMERS_OFFLINE": "1"}
     proc = subprocess.Popen(cmd, env=env, stdout=log_fh, stderr=subprocess.STDOUT)

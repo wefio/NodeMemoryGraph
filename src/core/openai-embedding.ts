@@ -1,7 +1,9 @@
 import { createHash } from "node:crypto";
 import {
   embeddingFormats,
+  embeddingProviderIdentity,
   numericVectors,
+  packedVectors,
   type EmbeddingFormats,
   type EmbeddingFormatStore,
   type EmbeddingStorageVector,
@@ -31,6 +33,8 @@ export interface OpenAIEmbeddingClientOptions {
   /** How many split requests may be in flight at once (default 4). */
   chunkConcurrency?: number;
   documentBody?: Record<string, unknown>;
+  /** Request packed float32 document vectors from a known compatible endpoint. */
+  packedDocuments?: boolean;
   timeoutMs?: number;
   formatStore?: EmbeddingFormatStore;
   observeAttempt?: EmbeddingAttemptObserver;
@@ -66,6 +70,7 @@ export class OpenAIEmbeddingClient {
   /** Raw model name exactly as configured — what the API receives. */
   readonly #apiModel: string;
   readonly indexId: string;
+  readonly providerIdentity: string;
   readonly dimensions?: number;
   private requestBatchSize: number;
   readonly chunkConcurrency: number;
@@ -77,6 +82,7 @@ export class OpenAIEmbeddingClient {
   readonly documentBody: Record<string, unknown>;
   readonly timeoutMs: number;
   readonly #formats?: EmbeddingFormats;
+  readonly #packedDocuments: boolean;
   private readonly observeAttempt?: EmbeddingAttemptObserver;
 
   constructor(options: OpenAIEmbeddingClientOptions = {}) {
@@ -100,6 +106,7 @@ export class OpenAIEmbeddingClient {
     );
     this.queryBody = options.queryBody ?? {};
     this.documentBody = options.documentBody ?? {};
+    this.#packedDocuments = options.packedDocuments === true;
     this.indexId = indexIdentity({
       model: this.model,
       ...(options.indexNamespace ? { indexNamespace: options.indexNamespace } : {}),
@@ -112,13 +119,15 @@ export class OpenAIEmbeddingClient {
       queryBody: this.queryBody,
     });
     this.timeoutMs = Math.max(1, Math.floor(options.timeoutMs ?? 10_000));
-    this.#formats = embeddingFormats(options.formatStore, {
+    const formatScope = {
       endpoint: `${this.baseUrl}/embeddings`,
       model: this.#apiModel,
       indexId: this.indexId,
       credential: this.apiKey,
       dimensions: this.dimensions,
-    });
+    };
+    this.providerIdentity = embeddingProviderIdentity(formatScope);
+    this.#formats = embeddingFormats(options.formatStore, formatScope);
     this.observeAttempt = options.observeAttempt;
   }
 
@@ -242,6 +251,13 @@ export class OpenAIEmbeddingClient {
   ): Promise<EmbeddingStorageVector[]> {
     const load = (base64: boolean) =>
       this.requestRows(inputs, extraBody, background, base64, options.signal);
+    if (background && this.#packedDocuments && !Object.hasOwn(extraBody, "encoding_format")) {
+      const rows = await load(true);
+      if (rows.every(({ embedding }) => Array.isArray(embedding))) return numericVectors(rows);
+      const packed = packedVectors(rows, this.dimensions);
+      if (!packed) throw new Error("Invalid packed document embeddings");
+      return packed;
+    }
     if (!this.#formats || Object.hasOwn(extraBody, "encoding_format"))
       return numericVectors(await load(false));
     return this.#formats.load(

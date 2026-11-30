@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
@@ -12,7 +13,11 @@ import { removeTempDirectory } from "../helpers/temp-directory.ts";
 const cli = resolve(import.meta.dirname, "../../src/cli/main.ts");
 const apiKey = "fixture-http-key";
 
-async function startHttp(configPath: string, sharedConfigPath?: string) {
+async function startHttp(
+  configPath: string,
+  sharedConfigPath?: string,
+  environment?: NodeJS.ProcessEnv,
+) {
   const child = spawn(
     process.execPath,
     ["--experimental-strip-types", cli, "http", "--config", configPath],
@@ -21,6 +26,7 @@ async function startHttp(configPath: string, sharedConfigPath?: string) {
         ...process.env,
         NMG_TEST_LOCAL_HTTP_KEY: apiKey,
         ...(sharedConfigPath ? { NMG_CONFIG_PATH: sharedConfigPath } : {}),
+        ...environment,
       },
       stdio: ["ignore", "pipe", "pipe"],
       windowsHide: true,
@@ -215,6 +221,72 @@ test(
     }
   },
 );
+
+test("HTTP search reuses query embeddings across cutoffs", { timeout: 30_000 }, async (t) => {
+  const query = "ceramic lantern";
+  const batches: string[][] = [];
+  const provider = createServer(async (request, response) => {
+    request.setEncoding("utf8");
+    let body = "";
+    for await (const part of request) body += String(part);
+    const { input } = JSON.parse(body) as { input: string[] };
+    batches.push(input);
+    response.setHeader("content-type", "application/json");
+    response.end(
+      JSON.stringify({
+        data: input.map((_, index) => ({ index, embedding: [1, 0] })),
+      }),
+    );
+  });
+  await new Promise<void>((ready) => provider.listen(0, "127.0.0.1", ready));
+  t.after(
+    () =>
+      new Promise<void>((done, reject) =>
+        provider.close((error) => (error ? reject(error) : done())),
+      ),
+  );
+  const address = provider.address();
+  assert.ok(address && typeof address === "object");
+  const dir = await mkdtemp(join(tmpdir(), "nmg-http-query-cache-"));
+  t.after(() => removeTempDirectory(dir));
+  const configPath = join(dir, "http.json");
+  const sharedConfigPath = join(dir, "nmg.config.json");
+  await writeFile(sharedConfigPath, "{}");
+  await writeFile(configPath, JSON.stringify({ port: 0, databasePath: "memory.sqlite" }));
+  const active = await startHttp(configPath, sharedConfigPath, {
+    NMG_EMBED_PROVIDER: "openai",
+    NMG_EMBED_API_KEY: "local-fixture",
+    NMG_EMBED_BASE_URL: `http://127.0.0.1:${address.port}/v1`,
+    NMG_EMBED_QUERY_TEMPLATE: "{text}",
+    NMG_EMBED_DOCUMENT_TEMPLATE: "{text}",
+    NMG_EMBED_DIMENSIONS: "2",
+  });
+  try {
+    const added = await post(active.endpoint, "/add", {
+      user_id: "alice",
+      session_id: "lanterns",
+      request_id: "lanterns",
+      messages: Array.from({ length: 24 }, (_, i) => ({
+        role: "user",
+        content: `Ceramic lantern inventory entry number ${i + 1}.`,
+      })),
+    });
+    assert.equal(added.status, 200);
+    assert.ok(batches.length > 0);
+    const addBatches = batches.length;
+    for (const [top_k, expected] of [
+      [20, 20],
+      [100, 24],
+    ]) {
+      const result = await post(active.endpoint, "/search", { user_id: "alice", query, top_k });
+      assert.equal(result.status, 200);
+      assert.equal((await result.json()).data.length, expected);
+    }
+    assert.deepEqual(batches.slice(addBatches), [[query]]);
+  } finally {
+    await active.stop();
+  }
+});
 
 test("LocalBackendPool reuses backends per namespace, isolates users, and defers LRU eviction while active", async (t) => {
   const dir = await mkdtemp(join(tmpdir(), "nmg-local-http-pool-"));

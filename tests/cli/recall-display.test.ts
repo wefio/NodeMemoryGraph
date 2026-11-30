@@ -398,5 +398,6 @@ test("SQLite hybrid ordering is shared by explicit search and both automatic rec
     mode: "full",
   });
   assert.deepEqual(ids(await search({ autoRecall: true })), [agreement, lexical]);
-  assert.deepEqual(queryBatches, [1, 1, 1]);
+  // The explicit and automatic searches encode the same query with one configured client.
+  assert.deepEqual(queryBatches, [1]);
 });

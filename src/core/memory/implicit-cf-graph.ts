@@ -62,6 +62,7 @@ export interface ImplicitCfStorage {
   pair(namespace: string, sourceId: string, targetId: string): CfPairState | undefined;
   putPair(namespace: string, sourceId: string, targetId: string, state: CfPairState): void;
   outgoing(namespace: string, sourceId: string): CfOutgoingRow[];
+  outgoingBatch?(namespace: string, sourceIds: readonly string[]): Map<string, CfOutgoingRow[]>;
   deletePair(namespace: string, sourceId: string, targetId: string): void;
 }
 
@@ -286,9 +287,12 @@ export function readImplicitCfNeighbors(
   limit = CF_MAX_NEIGHBORS_PER_ITEM,
 ): ImplicitCfNeighbor[] {
   const seeds = new Set(seedIds);
+  const outgoing = seeds.size > 1 ? storage.outgoingBatch?.(namespace, [...seeds]) : undefined;
   const best = new Map<string, ImplicitCfNeighbor>();
   for (const sourceId of seeds) {
-    for (const row of storage.outgoing(namespace, sourceId)) {
+    for (const row of outgoing
+      ? (outgoing.get(sourceId) ?? [])
+      : storage.outgoing(namespace, sourceId)) {
       if (seeds.has(row.targetId)) continue;
       const score = scoreRow(row);
       if (score < CF_MIN_SCORE || score <= (best.get(row.targetId)?.score ?? 0)) continue;

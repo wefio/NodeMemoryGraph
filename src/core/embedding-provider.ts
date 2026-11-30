@@ -1,7 +1,9 @@
+import { createHash } from "node:crypto";
 import { cloudflareEmbeddingProvider } from "./embedding-providers/cloudflare.ts";
 import { geminiEmbeddingProvider } from "./embedding-providers/gemini.ts";
 import { jinaEmbeddingProvider } from "./embedding-providers/jina.ts";
 import { openAiEmbeddingProvider } from "./embedding-providers/openai.ts";
+import { withQueryCache } from "./embedding-providers/query-cache.ts";
 import type { EmbeddingFormatStore } from "./embedding-providers/formats.ts";
 import type {
   EmbeddingAttempt,
@@ -26,15 +28,26 @@ export function createEmbeddingClientFromEnv(
     required?: boolean;
     formatStore?: EmbeddingFormatStore;
     observeAttempt?: (provider: EmbeddingProvider, attempt: EmbeddingAttempt) => void;
+    /** Explicit data isolation boundary for completed query vectors across client instances. */
+    queryCacheScope?: string;
   } = {},
 ): EmbeddingClient | undefined {
   const name = configuredProvider(environment) ?? (options.required ? "openai" : undefined);
   if (!name) return undefined;
   const observe = options.observeAttempt;
-  return PROVIDERS[name].create(environment, {
+  const client = PROVIDERS[name].create(environment, {
     formatStore: options.formatStore,
     observeAttempt: observe && ((attempt) => observe(name, attempt)),
   });
+  const scope = options.queryCacheScope;
+  return withQueryCache(
+    client,
+    scope === undefined
+      ? undefined
+      : createHash("sha256")
+          .update(JSON.stringify([name, scope, client.providerIdentity]))
+          .digest("hex"),
+  );
 }
 
 export function configuredProvider(

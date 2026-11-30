@@ -68,8 +68,12 @@ export interface RelationalWriters {
   upsertResolutionEvent: PreparedStmt;
 }
 
+const writersByConnection = new WeakMap<DatabaseSync, RelationalWriters>();
+
 export function createRelationalWriters(db: DatabaseSync): RelationalWriters {
-  return {
+  const existing = writersByConnection.get(db);
+  if (existing) return existing;
+  const writers = {
     upsertReceipt: db.prepare(UPSERT_RECEIPT_SQL),
     upsertSource: db.prepare(UPSERT_SOURCE_SQL),
     upsertNode: db.prepare(UPSERT_NODE_SQL),
@@ -89,6 +93,8 @@ export function createRelationalWriters(db: DatabaseSync): RelationalWriters {
     upsertOutcome: db.prepare(UPSERT_CLAIM_OUTCOME_SQL),
     upsertResolutionEvent: db.prepare(UPSERT_RESOLUTION_EVENT_SQL),
   };
+  writersByConnection.set(db, writers);
+  return writers;
 }
 
 export function parseNumericOrdinal(value: string | null | undefined): number | null {

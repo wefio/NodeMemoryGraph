@@ -888,10 +888,11 @@ test("activated SQLite uses legacy vectors and indexes new writes across restart
       retrievalMode: "hybrid",
     });
     assert.equal(multi.retrieval?.mode, "hybrid");
-    assert.equal(queryBatches.at(-1), 3);
+    assert.equal(queryBatches.at(-1), 2);
     slowQueries = true;
     const fallback = await service.invoke("search", {
-      query: "logistics depot",
+      // A cold query exercises the provider deadline. The prior query is cached.
+      query: "logistics depot deadline probe",
       retrievalMode: "hybrid",
       autoRecall: true,
       autoRecallBudgetMs: 20,

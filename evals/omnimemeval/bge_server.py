@@ -8,6 +8,7 @@ can see it and CPU is used otherwise. Pass ``--device cpu`` or
 from __future__ import annotations
 
 import argparse
+from base64 import b64encode
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 import os
@@ -30,6 +31,8 @@ class ServerConfig:
     max_queue_requests: int
     batch_wait_ms: float
     encode_batch_size: int
+    dtype: str = "float32"
+    max_padded_tokens: int = 0
 
 
 def select_device(requested: str | None, cuda_available: bool) -> str:
@@ -81,6 +84,18 @@ def parse_args(argv: list[str] | None = None) -> ServerConfig:
         type=int,
         default=int(os.environ.get("BGE_ENCODE_BATCH_SIZE", "64")),
     )
+    parser.add_argument(
+        "--max-padded-tokens",
+        type=int,
+        default=os.environ.get("BGE_MAX_PADDED_TOKENS", "0"),
+        help="maximum padded tokens per model microbatch; 0 disables length grouping",
+    )
+    parser.add_argument(
+        "--dtype",
+        choices=("float32", "float16"),
+        default="float32",
+        help="model precision; float16 requires CUDA",
+    )
     args = parser.parse_args(argv)
     if (
         args.port < 1
@@ -88,8 +103,11 @@ def parse_args(argv: list[str] | None = None) -> ServerConfig:
         or args.max_queue_requests < 1
         or args.encode_batch_size < 1
         or args.batch_wait_ms < 0
+        or args.max_padded_tokens < 0
     ):
-        parser.error("port and batch limits must be positive; batch wait must be non-negative")
+        parser.error(
+            "port and batch sizes must be positive; batch wait and token budget must be non-negative"
+        )
     return ServerConfig(
         host=args.host,
         port=args.port,
@@ -99,7 +117,51 @@ def parse_args(argv: list[str] | None = None) -> ServerConfig:
         max_queue_requests=args.max_queue_requests,
         batch_wait_ms=args.batch_wait_ms,
         encode_batch_size=args.encode_batch_size,
+        dtype=args.dtype,
+        max_padded_tokens=args.max_padded_tokens,
     )
+
+
+def model_options(device: str, dtype: str) -> dict[str, str]:
+    if dtype == "float32":
+        return {}
+    if dtype == "float16" and device == "cuda":
+        return {"dtype": dtype}
+    raise RuntimeError("float16 requires CUDA")
+
+
+def embedding_value(vector: Any, encoding: str) -> list[float] | str:
+    if encoding == "base64":
+        return b64encode(vector.astype("<f4", copy=False).tobytes()).decode("ascii")
+    return vector.tolist()
+
+
+def encode_texts(
+    model: Any, texts: list[str], batch_size: int, max_padded_tokens: int
+) -> Any:
+    options = {"normalize_embeddings": True, "show_progress_bar": False}
+    if not texts:
+        return []
+    if not max_padded_tokens or len(texts) == 1:
+        return model.encode(texts, batch_size=batch_size, **options)
+
+    token_ids = model.tokenizer(
+        texts, padding=False, truncation=True, max_length=model.max_seq_length
+    )["input_ids"]
+    lengths = [len(ids) for ids in token_ids]
+    order = sorted(range(len(texts)), key=lambda index: -lengths[index])
+    result = [None] * len(texts)
+    offset = 0
+    while offset < len(order):
+        longest = max(1, lengths[order[offset]])
+        # Send an over-budget document alone, with the same model truncation as before.
+        count = max(1, min(batch_size, max_padded_tokens // longest))
+        group = order[offset : offset + count]
+        vectors = model.encode([texts[index] for index in group], batch_size=len(group), **options)
+        for index, vector in zip(group, vectors, strict=True):
+            result[index] = vector
+        offset += len(group)
+    return result
 
 
 def create_app(config: ServerConfig) -> Any:
@@ -110,10 +172,12 @@ def create_app(config: ServerConfig) -> Any:
     device = select_device(config.requested_device, torch.cuda.is_available())
     print(
         f"[bge-server] python={sys.executable} torch={torch.__version__} "
-        f"device={device} model={config.model}",
+        f"device={device} model={config.model} dtype={config.dtype}",
         flush=True,
     )
-    model = SentenceTransformer(config.model, device=device)
+    model = SentenceTransformer(
+        config.model, device=device, model_kwargs=model_options(device, config.dtype)
+    )
 
     def encode_batch(texts: list[str]):
         # An empty batch reaches the tokenizer as an empty text list and raises
@@ -123,12 +187,7 @@ def create_app(config: ServerConfig) -> Any:
         if not texts:
             return []
         try:
-            return model.encode(
-                texts,
-                batch_size=config.encode_batch_size,
-                normalize_embeddings=True,
-                show_progress_bar=False,
-            )
+            return encode_texts(model, texts, config.encode_batch_size, config.max_padded_tokens)
         except TypeError:
             # Diagnostic: the tokenizer rejects the batch even though every
             # element is a str, so isolate the offending elements by encoding
@@ -171,6 +230,9 @@ def create_app(config: ServerConfig) -> Any:
     @app.post("/embeddings")
     @app.post("/v1/embeddings")
     async def embed(payload: dict[str, Any]) -> dict[str, Any]:
+        encoding = payload.get("encoding_format", "float")
+        if encoding not in ("float", "base64"):
+            raise HTTPException(status_code=400, detail="unsupported encoding_format")
         inputs = payload.get("input")
         texts = [inputs] if isinstance(inputs, str) else inputs
         if not isinstance(texts, list) or not texts or not all(
@@ -189,7 +251,7 @@ def create_app(config: ServerConfig) -> Any:
             "object": "list",
             "model": payload.get("model") or config.model,
             "data": [
-                {"object": "embedding", "embedding": vector.tolist(), "index": index}
+                {"object": "embedding", "embedding": embedding_value(vector, encoding), "index": index}
                 for index, vector in enumerate(vectors)
             ],
         }
@@ -220,6 +282,8 @@ def create_app(config: ServerConfig) -> Any:
             "device": device,
             "python": sys.executable,
             "torch": torch.__version__,
+            "encode_batch_size": config.encode_batch_size,
+            "max_padded_tokens": config.max_padded_tokens,
             "batcher": batcher.stats(),
         }
 

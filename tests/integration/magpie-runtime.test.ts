@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -8,6 +8,7 @@ import type { MagpieHookContext, MagpieInvoke } from "../../magpie-plugin/types.
 import { NmgService } from "../../src/cli/service.ts";
 import { ADAPTER_CAPABILITY_CATALOG } from "../../src/integration/adapter-capability-catalog.ts";
 import { stripProviderEnv } from "../helpers/test-env.ts";
+import { removeTempDirectory } from "../helpers/temp-directory.ts";
 
 stripProviderEnv();
 
@@ -15,7 +16,7 @@ const capabilities = ADAPTER_CAPABILITY_CATALOG.magpie.capabilities;
 
 test("Magpie tools and gateway share admitted sessions, preserve state and reject foreign arguments", async (t) => {
   const directory = await mkdtemp(join(tmpdir(), "nmg-magpie-runtime-"));
-  t.after(() => rm(directory, { recursive: true, force: true }));
+  t.after(() => removeTempDirectory(directory));
   const service = new NmgService({ dataDirectory: directory, environment: {} });
   const requests: Array<{ method: string; params: Record<string, unknown> }> = [];
   const invoke: MagpieInvoke = (method, params) => {
@@ -136,7 +137,7 @@ test("Magpie tools and gateway share admitted sessions, preserve state and rejec
 
 test("native lifecycle ownership suppresses gateway effects while retaining standalone tools", async (t) => {
   const directory = await mkdtemp(join(tmpdir(), "nmg-magpie-owners-"));
-  t.after(() => rm(directory, { recursive: true, force: true }));
+  t.after(() => removeTempDirectory(directory));
   const service = new NmgService({ dataDirectory: directory, environment: {} });
   const methods: string[] = [];
   const runtime = new MagpieRuntime(
