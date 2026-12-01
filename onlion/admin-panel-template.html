@@ -1,0 +1,349 @@
+<!doctype html>
+<!--
+  Reference HTML + CSS template extracted from the legacy onlion admin panel.
+  Preserves the dark-theme styling, two-column layout, request tester, and
+  diagnostics/capacity/reclaim sections for future cloud-adapter UIs.
+-->
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>NMG · 远程记忆接口</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        font-family: system-ui, -apple-system, sans-serif;
+        background: #10141b;
+        color: #eaf0f9;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+      }
+      main {
+        max-width: 1060px;
+        margin: auto;
+        padding: 40px 24px;
+      }
+      header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 20px;
+        border-bottom: 1px solid #303b4c;
+        padding-bottom: 24px;
+      }
+      h1 {
+        font-size: 28px;
+        letter-spacing: -1px;
+        margin: 0;
+      }
+      h1 span {
+        color: #81b7ff;
+      }
+      h2 {
+        font-size: 18px;
+        margin: 0 0 20px;
+      }
+      p {
+        line-height: 1.7;
+        color: #aab8cd;
+      }
+      .status {
+        font-size: 14px;
+        border: 1px solid #3a4e67;
+        padding: 8px 12px;
+        border-radius: 6px;
+        color: #a8d0ff;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: 1fr 1.1fr;
+        gap: 24px;
+        margin-top: 28px;
+      }
+      section {
+        border: 1px solid #303b4c;
+        background: #161d28;
+        border-radius: 10px;
+        padding: 24px;
+      }
+      label {
+        font-size: 14px;
+        display: block;
+        margin: 16px 0 8px;
+        color: #bbc9dc;
+      }
+      input,
+      select,
+      textarea {
+        width: 100%;
+        padding: 12px;
+        border: 1px solid #41516a;
+        background: #101722;
+        color: #eaf0f9;
+        font: 16px system-ui;
+        border-radius: 6px;
+      }
+      textarea,
+      pre,
+      code {
+        font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+      }
+      textarea {
+        font-size: 14px;
+        resize: vertical;
+        line-height: 1.6;
+      }
+      button,
+      a.button {
+        background: #94c4ff;
+        color: #101722;
+        border: 0;
+        border-radius: 6px;
+        padding: 11px 16px;
+        font: 600 14px system-ui;
+        cursor: pointer;
+        text-decoration: none;
+        display: inline-block;
+      }
+      button.secondary,
+      a.button.secondary {
+        background: #27384e;
+        color: #d6e7fc;
+      }
+      .actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        margin-top: 14px;
+      }
+      a {
+        color: #94c4ff;
+      }
+      pre {
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        font-size: 14px;
+        line-height: 1.65;
+        margin: 16px 0 0;
+        color: #c7dbf4;
+        max-height: 440px;
+        overflow: auto;
+      }
+      .metrics {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+        gap: 12px;
+        margin: 16px 0;
+      }
+      .metric {
+        background: #101722;
+        padding: 14px;
+        border-radius: 6px;
+      }
+      .metric strong {
+        display: block;
+        font-size: 24px;
+        margin-top: 8px;
+      }
+      #capacityMetrics strong {
+        font-size: 18px;
+        overflow-wrap: anywhere;
+      }
+      .stages {
+        width: 100%;
+        border-collapse: collapse;
+        margin-top: 16px;
+      }
+      .stages td,
+      .stages th {
+        text-align: left;
+        padding: 8px;
+        border-bottom: 1px solid #303b4c;
+      }
+      .route {
+        display: flex;
+        gap: 16px;
+        padding: 15px 0;
+        border-bottom: 1px solid #2c3747;
+        font-size: 14px;
+      }
+      .route b {
+        color: #88baff;
+        width: 50px;
+      }
+      .route code {
+        overflow-wrap: anywhere;
+      }
+      .small {
+        font-size: 14px;
+      }
+      .foot {
+        margin-top: 24px;
+        font-size: 14px;
+      }
+      .danger {
+        background: #ffb4ab;
+        color: #3e0909;
+      }
+      button:disabled {
+        opacity: 0.5;
+        cursor: wait;
+      }
+      @media (max-width: 750px) {
+        main {
+          padding: 24px 16px;
+        }
+        .grid {
+          grid-template-columns: 1fr;
+        }
+        header {
+          align-items: flex-start;
+        }
+        section {
+          padding: 20px;
+        }
+        h1 {
+          font-size: 24px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1><span>NMG</span> 远程记忆接口</h1>
+        <div class="status" id="health">检查服务中…</div>
+      </header>
+
+      <div class="grid">
+        <div>
+          <section>
+            <h2>连接后端</h2>
+            <label for="base">服务地址</label>
+            <input id="base" readonly />
+            <label for="key">API 密钥</label>
+            <input id="key" type="password" autocomplete="off" placeholder="粘贴 API 密钥" />
+            <div class="actions">
+              <button id="copy" class="secondary">复制密钥</button>
+            </div>
+            <p class="small" id="keynote">
+              写入、检索和状态查询支持 Token、Bearer 或 X-API-Key 鉴权。健康检查无需密钥。
+            </p>
+            <div class="route"><b>POST</b><code>/add · /remember</code></div>
+            <div class="route"><b>POST</b><code>/search</code></div>
+            <div class="route"><b>GET</b><code>/add/status/{task_id}</code></div>
+            <div class="route"><b>GET</b><code>/health</code></div>
+            <div class="route"><b>GET</b><code>/capacity?user_id=…</code></div>
+          </section>
+          <p class="foot">
+            写入成功即已持久化，可立即检索。使用相同 request_id 重试不会重复写入；更换内容时须更换 request_id。
+          </p>
+        </div>
+
+        <section>
+          <h2>试一次调用</h2>
+          <label for="operation">操作</label>
+          <select id="operation">
+            <option value="add">写入记忆</option>
+            <option value="search">检索记忆</option>
+            <option value="status">查询写入状态</option>
+            <option value="capacity">查询用户容量</option>
+          </select>
+          <label for="payload">请求 JSON</label>
+          <textarea id="payload" rows="12" spellcheck="false"></textarea>
+          <div class="actions">
+            <button id="run">发送请求</button>
+          </div>
+          <pre id="result" aria-live="polite">响应会显示在这里。</pre>
+        </section>
+      </div>
+
+      <section id="diagnostics" style="margin-top: 24px">
+        <h2>服务器诊断 · 仅所有者可用</h2>
+        <p class="small">
+          服务状态按需检查。轻量队列计数始终开启，故障才写入限量记录，不保存记忆正文或密钥。
+        </p>
+        <div class="actions">
+          <button id="refreshStatus" class="secondary">检查服务状态</button>
+          <button id="toggleStats" class="secondary">开启请求统计</button>
+        </div>
+        <p id="serverNote" class="small" aria-live="polite">没有后台自动轮询。</p>
+        <p id="serviceState" role="status">尚未检查</p>
+        <div class="metrics" id="metrics"></div>
+
+        <details open>
+          <summary>最近故障 · 最多 20 条 / 24 小时</summary>
+          <pre id="recentFailures">尚未读取。</pre>
+        </details>
+
+        <label for="diagUser">目标 user_id</label>
+        <input id="diagUser" value="__nmg_diagnostics_v1" />
+        <div class="actions">
+          <button id="checkCapacity" class="secondary">查询此用户容量</button>
+        </div>
+        <p id="capacitySummary" class="small" aria-live="polite">
+          按需读取容量，不扫描记忆，也不会自动刷新。
+        </p>
+        <div class="metrics" id="capacityMetrics"></div>
+
+        <details>
+          <summary>评完回收此用户</summary>
+          <p class="small">
+            永久清空此 user_id 的全部记忆、向量和写入回执，其他用户不受影响。
+          </p>
+          <label for="resetConfirm">重新输入要清空的 user_id</label>
+          <input id="resetConfirm" autocomplete="off" />
+          <div class="actions">
+            <button id="resetUser" class="danger">回收此用户的全部记忆</button>
+          </div>
+          <p id="resetNote" class="small" aria-live="polite">不会自动清空，也不会清空其他用户。</p>
+        </details>
+
+        <details>
+          <summary>完全回收 · 所有用户</summary>
+          <p class="small">永久回收所有用户的记忆、向量、写入回执及遗留文件。</p>
+          <label for="reclaimAllConfirm">输入“清空全部记忆”确认</label>
+          <input id="reclaimAllConfirm" autocomplete="off" />
+          <div class="actions">
+            <button id="reclaimAll" class="danger">完全回收所有记忆</button>
+          </div>
+          <p id="reclaimAllNote" class="small" aria-live="polite">
+            不会自动触发。只回收记忆数据，不删除站点或模型配置。
+          </p>
+        </details>
+
+        <label for="diagQuery">测试查询</label>
+        <input id="diagQuery" value="我最喜欢的机器人是什么？" />
+        <label for="diagPersistence">查询持久化方式</label>
+        <select id="diagPersistence">
+          <option value="delta">无变化不写入（默认）</option>
+          <option value="snapshot">强制完整快照（对照）</option>
+        </select>
+        <label for="diagCount">连续查询次数（1–10）</label>
+        <input id="diagCount" type="number" min="1" max="10" value="3" />
+        <div class="actions">
+          <button id="seedDiag" class="secondary">准备 3 条测试记忆</button>
+          <button id="runDiag">测服务器查询耗时</button>
+        </div>
+        <pre id="diagSummary" aria-live="polite">尚未运行诊断。</pre>
+        <table class="stages" id="diagStages" hidden>
+          <thead>
+            <tr>
+              <th>阶段（各轮平均）</th>
+              <th>耗时</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+        <details>
+          <summary style="margin-top: 16px">完整诊断结果</summary>
+          <pre id="diagRaw"></pre>
+        </details>
+      </section>
+    </main>
+  </body>
+</html>

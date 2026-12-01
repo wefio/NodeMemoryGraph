@@ -188,7 +188,7 @@ Adapters assemble shared tool schemas and **Agent Surface** behavior (compact di
 
 - **Standalone CLI:** Run `npm run cli -- <command>` in a checkout (or `nmg <command>` when installed) for `status`, `remember`, `search --compact-json`, `get`, `board`, `chain`, and interactive HTML graph export (`npm run cli -- graph --out memory-graph.html`). Run `npm run cli -- <command> --help` for full flags.
 - **Agent Skill:** Link [skills/nmg-memory/SKILL.md](skills/nmg-memory/SKILL.md) into a generic agent's skills directory for CLI-plus-Skill workflows.
-- **HTTP & Edge / WASM SQLite:** Start a local HTTP memory service with `nmg http --config ./nmg-http.json` (`/health`, `/add`, `/search`), or deploy stateless request-scoped WASM SQLite workers via [Onlion](onlion/README.md).
+- **HTTP service:** Start a local HTTP memory service with `nmg http --config ./nmg-http.json` (`/health`, `/add`, `/search`); configuration and cloud-adapter reference notes live in [onlion/README.md](onlion/README.md).
 - **Development helpers:** Headless Pi inspection/eval helpers (`npm run pi:state`, `npm run pi:prompt`) and QPP controls are documented in [controller design](docs/design/retrieval-confidence-controller/confidence-and-trigger-design.md#caller-specific-activation) and [optional capabilities](skills/nmg-memory/references/optional-capabilities.md).
 
 ## Security boundary
