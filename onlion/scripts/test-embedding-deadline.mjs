@@ -18,6 +18,8 @@ const hang = () => new Promise(() => {});
 /** How many calls actually reached the never-answering path: without this the test could pass by
  *  never embedding the query at all. */
 let hangCalls = 0;
+let cacheProbeCalls = 0;
+const CACHE_PROBE = "cached query sentinel";
 /** Answers document embeddings (the fold needs them, or there is no partition to search) and never
  *  answers the query text, which is the path under test. */
 const outboundService = async (request) => {
@@ -25,6 +27,7 @@ const outboundService = async (request) => {
   if (!url.pathname.endsWith("/embeddings")) return new Response("not found", { status: 404 });
   const body = await request.json();
   const inputs = Array.isArray(body.input) ? body.input : [body.input];
+  if (inputs.some((text) => String(text).includes(CACHE_PROBE))) cacheProbeCalls += 1;
   // Only the query text hangs. A batch count would not work: the fold embeds a single record when
   // there is only one, so "one input" is not a synonym for "a query".
   if (inputs.some((text) => String(text).includes(QUERY_HANG))) {
@@ -81,13 +84,38 @@ const QUERY_HANG = "QUERYHANG sentinel";
   const elapsed = Date.now() - started;
   assert.equal(added.status, 200, JSON.stringify(added.body));
   assert.ok(elapsed < 5_000, `an Add against a hung provider took ${elapsed} ms`);
-  process.stdout.write("PASS: an Add against a never-answering provider returns in " + elapsed + " ms\n");
+  process.stdout.write(
+    "PASS: an Add against a never-answering provider returns in " + elapsed + " ms\n",
+  );
 }
 
 // Fold so the record lives in a partition: the read path only embeds when there is something to read.
 {
   const folded = await call("/admin/fold?user_id=" + USER, {}, OWNER);
   assert.equal(folded.status, 200, JSON.stringify(folded.body));
+}
+
+{
+  const search = (userId) => call("/search", { user_id: userId, query: CACHE_PROBE, top_k: 10 });
+  const cold = await search(USER);
+  const warm = await search(USER);
+  assert.equal(cold.status, 200);
+  assert.equal(warm.status, 200);
+  assert.ok(cold.body.data.length > 0);
+  assert.deepEqual(warm.body.data, cold.body.data);
+  assert.equal(cacheProbeCalls, 1, "the same user reuses the completed query vector");
+
+  const other = "other-cache-user";
+  const add = await call("/add", {
+    user_id: other,
+    session_id: "cache-test",
+    request_id: "cache-test-1",
+    messages: [{ role: "user", content: "A different account has its own test marker" }],
+  });
+  assert.equal(add.status, 200);
+  assert.equal((await call("/admin/fold?user_id=" + other, {}, OWNER)).status, 200);
+  assert.equal((await search(other)).status, 200);
+  assert.equal(cacheProbeCalls, 2, "another user encodes the query independently");
 }
 
 {

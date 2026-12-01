@@ -34,6 +34,13 @@ bash scripts/run_lme_eval.sh --lib nmg --env .env.aml \
 
 ## 集成边界
 
+本地 CUDA BGE 服务可以用 `bge_server.py --device cuda --dtype float16 --batch-wait-ms 0` 测试低延迟配置。默认精度仍为 float32。
+切换现有存储前，为 float16 使用独立的 `NMG_EMBED_MODEL` 标识并构建独立索引。精度变更可能影响排序，请先用相同数据与 float32 对照。
+
+可通过 `--max-padded-tokens` 或 `BGE_MAX_PADDED_TOKENS` 按 token 长度组批。
+预算按每个模型微批的条数乘以批内最长输入的 token 数计算，同时受已有的 `--encode-batch-size` 条数上限约束。
+单条超预算时单独编码，沿用模型原有的截断规则。默认预算为零，使用固定条数的微批。
+
 安装器向 OmniMemEval 注册 `nmg` 客户端，并随客户端安装共享的时间展示策略。[安装器](install-adapter.ts)
 
 客户端要求 HTTPS，回环地址可用于本地测试。它拒绝重定向，并在评测用户 ID 前加上 `NMG_OMNI_API_NAMESPACE`。Add 发送由内容生成的请求 ID，并核验同步回执和原样返回的标识。Search 保留服务排序、遵循 `top_k`，并为上游答题模型渲染文本。记忆抽取、检索和向量配置由 NMG HTTP 服务负责。[HTTP 客户端](nmg_client.py)

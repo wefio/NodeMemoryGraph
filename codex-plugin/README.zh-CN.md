@@ -3,7 +3,7 @@
 [English](README.md)
 
 插件提供 NMG 记忆／状态工具，以及原生召回、维护状态和协作 hook。
-PATH 需提供 Node.js 22.19+，并已有兼容的本机 NMG daemon。
+PATH 需提供 Node.js 24+，并已有兼容的本机 NMG daemon。
 打包客户端运行时不依赖此 checkout 或 node_modules，不会启动或停止共享 daemon。
 
 ## 构建与分发

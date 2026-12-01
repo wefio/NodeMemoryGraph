@@ -38,7 +38,7 @@ Kimi 的显式记忆／状态工具由另行连接的 MCP server 提供。
 
 ## 文件
 
-- `nmg-hook.mjs` — 使用 NMG checkout 共享能力装配的 hook 脚本，需保留完整 checkout 并使用 Node.js ≥ 22.19，处理两个**可影响主流程**的事件：
+- `nmg-hook.mjs` — 使用 NMG checkout 共享能力装配的 hook 脚本，需保留完整 checkout 并使用 Node.js ≥ 24，处理两个**可影响主流程**的事件：
   - `UserPromptSubmit`：完成类关键词（完成了/收工/committed/done…）+ 黑板唤醒轮询；
   - `PreToolUse`（matcher `Bash`）：命令里出现 `git commit`。
 

@@ -1,7 +1,7 @@
 name: CI Status Snapshot
 
 on:
-  workflow_run:
+  workflow_run: # zizmor: ignore[dangerous-triggers] read-only default-branch CI status observer
     workflows: ["CI"]
     types: [completed]
 

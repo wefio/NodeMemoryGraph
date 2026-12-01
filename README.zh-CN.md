@@ -6,7 +6,7 @@
 
 NMG 是面向 AI Agent 的本地优先、可扩展**记忆基础设施（Memory Infrastructure）**：
 
-- **面向日常 Agent 使用**：在本机 SQLite 中持久维护跨会话、跨工具记忆（`LTG`、`STG` 与 `Task Board`）。基于源码检出运行（Node.js 22.19+）——把[接入提示词](#连接你的-agent)发给你的 Agent，即可由它自动完成构建、配置与自检。
+- **面向日常 Agent 使用**：在本机 SQLite 中持久维护跨会话、跨工具记忆（`LTG`、`STG` 与 `Task Board`）。基于源码检出运行（Node.js 24+）——把[接入提示词](#连接你的-agent)发给你的 Agent，即可由它自动完成构建、配置与自检。
 - **面向开发者与研究者**：提供声明式记忆契约、可组合计算图（`ComputeGraphSpec`）、分级配置与自适应运行时，可在同一套存储与数据上低成本替换、压测和复现记忆算法。
 
 核心记忆链路在 **0 次外部 LLM 调用**下即可运行，不绑定特定基模、宿主框架或单一存储后端；离线词法与图重排开箱可用，按需接入本地或外部 Embedding 即可开启混合语义召回。
@@ -15,7 +15,7 @@ NMG 是面向 AI Agent 的本地优先、可扩展**记忆基础设施（Memory 
 
 ## 快速开始
 
-环境要求 **Node.js 22.19 或更新版本**与本地仓库检出。NMG 基于 Node 内置 `node:sqlite` 直接读写本地 SQLite 单文件，可在 Windows、macOS 与 Linux 原生运行——无需安装 Docker、独立图／向量数据库服务或 Python／C++ 编译环境。在仓库根目录运行：
+环境要求 **Node.js 24 或更新版本**与本地仓库检出。开发和主要 CI 任务使用 Node.js 26。NMG 基于 Node 内置 `node:sqlite` 直接读写本地 SQLite 单文件，可在 Windows、macOS 与 Linux 原生运行——无需安装 Docker、独立图／向量数据库服务或 Python／C++ 编译环境。在仓库根目录运行：
 
 ```sh
 npm ci

@@ -25,6 +25,45 @@ const node = (id: string, name: string): MemoryEntity => ({
   },
 });
 
+test("SQLite batch commits reuse write statements while retaining search and exact reads", async (t) => {
+  const directory = mkdtempSync(join(tmpdir(), "nmg-batch-statements-"));
+  const backend = await openMemoryBackend({
+    kind: "sqlite",
+    path: join(directory, "memory.sqlite"),
+    namespace: "tenant",
+  });
+  t.after(async () => {
+    await backend.close();
+    removeTempDirectory(directory);
+  });
+  const original = DatabaseSync.prototype.prepare;
+  const prepare = t.mock.method(
+    DatabaseSync.prototype,
+    "prepare",
+    function (this: DatabaseSync, sql: string) {
+      return original.call(this, sql);
+    },
+  );
+  const engine = new MemoryEngine(backend);
+  const [first, second] = await engine.rememberMany([
+    { statement: "An amber compass in a cedar cabinet" },
+    { statement: "A quartz sextant in a glass case" },
+  ]);
+  assert.ok(first && second);
+  await engine.rememberMany([{ statement: "A brass spyglass stored in a canvas bag" }]);
+  for (const pattern of [
+    /^INSERT OR REPLACE INTO nmg_memories /u,
+    /^INSERT INTO nmg_memory_fts_rows /u,
+  ]) {
+    assert.equal(prepare.mock.calls.filter(({ arguments: [sql] }) => pattern.test(sql)).length, 1);
+  }
+  assert.equal(
+    (await engine.get([first.memory.id])).results[0]?.memory.statement,
+    first.memory.statement,
+  );
+  assert.equal((await engine.search("quartz sextant")).results[0]?.memory.id, second.memory.id);
+});
+
 for (const kind of ["sqlite", "lancedb"] as const) {
   test(`${kind}: atomic revisions, replay, concurrency, namespaces and read lifetimes`, async () => {
     const directory = mkdtempSync(join(tmpdir(), `nmg-${kind}-`));

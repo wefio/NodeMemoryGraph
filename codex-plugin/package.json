@@ -6,7 +6,7 @@
   "description": "Self-contained Codex plugin client for the local NMG daemon",
   "type": "module",
   "engines": {
-    "node": ">=22.19.0"
+    "node": ">=24.0.0"
   },
   "files": [
     ".codex-plugin",

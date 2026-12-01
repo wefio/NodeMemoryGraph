@@ -276,6 +276,25 @@ function migrateTextIndexes(db: DatabaseSync, tables: ReadonlyMap<string, unknow
   }
 }
 
+const textWritesByConnection = new WeakMap<
+  DatabaseSync,
+  Map<string, ReturnType<DatabaseSync["prepare"]>>
+>();
+
+function textWrite(db: DatabaseSync, sql: string) {
+  let statements = textWritesByConnection.get(db);
+  if (!statements) {
+    statements = new Map();
+    textWritesByConnection.set(db, statements);
+  }
+  let statement = statements.get(sql);
+  if (!statement) {
+    statement = db.prepare(sql);
+    statements.set(sql, statement);
+  }
+  return statement;
+}
+
 function upsertTextIndexRow(
   db: DatabaseSync,
   namespace: string,
@@ -284,31 +303,35 @@ function upsertTextIndexRow(
   payload: IndexedTextPayload,
 ): void {
   const { lexicalTable, surfaceTable, columns } = specFor(kind);
-  const previous = db
-    .prepare("SELECT fts_rowid FROM nmg_memory_fts_rows WHERE namespace=? AND key=?")
-    .get(namespace, key);
+  const previous = textWrite(
+    db,
+    "SELECT fts_rowid FROM nmg_memory_fts_rows WHERE namespace=? AND key=?",
+  ).get(namespace, key);
   if (previous) {
     const assignments = columns.map((column) => `${column}=?`).join(", ");
-    const updated = db
-      .prepare(`UPDATE ${lexicalTable} SET ${assignments} WHERE rowid=?`)
-      .run(...payload.fields, previous.fts_rowid);
+    const updated = textWrite(db, `UPDATE ${lexicalTable} SET ${assignments} WHERE rowid=?`).run(
+      ...payload.fields,
+      previous.fts_rowid,
+    );
     if (updated.changes !== 1) throw new Error("Memory text index row is missing");
-    const updatedSurface = db
-      .prepare(`UPDATE ${surfaceTable} SET text=? WHERE rowid=?`)
-      .run(payload.surfaceText, previous.fts_rowid);
+    const updatedSurface = textWrite(db, `UPDATE ${surfaceTable} SET text=? WHERE rowid=?`).run(
+      payload.surfaceText,
+      previous.fts_rowid,
+    );
     if (updatedSurface.changes !== 1) throw new Error("Memory surface index row is missing");
     return;
   }
   const colSql = columns.join(", ");
   const placeholders = columns.map(() => "?").join(", ");
-  const { lastInsertRowid } = db
-    .prepare(`INSERT INTO ${lexicalTable}(${colSql}) VALUES (${placeholders})`)
-    .run(...payload.fields);
-  db.prepare(`INSERT INTO ${surfaceTable}(rowid, text) VALUES (?, ?)`).run(
+  const { lastInsertRowid } = textWrite(
+    db,
+    `INSERT INTO ${lexicalTable}(${colSql}) VALUES (${placeholders})`,
+  ).run(...payload.fields);
+  textWrite(db, `INSERT INTO ${surfaceTable}(rowid, text) VALUES (?, ?)`).run(
     lastInsertRowid,
     payload.surfaceText,
   );
-  db.prepare("INSERT INTO nmg_memory_fts_rows VALUES (?, ?, ?)").run(
+  textWrite(db, "INSERT INTO nmg_memory_fts_rows VALUES (?, ?, ?)").run(
     namespace,
     key,
     lastInsertRowid,

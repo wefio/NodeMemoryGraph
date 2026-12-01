@@ -85,6 +85,40 @@ test("packed vector search keeps chunk scores, eligibility, and SQLite tie order
   await backend.closeRead(reopened);
 });
 
+test("a drained vector queue avoids rescans and invalidates on local and external writes", async (t) => {
+  const { path, backend, engine } = await setup(t);
+  const index = backend.vectorIndex;
+  const prepare = DatabaseSync.prototype.prepare;
+  const scans = t.mock.method(
+    DatabaseSync.prototype,
+    "prepare",
+    function (this: DatabaseSync, sql: string) {
+      return prepare.call(this, sql);
+    },
+  );
+  const pendingScans = () =>
+    scans.mock.calls.filter(({ arguments: [sql] }) => sql.includes("pending AS MATERIALIZED"))
+      .length;
+  assert.deepEqual(index.pending("model", 64), []);
+  const initialScans = pendingScans();
+  assert.deepEqual(index.pending("model", 20), []);
+  assert.equal(pendingScans(), initialScans);
+  const local = await engine.remember({ statement: "A new unindexed local memory" });
+  const [document] = index.pending("model", 64);
+  assert.equal(document?.id, local.memory.id);
+  index.save("model", [document!], [vector(1, 0)]);
+  assert.deepEqual(index.pending("model", 64), []);
+  const other = new SqliteMemoryBackend(path, "tenant");
+  try {
+    const external = await new MemoryEngine(other).remember({
+      statement: "A new unindexed memory from another writer",
+    });
+    assert.equal(index.pending("model", 64)[0]?.id, external.memory.id);
+  } finally {
+    await other.close();
+  }
+});
+
 test("packed vectors follow the read snapshot across an external vector-only write and a purge", async (t) => {
   const { path, backend, engine, docs } = await setup(t);
   const view = await backend.openRead();

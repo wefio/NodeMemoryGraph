@@ -6,7 +6,7 @@ English | [简体中文](README.zh-CN.md) · [Terms](README.terms.yaml)
 
 NMG is a local-first, extensible **memory infrastructure** for AI agents:
 
-- **For agent workflows:** persistent cross-session, cross-host memory in local SQLite (`LTG`, `STG`, and `Task Board`). Give your agent the [setup prompt](#connect-your-agent) to build, wire, and verify it from source (Node.js 22.19+).
+- **For agent workflows:** persistent cross-session, cross-host memory in local SQLite (`LTG`, `STG`, and `Task Board`). Give your agent the [setup prompt](#connect-your-agent) to build, wire, and verify it from source (Node.js 24+).
 - **For builders and researchers:** a composable compute-graph (`ComputeGraphSpec`), layered configuration, and adaptive runtime substrate for developing, benchmarking, and deploying memory algorithms without rewriting storage.
 
 Core memory operations run with **zero external LLM calls**, without locking you into a specific model, agent host, or storage backend. Lexical and graph recall work offline; optional local or remote embeddings add hybrid semantic recall.
@@ -15,7 +15,7 @@ Core memory operations run with **zero external LLM calls**, without locking you
 
 ## Try it
 
-You need **Node.js 22.19 or newer** and a local checkout of this repository. NMG runs natively on Windows, macOS, and Linux via built-in `node:sqlite` over local SQLite files—no Docker, separate graph/vector database server, or Python/C++ toolchain is required. From the checkout root:
+You need **Node.js 24 or newer** and a local checkout of this repository. Development and the primary CI jobs use Node.js 26. NMG runs natively on Windows, macOS, and Linux via built-in `node:sqlite` over local SQLite files—no Docker, separate graph/vector database server, or Python/C++ toolchain is required. From the checkout root:
 
 ```sh
 npm ci

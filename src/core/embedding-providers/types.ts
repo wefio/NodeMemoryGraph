@@ -12,6 +12,8 @@ export interface EmbeddingClient {
   readonly indexId: string;
   readonly model: string;
   readonly profile: string;
+  /** Transport attempt timeout, when the provider exposes it. */
+  readonly timeoutMs?: number;
   /** Maximum items in one provider request, when the client splits a larger batch. */
   readonly batchSize?: number;
   embed(inputs: string[], options?: EmbeddingRequestOptions): Promise<number[][]>;
@@ -28,7 +30,7 @@ export interface EmbeddingProviderFactory {
   create(
     environment: NodeJS.ProcessEnv,
     options?: { formatStore?: EmbeddingFormatStore; observeAttempt?: EmbeddingAttemptObserver },
-  ): EmbeddingClient;
+  ): EmbeddingClient & { readonly providerIdentity: string };
 }
 export interface EmbeddingAttempt {
   model: string;

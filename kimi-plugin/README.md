@@ -22,7 +22,7 @@ Wake is enabled by default so a new Agent can discover shared work without manua
 
 ## Files
 
-- `nmg-hook.mjs` — hook script using shared capability assembly from the NMG checkout. Keep the checkout intact and use Node.js ≥ 22.19. It handles two **flow-affecting** events:
+- `nmg-hook.mjs` — hook script using shared capability assembly from the NMG checkout. Keep the checkout intact and use Node.js ≥ 24. It handles two **flow-affecting** events:
   - `UserPromptSubmit`: completion-like keywords (完成了/收工/committed/done…) and board-wake polling;
   - `PreToolUse` (matcher `Bash`): a command containing `git commit`.
 

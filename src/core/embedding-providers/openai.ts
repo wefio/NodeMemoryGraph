@@ -23,6 +23,7 @@ export function commonOpenAiOptions(environment: NodeJS.ProcessEnv): OpenAIEmbed
     batchSize: optionalNumber(environment.NMG_EMBED_BATCH_SIZE),
     chunkConcurrency: optionalNumber(environment.NMG_EMBED_CHUNK_CONCURRENCY),
     timeoutMs: optionalNumber(environment.NMG_EMBED_TIMEOUT_MS),
+    packedDocuments: environment.NMG_EMBED_DOCUMENT_ENCODING === "base64",
   };
 }
 

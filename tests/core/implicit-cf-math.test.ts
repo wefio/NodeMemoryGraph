@@ -1,12 +1,45 @@
 import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import {
   CF_MAX_NEIGHBORS_PER_ITEM,
   InMemoryImplicitCfStore,
   computeCfAssociationScore,
 } from "../../src/core/memory/implicit-cf-graph.ts";
+import {
+  ensureSqliteImplicitCf,
+  readSqliteImplicitCfNeighbors,
+  recordSqliteImplicitCf,
+} from "../../src/core/memory/sqlite-implicit-cf.ts";
 
 const NS = "cf-math";
+
+test("SQLite reads all CF seeds in one indexed query and keeps reference order and scores", (t) => {
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  ensureSqliteImplicitCf(db);
+  const store = new InMemoryImplicitCfStore();
+  const now = "2026-11-30T00:00:00.000Z";
+  for (const [sessionId, memoryIds] of [
+    ["a", ["first", "target"]],
+    ["b", ["second", "target"]],
+    ["c", ["second", "other"]],
+  ] as const) {
+    const input = { namespace: NS, sessionId, memoryIds, now };
+    store.record(input);
+    recordSqliteImplicitCf(db, input);
+  }
+  recordSqliteImplicitCf(db, {
+    namespace: "other",
+    sessionId: "a",
+    memoryIds: ["first", "secret"],
+    now,
+  });
+  const prepare = t.mock.method(db, "prepare");
+  const seeds = ["second", "first", "missing", "second"];
+  assert.deepEqual(readSqliteImplicitCfNeighbors(db, NS, seeds), store.neighbors(NS, seeds));
+  assert.equal(prepare.mock.callCount(), 1);
+});
 
 function record(
   store: InMemoryImplicitCfStore,
