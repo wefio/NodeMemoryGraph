@@ -183,7 +183,7 @@ NMG 从正确性、运行效率与检索质量三个维度维护可复现基准�
 
 - **独立 CLI**：源码检出内通过 `npm run cli -- <command>`（或全局安装包 `nmg <command>`）运行 `status`、`remember`、`search --compact-json`、`get`、`board`、`chain` 及本地 HTML 图导出（`npm run cli -- graph --out memory-graph.html`）；参数以 `--help` 为准。
 - **Agent Skill**：可将 [skills/nmg-memory/SKILL.md](skills/nmg-memory/SKILL.md) 整体链接至通用 Agent 的 skills 目录以启用 CLI + Skill 路径。
-- **HTTP 与边缘 WASM SQLite**：通过 `nmg http --config ./nmg-http.json` 暴露 `/health`、`/add`、`/search`；在无状态 Worker 边界运行请求内 WASM SQLite 见 [Onlion](onlion/README.zh-CN.md)。
+- **HTTP 服务**：通过 `nmg http --config ./nmg-http.json` 暴露 `/health`、`/add`、`/search`；配置与云端适配参考资料见 [onlion/README.zh-CN.md](onlion/README.zh-CN.md)。
 - **开发评测辅助**：无头 Pi 开发命令（`npm run pi:state`、`npm run pi:prompt`）及 QPP 策略控制见[控制器设计](docs/design/retrieval-confidence-controller/confidence-and-trigger-design.zh-CN.md#不同调用方的默认开启范围)与[可选能力参考](skills/nmg-memory/references/optional-capabilities.zh-CN.md)。
 
 ## 安全边界

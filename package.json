@@ -128,7 +128,6 @@
     "glossary:check": "node --experimental-strip-types tools/glossary-check.ts",
     "check:policy-words": "node --experimental-strip-types tools/policy-word-check.ts",
     "rtm:check": "node --experimental-strip-types tools/rtm-check.ts",
-    "verify:onlion": "cd onlion && npm run verify",
     "codex:build": "npm run prompts:generate && node --experimental-strip-types scripts/build-codex-plugin.ts",
     "codex:package": "npm run prompts:generate && node --experimental-strip-types scripts/build-codex-plugin.ts --pack",
     "magpie:build": "npm run prompts:generate && node --experimental-strip-types scripts/build-magpie-plugin.ts",

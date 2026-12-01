@@ -19,14 +19,7 @@ import { existsSync, globSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 /** The entry points of the CI jobs, in .github/workflows/ci.yml. */
-const CI_ENTRY_POINTS = ["verify:product-ci", "verify:research", "verify:chaos", "verify:onlion"];
-
-/** A second manifest whose suites live in its own script set. Service tests are
- *  `scripts/test-*.mjs` invoked by name rather than globbed `.test.ts` files, so both
- *  the universe and the resolution need to know about them - otherwise a whole
- *  production surface sits outside every CI job and outside this gate, which is
- *  exactly how six defects reached a green commit. */
-const SERVICE_ROOT = "onlion";
+const CI_ENTRY_POINTS = ["verify:product-ci", "verify:research", "verify:chaos"];
 
 /** Specific roots precede their parent. Acknowledgement does not imply standalone execution. */
 const ACKNOWLEDGED_ROOTS = [
@@ -36,26 +29,6 @@ const ACKNOWLEDGED_ROOTS = [
     reason: "fixture checks run through their harness",
   },
   { prefix: "evals/", onDemand: true, reason: "on-demand only" },
-  {
-    prefix: "onlion/scripts/test-cos-bucket.mjs",
-    onDemand: true,
-    reason: "needs a real COS bucket and credentials",
-  },
-  {
-    prefix: "onlion/scripts/test-edgeone-worker.mjs",
-    onDemand: true,
-    reason: "needs a deployed endpoint and credentials",
-  },
-  {
-    prefix: "onlion/scripts/test-capacity.mjs",
-    onDemand: true,
-    reason: "asserts the synchronous accept path; not yet ported to the log default",
-  },
-  {
-    prefix: "onlion/scripts/test-request-resume.mjs",
-    onDemand: true,
-    reason: "asserts the synchronous accept path; not yet ported to the log default",
-  },
   {
     prefix: "docs/experiments/execution/archive/",
     onDemand: false,
@@ -70,8 +43,8 @@ function acknowledgedRoot(file: string) {
 type Scripts = Record<string, string>;
 
 /** Follows `npm run <name>` chains so a job's script can be read for its own globs.
- *  A `cd onlion && ...` segment switches to that manifest; a `node <file>` segment
- *  names the file it runs, which is how the service suites are invoked. */
+ *  A `cd <dir> && ...` segment switches to that manifest; a `node <file>` segment
+ *  names the file it runs. */
 function scriptGlobs(
   name: string,
   scripts: Scripts,
@@ -129,7 +102,6 @@ export function testCoverage(root: string): Coverage {
   };
   const manifests: Record<string, Scripts> = {
     "": read(""),
-    [`${SERVICE_ROOT}/`]: read(SERVICE_ROOT),
   };
   const globs = [
     ...new Set(CI_ENTRY_POINTS.flatMap((name) => scriptGlobs(name, manifests[""]!, manifests))),
@@ -139,10 +111,7 @@ export function testCoverage(root: string): Coverage {
     for (const file of globSync(glob, { cwd: root })) covered.add(file.replaceAll("\\", "/"));
   // Only files the repository actually contains: another agent's untracked work in progress is
   // not part of it yet, and judging it here would report a gap nobody has committed.
-  // The service suites are `scripts/test-*.mjs`, invoked by name rather than globbed, so
-  // they are part of the universe too - otherwise a whole production surface sits outside
-  // every CI job and outside this gate.
-  const all = execFileSync("git", ["ls-files", "*.test.ts", `${SERVICE_ROOT}/scripts/test-*.mjs`], {
+  const all = execFileSync("git", ["ls-files", "*.test.ts"], {
     cwd: root,
     encoding: "utf8",
   })

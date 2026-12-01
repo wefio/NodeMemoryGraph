@@ -435,16 +435,12 @@ routes:
       blocking: [check, test:product, build]
       advisory: []
 
-  # The cloud adapter imports the shared memory HTTP protocol and service,
-  # which also run with local SQLite. onlion owns cloud storage and runtime wiring.
+  # Shared memory HTTP protocol and service used by `nmg http` and future cloud adapters.
   - id: aml-cloud-service
     paths:
-      - onlion/backend/**
-      - onlion/scripts/**
-      - onlion/sqlite-wasm/**
-      - onlion/package.json
-      - onlion/tsconfig.json
-      - onlion/.gitignore
+      - onlion/**
+      - src/cli/local-memory-http.ts
+      - src/cli/local-memory-http-config.ts
       - src/integration/extractive-summaries.ts
       - src/integration/http-profile-view.ts
       - src/integration/http-search-graph.ts
