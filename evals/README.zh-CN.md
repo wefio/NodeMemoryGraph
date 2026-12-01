@@ -21,9 +21,9 @@ benchmark 问题，同时破坏来源、超出检索预算，或者不必要地�
 
 - `omnimemeval/` 包含 NMG HTTP 客户端和上游评测指南。`research/` 子树包含探针、审计与消融工具。
 - `official/` 固定上游版本并提供离线评分工具。
-- `controller*`、`topology/`、`retrieval/`、`consolidation/`、`disclosure/`、
-  `reasoning-workspace/` 以及规模/性能目录是聚焦的研究族。请使用它们各自的
-  本地 README 或 package 脚本，不要把目录根当作命令面。
+- `controller*`、`topology/`、`retrieval/`、`consolidation/` 与
+  `reasoning-workspace/` 是聚焦的研究族。请使用它们各自的本地 README 或 package
+  脚本，不要把目录根当作命令面。
 
 只有稳定的入口点才属于 `package.json`。一次性脚本放在它的证据族旁边，且
 不得静默定义 benchmark 或产品策略。

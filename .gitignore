@@ -19,8 +19,6 @@ graph.html
 /design/
 /.temp/
 evals/topology/results/
-evals/scale/.tmp/
-evals/hierarchy-scale/.tmp/
 evals/results/
 evals/longmemeval/data/
 evals/longmemeval/results/

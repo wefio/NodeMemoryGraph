@@ -3,8 +3,8 @@ terms:
   - term: research utility
     aliases: [evidence tool, 研究工具]
     definition: >-
-      A diagnostic or hypothesis-testing file under `research/` that does not define the public benchmark execution path, official prompts or NMG runtime defaults: audits inspect completed artifacts, probes are bounded mechanism checks, ablations are paired counterfactual arms that must not silently become product policy, and polarity files hold offline extraction and normalisation experiments; only maintained audit and ablation entry points are exposed through `package.json`.
-      `research/` 下的诊断或假设检验文件，不定义公开 benchmark 执行路径、官方 prompt 或 NMG 运行时默认值：审计检视已完成工件，探针是有界机制检查，消融是不得静默变成产品策略的配对反事实臂，极性文件是离线抽取与规范化实验；只有受维护的审计与消融入口通过 `package.json` 暴露。
+      A diagnostic or hypothesis-testing file under `research/` that does not define the public benchmark execution path, official prompts or NMG runtime defaults: audits inspect completed artifacts, probes are bounded mechanism checks, and ablations are paired counterfactual arms that must not silently become product policy; only maintained audit and ablation entry points are exposed through `package.json`.
+      `research/` 下的诊断或假设检验文件，不定义公开 benchmark 执行路径、官方 prompt 或 NMG 运行时默认值：审计检视已完成工件，探针是有界机制检查，消融是不得静默变成产品策略的配对反事实臂；只有受维护的审计与消融入口通过 `package.json` 暴露。
     owner: evals/omnimemeval/research/README.md
     anchor: OmniMemEval research utilities
     status: canonical
