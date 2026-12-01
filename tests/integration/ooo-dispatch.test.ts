@@ -21,23 +21,17 @@ import {
   dispatchPlan,
   type DispatchBoard,
   type DispatchTicket,
-} from "../../src/integration/ooo-dispatch.ts";
-import {
-  SESSION_MOVE_FACT,
-  recordedSessionMoves,
-} from "../../src/integration/ooo-session-facts.ts";
+} from "../../src/lab/ooo/ooo-dispatch.ts";
+import { SESSION_MOVE_FACT, recordedSessionMoves } from "../../src/lab/ooo/ooo-session-facts.ts";
 import { registerRun } from "../../src/integration/task-coordinator.ts";
 import {
   unitLegality,
   type DispatchTask,
   type LegalityAnswer,
   type SessionPlan,
-} from "../../src/integration/ooo-execution.ts";
-import type {
-  PlanSession,
-  PlanWorker as DispatchWorker,
-} from "../../src/integration/ooo-dispatch.ts";
-import { preparePatchWork, type FrozenPatchWork } from "../../src/integration/ooo-patch.ts";
+} from "../../src/lab/ooo/ooo-execution.ts";
+import type { PlanSession, PlanWorker as DispatchWorker } from "../../src/lab/ooo/ooo-dispatch.ts";
+import { preparePatchWork, type FrozenPatchWork } from "../../src/lab/ooo/ooo-patch.ts";
 type PlanWorker = DispatchWorker<FrozenPatchWork>;
 
 const REMOVE_TEMP_TREE = { recursive: true, force: true, maxRetries: 5, retryDelay: 100 };

@@ -14,7 +14,7 @@ import {
   type BoardTicket,
   type PatchTaskSpec,
   type ProbePlan,
-} from "../../src/integration/ooo-board.ts";
+} from "../../src/lab/ooo/ooo-board.ts";
 
 const LEASE_MS = 60_000;
 

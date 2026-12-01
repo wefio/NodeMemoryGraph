@@ -3,13 +3,9 @@ import test, { type TestContext } from "node:test";
 import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import {
-  BoardAdmission,
-  type PatchTaskSpec,
-  type ProbePlan,
-} from "../../src/integration/ooo-board.ts";
+import { BoardAdmission, type PatchTaskSpec, type ProbePlan } from "../../src/lab/ooo/ooo-board.ts";
 import { expectedRenameOf, RENAME_TARGET, renameSource } from "./rename-probe.ts";
-import type { PatchSubmission } from "../../src/integration/ooo-patch.ts";
+import type { PatchSubmission } from "../../src/lab/ooo/ooo-patch.ts";
 
 const TARGET = RENAME_TARGET;
 const source = renameSource();

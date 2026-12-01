@@ -21,8 +21,8 @@ import {
   fusionGraph,
   listScheduleSessions,
   MEASURED_SESSION_STARTUP_MS,
-} from "../../src/integration/ooo-fusion-plan.ts";
-import type { DispatchTask, SessionPlan } from "../../src/integration/ooo-execution.ts";
+} from "../../src/lab/ooo/ooo-fusion-plan.ts";
+import type { DispatchTask, SessionPlan } from "../../src/lab/ooo/ooo-execution.ts";
 
 const DEFAULT_SPEC = "evals/ooo-execution/fixtures/report/fine.spec.json";
 

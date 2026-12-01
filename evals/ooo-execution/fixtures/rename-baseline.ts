@@ -1,7 +1,7 @@
 /**
  * The patch probe's frozen rename target.
  *
- * This was the live `src/integration/ooo-execution.ts` until that file outgrew the bounds this probe
+ * This was the live `src/lab/ooo/ooo-execution.ts` until that file outgrew the bounds this probe
  * passes its artifact through: the patch artifact is the whole file, and a dependent probe task
  * carries it inside its snapshot, where the shared work contract bounds a dependency's serialized
  * bytes at 8 KB. Both limits are deliberate - the probe just has to stay inside them, and pointing it

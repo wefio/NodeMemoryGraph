@@ -29,7 +29,7 @@
 import type { LegalityAnswer, SessionPlan } from "./ooo-execution.ts";
 import { nextSessionMove } from "./ooo-fusion-plan.ts";
 import { decideSessionMove } from "./ooo-session-facts.ts";
-import type { SqliteLocalDaemonState } from "../core/store/local-daemon-state.ts";
+import type { SqliteLocalDaemonState } from "../../core/store/local-daemon-state.ts";
 
 /** What a worker reports about its own run. The product's run surface records no worker metrics, so
  *  this shape is the port's, not a store column. */

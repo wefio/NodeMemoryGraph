@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
-import { SqliteLocalDaemonState } from "../core/store/local-daemon-state.ts";
-import type { TransactionPort } from "../core/store/store-ctor.ts";
+import { SqliteLocalDaemonState } from "../../core/store/local-daemon-state.ts";
+import type { TransactionPort } from "../../core/store/store-ctor.ts";
 import { acceptedFact, deriveStatus } from "./task-semantics.ts";
 import { checkResultValid, sameCheck, type CheckTicket, type CheckResult } from "./check-ticket.ts";
 import {

@@ -7,7 +7,7 @@ import {
   snapshotPrompt,
   startableTasks,
   type DispatchTask,
-} from "../../src/integration/ooo-execution.ts";
+} from "../../src/lab/ooo/ooo-execution.ts";
 
 test("shared snapshot contract bounds inputs and verifies exact outputs without Pi", () => {
   const heading = {

@@ -12,20 +12,20 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { createPiSessionRunner } from "../../plugins/pi/ooo-execution.ts";
-import { patchPrompt, preparePatchWork } from "../../src/integration/ooo-patch.ts";
+import { patchPrompt, preparePatchWork } from "../../src/lab/ooo/ooo-patch.ts";
 import {
   ARTIFACT_TOOL,
   patchSessionInput,
   usageTotals,
-} from "../../src/integration/ooo-session-mechanism.ts";
+} from "../../src/lab/ooo/ooo-session-mechanism.ts";
 
 function patchWork() {
   return preparePatchWork({
     taskId: "run-1:A",
     attempt: 1,
     instruction: "Repair the check.",
-    files: { "src/integration/check-ticket.ts": "export const a = 1;\n" },
-    editable: ["src/integration/check-ticket.ts"],
+    files: { "src/lab/ooo/check-ticket.ts": "export const a = 1;\n" },
+    editable: ["src/lab/ooo/check-ticket.ts"],
   });
 }
 

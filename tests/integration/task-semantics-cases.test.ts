@@ -18,9 +18,9 @@ import {
   deriveStatus,
   isAccepted,
   type CompileInput,
-} from "../../src/integration/task-semantics.ts";
-import { UNMODELLED_BY_MODEL, compareModes } from "../../src/integration/task-semantics-model.ts";
-import type { PatchTaskSpec, ProbePlan } from "../../src/integration/ooo-board.ts";
+} from "../../src/lab/ooo/task-semantics.ts";
+import { UNMODELLED_BY_MODEL, compareModes } from "../../src/lab/ooo/task-semantics-model.ts";
+import type { PatchTaskSpec, ProbePlan } from "../../src/lab/ooo/ooo-board.ts";
 
 const verify = async () => "accept" as const;
 const file = (path: string) => ({ [path]: `export const x = 1;\n` });
@@ -204,10 +204,7 @@ test("case 6: the baseline is always available, and no wait is manufactured to p
 
   // "Do not manufacture a wait": the semantic layer has no clock and no timer, so it cannot
   // pay a wait to make a number look better — and it cannot sleep to fake concurrency either.
-  for (const path of [
-    "src/integration/task-semantics.ts",
-    "src/integration/task-semantics-model.ts",
-  ]) {
+  for (const path of ["src/lab/ooo/task-semantics.ts", "src/lab/ooo/task-semantics-model.ts"]) {
     const source = await readFile(new URL(`../../${path}`, import.meta.url), "utf8");
     for (const forbidden of [
       "setTimeout",

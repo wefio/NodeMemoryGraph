@@ -15,10 +15,10 @@ import { join } from "node:path";
 import test from "node:test";
 
 import { SqliteLocalDaemonState } from "../../src/core/store/local-daemon-state.ts";
-import { dispatchPlan, type PlanWorker } from "../../src/integration/ooo-dispatch.ts";
-import type { SessionPlan } from "../../src/integration/ooo-execution.ts";
-import { StoreRunBoard, type AcceptanceAnswer } from "../../src/integration/ooo-runner.ts";
-import { type FrozenPatchWork, type PatchSubmission } from "../../src/integration/ooo-patch.ts";
+import { dispatchPlan, type PlanWorker } from "../../src/lab/ooo/ooo-dispatch.ts";
+import type { SessionPlan } from "../../src/lab/ooo/ooo-execution.ts";
+import { StoreRunBoard, type AcceptanceAnswer } from "../../src/lab/ooo/ooo-runner.ts";
+import { type FrozenPatchWork, type PatchSubmission } from "../../src/lab/ooo/ooo-patch.ts";
 import {
   coordinatedBoardWrite,
   createBoundEntry,

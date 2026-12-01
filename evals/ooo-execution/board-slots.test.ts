@@ -3,11 +3,7 @@ import test, { type TestContext } from "node:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import {
-  BoardAdmission,
-  type PatchTaskSpec,
-  type ProbePlan,
-} from "../../src/integration/ooo-board.ts";
+import { BoardAdmission, type PatchTaskSpec, type ProbePlan } from "../../src/lab/ooo/ooo-board.ts";
 import { expectedRenameOf, RENAME_TARGET, renameSource } from "./rename-probe.ts";
 
 const TARGET = RENAME_TARGET;

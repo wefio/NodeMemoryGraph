@@ -22,12 +22,12 @@ import {
   type BoardTicket,
   type PatchTaskSpec,
   type ProbePlan,
-} from "../../src/integration/ooo-board.ts";
+} from "../../src/lab/ooo/ooo-board.ts";
 import {
   compileTaskUnits,
   deriveStatus,
   type RecordedFacts,
-} from "../../src/integration/task-semantics.ts";
+} from "../../src/lab/ooo/task-semantics.ts";
 
 const IMPL = "src/ordinary.ts";
 const TESTS = "src/ordinary.test.ts";

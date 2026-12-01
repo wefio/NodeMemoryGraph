@@ -20,7 +20,7 @@ import {
   roundChannel,
   type PatchTaskSpec,
   type ProbePlan,
-} from "../../src/integration/ooo-board.ts";
+} from "../../src/lab/ooo/ooo-board.ts";
 
 const plan: ProbePlan = [
   ["A", "", [], "isolated-artifact", null, null],

@@ -8,9 +8,9 @@ import {
   SettingsManager,
 } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { snapshotPrompt, type SnapshotInput } from "../../src/integration/ooo-execution.ts";
-import { workDigestOf } from "../../src/integration/work-identity.ts";
-import type { FrozenPatchWork } from "../../src/integration/ooo-patch.ts";
+import { snapshotPrompt, type SnapshotInput } from "../../src/lab/ooo/ooo-execution.ts";
+import { workDigestOf } from "../../src/lab/ooo/work-identity.ts";
+import type { FrozenPatchWork } from "../../src/lab/ooo/ooo-patch.ts";
 import {
   ARTIFACT_TOOL,
   artifactEnvelope,
@@ -30,7 +30,7 @@ import {
   turnError,
   type UnitState,
   usageTotals,
-} from "../../src/integration/ooo-session-mechanism.ts";
+} from "../../src/lab/ooo/ooo-session-mechanism.ts";
 
 /** A digest of the input a unit's session was given. The prompt is built from this object, so two runs
  *  that agree on the spec can still differ here, and an instrument version stops being a matter of prose:

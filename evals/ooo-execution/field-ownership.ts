@@ -9,9 +9,9 @@ import {
   compileTaskUnits,
   dispatchTasks,
   type CompiledTasks,
-} from "../../src/integration/task-semantics.ts";
-import { snapshotAnswer, unitLegality } from "../../src/integration/ooo-execution.ts";
-import type { PatchTaskSpec, ProbePlan } from "../../src/integration/ooo-board.ts";
+} from "../../src/lab/ooo/task-semantics.ts";
+import { snapshotAnswer, unitLegality } from "../../src/lab/ooo/ooo-execution.ts";
+import type { PatchTaskSpec, ProbePlan } from "../../src/lab/ooo/ooo-board.ts";
 
 const { values } = parseArgs({ options: { out: { type: "string" } } });
 if (!values.out) throw new Error("usage: --out <report.json>");
@@ -86,9 +86,9 @@ assert.deepEqual(
 );
 
 const sources = [
-  "src/integration/task-semantics.ts",
-  "src/integration/ooo-execution.ts",
-  "src/integration/ooo-patch.ts",
+  "src/lab/ooo/task-semantics.ts",
+  "src/lab/ooo/ooo-execution.ts",
+  "src/lab/ooo/ooo-patch.ts",
 ];
 const report = {
   measuredAt: new Date().toISOString(),

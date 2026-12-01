@@ -19,8 +19,8 @@ import {
   type BoardTicket,
   type PatchTaskSpec,
   type ProbePlan,
-} from "../../src/integration/ooo-board.ts";
-import { checkRefinement, compileTaskUnits } from "../../src/integration/task-semantics.ts";
+} from "../../src/lab/ooo/ooo-board.ts";
+import { checkRefinement, compileTaskUnits } from "../../src/lab/ooo/task-semantics.ts";
 
 const REV = "input-v1";
 const IMPL = "src/ordinary.ts";

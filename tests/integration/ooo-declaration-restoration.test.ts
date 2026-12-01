@@ -5,12 +5,12 @@ import { join } from "node:path";
 import test from "node:test";
 
 import { SqliteLocalDaemonState } from "../../src/core/store/local-daemon-state.ts";
-import { StoreRunBoard, type RunBoardOptions } from "../../src/integration/ooo-runner.ts";
-import { workDigest } from "../../src/integration/work-identity.ts";
+import { StoreRunBoard, type RunBoardOptions } from "../../src/lab/ooo/ooo-runner.ts";
+import { workDigest } from "../../src/lab/ooo/work-identity.ts";
 import {
   PATCH_INPUTS_FROZEN_FACT,
   restorePatchInputs,
-} from "../../src/integration/ooo-declaration-store.ts";
+} from "../../src/lab/ooo/ooo-declaration-store.ts";
 import {
   coordinatedBoardWrite,
   createBoundEntry,

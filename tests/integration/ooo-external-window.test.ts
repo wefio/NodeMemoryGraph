@@ -15,11 +15,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 
-import {
-  BoardAdmission,
-  type PatchTaskSpec,
-  type ProbePlan,
-} from "../../src/integration/ooo-board.ts";
+import { BoardAdmission, type PatchTaskSpec, type ProbePlan } from "../../src/lab/ooo/ooo-board.ts";
 
 const plan: ProbePlan = [
   ["A", "", [], "isolated-artifact", "protocol-regression", null],

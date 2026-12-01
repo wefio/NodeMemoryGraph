@@ -7,20 +7,20 @@ import { readFileSync } from "node:fs";
 import { mkdtemp, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { verifyCandidate, type CandidateCheck } from "../../src/integration/ooo-candidate.ts";
-import { mutate, type Mutation } from "../../src/integration/ooo-mutation.ts";
+import { verifyCandidate, type CandidateCheck } from "../../src/lab/ooo/ooo-candidate.ts";
+import { mutate, type Mutation } from "../../src/lab/ooo/ooo-mutation.ts";
 
 const repository = process.cwd();
 const revision = process.env.MUTATION_REVISION ?? "HEAD";
-const impl = "src/integration/check-ticket.ts";
+const impl = "src/lab/ooo/check-ticket.ts";
 const defaultPaths = [
   impl,
   "evals/ooo-execution/check-events.test.ts",
   "evals/ooo-execution/board-admission.ts",
   "evals/ooo-execution/patch-verifier.ts",
   "evals/ooo-execution/patch-cycle.test.ts",
-  "src/integration/ooo-execution.ts",
-  "src/integration/ooo-patch.ts",
+  "src/lab/ooo/ooo-execution.ts",
+  "src/lab/ooo/ooo-patch.ts",
 ];
 const defaultChecks: readonly CandidateCheck[] = [
   {

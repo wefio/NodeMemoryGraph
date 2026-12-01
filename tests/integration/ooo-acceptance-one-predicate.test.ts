@@ -7,7 +7,7 @@ import {
   isAccepted,
   type TaskUnit,
   type RecordedFacts,
-} from "../../src/integration/task-semantics.ts";
+} from "../../src/lab/ooo/task-semantics.ts";
 
 const root = new URL("../../", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1");
 const read = (relative: string) => readFileSync(join(root, relative), "utf8");
@@ -31,14 +31,14 @@ const count = (source: string, needle: string) => source.split(needle).length - 
  *  end boundary is not found silently runs to the end of the file, which once made
  *  this very test pass while the call site underneath it had been renamed. */
 test("acceptance has one home, and both readers reach it", () => {
-  const semantics = read("src/integration/task-semantics.ts");
-  const board = read("src/integration/ooo-board.ts");
+  const semantics = read("src/lab/ooo/task-semantics.ts");
+  const board = read("src/lab/ooo/ooo-board.ts");
 
   // One home: the predicate is defined once in the whole integration layer.
   const definitions = sourceFiles("src").filter((file) =>
     read(file).includes("export function acceptedFact("),
   );
-  assert.deepEqual(definitions, ["src/integration/task-semantics.ts"]);
+  assert.deepEqual(definitions, ["src/lab/ooo/task-semantics.ts"]);
 
   // Both readers call it rather than carrying their own copy of the decision.
   assert.equal(count(board, "acceptedFact({"), 1, "the board's read path must call the predicate");

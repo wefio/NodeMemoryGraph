@@ -7,7 +7,7 @@ import {
   type CompiledTasks,
   type RefinementSpec,
   type RefinementConstraint,
-} from "../../src/integration/task-semantics.ts";
+} from "../../src/lab/ooo/task-semantics.ts";
 
 /** A shape adapter can supply normalized resource identities without a patch envelope. */
 function unit(id: string, writes: readonly string[], permission = true): TaskUnit {

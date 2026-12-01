@@ -29,17 +29,13 @@ import { execFileSync } from "node:child_process";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import {
-  BoardAdmission,
-  type PatchTaskSpec,
-  type ProbePlan,
-} from "../../src/integration/ooo-board.ts";
-import { verifyDataChecks } from "../../src/integration/ooo-candidate.ts";
-import type { PatchSubmission, FrozenPatchWork } from "../../src/integration/ooo-patch.ts";
-import type { DataCheck } from "../../src/integration/ooo-candidate.ts";
+import { BoardAdmission, type PatchTaskSpec, type ProbePlan } from "../../src/lab/ooo/ooo-board.ts";
+import { verifyDataChecks } from "../../src/lab/ooo/ooo-candidate.ts";
+import type { PatchSubmission, FrozenPatchWork } from "../../src/lab/ooo/ooo-patch.ts";
+import type { DataCheck } from "../../src/lab/ooo/ooo-candidate.ts";
 import { testFileCheck } from "./data-check-runner.ts";
-import type { SessionPlan } from "../../src/integration/ooo-execution.ts";
-import { dispatchPlan, type DispatchedUnit } from "../../src/integration/ooo-dispatch.ts";
+import type { SessionPlan } from "../../src/lab/ooo/ooo-execution.ts";
+import { dispatchPlan, type DispatchedUnit } from "../../src/lab/ooo/ooo-dispatch.ts";
 
 // The port and the session handle are the shared loop's; imported for this file's own signatures and
 // re-exported so this driver's callers (its tests, the pilot, the family checks) keep importing them
@@ -50,7 +46,7 @@ import type {
   PlanWorkerResult,
   PlanWorker as DispatchWorker,
   PlanSession,
-} from "../../src/integration/ooo-dispatch.ts";
+} from "../../src/lab/ooo/ooo-dispatch.ts";
 export type PlanWorker = DispatchWorker<FrozenPatchWork>;
 export type { WorkerMetrics, PlanWorkerResult, PlanSession };
 
@@ -624,7 +620,7 @@ export function piSessionWorker(
     );
   const runners = new Map<
     string,
-    import("../../src/integration/ooo-session-mechanism.ts").PiSessionRunner
+    import("../../src/lab/ooo/ooo-session-mechanism.ts").PiSessionRunner
   >();
   const planWorker: PlanWorker = async (taskId, frozen, _dependencies, session) => {
     const key = session?.id ?? `unit:${taskId}`;
@@ -635,7 +631,7 @@ export function piSessionWorker(
     // The mechanism is shared and the adapter is thin: the runner comes from the harness that can
     // open a pi session, while the session input it is fed is built by the shared layer.
     const { createPiSessionRunner } = await import("../../plugins/pi/ooo-execution.ts");
-    const sessionMechanism = await import("../../src/integration/ooo-session-mechanism.ts");
+    const sessionMechanism = await import("../../src/lab/ooo/ooo-session-mechanism.ts");
     let runner = runners.get(key);
     if (!runner) {
       const input = sessionMechanism.patchSessionInput(frozen, { looseConclusion: chain });

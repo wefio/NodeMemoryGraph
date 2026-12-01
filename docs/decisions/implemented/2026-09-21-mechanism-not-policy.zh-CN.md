@@ -59,7 +59,7 @@
 
 refinement 显式声明 `constraints`，没有启用的规则也声明空列表。`within-parent-writes` 原语检查父单元规范化后的提议写资源集，不读取 `parent.patch.editable`；名字由协议给出，出现即启用。不支持的原语、未知字段、重复名字在声明位置拒绝；不能通过漏声明约束丢掉父权限义务。[受控 refinement 用例](../../../tests/integration/task-refinement-declaration.test.ts)使用不透明数值资源身份而非文件路径，并保留义务覆盖检查。
 
-通用会话输入、状态、runner 契约携带已渲染文本、计数器和调用方声明的边界，不解释补丁。[默认会话采用方](../../../src/integration/ooo-patch-session.ts)拥有补丁渲染、产物校验、工具名字和快照最少读取次数。共享模块的兼容导出指向同一批函数，不复制实现。采用方仍在扫描面内并分类为策略；移动不是文件豁免，也不证明零策略。[通用会话用例](../../../tests/integration/ooo-generic-session.test.ts)验证无补丁字段的输入与状态，以及显式零读取下限；默认策略仍要求读取。它们不运行真实 harness。
+通用会话输入、状态、runner 契约携带已渲染文本、计数器和调用方声明的边界，不解释补丁。[默认会话采用方](../../../src/lab/ooo/ooo-patch-session.ts)拥有补丁渲染、产物校验、工具名字和快照最少读取次数。共享模块的兼容导出指向同一批函数，不复制实现。采用方仍在扫描面内并分类为策略；移动不是文件豁免，也不证明零策略。[通用会话用例](../../../tests/integration/ooo-generic-session.test.ts)验证无补丁字段的输入与状态，以及显式零读取下限；默认策略仍要求读取。它们不运行真实 harness。
 
 ### 声明存储归属
 

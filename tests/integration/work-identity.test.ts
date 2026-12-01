@@ -4,12 +4,12 @@
  * The rule these cases pin is not the hash itself - node owns that - but the convention a reader of a
  * stored digest depends on: sha256, hex, full length, over exactly the bytes or the JSON text the caller
  * froze. The mutants that catch a drift in that convention are named in `scripts/ci/mutation-teeth.ts` for
- * `src/integration/work-identity.ts`.
+ * `src/lab/ooo/work-identity.ts`.
  */
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { workDigest, workDigestOf } from "../../src/integration/work-identity.ts";
+import { workDigest, workDigestOf } from "../../src/lab/ooo/work-identity.ts";
 
 test("the identity of work bytes is sha256 in hex, at full length", () => {
   const bytes = Buffer.from("deliver these bytes\n", "utf8");

@@ -16,9 +16,9 @@
  */
 import { workDigest } from "./work-identity.ts";
 import { recordPatchInputs, restorePatchInputs } from "./ooo-declaration-store.ts";
-import type { SqliteLocalDaemonState } from "../core/store/local-daemon-state.ts";
-import { taskBoardClaimIsLive } from "../core/store/local-sqlite-state-base.ts";
-import { TASK_BOARD_VERDICTS } from "../core/types.ts";
+import type { SqliteLocalDaemonState } from "../../core/store/local-daemon-state.ts";
+import { taskBoardClaimIsLive } from "../../core/store/local-sqlite-state-base.ts";
+import { TASK_BOARD_VERDICTS } from "../../core/types.ts";
 import type { DispatchBoard, DispatchEntry, DispatchTicket } from "./ooo-dispatch.ts";
 import type { PatchTaskSpec, ProbeOperation, ProbePlan } from "./ooo-board.ts";
 import {
@@ -30,7 +30,11 @@ import {
 } from "./ooo-patch.ts";
 import { unitLegality, type LegalityAnswer } from "./ooo-execution.ts";
 import { compileTaskUnits, dispatchTasks, type RecordedFacts } from "./task-semantics.ts";
-import { coordinatedBoardWrite, taskCancellation, taskRunStatus } from "./task-coordinator.ts";
+import {
+  coordinatedBoardWrite,
+  taskCancellation,
+  taskRunStatus,
+} from "../../integration/task-coordinator.ts";
 
 /** The words a board verdict may use, as the store defines them. */
 export type RunVerdict = (typeof TASK_BOARD_VERDICTS)[number];

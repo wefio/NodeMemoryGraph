@@ -399,28 +399,28 @@ routes:
 
   - id: ooo-execution
     paths:
-      - src/integration/ooo-board.ts
-      - src/integration/ooo-candidate.ts
-      - src/integration/ooo-declaration-store.ts
-      - src/integration/ooo-dispatch.ts
-      - src/integration/ooo-execution.ts
-      - src/integration/ooo-fusion-plan.ts
-      - src/integration/ooo-mutation.ts
-      - src/integration/ooo-patch.ts
-      - src/integration/ooo-runner.ts
-      - src/integration/check-ticket.ts
-      - src/integration/check-runner.ts
-      - src/integration/ooo-session-facts.ts
-      - src/integration/ooo-session-mechanism.ts
-      - src/integration/ooo-patch-session.ts
-      - src/integration/task-advisers.ts
+      - src/lab/ooo/ooo-board.ts
+      - src/lab/ooo/ooo-candidate.ts
+      - src/lab/ooo/ooo-declaration-store.ts
+      - src/lab/ooo/ooo-dispatch.ts
+      - src/lab/ooo/ooo-execution.ts
+      - src/lab/ooo/ooo-fusion-plan.ts
+      - src/lab/ooo/ooo-mutation.ts
+      - src/lab/ooo/ooo-patch.ts
+      - src/lab/ooo/ooo-runner.ts
+      - src/lab/ooo/check-ticket.ts
+      - src/lab/ooo/check-runner.ts
+      - src/lab/ooo/ooo-session-facts.ts
+      - src/lab/ooo/ooo-session-mechanism.ts
+      - src/lab/ooo/ooo-patch-session.ts
+      - src/lab/ooo/task-advisers.ts
       - src/integration/task-coordinator.ts
       - src/integration/coordination-port.ts
       - src/integration/task-unit-declaration-store.ts
-      - src/integration/task-semantics-interleavings.ts
-      - src/integration/task-semantics-model.ts
-      - src/integration/task-semantics.ts
-      - src/integration/work-identity.ts
+      - src/lab/ooo/task-semantics-interleavings.ts
+      - src/lab/ooo/task-semantics-model.ts
+      - src/lab/ooo/task-semantics.ts
+      - src/lab/ooo/work-identity.ts
     owners:
       - docs/design/ooo-execution-bootstrap.md
       - docs/design/task-unit-semantics.md

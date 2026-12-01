@@ -5,7 +5,7 @@ import {
   patchCandidate,
   patchPrompt,
   patchSubmission,
-} from "../../src/integration/ooo-patch.ts";
+} from "../../src/lab/ooo/ooo-patch.ts";
 
 const work = () => ({
   taskId: "run-1:A",

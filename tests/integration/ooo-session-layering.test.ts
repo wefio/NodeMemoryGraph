@@ -13,7 +13,7 @@ import { join } from "node:path";
 import test from "node:test";
 import ts from "typescript";
 
-const SHARED = "src/integration/ooo-session-mechanism.ts";
+const SHARED = "src/lab/ooo/ooo-session-mechanism.ts";
 const ADAPTER = "nmg/ooo-execution.ts";
 const ROOTS = ["evals", "tests", ".pi", "src"];
 
@@ -115,6 +115,6 @@ test("no file asks the adapter for a name the shared mechanism owns", () => {
   assert.deepEqual(
     offenders,
     [],
-    "these imports must come from src/integration/ooo-session-mechanism.ts instead",
+    "these imports must come from src/lab/ooo/ooo-session-mechanism.ts instead",
   );
 });
