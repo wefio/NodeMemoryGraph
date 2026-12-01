@@ -836,7 +836,7 @@ test("Planner & cache correctness 1-4: registry isolation, recursive subgraph DC
 
 test("Adapter & convergence guardrails: thin adapters share config and wake/stitch primitives", () => {
   const repoRoot = fileURLToPath(new URL("../../", import.meta.url));
-  const workbuddy = readFileSync(join(repoRoot, "workbuddy-plugin", "nmg-hook.ts"), "utf8");
+  const workbuddy = readFileSync(join(repoRoot, "plugins/workbuddy", "nmg-hook.ts"), "utf8");
   const dshMjs = readFileSync(join(repoRoot, "dsh", "nmg-plugin.mjs"), "utf8");
   const dshTs = readFileSync(join(repoRoot, "dsh", "dsh-nmg", "src", "plugin", "index.ts"), "utf8");
   assert.equal(workbuddy.includes("resolveNmgDataDir"), true);

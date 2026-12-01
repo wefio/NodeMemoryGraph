@@ -40,7 +40,7 @@ confirmed identities and output text without confirming the receiving daemon.
 
 ## Guardrails added
 
-- The [package manifest](../../codex-plugin/.mcp.json) forwards NMG_DATA_DIR.
+- The [package manifest](../../plugins/codex/.mcp.json) forwards NMG_DATA_DIR.
 - The [distribution contract test](../../tests/scripts/build-codex-plugin.test.ts)
   checks the forwarded names and packaged startup.
 - The [native probe](../experiments/runtime/codex-distribution-probe.mjs) requires

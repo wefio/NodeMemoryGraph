@@ -4,7 +4,7 @@
 
 NMG 为各类 Harness 提供轻量适配器（Pi、Claude Code MCP、DeepSeek Harness，以及 WorkBuddy／Kimi hook 和 OpenCode v2 插件）。本文供开发或扩展适配器时阅读。各已交付接入方式的安装、加载和日常使用见[适配器使用指南](adapter-usage.zh-CN.md)。
 
-仓库同时提供 `opencode-plugin/` 中的 OpenCode v2 薄适配器。跨宿主的具体能力覆盖见[适配器能力矩阵](../../../docs/design/harness-capability-matrix.zh-CN.md)，不能从存在插件推断所有能力都已端到端接入。
+仓库同时提供 `plugins/opencode/` 中的 OpenCode v2 薄适配器。跨宿主的具体能力覆盖见[适配器能力矩阵](../../../docs/design/harness-capability-matrix.zh-CN.md)，不能从存在插件推断所有能力都已端到端接入。
 
 ## 共享能力装配
 

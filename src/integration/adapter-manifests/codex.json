@@ -1,6 +1,6 @@
 {
   "$schema": "./adapter-manifest.schema.json",
-  "entry": "codex-plugin/index.ts",
+  "entry": "plugins/codex/index.ts",
   "capabilities": [
     "search",
     "get",

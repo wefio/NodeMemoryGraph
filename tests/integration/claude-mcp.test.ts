@@ -27,10 +27,7 @@ import { stripProviderEnv } from "../helpers/test-env.ts";
 // service.
 stripProviderEnv();
 
-const serverPath = resolve(
-  import.meta.dirname,
-  "../../claude-plugins/nmg-memory/agents/memory-copilot.ts",
-);
+const serverPath = resolve(import.meta.dirname, "../../plugins/claude/agents/memory-copilot.ts");
 
 function textOf(result: Awaited<ReturnType<Client["callTool"]>>): string {
   return (result.content as Array<{ type: string; text?: string }>)

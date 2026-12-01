@@ -11,7 +11,7 @@
 第三方评审报出 `evals/ooo-execution/live-continuation.ts` 里有一个未被使用的 `throws` 声明。这条
 发现是真的，而本仓库没有任何门禁可能产出它：
 
-- `npm run lint` 只扫 `src/ .pi/extensions/ claude-plugins/ workbuddy-plugin/`。
+- `npm run lint` 只扫 `src/ .pi/extensions/ claude-plugins/ plugins/workbuddy/`。
 - `npm run check` 的类型面是 `tsconfig.json` 的 include：`src/`、`.pi/extensions/`、
   `claude-plugins/` 以及 `tools/` 下的三个文件 —— 不含 `tests/`、`evals/`、`scripts/`，
   也不含 `tools/` 的其余文件。
@@ -61,7 +61,7 @@ severity。
 渲染 fixture 使用完整检索记录。阻塞契约测试锁定一次 `check:tests` 调用，并拒绝重复 advisory 步骤。
 
 **格式检查覆盖声明的 TypeScript 面。** `format` 与 `format:check` 以 `**/*.ts`
-扫描 `src/`、`.pi/`、`workbuddy-plugin/`、`tests/`、`evals/`、`scripts/`、`tools/`。
+扫描 `src/`、`.pi/`、`plugins/workbuddy/`、`tests/`、`evals/`、`scripts/`、`tools/`。
 暂存文件 hook 使用相同目录集合，子包保留自己的格式流程；本次不拓宽至 `.mjs`、`.mts`、Python
 等类型。`test-groups.test.ts` 锁定两条命令的扫描面与 hook 一致性。故意错误的评估 fixture
 只格式化、不修正确性：它们的错误行为是 evaluator 的输入，不是产品缺陷。

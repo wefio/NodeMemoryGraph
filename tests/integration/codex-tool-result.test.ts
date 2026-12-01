@@ -3,8 +3,8 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { normalizeCodexToolResult } from "../../codex-plugin/tool-result.ts";
-import { codexHookBinding } from "../../codex-plugin/session.ts";
+import { normalizeCodexToolResult } from "../../plugins/codex/tool-result.ts";
+import { codexHookBinding } from "../../plugins/codex/session.ts";
 import { isSuccessfulCommit } from "../../src/integration/tool-observation.ts";
 
 const session = "00000000-0000-7000-8000-000000000001";

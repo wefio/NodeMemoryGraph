@@ -3,8 +3,8 @@ import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
-import { CodexSessionStore } from "../../codex-plugin/session-store.ts";
-import { codexHookBinding } from "../../codex-plugin/session.ts";
+import { CodexSessionStore } from "../../plugins/codex/session-store.ts";
+import { codexHookBinding } from "../../plugins/codex/session.ts";
 import { removeTempDirectory } from "../helpers/temp-directory.ts";
 
 const a = "00000000-0000-7000-8000-000000000001";

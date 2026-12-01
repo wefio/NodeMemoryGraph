@@ -34,7 +34,7 @@ CODEX_HOME 隔离宿主状态，MCP 子进程环境继承则由另一层控制�
 
 ## Guardrails added
 
-- [插件清单](../../codex-plugin/.mcp.json)显式传递 NMG_DATA_DIR。
+- [插件清单](../../plugins/codex/.mcp.json)显式传递 NMG_DATA_DIR。
 - [分发契约测试](../../tests/scripts/build-codex-plugin.test.ts)检查传递变量及打包启动。
 - [原生探针](../experiments/runtime/codex-distribution-probe.mjs)要求在私有 RPC 日志中看到
   显式状态写入与合成记忆保存。

@@ -44,7 +44,7 @@ export async function buildCodexPlugin(options: {
 }) {
   const output = resolve(options.output);
   const directory = await preparePluginOutput(output, "nmg-codex-plugin");
-  const source = join(root, "codex-plugin");
+  const source = join(root, "plugins/codex");
   for (const name of [
     ".codex-plugin",
     ".mcp.json",

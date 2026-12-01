@@ -33,7 +33,7 @@ capabilities:
   - id: harness-adapters
     aliases: [agent-integration]
     summary: Connect the shared Agent Surface to Pi, Claude MCP, WorkBuddy, DSH, or OpenCode without moving product policy into an adapter.
-    paths: [extensions, claude-plugins, workbuddy-plugin, dsh, opencode-plugin]
+    paths: [extensions, plugins/claude, plugins/workbuddy, dsh, plugins/opencode]
     entrypoints: [npm install node-memory-graph]
     supports: [pi, claude-mcp, workbuddy, dsh, opencode]
 
@@ -142,9 +142,9 @@ routes:
       advisory: []
 
   - id: codex-adapter
-    paths: [codex-plugin/**, scripts/build-codex-plugin.ts]
+    paths: [plugins/codex/**, scripts/build-codex-plugin.ts]
     owners:
-      - codex-plugin/README.md
+      - plugins/codex/README.md
       - docs/design/unified-architecture/adapter-capability-assembly.md
     tests: [tests/integration/codex-*.test.ts, tests/integration/mcp-session-scope.test.ts]
     verify:
@@ -152,9 +152,9 @@ routes:
       advisory: []
 
   - id: magpie-adapter
-    paths: [magpie-plugin/**, scripts/build-magpie-plugin.ts]
+    paths: [plugins/magpie/**, scripts/build-plugins/magpie.ts]
     owners:
-      - magpie-plugin/README.md
+      - plugins/magpie/README.md
       - docs/design/unified-architecture/magpie-integration.md
     tests: [tests/integration/magpie-*.test.ts, tests/cli/operator.test.ts]
     verify:
@@ -162,7 +162,7 @@ routes:
       advisory: []
 
   - id: claude-adapter
-    paths: [claude-plugins/**]
+    paths: [plugins/claude/**]
     owners:
       - README.md
       - skills/nmg-memory/references/harness-adapters.md
@@ -172,9 +172,9 @@ routes:
       advisory: []
 
   - id: workbuddy-adapter
-    paths: [workbuddy-plugin/**]
+    paths: [plugins/workbuddy/**]
     owners:
-      - workbuddy-plugin/README.md
+      - plugins/workbuddy/README.md
       - skills/nmg-memory/references/harness-adapters.md
     tests: [tests/integration/workbuddy-hook.test.ts]
     verify:
@@ -182,9 +182,9 @@ routes:
       advisory: []
 
   - id: opencode-adapter
-    paths: [opencode-plugin/**, src/integration/lease-transport.ts]
+    paths: [plugins/opencode/**, src/integration/lease-transport.ts]
     owners:
-      - opencode-plugin/README.md
+      - plugins/opencode/README.md
       - skills/nmg-memory/references/harness-adapters.md
     tests: [tests/integration/lease-transport.test.ts, tests/integration/tool-contract.test.ts]
     verify:

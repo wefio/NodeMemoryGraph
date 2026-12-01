@@ -12,7 +12,7 @@ export async function buildMagpiePlugin(options: { output: string; pack?: boolea
   const output = resolve(options.output);
   const directory = await preparePluginOutput(output, "nmg-magpie-plugin", "nmg");
   for (const name of ["package.json", "options.schema.json", "ui", "README.md", "README.zh-CN.md"])
-    await cp(join(root, "magpie-plugin", name), join(directory, name), { recursive: true });
+    await cp(join(root, "plugins/magpie", name), join(directory, name), { recursive: true });
   await cp(join(root, "LICENSE"), join(directory, "LICENSE"));
   await cp(
     join(root, "src/integration/adapter-manifests/magpie.json"),
@@ -23,7 +23,7 @@ export async function buildMagpiePlugin(options: { output: string; pack?: boolea
     join(directory, "adapter-manifest.schema.json"),
   );
   const result = await build({
-    entryPoints: [join(root, "magpie-plugin/index.ts")],
+    entryPoints: [join(root, "plugins/magpie/index.ts")],
     outfile: join(directory, "index.mjs"),
     bundle: true,
     format: "esm",

@@ -50,7 +50,7 @@ test("Pi, MCP, DSH, and OpenCode register and call shared definitions", () => {
     "../../.pi/extensions/nmg/index.ts",
     "../../src/integration/mcp-tools.ts",
     "../../dsh/dsh-nmg/src/plugin/index.ts",
-    "../../opencode-plugin/index.ts",
+    "../../plugins/opencode/index.ts",
   ];
   for (const path of sources) {
     const source = readFileSync(resolve(import.meta.dirname, path), "utf8");

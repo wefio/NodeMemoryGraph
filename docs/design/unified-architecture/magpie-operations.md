@@ -13,7 +13,7 @@ bridge reports gateway tokens. The page shows main SQLite file size and active
 index vectors. It supports candidate testing, build, cancellation and activation.
 The design below covers a complete NMG usage ledger, operation deduplication,
 delivery metrics and cross-adapter correlation.
-[Installation and operation](../../../magpie-plugin/README.md)
+[Installation and operation](../../../plugins/magpie/README.md)
 
 ## Intended first version
 
@@ -63,7 +63,7 @@ service or a separately validated upstream bridge extension. Do not invent an
 unrestricted page RPC. The
 [Nowledge Mem manifest](https://github.com/magpie-community/plugins/blob/main/packages/nowledge-mem/package.json)
 shows a combined hooks/page/service package; it supplies a layout example, not
-an NMG implementation dependency. A proposed `magpie-plugin/` can keep the
+an NMG implementation dependency. A proposed `plugins/magpie/` can keep the
 page, host transport and hooks together; packaging remains a validation item.
 
 Use the [interface and adapter map](magpie-capabilities.md) to select the data

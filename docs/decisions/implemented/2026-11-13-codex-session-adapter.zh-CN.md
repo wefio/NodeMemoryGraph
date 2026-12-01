@@ -45,7 +45,7 @@ Hook RPC 共用四秒截止时间，置于原生五秒处理时限内。
 依赖闭包检查拒绝导入 Store 和 NmgService。MCP 使用插件相对 cwd，显式传递
 NMG 数据目录及协作设置。客户端使用兼容 daemon 租约，RPC 失败后清除缓存租约，
 供下次请求重新读取。安装指南维护命令和信任要求。
-[Codex 插件包](../../../codex-plugin/README.zh-CN.md)
+[Codex 插件包](../../../plugins/codex/README.zh-CN.md)
 
 ## 后果
 

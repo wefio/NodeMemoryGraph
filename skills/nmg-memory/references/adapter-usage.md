@@ -20,7 +20,7 @@ carriage depend on the adapter connected to the current conversation.
 | [WorkBuddy](#workbuddy) | MCP tools plus optional event hook and Skill | Hook adds automatic recall and prompt-time board polling; hook and MCP have different AG sessions |
 | [Kimi Code CLI](#kimi-code-cli) | MCP tools plus optional Kimi hook and Skill | Hook adds reminders, presence and prompt-time board polling; it does not search memory or carry maintained state |
 | [DeepSeek Harness](#deepseek-harness) | Build and install `dsh/dsh-nmg/` into the selected profile | Native tools, automatic recall, state carriage and session-directed coordination |
-| [OpenCode v2](#opencode-v2) | Load `opencode-plugin/` in a fresh service | Native tools, automatic recall and state carriage; some lifecycle boundaries remain unverified |
+| [OpenCode v2](#opencode-v2) | Load `plugins/opencode/` in a fresh service | Native tools, automatic recall and state carriage; some lifecycle boundaries remain unverified |
 | [Other shell-capable Agents](#cli-and-skill) | Skill plus the NMG CLI | Explicit memory/state/board operations; installing a Skill does not add host hooks |
 
 Use a persistent checkout and compatible plugin/daemon versions. On a fresh
@@ -90,7 +90,7 @@ pi install ./
 pi
 ```
 
-The root manifest selects `extensions/nmg.ts`, which loads the shared Pi
+The root manifest selects `.pi/extensions/nmg/index.ts`, which loads the shared Pi
 extension. It exposes memory tools, `nmg_state` and optional `nmg_lab`. Use `/nmg`
 for the host console; `/nmg state` reads the complete admitted state, and its
 on/off control changes only the preview. Wake controls are also in `/nmg`.
@@ -106,7 +106,7 @@ stops only one it started itself.
 ## Claude Code and other MCP clients
 
 The repository's stdio server is
-`claude-plugins/nmg-memory/agents/memory-copilot.ts`. Claude Code, Claude Desktop,
+`plugins/claude/agents/memory-copilot.ts`. Claude Code, Claude Desktop,
 Cursor and other MCP clients can use the same server transport; each
 client owns its configuration format. For a Claude-compatible JSON configuration:
 
@@ -116,7 +116,7 @@ client owns its configuration format. For a Claude-compatible JSON configuration
     "nmg": {
       "type": "stdio",
       "command": "node",
-      "args": ["--experimental-strip-types", "C:/path/to/NodeMemoryGraph/claude-plugins/nmg-memory/agents/memory-copilot.ts"]
+      "args": ["--experimental-strip-types", "C:/path/to/NodeMemoryGraph/plugins/claude/agents/memory-copilot.ts"]
     }
   }
 }
@@ -125,7 +125,7 @@ client owns its configuration format. For a Claude-compatible JSON configuration
 Claude Code uses project `.mcp.json`; for other clients translate these stdio
 fields to that client's supported configuration. Use an absolute script path,
 reload the client connection at a safe boundary, and inspect the actual tool
-list. The [MCP setup owner](../../../claude-plugins/nmg-memory/CLAUDE.md#adding-to-any-mcp-client)
+list. The [MCP setup owner](../../../plugins/claude/CLAUDE.md#adding-to-any-mcp-client)
 has client examples. Do not assume that a Claude plugin manifest alone registers
 the server in every client.
 
@@ -150,7 +150,7 @@ answers and diagnostic overlap do not authorize positive labels.
 
 Build and install the generated self-contained Codex plugin. Its README owns
 packaging, Node requirements, hook trust and loading instructions.
-[Codex setup](../../../codex-plugin/README.md)
+[Codex setup](../../../plugins/codex/README.md)
 
 The adapter supplies five tools, automatic recall, complete working-state carriage,
 final-tool observations, answer-overlap diagnostics and prompt/completion board batches through shared capability
@@ -167,9 +167,9 @@ must already be running; diagnostic attribution requires versioned-answer-attrib
 ## WorkBuddy
 
 Connect the MCP server above for tools, and install this Skill for instructions.
-The optional event hook is `workbuddy-plugin/nmg-hook.ts`. Merge its
+The optional event hook is `plugins/workbuddy/nmg-hook.ts`. Merge its
 `UserPromptSubmit` and `PreToolUse` entries from the
-[WorkBuddy registration example](../../../workbuddy-plugin/README.md#registration)
+[WorkBuddy registration example](../../../plugins/workbuddy/README.md#registration)
 into `~/.workbuddy/settings.json`, using an absolute checkout path. Preserve
 existing hooks. Apply changes through WorkBuddy's supported loading procedure.
 
@@ -183,13 +183,13 @@ The hook uses `workbuddy-hook:<sessionId>` while MCP has its own session. Never
 pass a hook-created `activeGraphId` to MCP `nmg_get`: search again through MCP,
 then read selected evidence in that same tool session. Board notices arrive on
 hook invocation, not as an unsolicited wake while the Agent is idle. The
-[WorkBuddy guide](../../../workbuddy-plugin/README.md) owns hook settings and limits.
+[WorkBuddy guide](../../../plugins/workbuddy/README.md) owns hook settings and limits.
 
 ## Kimi Code CLI
 
 Connect MCP for memory/state tools and the Skill for instructions. Kimi's optional
-hook is `kimi-plugin/nmg-hook.mjs`. Merge the two `[[hooks]]` blocks from
-[`config.example.toml`](../../../kimi-plugin/config.example.toml) into
+hook is `plugins/kimi/nmg-hook.mjs`. Merge the two `[[hooks]]` blocks from
+[`config.example.toml`](../../../plugins/kimi/config.example.toml) into
 `~/.kimi-code/config.toml`, replace paths with your checkout's absolute path, and
 start a new session. On Windows preserve the template's quoted command path.
 The supported hook fields are `event`, `matcher`, `command` and `timeout`.
@@ -203,7 +203,7 @@ succeeded. Hook-only installation therefore cannot supply memory/state tools.
 The hook is passive when no daemon is available. Board notices appear on the
 next user prompt, rather than through a background idle wake. Subscribe/read
 through the connected board tools; do not equate hook/MCP display names with a
-shared session. Use the [Kimi guide](../../../kimi-plugin/README.md) for its
+shared session. Use the [Kimi guide](../../../plugins/kimi/README.md) for its
 notification controls and hook-only verification examples.
 
 ## DeepSeek Harness
@@ -236,18 +236,18 @@ represents actual Agent sessions, not an empty adapter host.
 
 ## OpenCode v2
 
-Load `opencode-plugin/` from the persistent checkout. It exports `index.ts`
+Load `plugins/opencode/` from the persistent checkout. It exports `index.ts`
 directly and has no separate adapter build step. In `opencode.json`:
 
 ```json
-{"plugins":["C:/path/to/NodeMemoryGraph/opencode-plugin"]}
+{"plugins":["C:/path/to/NodeMemoryGraph/plugins/opencode"]}
 ```
 
 A directory link under `.opencode/plugins/` is another installation path; choose
 one registration. Use a fresh service at a safe session boundary: the module
 cache means checkout edits do not update an existing process. OpenCode's NMG
 plugin does not start or stop the daemon. See the
-[adapter README](../../../opencode-plugin/README.md).
+[adapter README](../../../plugins/opencode/README.md).
 
 Code Mode uses explicit `nmg_` names, for example
 `await tools.nmg_search({query: "Which database did Atlas choose?"})`. Native
@@ -307,7 +307,7 @@ wake, fork/reset/reconnect and desktop loading need host-specific evidence.
 
 ## Combine with Magpie
 
-The [Magpie plugin](../../../magpie-plugin/README.md) supplies gateway recall,
+The [Magpie plugin](../../../plugins/magpie/README.md) supplies gateway recall,
 shared tools and management. Use the current conversation’s `NMG_BINDING` for
 tools, or open a separate session through `nmg_session action=open`.
 This guide does not invent an installation command for that undelivered binding.

@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { MagpieSessions } from "../../magpie-plugin/session.ts";
+import { MagpieSessions } from "../../plugins/magpie/session.ts";
 
 test("Magpie sessions isolate native chats and authenticate opaque tool handoffs", async (t) => {
   const directory = await mkdtemp(join(tmpdir(), "nmg-magpie-sessions-"));

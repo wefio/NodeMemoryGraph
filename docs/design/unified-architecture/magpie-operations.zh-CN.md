@@ -8,7 +8,7 @@
 ## 当前实现
 
 首版页面通过已认证的 NMG daemon `operator` 方法读取库快照、UTC 日搜索尝试和托管向量配置。Magpie 的用量 bridge 单独提供网关 token。页面显示 SQLite 主文件占用及当前索引向量，保留未知指标。候选索引支持连接测试、构建、取消和显式激活。完整的 NMG 专属用量账本、操作去重、交付确认统计和跨适配器关联属于下文设计。
-[安装和操作](../../../magpie-plugin/README.zh-CN.md)
+[安装和操作](../../../plugins/magpie/README.zh-CN.md)
 
 ## 首版目标
 
@@ -41,7 +41,7 @@ Host 服务负责页面传输和端点认证，不另开记忆数据库、不复
 
 Magpie `0.1.4338` 的[请求 hook 合同](https://github.com/yetone/magpie/blob/v0.1.4338/docs/subsystems/gateway-request-hooks.md)提供路由前元数据、单次请求状态及尽力而为的回复观察。
 
-[固定版本页面合同](https://github.com/yetone/magpie/blob/v0.1.4338/internal/plugin/page.go)提供声明过的 bridge 读取和独立页面的可选 host 服务，也支持在已有 Usage、Agents、Settings 和供应商页面嵌入面板，以及从供应商／Agent 菜单打开插件页。面板传输需要独立验证。静态插件页不能直接联网；自定义 NMG 读取和设置，需要受支持的 host 服务，或另行验证的上游 bridge 扩展，不能假设存在任意页面 RPC。[Nowledge Mem 清单](https://github.com/magpie-community/plugins/blob/main/packages/nowledge-mem/package.json)提供 hooks／page／service 同包的布局示例，不成为 NMG 实现依赖。拟议的 `magpie-plugin/` 可以将页面、host 传输与 hook 放在一起，打包方式仍需验证。
+[固定版本页面合同](https://github.com/yetone/magpie/blob/v0.1.4338/internal/plugin/page.go)提供声明过的 bridge 读取和独立页面的可选 host 服务，也支持在已有 Usage、Agents、Settings 和供应商页面嵌入面板，以及从供应商／Agent 菜单打开插件页。面板传输需要独立验证。静态插件页不能直接联网；自定义 NMG 读取和设置，需要受支持的 host 服务，或另行验证的上游 bridge 扩展，不能假设存在任意页面 RPC。[Nowledge Mem 清单](https://github.com/magpie-community/plugins/blob/main/packages/nowledge-mem/package.json)提供 hooks／page／service 同包的布局示例，不成为 NMG 实现依赖。拟议的 `plugins/magpie/` 可以将页面、host 传输与 hook 放在一起，打包方式仍需验证。
 
 按[接口与适配器映射](magpie-capabilities.zh-CN.md)选择数据路径：聚合用量来自声明过的页面 bridge，单次请求关联使用调用方追踪和已验证的 OTLP 导出。独立的同步 `onUsage` 观察器没有 session／请求 ID，不能替代该关联，也不能单独承担持久账本。
 

@@ -4,8 +4,8 @@ import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { CodexTurnTraces } from "../../codex-plugin/turn-traces.ts";
-import { codexHookBinding } from "../../codex-plugin/session.ts";
+import { CodexTurnTraces } from "../../plugins/codex/turn-traces.ts";
+import { codexHookBinding } from "../../plugins/codex/session.ts";
 import type { MemoryContext } from "../../src/core/types.ts";
 
 const nativeId = randomUUID();

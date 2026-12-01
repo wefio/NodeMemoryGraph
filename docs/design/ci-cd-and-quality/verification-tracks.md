@@ -38,7 +38,7 @@ segmented latency shares from a store's `perf_aggregates`.
 ### Interpret lint and formatting coverage
 
 `npm run lint` scans
-`src/ .pi/extensions/ claude-plugins/ workbuddy-plugin/ tests/ evals/ scripts/ tools/`.
+`src/ .pi/extensions/ claude-plugins/ plugins/workbuddy/ tests/ evals/ scripts/ tools/`.
 Account for these exceptions:
 
 - `@typescript-eslint/no-unused-vars` and `no-useless-assignment` both detect
@@ -60,7 +60,7 @@ block is covered and still matches files. ESLint supplies effective severities;
 promoting a rule is a deliberate policy change.
 
 `format` and `format:check` cover `**/*.ts` under `src/`, `.pi/`,
-`workbuddy-plugin/`, `tests/`, `evals/`, `scripts/` and `tools/`. The staged format
+`plugins/workbuddy/`, `tests/`, `evals/`, `scripts/` and `tools/`. The staged format
 hook shares that surface; subpackages retain their own workflow. Guard tests bind
 both commands and the hook. Formatting does not repair deliberately incorrect
 behavior in evaluation fixtures; the same decision owns this boundary.

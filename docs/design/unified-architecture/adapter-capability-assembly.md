@@ -30,7 +30,7 @@ observation, diagnostic attribution, board delivery and passive completion nudge
 Each entry selects only its implemented bindings. Kimi currently assembles its
 shared nudge; its older board poller is still native code. MCP assembles explicit tools. The Codex package binds the shared tool server per
 native request and assembles its context, state, observation and prompt-time board
-hooks. Its [package guide](../../../codex-plugin/README.md) owns installation and
+hooks. Its [package guide](../../../plugins/codex/README.md) owns installation and
 session-generation behavior. Magpie remains a separate target.
 
 The assembler validates every required binding before registration. Missing

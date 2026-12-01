@@ -173,13 +173,13 @@ NMG tracks correctness, runtime efficiency, and retrieval quality across reprodu
 | Environment | Capabilities | Integration notes |
 | --- | --- | --- |
 | [Pi](skills/nmg-memory/references/adapter-usage.md) | Save/search memory, `nmg_get`, automatic recall, working state, Task Board, optional Lab | Build + `pi install ./` from checkout root |
-| [OpenCode v2](opencode-plugin/README.md) | Memory tools, automatic recall, working state, and Task Board | Plugin integration with first-turn native scope lookup |
-| [Claude Code / MCP](claude-plugins/nmg-memory/CLAUDE.md#adding-to-any-mcp-client) | Memory tools, working state, Task Board, and optional Lab | Local `.mcp.json` server for explicit tool calls |
+| [OpenCode v2](plugins/opencode/README.md) | Memory tools, automatic recall, working state, and Task Board | Plugin integration with first-turn native scope lookup |
+| [Claude Code / MCP](plugins/claude/CLAUDE.md#adding-to-any-mcp-client) | Memory tools, working state, Task Board, and optional Lab | Local `.mcp.json` server for explicit tool calls |
 | [DeepSeek Harness](dsh/dsh-nmg/README.md) | Memory tools, automatic recall, working state, and Task Board | Uses current host plugin package |
-| [Codex](codex-plugin/README.md) | Self-contained plugin with multi-session mapping, five tools, and shared hooks | Build/install generated package and trust hooks |
-| [Magpie](magpie-plugin/README.md) | Gateway recall, shared tools, memory stats, and embedding index management | Build/install in Magpie connected to daemon |
-| [WorkBuddy](workbuddy-plugin/README.md) | Hook-based automatic recall; combinable with MCP tools and Skill | Pairs recall hook with MCP memory tools |
-| [Kimi Code CLI](kimi-plugin/README.md) | MCP tools plus optional reminders, presence, and prompt-time board polling | Combines MCP tools with optional prompt hooks |
+| [Codex](plugins/codex/README.md) | Self-contained plugin with multi-session mapping, five tools, and shared hooks | Build/install generated package and trust hooks |
+| [Magpie](plugins/magpie/README.md) | Gateway recall, shared tools, memory stats, and embedding index management | Build/install in Magpie connected to daemon |
+| [WorkBuddy](plugins/workbuddy/README.md) | Hook-based automatic recall; combinable with MCP tools and Skill | Pairs recall hook with MCP memory tools |
+| [Kimi Code CLI](plugins/kimi/README.md) | MCP tools plus optional reminders, presence, and prompt-time board polling | Combines MCP tools with optional prompt hooks |
 | Other tool-capable agents | [CLI + Skill](#cli-skill-and-http--wasm-runtime) | Agent executes CLI commands via `SKILL.md` |
 
 Adapters assemble shared tool schemas and **Agent Surface** behavior (compact directory headers, lossless `get`, follow-up writes, Task Board rendering, redaction, and chain projection) from declarative JSON capability manifests ([`adapter-capability-assembly`](docs/design/unified-architecture/adapter-capability-assembly.md)) while binding each host's native lifecycle and transport. Further host details live in the [harness capability matrix](docs/design/harness-capability-matrix.md) and [adapter usage guide](skills/nmg-memory/references/adapter-usage.md).

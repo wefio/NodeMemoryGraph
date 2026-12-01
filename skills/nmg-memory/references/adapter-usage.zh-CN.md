@@ -17,7 +17,7 @@
 | [WorkBuddy](#workbuddy) | MCP 工具，加可选事件 hook 与 Skill | Hook 增加自动召回和 prompt 时黑板轮询；hook 与 MCP 的 AG 会话不同 |
 | [Kimi Code CLI](#kimi-code-cli) | MCP 工具，加可选 Kimi hook 与 Skill | Hook 增加提醒、在场登记和 prompt 时黑板轮询，不搜索记忆或承载工作状态 |
 | [DeepSeek Harness](#deepseek-harness) | 构建并安装 `dsh/dsh-nmg/` 到指定 profile | 原生工具、自动召回、状态承载和面向实际会话的协作 |
-| [OpenCode v2](#opencode-v2) | 在新服务中加载 `opencode-plugin/` | 原生工具、自动召回与状态承载；部分生命周期边界仍待验证 |
+| [OpenCode v2](#opencode-v2) | 在新服务中加载 `plugins/opencode/` | 原生工具、自动召回与状态承载；部分生命周期边界仍待验证 |
 | [其他可使用 shell 的 Agent](#cli-与-skill) | Skill 加 NMG CLI | 显式记忆／状态／黑板操作；安装 Skill 不会增加宿主 hook |
 
 使用持久 checkout 和兼容的插件／daemon 版本。新 checkout 先在根目录执行 `npm ci`
@@ -74,7 +74,7 @@ pi install ./
 pi
 ```
 
-根清单选择 `extensions/nmg.ts`，由它加载共享 Pi 扩展。扩展提供记忆工具、`nmg_state`
+根清单选择 `.pi/extensions/nmg/index.ts`，由它加载共享 Pi 扩展。扩展提供记忆工具、`nmg_state`
 和可选 `nmg_lab`。宿主控制台使用 `/nmg`；`/nmg state` 读取完整获准状态，其 on／off
 只控制预览。唤醒控制也在 `/nmg` 中。安装细节见 [Pi 指引](../../../README.zh-CN.md#pi)。
 
@@ -84,7 +84,7 @@ pi
 
 ## Claude Code 与其他 MCP 客户端
 
-仓库 stdio 服务为 `claude-plugins/nmg-memory/agents/memory-copilot.ts`。
+仓库 stdio 服务为 `plugins/claude/agents/memory-copilot.ts`。
 Claude Code、Claude Desktop、Cursor 等 MCP 客户端可使用同一服务传输，配置格式由客户端决定。
 兼容 Claude 的 JSON 配置示例：
 
@@ -94,7 +94,7 @@ Claude Code、Claude Desktop、Cursor 等 MCP 客户端可使用同一服务传�
     "nmg": {
       "type": "stdio",
       "command": "node",
-      "args": ["--experimental-strip-types", "C:/path/to/NodeMemoryGraph/claude-plugins/nmg-memory/agents/memory-copilot.ts"]
+      "args": ["--experimental-strip-types", "C:/path/to/NodeMemoryGraph/plugins/claude/agents/memory-copilot.ts"]
     }
   }
 }
@@ -102,7 +102,7 @@ Claude Code、Claude Desktop、Cursor 等 MCP 客户端可使用同一服务传�
 
 Claude Code 使用项目 `.mcp.json`；其他客户端将这些 stdio 字段映射到其受支持配置。
 使用绝对脚本路径，在安全边界重新加载客户端连接，并检查实际工具列表。
-[MCP 配置 owner](../../../claude-plugins/nmg-memory/CLAUDE.zh-CN.md#接入任意-mcp-客户端)有客户端示例。
+[MCP 配置 owner](../../../plugins/claude/CLAUDE.zh-CN.md#接入任意-mcp-客户端)有客户端示例。
 不能假设 Claude 插件清单本身会在所有客户端注册服务。
 
 服务暴露 `nmg_search`、`nmg_get`、`nmg_remember`、`nmg_state` 和 `nmg_lab`。
@@ -121,7 +121,7 @@ Claude Code 使用项目 `.mcp.json`；其他客户端将这些 stdio 字段映�
 ## Codex
 
 构建并安装生成的独立 Codex 插件包。打包、Node 要求、hook 信任和加载说明由 README 维护。
-[Codex 安装指南](../../../codex-plugin/README.zh-CN.md)
+[Codex 安装指南](../../../plugins/codex/README.zh-CN.md)
 
 适配器通过共享能力装配提供五个工具、自动召回、完整工作状态承载、工具最终结果观察，
 以及 prompt／结束时批量黑板投递和答案重合诊断。原生 MCP 元数据与 hook 准入将工具绑定到相同聊天和项目。
@@ -134,7 +134,7 @@ Claude Code 使用项目 `.mcp.json`；其他客户端将这些 stdio 字段映�
 ## WorkBuddy
 
 连接上述 MCP 服务提供工具，安装本 Skill 提供指引。可选事件 hook 为
-`workbuddy-plugin/nmg-hook.ts`。按[WorkBuddy 注册示例](../../../workbuddy-plugin/README.zh-CN.md#注册)
+`plugins/workbuddy/nmg-hook.ts`。按[WorkBuddy 注册示例](../../../plugins/workbuddy/README.zh-CN.md#注册)
 将 `UserPromptSubmit` 和 `PreToolUse` 项合并到 `~/.workbuddy/settings.json`，使用绝对 checkout 路径，
 保留已有 hook，并按 WorkBuddy 支持的加载流程生效。
 
@@ -145,12 +145,12 @@ Hook 增加有预算的自动召回、在场登记、prompt 时黑板轮询和�
 Hook 使用 `workbuddy-hook:<sessionId>`，MCP 使用自己的会话。不能把 hook 创建的
 `activeGraphId` 传给 MCP `nmg_get`；应先经 MCP 搜索，再在同一工具会话读取选定证据。
 黑板通知在 hook 调用时到达，不是在 Agent 空闲时主动推送。Hook 配置与限制由
-[WorkBuddy 指南](../../../workbuddy-plugin/README.zh-CN.md)负责。
+[WorkBuddy 指南](../../../plugins/workbuddy/README.zh-CN.md)负责。
 
 ## Kimi Code CLI
 
-连接 MCP 提供记忆／状态工具，Skill 提供指引。Kimi 的可选 hook 为 `kimi-plugin/nmg-hook.mjs`。
-将 [`config.example.toml`](../../../kimi-plugin/config.example.toml) 的两个 `[[hooks]]` 块合并到
+连接 MCP 提供记忆／状态工具，Skill 提供指引。Kimi 的可选 hook 为 `plugins/kimi/nmg-hook.mjs`。
+将 [`config.example.toml`](../../../plugins/kimi/config.example.toml) 的两个 `[[hooks]]` 块合并到
 `~/.kimi-code/config.toml`，替换为本 checkout 的绝对路径，再启动新会话。Windows 上保留模板中的
 命令路径引号。Hook 支持字段为 `event`、`matcher`、`command`、`timeout`。
 
@@ -160,7 +160,7 @@ Hook 使用 `workbuddy-hook:<sessionId>`，MCP 使用自己的会话。不能把
 
 Daemon 不可用时 hook 被动跳过。黑板通知在下一条用户 prompt 出现，不通过后台空闲唤醒。
 通过已连接黑板工具订阅／读取，不把 hook／MCP 显示名相同当成共享会话。
-通知控制和 hook 自测示例见 [Kimi 指南](../../../kimi-plugin/README.zh-CN.md)。
+通知控制和 hook 自测示例见 [Kimi 指南](../../../plugins/kimi/README.zh-CN.md)。
 
 ## DeepSeek Harness
 
@@ -188,16 +188,16 @@ dsh plugin --profile web add "link:<checkout>/dsh/dsh-nmg"
 
 ## OpenCode v2
 
-从持久 checkout 加载 `opencode-plugin/`。它直接导出 `index.ts`，没有单独适配器构建步骤。
+从持久 checkout 加载 `plugins/opencode/`。它直接导出 `index.ts`，没有单独适配器构建步骤。
 在 `opencode.json` 中配置：
 
 ```json
-{"plugins":["C:/path/to/NodeMemoryGraph/opencode-plugin"]}
+{"plugins":["C:/path/to/NodeMemoryGraph/plugins/opencode"]}
 ```
 
 也支持目录链接到 `.opencode/plugins/`，选择一种注册方式。在安全会话边界使用新服务，
 模块缓存意味着修改 checkout 不会更新已有进程。OpenCode 的 NMG 插件不启动或停止 daemon。
-详见[适配器 README](../../../opencode-plugin/README.md)。
+详见[适配器 README](../../../plugins/opencode/README.md)。
 
 Code Mode 使用显式 `nmg_` 名称，例如
 `await tools.nmg_search({query: "Atlas 决定使用哪个数据库？"})`。原生会话查询提供首回合作用域，
@@ -247,7 +247,7 @@ CLI 加 Skill 不会安装自动召回、状态承载或后台唤醒 hook，不�
 
 ## 与 Magpie 组合
 
-Magpie 通过[独立插件](../../../magpie-plugin/README.zh-CN.md)提供网关召回、工具与管理页。调用工具使用当前对话的 `NMG_BINDING`。独立工具连接先通过 `nmg_session action=open` 创建自己的会话。
+Magpie 通过[独立插件](../../../plugins/magpie/README.zh-CN.md)提供网关召回、工具与管理页。调用工具使用当前对话的 `NMG_BINDING`。独立工具连接先通过 `nmg_session action=open` 创建自己的会话。
 本文不为尚未交付的绑定编造安装命令。经过验证的组合按操作选择一个效果所有者，接续获准会话／披露上下文，
 保留各插件完整能力，同时避免重复效果。名称相同不表示会话已关联；GUI、用量与追踪属于独立增强。
 拟议的 pi durable 云端绑定同样是设计目标，不是已安装的本地适配器。
