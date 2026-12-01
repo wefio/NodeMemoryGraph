@@ -10,7 +10,7 @@ import { ADAPTER_CAPABILITY_CATALOG } from "../../src/integration/adapter-capabi
 // Every NMG capability (recall staging, tool-flow gating, attribution,
 // board wake, working state) lives in the SHARED layer — src/* modules and the
 // daemon RPC surface — never implemented or forked here. Model-visible text is
-// rendered by src/integration/agent-surface.ts; this adapter never hand-builds
+// rendered by src/integration/renderers/index.ts; this adapter never hand-builds
 // memory text.
 //
 // Verified against OpenCode 2.0.31 at build:
@@ -189,7 +189,7 @@ function normalizeToolName(tool: string): string {
 export default {
   id: "nmg",
   setup: async (ctx: PluginContext): Promise<(() => Promise<void>) | undefined> => {
-    let prepareAutomaticRecallSurface: typeof import("../../src/integration/agent-surface.ts").prepareAutomaticRecallSurface;
+    let prepareAutomaticRecallSurface: typeof import("../../src/integration/renderers/index.ts").prepareAutomaticRecallSurface;
     let contextStateViews: typeof import("../../src/integration/context-information.ts").contextStateViews;
     let collectWakeCandidates: typeof import("../../src/integration/board-wake.ts").collectWakeCandidates;
     let deliverBoardWakeBatch: typeof import("../../src/integration/board-wake-batch.ts").deliverBoardWakeBatch;

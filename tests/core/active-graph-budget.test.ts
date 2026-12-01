@@ -8,7 +8,7 @@ import {
 import {
   prepareEvidenceSurface,
   SOURCE_EXCERPT_CHARS,
-} from "../../src/integration/agent-surface.ts";
+} from "../../src/integration/renderers/index.ts";
 import type { MemorySearchResult } from "../../src/core/types.ts";
 
 function result(

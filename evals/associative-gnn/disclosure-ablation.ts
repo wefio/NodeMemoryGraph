@@ -13,7 +13,7 @@ import { MemoryEngine } from "../../src/core/memory/engine.ts";
 import { openMemoryBackend } from "../../src/core/memory/open.ts";
 import { DEFAULT_ENGINE_SEARCH_GRAPH } from "../../src/core/memory/search-compute-graph.ts";
 import type { AssociativeCueItem, MemoryContext } from "../../src/core/types.ts";
-import { renderSearchSurface } from "../../src/integration/agent-surface.ts";
+import { renderSearchSurface } from "../../src/integration/renderers/index.ts";
 import { removeTempDirectory } from "../../tests/helpers/temp-directory.ts";
 import { mean, percentileNearestRank } from "../../scripts/lib/stats.ts";
 import { buildBgeQueryVector, indexBackendWithBge, type LocalBgeHandle } from "./bge-embedder.ts";

@@ -18,7 +18,7 @@ import {
 import { eventDateIndexText } from "../../src/core/memory/sqlite-text-index.ts";
 import { planEmbeddingWindows, sentenceAlignedPreview } from "../../src/core/text-chunking.ts";
 import { parseLocalMemoryHttpConfig } from "../../src/cli/local-memory-http-config.ts";
-import { renderSearchSurface } from "../../src/integration/agent-surface.ts";
+import { renderSearchSurface } from "../../src/integration/renderers/index.ts";
 import { fitExplicitSearchPage } from "../../src/integration/explicit-search-page.ts";
 import { resolveHttpProfileHead } from "../../src/integration/http-profile-view.ts";
 import { sourceHttpMessageId } from "../../src/integration/memory-http-protocol.ts";

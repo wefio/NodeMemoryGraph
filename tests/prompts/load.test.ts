@@ -81,7 +81,7 @@ test("search disclosure explains previews and safeguards without repeating the r
   const text = loadPrompts().search_disclosure;
   assert.match(text, /NMG candidates/u);
   assert.match(text, /previews only, not evidence/u);
-  assert.match(text, /order != relevance/u);
+  assert.match(text, /ranked by retrieval score with rel=0\.\.1 within this batch/u);
   assert.match(text, /nmg_get with key \+ activeGraphId/u);
   assert.doesNotMatch(text, /node=|\[external\]|SOURCE=/u);
   assert.doesNotMatch(text, /^format:|^fields:/mu);

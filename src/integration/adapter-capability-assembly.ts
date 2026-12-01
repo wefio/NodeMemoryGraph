@@ -1,4 +1,4 @@
-import { prepareAutomaticRecallSurface, prepareEvidenceSurface } from "./agent-surface.ts";
+import { prepareAutomaticRecallSurface, prepareEvidenceSurface } from "./renderers/index.ts";
 import type { NmgHelloResult, NmgMethod } from "../cli/protocol.ts";
 import { contextStateViews } from "./context-information.ts";
 import { promptCompletionNudge } from "./completion-nudge.ts";

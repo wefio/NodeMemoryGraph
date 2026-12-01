@@ -36,6 +36,7 @@ export interface CompactSearchCandidate {
   external: boolean;
   forgotten: boolean;
   preview: string;
+  relativeScore?: number;
   eventTime: string | null;
   expiresAt: string | null;
   chains: string[];
@@ -89,6 +90,12 @@ function isPreviewComplete(
 
 /** Agent-facing search projection. Exact records and evidence remain behind `nmg get`. */
 export function compactSearchContext(context: MemoryContext): CompactSearchContext {
+  const maxScore = Math.max(
+    0,
+    ...context.results.map((result) =>
+      Number.isFinite(result.combinedScore) && result.combinedScore > 0 ? result.combinedScore : 0,
+    ),
+  );
   return {
     ...(context.userProfile ? { userProfile: context.userProfile } : {}),
     ...(context.neighborhoodAnchorId ? { neighborhoodAnchorId: context.neighborhoodAnchorId } : {}),
@@ -99,6 +106,10 @@ export function compactSearchContext(context: MemoryContext): CompactSearchConte
       const chains = logicalChainNames(result);
       const associative = isAssociativeCandidate(result);
       const previewComplete = associative && isPreviewComplete(result.memory, preview, chains);
+      const relativeScore =
+        maxScore > 0 && Number.isFinite(result.combinedScore) && result.combinedScore >= 0
+          ? Number(Math.min(1, result.combinedScore / maxScore).toFixed(2))
+          : undefined;
       return {
         id: result.memory.id,
         node: result.node.canonicalName,
@@ -107,6 +118,7 @@ export function compactSearchContext(context: MemoryContext): CompactSearchConte
         external: (result.memory.markers ?? []).some((marker) => marker.kind === "external_source"),
         forgotten: (result.memory.markers ?? []).some((marker) => marker.kind === "forget"),
         preview,
+        ...(relativeScore !== undefined ? { relativeScore } : {}),
         eventTime: result.memory.eventTime,
         expiresAt: result.memory.expiresAt ?? result.memory.validUntil,
         chains,

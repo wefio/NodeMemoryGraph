@@ -6,7 +6,7 @@ import type {
   AdapterToolSession,
   RememberFeedbackLabels,
 } from "./adapter-tool-session.ts";
-import { renderRememberSurface } from "./agent-surface.ts";
+import { renderRememberSurface } from "./renderers/index.ts";
 import { supportedRememberActions } from "./tool-contract.ts";
 
 const prompts = loadPrompts();

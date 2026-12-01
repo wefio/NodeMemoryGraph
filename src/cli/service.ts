@@ -47,7 +47,7 @@ import { MemoryWriteRejected } from "../core/write-policy.ts";
 import {
   prepareSessionActiveGraphSurface,
   prepareTaskBoardSurface,
-} from "../integration/agent-surface.ts";
+} from "../integration/renderers/index.ts";
 import { configuredGraphHops, configuredStgConsolidationPolicy } from "../integration/config.ts";
 import { ControllerPolicyChannel } from "../integration/controller-channel.ts";
 import type { CoordinationPort, TaskBoardPort } from "../integration/coordination-port.ts";

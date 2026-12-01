@@ -47,7 +47,7 @@ import { stgStorePath } from "../core/stg-projection.ts";
 import { histogramQuantile } from "../core/perf.ts";
 import type { MemoryContext } from "../core/types.ts";
 import { renderSearchHeaders } from "../integration/search-tool.ts";
-import { renderEvidenceSurface, renderUserProfile } from "../integration/agent-surface.ts";
+import { renderEvidenceSurface, renderUserProfile } from "../integration/renderers/index.ts";
 import { compactSearchContext } from "../integration/search-projection.ts";
 import { captureStateInvocation, renderStateOutput } from "../integration/state.ts";
 import { captureWorkingStateInvocation, renderLabOutput } from "../integration/lab-capabilities.ts";

@@ -11,7 +11,7 @@ import { compactSearchContext } from "../../src/integration/search-projection.ts
 import {
   prepareAutomaticRecallSurface,
   renderEvidenceSurface,
-} from "../../src/integration/agent-surface.ts";
+} from "../../src/integration/renderers/index.ts";
 import { createSearchTool } from "../../src/integration/search-tool.ts";
 import type { AdapterToolSession } from "../../src/integration/adapter-tool-session.ts";
 import { removeTempDirectory } from "../helpers/temp-directory.ts";

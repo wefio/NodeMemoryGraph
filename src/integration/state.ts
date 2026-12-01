@@ -1,5 +1,5 @@
-import { NmgProtocolError, type NmgStateResult } from "../cli/protocol.ts";
-import { renderLabOutput } from "./lab-capabilities.ts";
+import { NmgProtocolError } from "../cli/protocol.ts";
+export { renderStateOutput } from "./renderers/state.ts";
 import {
   COORDINATION_OPERATIONS,
   COORDINATION_READ_OPERATIONS,
@@ -139,7 +139,7 @@ export async function captureStateInvocation(
 }
 
 function stateStatusBinding(value: unknown) {
-  const status = value as NmgStateResult;
+  const status = value as import("../cli/protocol.ts").NmgStateResult;
   const result = status?.result;
   return status?.space === "ag" &&
     status.action === "read" &&
@@ -147,11 +147,4 @@ function stateStatusBinding(value: unknown) {
     result?.action === "status"
     ? result.activation?.workingStateBinding
     : undefined;
-}
-
-/** No parsing or rewriting old rendered text: prepared domain views and short acks only. */
-export function renderStateOutput(result: NmgStateResult): string {
-  if (result.information) return result.information.text;
-  if (result.space === "ag") return renderLabOutput(result.result);
-  return JSON.stringify(result.result, null, 2);
 }
