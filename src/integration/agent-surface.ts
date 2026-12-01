@@ -146,6 +146,8 @@ export interface TaskBoardSurfaceOptions {
  * Only the active frame's admitted temporary items belong on this surface.
  */
 export interface SessionActiveGraphSurfaceOptions {
+  /** Fallback text when explicit reads find no active AG items; omit for automatic prompt injection. */
+  emptyText?: string;
   /** Per-turn dedicated state preparation can exclude it from mixed materials. */
   includeWorkingState?: boolean;
   /** Automatic continuity only; explicit reads retain historical observations. */
@@ -157,35 +159,43 @@ export function prepareSessionActiveGraphSurface(
   maxCharacters = DEFAULT_INFORMATION_OUTPUT_CHARACTERS,
   options: SessionActiveGraphSurfaceOptions = {},
 ): PreparedInformationOutput {
-  const views: InformationView[] = [];
-  if (snapshot) {
-    for (const item of snapshot.items) {
-      if (
-        (!snapshot.temporaryProjectionActive && item.kind !== "working_state") ||
-        (options.includeWorkingState === false && item.kind === "working_state") ||
-        !item.temporary ||
-        item.kind === "semantic_memory" ||
-        item.taskFrameId !== snapshot.activeTaskFrameId ||
-        !currentContextObservation(item, options.contextTurn)
-      )
-        continue;
-      views.push({
-        purpose: agInformationPurpose(item),
-        source: {
-          kind: "ag",
-          sessionId: snapshot.sessionId,
-          taskFrameId: item.taskFrameId,
-          itemId: item.id,
-        },
-        body: item.statement,
-        requiredLabels:
-          item.kind === "reasoning_artifact"
-            ? [TEMPORARY_INFORMATION_LABEL, "[hypothesis]"]
-            : [TEMPORARY_INFORMATION_LABEL],
-      });
-    }
-  }
+  const views = (snapshot?.items ?? [])
+    .filter((item) => sessionActiveGraphItemVisible(snapshot!, item, options))
+    .map((item) => agItemView(snapshot!.sessionId, item));
+  if (views.length === 0 && options.emptyText) views.push({ body: options.emptyText });
   return prepareInformationOutput(views, { maxCharacters });
+}
+
+function sessionActiveGraphItemVisible(
+  snapshot: SessionActiveGraphSnapshot,
+  item: SessionActiveGraphSnapshot["items"][number],
+  options: SessionActiveGraphSurfaceOptions,
+): boolean {
+  if (!snapshot.temporaryProjectionActive && item.kind !== "working_state") return false;
+  if (options.includeWorkingState === false && item.kind === "working_state") return false;
+  if (!item.temporary || item.kind === "semantic_memory") return false;
+  if (item.taskFrameId !== snapshot.activeTaskFrameId) return false;
+  return currentContextObservation(item, options.contextTurn);
+}
+
+function agItemView(
+  sessionId: string,
+  item: SessionActiveGraphSnapshot["items"][number],
+): InformationView {
+  return {
+    purpose: agInformationPurpose(item),
+    source: {
+      kind: "ag",
+      sessionId,
+      taskFrameId: item.taskFrameId,
+      itemId: item.id,
+    },
+    body: item.statement,
+    requiredLabels:
+      item.kind === "reasoning_artifact"
+        ? [TEMPORARY_INFORMATION_LABEL, "[hypothesis]"]
+        : [TEMPORARY_INFORMATION_LABEL],
+  };
 }
 
 function currentContextObservation(

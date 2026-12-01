@@ -949,12 +949,17 @@ export class NmgService {
       throw new NmgProtocolError("INVALID_PARAMS", "unsupported AG state field");
     if (operation === "read") {
       const snapshot = this.#sessionActiveGraphs.snapshot(sessionId);
+      const emptyText = JSON.stringify(
+        { space: "ag", operation: "read", empty: true, items: [] },
+        null,
+        2,
+      );
       return {
         action,
         space: "ag",
         operation,
         result: { action: "snapshot", snapshot },
-        information: prepareSessionActiveGraphSurface(snapshot),
+        information: prepareSessionActiveGraphSurface(snapshot, undefined, { emptyText }),
       };
     }
     const lab =

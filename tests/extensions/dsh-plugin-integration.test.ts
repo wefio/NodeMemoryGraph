@@ -187,18 +187,12 @@ test("DSH plugin registers 6 JSON-snapshot-safe tools and executes them over dae
 
     await tools
       .get("nmg_state")!
-      .execute(
-        { space: "ag", action: "write", operation: "enable", reason: "dsh integration state" },
-        sessionCtx,
-      );
+      .execute({ space: "ag", operation: "enable", reason: "dsh integration state" }, sessionCtx);
     await tools
       .get("nmg_state")!
-      .execute(
-        { space: "ag", action: "write", operation: "replace", text: "DSH active rule." },
-        sessionCtx,
-      );
+      .execute({ space: "ag", operation: "replace", text: "DSH active rule." }, sessionCtx);
     const readState = String(
-      await tools.get("nmg_state")!.execute({ space: "ag", action: "read" }, sessionCtx),
+      await tools.get("nmg_state")!.execute({ space: "ag", operation: "read" }, sessionCtx),
     );
     assert.match(readState, /DSH active rule/u);
 

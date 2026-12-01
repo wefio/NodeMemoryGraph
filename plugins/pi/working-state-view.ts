@@ -1,4 +1,5 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { STATE_AG_WRITE_OPERATIONS } from "../../src/integration/state.ts";
 import type { SessionActiveGraphSnapshot } from "../../src/core/session-active-graph.ts";
 import {
   prepareWorkingStateInput,
@@ -96,7 +97,9 @@ function isWorkingStateWrite(event: { toolName: string; input: Record<string, un
   return (
     (event.toolName === "nmg_state" &&
       event.input.space === "ag" &&
-      event.input.action === "write") ||
+      (STATE_AG_WRITE_OPERATIONS as readonly string[]).includes(
+        String(event.input.operation ?? ""),
+      )) ||
     (event.toolName === "nmg_lab" && event.input.capability === "working_state")
   );
 }

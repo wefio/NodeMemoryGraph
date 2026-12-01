@@ -50,7 +50,7 @@ test("Codex distribution runs its MCP client without source dependencies and inc
     ]);
     const unbound = await client.callTool({
       name: "nmg_state",
-      arguments: { action: "read", space: "ag" },
+      arguments: { operation: "read", space: "ag" },
     });
     assert.equal(unbound.isError, true);
     assert.match(JSON.stringify(unbound), /metadata/);

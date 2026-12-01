@@ -197,22 +197,22 @@ test("unified AG writes refresh the view; board operations and state reads do no
   runtime.replaceWorkingState(binding, "Unified state write");
   await h.fire("tool_result", {
     toolName: "nmg_state",
-    input: { action: "write", space: "ag", operation: "replace" },
+    input: { space: "ag", operation: "replace" },
   });
   assert.match(h.widgets.at(-1)!.join("\n"), /Unified state write/u);
   await h.fire("tool_result", {
     toolName: "nmg_state",
-    input: { action: "write", space: "board" },
+    input: { operation: "put", space: "board" },
   });
   await h.fire("tool_result", {
     toolName: "nmg_state",
-    input: { action: "read", space: "ag" },
+    input: { operation: "read", space: "ag" },
   });
   assert.equal(reads, 2, "unrelated state calls must not read or repaint private AG");
   runtime.clearWorkingState(binding);
   await h.fire("tool_result", {
     toolName: "nmg_state",
-    input: { action: "write", space: "ag", operation: "clear" },
+    input: { space: "ag", operation: "clear" },
   });
   assert.equal(h.widgets.at(-1), undefined);
 });

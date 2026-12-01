@@ -760,7 +760,6 @@ test("Pi adapter connects, recalls through, and closes its owned HTTP daemon", a
     await state.execute(
       "enable-state",
       {
-        action: "write",
         space: "ag",
         operation: "enable",
         reason: "Verify Pi working-state input wiring",
@@ -770,7 +769,6 @@ test("Pi adapter connects, recalls through, and closes its owned HTTP daemon", a
       hostContext,
     );
     const writeArguments = {
-      action: "write",
       space: "ag",
       operation: "replace",
       text: "Current HTTP working plan; exact constraint=123",
@@ -829,7 +827,7 @@ test("Pi adapter connects, recalls through, and closes its owned HTTP daemon", a
     );
     await state.execute(
       "disable-writer",
-      { action: "write", space: "ag", operation: "disable" },
+      { space: "ag", operation: "disable" },
       undefined,
       undefined,
       { sessionManager },
@@ -843,7 +841,6 @@ test("Pi adapter connects, recalls through, and closes its owned HTTP daemon", a
     await state.execute(
       "enable-writer",
       {
-        action: "write",
         space: "ag",
         operation: "enable",
         reason: "Continue the writer after verifying read-only completed status",
@@ -864,7 +861,7 @@ test("Pi adapter connects, recalls through, and closes its owned HTTP daemon", a
     );
     await state.execute(
       "clear-state",
-      { action: "write", space: "ag", operation: "clear" },
+      { space: "ag", operation: "clear" },
       undefined,
       undefined,
       hostContext,
@@ -873,7 +870,7 @@ test("Pi adapter connects, recalls through, and closes its owned HTTP daemon", a
       {
         toolName: "nmg_state",
         toolCallId: "clear-state",
-        input: { action: "write", space: "ag", operation: "clear" },
+        input: { space: "ag", operation: "clear" },
         isError: false,
         content: [{ type: "text", text: "cleared" }],
       },
@@ -891,7 +888,7 @@ test("Pi adapter connects, recalls through, and closes its owned HTTP daemon", a
     );
     await state.execute(
       "disable-state",
-      { action: "write", space: "ag", operation: "disable" },
+      { space: "ag", operation: "disable" },
       undefined,
       undefined,
       hostContext,
@@ -1035,7 +1032,6 @@ test("Pi adapter connects, recalls through, and closes its owned HTTP daemon", a
     const boardPutSession = (await tools.get("nmg_state")!.execute(
       "board-put-session",
       {
-        action: "write",
         space: "board",
         operation: "put",
         kind: "note",
@@ -1056,7 +1052,6 @@ test("Pi adapter connects, recalls through, and closes its owned HTTP daemon", a
     const boardPut = (await tools.get("nmg_state")!.execute(
       "board-put",
       {
-        action: "write",
         space: "board",
         operation: "put",
         taskId: "atlas-review",
@@ -1078,7 +1073,7 @@ test("Pi adapter connects, recalls through, and closes its owned HTTP daemon", a
       .get("nmg_state")!
       .execute(
         "board-read",
-        { action: "read", space: "board", taskId: "atlas-review" },
+        { operation: "read", space: "board", taskId: "atlas-review" },
         undefined,
         undefined,
         {
@@ -1108,20 +1103,16 @@ test("Pi adapter connects, recalls through, and closes its owned HTTP daemon", a
       store.close();
       const inbox = (await tools
         .get("nmg_state")!
-        .execute(
-          "board-inbox",
-          { action: "read", space: "board", operation: "readInbox" },
-          undefined,
-          undefined,
-          { sessionManager: secondSessionManager },
-        )) as { details: { entries: Array<{ id: string }> } };
+        .execute("board-inbox", { space: "board", operation: "readInbox" }, undefined, undefined, {
+          sessionManager: secondSessionManager,
+        })) as { details: { entries: Array<{ id: string }> } };
       assert.ok(inbox.details.entries.some((entry) => entry.id === byId.id));
       assert.ok(inbox.details.entries.some((entry) => entry.id === byName.id));
       const boundInbox = (await tools
         .get("nmg_state")!
         .execute(
           "board-inbox-bound-identity",
-          { action: "read", space: "board", operation: "readInbox", agentName: "Other agent" },
+          { space: "board", operation: "readInbox", agentName: "Other agent" },
           undefined,
           undefined,
           { sessionManager: secondSessionManager },
@@ -1150,7 +1141,7 @@ test("Pi adapter connects, recalls through, and closes its owned HTTP daemon", a
     // active named channels.
     const worldRead = (await tools
       .get("nmg_state")!
-      .execute("board-world-read", { action: "read", space: "board" }, undefined, undefined, {
+      .execute("board-world-read", { operation: "read", space: "board" }, undefined, undefined, {
         sessionManager: secondSessionManager,
       })) as { content: Array<{ text: string }> };
     assert.match(worldRead.content[0].text, /Active named channels/u);
@@ -1160,7 +1151,6 @@ test("Pi adapter connects, recalls through, and closes its owned HTTP daemon", a
     const boardClaim = (await tools.get("nmg_state")!.execute(
       "board-claim",
       {
-        action: "write",
         space: "board",
         operation: "claim",
         taskId: "atlas-review",
@@ -1184,7 +1174,6 @@ test("Pi adapter connects, recalls through, and closes its owned HTTP daemon", a
       tools.get("nmg_state")!.execute(
         "board-claim-conflict",
         {
-          action: "write",
           space: "board",
           operation: "claim",
           taskId: "atlas-review",
@@ -1206,7 +1195,6 @@ test("Pi adapter connects, recalls through, and closes its owned HTTP daemon", a
     const boardRelease = (await tools.get("nmg_state")!.execute(
       "board-release",
       {
-        action: "write",
         space: "board",
         operation: "release",
         taskId: "atlas-review",
@@ -1222,7 +1210,6 @@ test("Pi adapter connects, recalls through, and closes its owned HTTP daemon", a
     const boardUnsubscribe = (await tools.get("nmg_state")!.execute(
       "board-unsubscribe",
       {
-        action: "write",
         space: "board",
         operation: "unsubscribe",
         taskId: "atlas-review",
@@ -1235,7 +1222,6 @@ test("Pi adapter connects, recalls through, and closes its owned HTTP daemon", a
     const boardSubscribe = (await tools.get("nmg_state")!.execute(
       "board-subscribe",
       {
-        action: "write",
         space: "board",
         operation: "subscribe",
         taskId: "atlas-review",
@@ -1259,7 +1245,7 @@ test("Pi adapter connects, recalls through, and closes its owned HTTP daemon", a
     const historyRead = (await tools.get("nmg_state")!.execute(
       "board-history",
       {
-        action: "read",
+        operation: "read",
         space: "board",
         taskId: "atlas-review",
         includeResolved: true,
@@ -1271,7 +1257,7 @@ test("Pi adapter connects, recalls through, and closes its owned HTTP daemon", a
     assert.match(historyRead.content[0]!.text, /Agent B should verify the parser tests/u);
     const historyState = (await tools
       .get("nmg_state")!
-      .execute("history-ag", { action: "read", space: "ag" }, undefined, undefined, {
+      .execute("history-ag", { operation: "read", space: "ag" }, undefined, undefined, {
         sessionManager: historySessionManager,
       })) as { details: { result: { snapshot: unknown } } };
     assert.equal(historyState.details.result.snapshot, null);
@@ -1309,7 +1295,7 @@ test("Pi adapter connects, recalls through, and closes its owned HTTP daemon", a
     assert.match(feedbackBlock[1], /never invent labels/u);
     const preparedState = (await tools
       .get("nmg_state")!
-      .execute("prepared-ag", { action: "read", space: "ag" }, undefined, undefined, {
+      .execute("prepared-ag", { operation: "read", space: "ag" }, undefined, undefined, {
         sessionManager,
       })) as {
       details: {
@@ -1396,7 +1382,7 @@ test("Pi adapter connects, recalls through, and closes its owned HTTP daemon", a
     );
     const errorState = (await tools
       .get("nmg_state")!
-      .execute("error-ag", { action: "read", space: "ag" }, undefined, undefined, {
+      .execute("error-ag", { operation: "read", space: "ag" }, undefined, undefined, {
         sessionManager,
       })) as {
       details: {

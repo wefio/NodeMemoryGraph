@@ -96,7 +96,6 @@ export interface AdapterToolSession {
   daemonAddress?: () => string | undefined;
   boardIdentity?: () => StateToolIdentity | Promise<StateToolIdentity>;
   boardReads?: "receipt" | "project";
-  legacyBoardVerbs?: boolean;
   invalidateRecallGate?: () => void;
   memory?: {
     projectDir?: string;

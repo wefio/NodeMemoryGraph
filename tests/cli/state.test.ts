@@ -108,7 +108,12 @@ test("state AG writes retain explicit leases and read the existing source-bound 
       space: "ag",
       sessionId: "other",
     });
-    assert.equal(other.information?.text, "");
+    assert.deepEqual(JSON.parse(other.information?.text ?? ""), {
+      space: "ag",
+      operation: "read",
+      empty: true,
+      items: [],
+    });
   });
 });
 

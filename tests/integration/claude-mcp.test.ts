@@ -123,7 +123,6 @@ test("MCP adapter registers, discovers, and directs to a stable agent", async ()
     const event = await client.callTool({
       name: "nmg_state",
       arguments: {
-        action: "write",
         space: "board",
         operation: "eventCreate",
         event: { title: "MCP cross-channel discussion" },
@@ -132,13 +131,12 @@ test("MCP adapter registers, discovers, and directs to a stable agent", async ()
     assert.match(textOf(event), /MCP cross-channel discussion/u);
     const world = await client.callTool({
       name: "nmg_state",
-      arguments: { action: "read", space: "board" },
+      arguments: { operation: "read", space: "board" },
     });
     assert.match(textOf(world), /MCP cross-channel discussion/u);
     const note = await client.callTool({
       name: "nmg_state",
       arguments: {
-        action: "write",
         space: "board",
         operation: "agentStatus",
         text: "Waiting for review",
@@ -203,7 +201,6 @@ test("MCP adapter registers, discovers, and directs to a stable agent", async ()
     const roster = await client.callTool({
       name: "nmg_state",
       arguments: {
-        action: "read",
         space: "board",
         operation: "discover",
         capabilities: "typescript",
@@ -214,7 +211,6 @@ test("MCP adapter registers, discovers, and directs to a stable agent", async ()
     await client.callTool({
       name: "nmg_state",
       arguments: {
-        action: "write",
         space: "board",
         operation: "put",
         content: "Review the adapter boundary",
@@ -224,7 +220,7 @@ test("MCP adapter registers, discovers, and directs to a stable agent", async ()
     });
     const read = await client.callTool({
       name: "nmg_state",
-      arguments: { action: "read", space: "board" },
+      arguments: { operation: "read", space: "board" },
     });
     assert.match(textOf(read), /Review the adapter boundary/u);
 
@@ -271,7 +267,6 @@ test("MCP adapter registers, discovers, and directs to a stable agent", async ()
     await client.callTool({
       name: "nmg_state",
       arguments: {
-        action: "write",
         space: "ag",
         operation: "enable",
         reason: "Maintain MCP current state.",
@@ -280,7 +275,6 @@ test("MCP adapter registers, discovers, and directs to a stable agent", async ()
     const stateWrite = await client.callTool({
       name: "nmg_state",
       arguments: {
-        action: "write",
         space: "ag",
         operation: "replace",
         text: "MCP current work.",
@@ -289,7 +283,7 @@ test("MCP adapter registers, discovers, and directs to a stable agent", async ()
     assert.equal(textOf(stateWrite), "updated");
     const stateRead = await client.callTool({
       name: "nmg_state",
-      arguments: { action: "read", space: "ag" },
+      arguments: { operation: "read", space: "ag" },
     });
     assert.equal(textOf(stateRead), "[temporary] MCP current work.");
     await client.callTool({

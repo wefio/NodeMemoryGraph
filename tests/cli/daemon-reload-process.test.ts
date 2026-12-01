@@ -107,7 +107,12 @@ test("reload replaces built code, preserves durable memory/board and clears vola
       space: "ag",
       sessionId: "fixture",
     })) as { information: { text: string } };
-    assert.equal(state.information.text, "");
+    assert.deepEqual(JSON.parse(state.information.text), {
+      space: "ag",
+      operation: "read",
+      empty: true,
+      items: [],
+    });
     assert.equal(
       connection.startedByCaller,
       false,

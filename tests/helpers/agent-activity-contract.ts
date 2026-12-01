@@ -5,8 +5,8 @@ export async function assertAgentActivityContract(
   callState: (args: Record<string, unknown>) => Promise<string>,
 ): Promise<void> {
   const operation = "agentActivity";
-  const read = { space: "board", action: "read", operation };
-  const write = { space: "board", action: "write", operation };
+  const read = { space: "board", operation };
+  const write = { space: "board", operation };
   await assert.rejects(callState({ ...read, space: "ag" }), /agentActivity requires space=board/u);
   assert.match(await callState(read), /processing=unknown/u);
   const busy = await callState({

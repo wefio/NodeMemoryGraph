@@ -98,7 +98,6 @@ test("DSH directs a notice to one native recipient and keeps channel subscriptio
     await state.execute(
       {
         space: "board",
-        action: "write",
         operation: "subscribe",
         taskId: "discussion",
         agentId: "forged",
@@ -108,7 +107,6 @@ test("DSH directs a notice to one native recipient and keeps channel subscriptio
     await state.execute(
       {
         space: "board",
-        action: "write",
         operation: "rename",
         agentName: "DSH reviewer",
       },
@@ -137,10 +135,7 @@ test("DSH directs a notice to one native recipient and keeps channel subscriptio
       to: "DSH reviewer",
       content: "By current display name",
     });
-    const inbox = await state.execute(
-      { space: "board", action: "read", operation: "readInbox" },
-      execution,
-    );
+    const inbox = await state.execute({ space: "board", operation: "readInbox" }, execution);
     assert.match(String(inbox), /By current display name/);
     await wake();
     assert.equal(received.get("session-a")!.length, 1);
@@ -166,7 +161,7 @@ test("DSH requires a native actor and resumes a continuable child under its own 
     const state = tools.get("nmg_state")!;
     await assert.rejects(
       state.execute(
-        { space: "board", action: "read" },
+        { space: "board", operation: "read" },
         {
           signal: new AbortController().signal,
         },
@@ -559,14 +554,10 @@ test("DSH admits complete maintained state into its native context even without 
   await withHost(false, async ({ tools, inbox, admit, recall, requests }) => {
     const state = tools.get("nmg_state")!;
     const owner = { agent: { id: "dsh-recall" } };
-    await state.execute(
-      { ...ag, action: "write", operation: "enable", reason: "native context" },
-      owner,
-    );
+    await state.execute({ ...ag, operation: "enable", reason: "native context" }, owner);
     await state.execute(
       {
         ...ag,
-        action: "write",
         operation: "replace",
         text: "Native DSH state.\nKeep the final invariant.",
       },
@@ -580,7 +571,7 @@ test("DSH admits complete maintained state into its native context even without 
       requests.some((request) => request.params.action === "disclose"),
       false,
     );
-    await state.execute({ ...ag, action: "write", operation: "clear" }, owner);
+    await state.execute({ ...ag, operation: "clear" }, owner);
     inbox("The next turn must not carry the cleared state.");
     await admit();
     assert.doesNotMatch(recall(), /Keep the final invariant/);
@@ -783,7 +774,6 @@ test("DSH registers one state tool, keeps AG usable without coordination, and re
     await state.execute(
       {
         ...ag,
-        action: "write",
         operation: "enable",
         reason: "maintain current state",
       },
@@ -793,7 +783,6 @@ test("DSH registers one state tool, keeps AG usable without coordination, and re
       await state.execute(
         {
           ...ag,
-          action: "write",
           operation: "replace",
           text: "Current DSH constraint.",
         },
@@ -802,18 +791,17 @@ test("DSH registers one state tool, keeps AG usable without coordination, and re
       "updated",
     );
     assert.equal(
-      await state.execute({ ...ag, action: "read" }, context),
+      await state.execute({ ...ag, operation: "read" }, context),
       "[temporary] Current DSH constraint.",
     );
-    await state.execute({ ...ag, action: "write", operation: "disable" }, context);
+    await state.execute({ ...ag, operation: "disable" }, context);
     assert.equal(
-      await state.execute({ ...ag, action: "read" }, context),
+      await state.execute({ ...ag, operation: "read" }, context),
       "[temporary] Current DSH constraint.",
     );
     await assert.rejects(
       state.execute(
         {
-          action: "write",
           space: "board",
           operation: "put",
           content: "Must not publish.",
@@ -859,7 +847,6 @@ test("DSH forwards event objects and pins mutation identity to its registered ac
     const context = { agent: { id: "host-session" }, signal: new AbortController().signal };
     const created = await tool.execute(
       {
-        action: "write",
         space: "board",
         operation: "eventCreate",
         agentId: "spoofed",
@@ -892,7 +879,6 @@ test("DSH uses the board owner and does not retry or CLI-fallback a refused AG w
     const state = tools.get("nmg_state")!;
     await state.execute(
       {
-        action: "write",
         space: "board",
         operation: "put",
         taskId: "dsh-task",
@@ -901,13 +887,14 @@ test("DSH uses the board owner and does not retry or CLI-fallback a refused AG w
       context,
     );
     assert.match(
-      String(await state.execute({ action: "read", space: "board", taskId: "dsh-task" }, context)),
+      String(
+        await state.execute({ operation: "read", space: "board", taskId: "dsh-task" }, context),
+      ),
       /Shared DSH work/u,
     );
     await state.execute(
       {
         ...ag,
-        action: "write",
         operation: "enable",
         reason: "maintain current state",
       },
@@ -916,7 +903,6 @@ test("DSH uses the board owner and does not retry or CLI-fallback a refused AG w
     await state.execute(
       {
         ...ag,
-        action: "write",
         operation: "replace",
         text: "Preserve this state.",
       },
@@ -924,7 +910,6 @@ test("DSH uses the board owner and does not retry or CLI-fallback a refused AG w
     );
     await state.execute(
       {
-        action: "write",
         space: "board",
         operation: "put",
         taskId: "dsh-invitation",
@@ -949,17 +934,14 @@ test("DSH uses the board owner and does not retry or CLI-fallback a refused AG w
         invited.entries.some((entry) => entry.invitation && entry.agentId !== "forged-author"),
     );
     const before = requests.length;
-    const denied = await state.execute(
-      { ...ag, action: "write", operation: "replace", text: " " },
-      context,
-    );
+    const denied = await state.execute({ ...ag, operation: "replace", text: " " }, context);
     assert.match(String(denied), /text is required/u);
     assert.equal(
       requests.slice(before).filter((request) => request.params.operation === "replace").length,
       1,
     );
     assert.equal(
-      await state.execute({ ...ag, action: "read" }, context),
+      await state.execute({ ...ag, operation: "read" }, context),
       "[temporary] Preserve this state.",
     );
     assert.equal(subprocessCalls(), 0);
