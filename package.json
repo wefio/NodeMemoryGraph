@@ -136,7 +136,7 @@
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "4.0.1",
-    "@earendil-works/pi-coding-agent": "^0.99.1",
+    "@earendil-works/pi-coding-agent": "^1.7.0",
     "@eslint/js": "^10.0.1",
     "@mizchi/server-faults": "^1.0.0",
     "@types/node": "24.12.4",
@@ -165,7 +165,7 @@
     "usearch": "2.26.0"
   },
   "dependencies": {
-    "@earendil-works/pi-tui": "^0.99.1",
+    "@earendil-works/pi-tui": "^1.7.0",
     "@lancedb/lancedb": "0.41.0",
     "@modelcontextprotocol/sdk": "^1.30.0",
     "node-domexception": "^1.0.0",

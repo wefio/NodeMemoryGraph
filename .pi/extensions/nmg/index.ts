@@ -455,6 +455,10 @@ export default function nmgExtension(pi: ExtensionAPI): void {
     event,
     ctx,
   ) => {
+    const prompt = "prompt" in event && typeof event.prompt === "string" ? event.prompt : null;
+    if (prompt === null) {
+      return { systemPrompt: composeNmgSystemPrompt(event.systemPrompt) };
+    }
     const preparation = Symbol();
     automaticPreparation = preparation;
     const budget = new RecallBudget(undefined, ctx.signal);
@@ -509,38 +513,34 @@ export default function nmgExtension(pi: ExtensionAPI): void {
     const prepare = async () => {
       const isNewUserTurn = recallFlow.beginTurn(
         sessionId,
-        piUserTurnKey(ctx.sessionManager, event.prompt),
+        piUserTurnKey(ctx.sessionManager, prompt),
       );
       await budget.run("connection", () => connection());
       const handshake = await budget.run("disclosure.begin", (signal) =>
-        beginDisclosureTurn(sessionId, isNewUserTurn, { signal }, event.prompt),
+        beginDisclosureTurn(sessionId, isNewUserTurn, { signal }, prompt),
       );
-      recallRequest = taskWindow.prepare(
-        sessionId,
-        event.prompt,
-        handshake?.sessionRecall?.decision,
-      );
-      if (handshake?.recallGate && event.prompt.length <= 4096) {
+      recallRequest = taskWindow.prepare(sessionId, prompt, handshake?.sessionRecall?.decision);
+      if (handshake?.recallGate && prompt.length <= 4096) {
         recallTurn = {
           sessionId,
           projectDir: projectDirectory(),
-          prompt: event.prompt,
+          prompt,
           skipped: !recallRequest,
           gate: handshake.recallGate,
         };
         if (
           !handshake.sessionRecall &&
           !recallRequest &&
-          matchSessionRecallCue(event.prompt, handshake.recallGate.phrases)
+          matchSessionRecallCue(prompt, handshake.recallGate.phrases)
         ) {
-          const decision = decideMemoryLoad(event.prompt, { sessionCue: true });
+          const decision = decideMemoryLoad(prompt, { sessionCue: true });
           if (decision.mode === "cue") {
-            recallRequest = { ...decision, mode: "cue", query: event.prompt };
+            recallRequest = { ...decision, mode: "cue", query: prompt };
             recallTurn.skipped = false;
           }
         }
       }
-      partial.base.push(...(await recallNudges(budget, sessionId, isNewUserTurn, event.prompt)));
+      partial.base.push(...(await recallNudges(budget, sessionId, isNewUserTurn, prompt)));
       // Each completed typed stage survives later optional work or a deadline.
       partial.base.unshift(...(await reasoningCheckpointFor(budget, sessionId)));
       partial.base.push(...(await readTurnAgContext(budget, sessionId)));
