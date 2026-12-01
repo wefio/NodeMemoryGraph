@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
-import { checkDocumentHygiene, DOCUMENT_HYGIENE_PATHS } from "../../scripts/document-hygiene.ts";
+import {
+  checkDocumentHygiene,
+  DOCUMENT_HYGIENE_PATHS,
+} from "../../scripts/check/document-hygiene.ts";
 
 // These assertions decide only the mechanical ATX/fence/comment pilot contract.
 test("document hygiene rejects empty ATX titles", () => {

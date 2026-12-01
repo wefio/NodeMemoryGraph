@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { SessionActiveGraphRuntime } from "../../../src/core/session-active-graph.ts";
 import type { SessionActiveGraphSnapshot } from "../../../src/core/session-active-graph.ts";
-import { registerWorkingStateView } from "../../../.pi/extensions/nmg/working-state-view.ts";
+import { registerWorkingStateView } from "../../../plugins/pi/working-state-view.ts";
 
 type Handler = (event: never, context: never) => Promise<unknown>;
 function harness(read: (id: string) => Promise<SessionActiveGraphSnapshot | null>) {

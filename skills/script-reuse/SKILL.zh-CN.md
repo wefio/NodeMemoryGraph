@@ -23,8 +23,8 @@
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 
-import { writeJsonAtomic } from "../tools/parts/fs.ts";
-import { mean } from "../tools/parts/stats.ts";
+import { writeJsonAtomic } from "../scripts/lib/fs.ts";
+import { mean } from "../scripts/lib/stats.ts";
 
 const { values } = parseArgs({
   options: { input: { type: "string" }, out: { type: "string" } },
@@ -45,7 +45,7 @@ writeJsonAtomic(values.out, {
 
 ## Routine 的结构（仓库中的现有例子）
 
-`scripts/pi-paths.ts`、`scripts/pi-turns.ts` 和 `scripts/pi-timeout.ts` 展示了现有模式：每个文件一个 routine，只导出函数，由 `scripts/pi-control.ts` 导入，并分别有对应的 `tests/scripts/*.test.ts`。
+`scripts/lib/pi-paths.ts`、`scripts/lib/pi-turns.ts` 和 `scripts/lib/pi-timeout.ts` 展示了现有模式：每个文件一个 routine，只导出函数，由 `scripts/lib/pi-control.ts` 导入，并分别有对应的 `tests/scripts/*.test.ts`。
 
 - 按职责选择可复用 routine 的导入边界。共享同一契约并紧密协作的 routine 可以放在一起。
 - 文档注释说明**为何需要它**，而不是重复签名已经表达的内容。例如 `pi-timeout.ts` 说明 Pi 的事件超时不涵盖一直不确认的 prompt 请求。
@@ -57,7 +57,7 @@ writeJsonAtomic(values.out, {
 
 ## 关于 reusable parts 的规则
 
-- **Part 是导入，不是命令。** 不要因某个任务需要一次组合操作，就新增 `nmg-rcp` 子命令、npm script 或 `tools/*.ts` 入口。没有其他调用方时，这些入口会逐渐失去维护。
+- **Part 是导入，不是命令。** 不要因某个任务需要一次组合操作，就新增 `nmg-rcp` 子命令、npm script 或 `scripts/*.ts` 入口。没有其他调用方时，这些入口会逐渐失去维护。
 - **第二份定义是检查信号。** 比较职责和变化原因。实际调用方能共用契约且整体维护成本降低时，复用现有 owner 或抽取共享职责。这不仅适用于小计算，也包括进程启动、就绪检查、重试与清理。实验特有选择留在调用方，不为假想调用方建立框架。
 - **共享语义只有一个实现 owner。** 用于比较的解析、资格筛选、规范化和指标来自其 owning contract，不复制本地变体。刻意不同的方案使用独立名称与契约。独立验证实现保持为明确标注的检查，在共同案例上核对，而不是成为另一套运行默认。
 - **不要把判断塞进 part。** 选择 narrow 或 full，或决定更改是否可接受，应留在一个经过审查的位置。替你做此决定的 part，其实只是披着库外衣的 gate。
@@ -80,4 +80,4 @@ writeJsonAtomic(values.out, {
 
 ## 哪些事情没有自动化
 
-单靠文件本身，没有 gate 能判断脚本是否正确或是否包含有效的 self-check。当前 parts-shelf 检查只确认清单命名的函数仍由 `src/rcp` 或 `tools/parts` 导出；它不会检查签名、示例或重复的辅助函数实现。这些属性仍由脚本作者负责。自然语言说明本身较弱——提供上述模板，是为了让遵循它比忽略它更省力。
+单靠文件本身，没有 gate 能判断脚本是否正确或是否包含有效的 self-check。当前 parts-shelf 检查只确认清单命名的函数仍由 `src/rcp` 或 `scripts/lib` 导出；它不会检查签名、示例或重复的辅助函数实现。这些属性仍由脚本作者负责。自然语言说明本身较弱——提供上述模板，是为了让遵循它比忽略它更省力。

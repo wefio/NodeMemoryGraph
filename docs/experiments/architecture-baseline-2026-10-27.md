@@ -26,7 +26,7 @@ flowchart LR
   API --> Objects[(Object storage)]
 ```
 
-Sources: [Pi adapter](../../.pi/extensions/nmg/index.ts), [daemon client](../../src/cli/daemon-client.ts), [HTTP server](../../src/cli/http-server.ts), [service](../../src/cli/service.ts), [store composition](https://github.com/wefio/NodeMemoryGraph/blob/3cf3bec2147925f49545775f2ff8aa25e00404f0/src/core/store.ts), and [cloud worker](../../onlion/backend/worker.mjs) with its [memory service](../../onlion/backend/memory-service.ts). The SQLite nodes identify the different execution contexts, not two independent store implementations.
+Sources: [Pi adapter](../../plugins/pi/index.ts), [daemon client](../../src/cli/daemon-client.ts), [HTTP server](../../src/cli/http-server.ts), [service](../../src/cli/service.ts), [store composition](https://github.com/wefio/NodeMemoryGraph/blob/3cf3bec2147925f49545775f2ff8aa25e00404f0/src/core/store.ts), and [cloud worker](../../onlion/backend/worker.mjs) with its [memory service](../../onlion/backend/memory-service.ts). The SQLite nodes identify the different execution contexts, not two independent store implementations.
 
 | Boundary | Status and evidence | Question for the next review |
 | --- | --- | --- |

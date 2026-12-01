@@ -11,7 +11,7 @@ import {
   loadOnlineRouter,
   onlineRouterStatePath,
   saveOnlineRouter,
-} from "../../../.pi/extensions/nmg/context-router-online.ts";
+} from "../../../plugins/pi/context-router-online.ts";
 import { ContextRouter } from "../../../src/lab/context-router.ts";
 
 type MemoryResult = Parameters<typeof contextFeaturesFromMemory>[0]["results"][number];

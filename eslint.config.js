@@ -5,7 +5,7 @@ import tseslint from "typescript-eslint";
 // The surface this config describes is the set of directories `npm run lint` scans.
 // Every `files:` block must be anchored inside one of them: a block anchored
 // anywhere else never runs, so its intent silently disappears.
-// tests/tools/eslint-config-coverage.test.ts holds both halves of that rule — each
+// tests/scripts/eslint-config-coverage.test.ts holds both halves of that rule — each
 // block is inside the scanned roots, and each block still matches a real file.
 export default tseslint.config(
   js.configs.recommended,
@@ -33,7 +33,6 @@ export default tseslint.config(
       "evals/**/*.mjs",
       "scripts/**/*.ts",
       "scripts/**/*.mts",
-      "tools/**/*.ts",
     ],
     rules: {
       "no-console": "off",
@@ -46,7 +45,7 @@ export default tseslint.config(
     // as dead code when the real defect was a missing assertion, and a blocking gate
     // would have rewarded deleting the hint. On src/ they stay errors, because product
     // code is reviewed as such and the rules have been enforced there since the start.
-    // tests/tools/eslint-config-coverage.test.ts pins these severities, so promoting a
+    // tests/scripts/eslint-config-coverage.test.ts pins these severities, so promoting a
     // rule to error is a deliberate edit rather than a drift.
     files: [
       "tests/**/*.ts",
@@ -54,7 +53,6 @@ export default tseslint.config(
       "evals/**/*.mjs",
       "scripts/**/*.ts",
       "scripts/**/*.mts",
-      "tools/**/*.ts",
     ],
     rules: {
       "@typescript-eslint/no-unused-vars": "warn",

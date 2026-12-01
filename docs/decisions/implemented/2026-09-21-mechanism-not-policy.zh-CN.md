@@ -35,9 +35,9 @@
 
 **判定程序**：对每个字段、每个类型、每条代码路径问一次——**这是机制还是策略？** 一条规则的**检查**是机制，规则的**名字、措辞与启用**是策略。
 
-**可机械检查的规则**：声明的机制扫描面上，每次词汇命中都归入 `mechanism`、`policy` 或 `undecided`，附理由与精确次数。[维护的词表与分类表](../../../tools/policy-word-list.ts)拥有词汇、扫描路径和分类。词本身不决定角色：`files` 可以是票的载荷，也可以是文件系统边界。角色不等于文件。
+**可机械检查的规则**：声明的机制扫描面上，每次词汇命中都归入 `mechanism`、`policy` 或 `undecided`，附理由与精确次数。[维护的词表与分类表](../../../scripts/check/policy-word-list.ts)拥有词汇、扫描路径和分类。词本身不决定角色：`files` 可以是票的载荷，也可以是文件系统边界。角色不等于文件。
 
-[`check:policy-words`](../../../tools/policy-word-check.ts) 在共享静态契约中阻塞执行。它扫描 TypeScript 标识符、字符串和模板字面量（包括 SQL），忽略 TypeScript 注释；camel、snake、kebab 拼法都计入，但 `dispatch` 不算 `patch`。记录以仓库路径、外层具名声明/方法链（或 `<module>`）和词为键。行号仅用于诊断，多行字面量定位到起始行；空白与注释变化不改变记录身份。`npm run check:policy-words -- --list` 输出分类站点、观察到的位置与理由。
+[`check:policy-words`](../../../scripts/check/policy-word-check.ts) 在共享静态契约中阻塞执行。它扫描 TypeScript 标识符、字符串和模板字面量（包括 SQL），忽略 TypeScript 注释；camel、snake、kebab 拼法都计入，但 `dispatch` 不算 `patch`。记录以仓库路径、外层具名声明/方法链（或 `<module>`）和词为键。行号仅用于诊断，多行字面量定位到起始行；空白与注释变化不改变记录身份。`npm run check:policy-words -- --list` 输出分类站点、观察到的位置与理由。
 
 既有策略命中有明确登记，不被宣称为清洁。新增站点、次数增减、失效或重复记录、无效分类、非法 TypeScript、缺失扫描路径都会使检查失败。消除泄漏需要删除或缩减相应记录；新增命中需要在同一份受审改动中明确分类并解释。检查器不自动刷新次数。加词及其理由记录在本文。
 

@@ -16,4 +16,4 @@ B6 要求：对受管理条目的生命周期写入，必须在同一个协调�
 
 研究驱动仍使用独立存储路径：`plan-driver.ts` 用研究 `databasePath` 构造 `BoardAdmission`，而 `live-continuation.ts` 直接打开 `NmgStoreBase`。两者都未使用 daemon `taskRun`，其写入尚未经过受管理条目 coordinator。证据驱动的 daemon-client 边界是另一项 D14 结果，不会自动补上 runner 缺口。不得把 daemon managed-write 的证明描述成这些研究 runner 已完成接入。
 
-规则归[运行记录归属](../task-unit-semantics/run-record-ownership.zh-CN.md)所有；当前证明行见[持久化台账](persistence.zh-CN.md)。可选源码 mutant 名称由 [`tools/mutation-teeth.ts`](../../../tools/mutation-teeth.ts) 维护。
+规则归[运行记录归属](../task-unit-semantics/run-record-ownership.zh-CN.md)所有；当前证明行见[持久化台账](persistence.zh-CN.md)。可选源码 mutant 名称由 [`scripts/ci/mutation-teeth.ts`](../../../scripts/ci/mutation-teeth.ts) 维护。

@@ -7,7 +7,7 @@
  * input, no dispatch whose inputs are not closed.
  *
  * The other direction is the one that makes the first mean anything: each condition is deleted from
- * the checker by a mutant in `tools/mutation-teeth.ts`, and the case below that names it must fail.
+ * the checker by a mutant in `scripts/ci/mutation-teeth.ts`, and the case below that names it must fail.
  * A checker whose conditions cannot be broken is a description, not a check.
  */
 import assert from "node:assert/strict";

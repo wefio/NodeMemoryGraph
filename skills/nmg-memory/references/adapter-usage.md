@@ -90,7 +90,7 @@ pi install ./
 pi
 ```
 
-The root manifest selects `.pi/extensions/nmg/index.ts`, which loads the shared Pi
+The root manifest selects `plugins/pi/index.ts`, which loads the shared Pi
 extension. It exposes memory tools, `nmg_state` and optional `nmg_lab`. Use `/nmg`
 for the host console; `/nmg state` reads the complete admitted state, and its
 on/off control changes only the preview. Wake controls are also in `/nmg`.

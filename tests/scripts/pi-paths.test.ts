@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import test from "node:test";
 
-import { resolvePiControlPaths } from "../../scripts/pi-paths.ts";
+import { resolvePiControlPaths } from "../../scripts/lib/pi-paths.ts";
 
 test("headless Pi defaults every writable path to the project", () => {
   const root = resolve("C:/work/nmg");

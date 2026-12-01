@@ -7,7 +7,7 @@ import {
   type MetricNode,
 } from "../../src/lab/backend-selection.ts";
 
-// Mirrors the shapes of tools/batch-backend-bench.ts's two training forms.
+// Mirrors the shapes of scripts/ci/batch-backend-bench.ts's two training forms.
 function stackedNodes(d: number, b: number): MetricNode[] {
   // leaf inputs first (X [B,D], W [D,1], T [B,1]) then the compute chain
   return [

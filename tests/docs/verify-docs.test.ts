@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { mkdtempSync } from "node:fs";
 import test from "node:test";
 
-import { verifyDocumentation } from "../../scripts/verify-docs.mts";
+import { verifyDocumentation } from "../../scripts/check/verify-docs.mts";
 
 function fixture(): string {
   const root = mkdtempSync(join(tmpdir(), "nmg-docs-"));

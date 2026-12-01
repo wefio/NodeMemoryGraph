@@ -10,14 +10,14 @@
 `complexity:gate` 为每个改动的代码文件启动**一个 ESLint 进程，而且每一边各一次**——工作树一次、同一文件在基线上再一次。进程启动约 0.8 秒，因此一个有 64 个改动代码文件的工作树在这个单项检查上花掉 **97 秒**。2026-09-13 实测：其余静态检查都在 0.9–7.0 秒之间（`lint` 4.2、`format:check` 3.6、`check` 7.0、`package:check` 5.9）。一次验证要跑几分钟，原因就在这里。
 
 测量这个开销时又暴露出第二个、比时间更要紧的缺陷。[探针文件名当时由
-`filePath.endsWith(".ts") ? ".ts" : ".js"` 推导](../../../tools/complexity-gate.ts)——而 `.mts` 并不以 `.ts` 结尾。于是一份 `.mts` 源码被写成 `.js` 探针，ESLint 按 JavaScript 解析，回答 `Parsing error: ',' expected.`，门就把该文件列入"无法测量"。`scripts/verify-docs.mts` 因此从未被检查过复杂度，两边都没有。
+`filePath.endsWith(".ts") ? ".ts" : ".js"` 推导](../../../scripts/check/complexity-gate.ts)——而 `.mts` 并不以 `.ts` 结尾。于是一份 `.mts` 源码被写成 `.js` 探针，ESLint 按 JavaScript 解析，回答 `Parsing error: ',' expected.`，门就把该文件列入"无法测量"。`scripts/check/verify-docs.mts` 因此从未被检查过复杂度，两边都没有。
 
 这份报告看起来并不像错：它正是这个门被重建后要学会打印的、诚实的"未能测量"提示。修好扩展名之后才看到它遮住了什么——同一个文件里的三处违规，其中两处是同一天才写的（`checkPostmortemRecord` 17、`checkPostmortems` 17，以及 `verifyDocumentation` 从 41 涨到 45）。一个看不见文档校验所在文件的检查，是盲区，而不是策略。
 
 ## 决策
 
 在同一条测量路径上做两处改动，见
-[`tools/complexity-gate.ts`](../../../tools/complexity-gate.ts)：
+[`scripts/check/complexity-gate.ts`](../../../scripts/check/complexity-gate.ts)：
 
 - **一次 linter 运行测量多个文件。** `complexitiesForMany` 先写出全部探针，再按累积路径长度分组（Windows 对参数长度有上限），用尽可能少的 ESLint 运行测完。ESLint 本来就按文件分别报告，因此逐文件的结论不变。`complexitiesFor(file, source)` 保留为单文件包装，供调用方与测试使用。
 - **探针保留源码自身的扩展名**（`probeExtension`），使 linter 选择的解析器与模块类型始终与被测文件一致。
@@ -25,7 +25,7 @@
 
 保持不变的部分：基线是哪个 revision、陈述基线的那句话、"未能测量"文件的点名方式，以及 diff 感知的判定。批量化没有搬动任何结论：它新增的每条失效路径——进程没产出任何东西、stdout 无法解析、ESLint 根本没有返回该文件的条目、一批中某个文件有致命解析错误——都归结为"未测量"（门会打印出来），而绝不会变成"已测量且干净"。
 
-修复后的测量在 [`scripts/verify-docs.mts`](../../../scripts/verify-docs.mts) 里发现的三处违规在同一次变更中修好——事故复盘的头部扫描、编号、索引检查各自独立成函数，决策文件的计数器移出 `verifyDocumentation`——因此本次变更自己的门运行是干净的。
+修复后的测量在 [`scripts/check/verify-docs.mts`](../../../scripts/check/verify-docs.mts) 里发现的三处违规在同一次变更中修好——事故复盘的头部扫描、编号、索引检查各自独立成函数，决策文件的计数器移出 `verifyDocumentation`——因此本次变更自己的门运行是干净的。
 
 ## 考虑过的替代方案
 
@@ -41,9 +41,9 @@
 
 ## 验证
 
-- 同一个 64 文件工作树上，旧版与新版**逐行相同**，唯一差别是两行 `could not measure scripts/verify-docs.mts` 消失——该文件现在被测量了，并在上面的重构之后保持干净。
+- 同一个 64 文件工作树上，旧版与新版**逐行相同**，唯一差别是两行 `could not measure scripts/check/verify-docs.mts` 消失——该文件现在被测量了，并在上面的重构之后保持干净。
 - 同一工作树上 `npm run complexity:gate`：97 秒 → 8–10 秒，剩余 13 处违规全部在别人开着的文件里。
-- 三条回归测试，每条锁住一个此前毫无保护的性质：`a probe keeps the source extension, so a .mts file is measured`；`one unparseable file in a batch leaves the others' verdicts alone`；以及 `probes are written where git cannot see them`（同时断言临时目录位置与 `changedFiles` 不会返回探针）。都在 [`tests/tools/complexity-gate-base.test.ts`](../../../tests/tools/complexity-gate-base.test.ts)。
+- 三条回归测试，每条锁住一个此前毫无保护的性质：`a probe keeps the source extension, so a .mts file is measured`；`one unparseable file in a batch leaves the others' verdicts alone`；以及 `probes are written where git cannot see them`（同时断言临时目录位置与 `changedFiles` 不会返回探针）。都在 [`tests/scripts/complexity-gate-base.test.ts`](../../../tests/scripts/complexity-gate-base.test.ts)。
 - 已有的四条诚实性测试仍通过：基线选择、陈述基线、超过上限的已测文件、linter 无法解析的文件。
 - `npm run docs:check` 0 错误、0 警告；事故复盘层自身的复杂度也已回到上限之内。
 

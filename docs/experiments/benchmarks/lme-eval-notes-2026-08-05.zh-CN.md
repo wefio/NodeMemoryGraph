@@ -2,7 +2,7 @@
 
 [English](lme-eval-notes-2026-08-05.md) | [简体中文](lme-eval-notes-2026-08-05.zh-CN.md) · [术语](lme-eval-notes-2026-08-05.terms.yaml)
 
-**状态：**有日期的历史评测记录。以下脚本、命令与时长描述 2026-08 的运行，不是当前工作流说明。请使用 [OmniMemEval 评测 Skill](../../../.pi/skills/omnimemeval-eval/SKILL.zh-CN.md) 与当前配置。相关：[PersonaMem v2 与 forget 渲染记录](../../design/pmv2-eval-forget-design-2026-08-05.zh-CN.md)。
+**状态：**有日期的历史评测记录。以下脚本、命令与时长描述 2026-08 的运行，不是当前工作流说明。请使用 [OmniMemEval 评测 Skill](../../../skills/omnimemeval-eval/SKILL.zh-CN.md) 与当前配置。相关：[PersonaMem v2 与 forget 渲染记录](../../design/pmv2-eval-forget-design-2026-08-05.zh-CN.md)。
 
 ## 历史工作流与版本契约
 

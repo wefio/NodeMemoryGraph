@@ -9,9 +9,9 @@ import type { MemoryEngine } from "../../src/core/memory/engine.ts";
 import type { MemorySearchResult } from "../../src/core/types.ts";
 import { renderSearchHeaders } from "../../src/integration/search-tool.ts";
 import { removeTempDirectory } from "../../tests/helpers/temp-directory.ts";
-import { writeJsonAtomic } from "../../tools/parts/fs.ts";
-import { requirePositiveInteger } from "../../tools/parts/numbers.ts";
-import { mean, percentileNearestRank } from "../../tools/parts/stats.ts";
+import { writeJsonAtomic } from "../../scripts/lib/fs.ts";
+import { requirePositiveInteger } from "../../scripts/lib/numbers.ts";
+import { mean, percentileNearestRank } from "../../scripts/lib/stats.ts";
 import { buildExplorationCases, type ExplorationCase } from "./evidence-expansion-worlds.ts";
 import {
   ABLATIONS,

@@ -2,7 +2,7 @@ import type { ControllerMatchedProductMetrics } from "../../src/lab/controller-g
 import type { AgentTokenUsage } from "../agent-telemetry.ts";
 import type { UnifiedRowScore } from "../official/unified-score.ts";
 import type { ControllerActuationSummary } from "./controller-candidate.ts";
-import { mean } from "../../tools/parts/stats.ts";
+import { mean } from "../../scripts/lib/stats.ts";
 
 export interface MatchedProductRow {
   id?: string;

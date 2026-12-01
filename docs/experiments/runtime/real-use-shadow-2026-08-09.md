@@ -96,7 +96,7 @@ This source view is separate from the historical run receipts:
 - [`resolveNmgDataDir`](../../../src/cli/data-path.ts) prefers nonempty
   `NMG_DATA_DIR`, then the caller's fallback (user-level `~/.nmg` by default).
   A project-local helper run does not validate ordinary-client defaults or every caller.
-- [`pi-control.ts`](../../../scripts/pi-control.ts) uses a `finally` block but
+- [`pi-control.ts`](../../../scripts/lib/pi-control.ts) uses a `finally` block but
   awaits `client.stop()` before `shutdownOwnedDaemon()`. Its timer wraps each
   `promptUntilSettled(...)` call, not startup, later result-fetch calls or cleanup.
   Cleanup if that await

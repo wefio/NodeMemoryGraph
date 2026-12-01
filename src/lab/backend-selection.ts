@@ -1,6 +1,6 @@
 // Backend (execution tier) selection cost model for autodiff graphs.
 //
-// Calibrated against tools/batch-backend-bench.ts (2026-08-10): for a training
+// Calibrated against scripts/ci/batch-backend-bench.ts (2026-08-10): for a training
 // loop with stable structure + persistent parameters, the compiled flat tape is
 // 1.3-3× faster than the interpreter across the whole measured (D, B) grid —
 // there is no CPU-side size below which the interpreter wins, provided the

@@ -3,7 +3,7 @@
  *
  * The rule these cases pin is not the hash itself - node owns that - but the convention a reader of a
  * stored digest depends on: sha256, hex, full length, over exactly the bytes or the JSON text the caller
- * froze. The mutants that catch a drift in that convention are named in `tools/mutation-teeth.ts` for
+ * froze. The mutants that catch a drift in that convention are named in `scripts/ci/mutation-teeth.ts` for
  * `src/integration/work-identity.ts`.
  */
 import assert from "node:assert/strict";

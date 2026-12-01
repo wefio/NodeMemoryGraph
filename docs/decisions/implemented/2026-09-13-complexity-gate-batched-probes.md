@@ -16,11 +16,11 @@ reason a verification round felt like minutes.
 
 Measuring that cost exposed a second defect that mattered more than the time.
 [The probe name was derived by
-`filePath.endsWith(".ts") ? ".ts" : ".js"`](../../../tools/complexity-gate.ts) — and
+`filePath.endsWith(".ts") ? ".ts" : ".js"`](../../../scripts/check/complexity-gate.ts) — and
 `.mts` does not end in `.ts`. An `.mts` source was therefore written to a `.js`
 probe, ESLint parsed it as JavaScript, answered
 `Parsing error: ',' expected.`, and the gate reported the file under "could not
-measure". `scripts/verify-docs.mts` was never complexity-checked, on either side.
+measure". `scripts/check/verify-docs.mts` was never complexity-checked, on either side.
 
 The report did not look wrong: it is the honest unmeasured-file notice the gate was
 rebuilt to print. Repairing the extension showed what it had hidden — three
@@ -32,7 +32,7 @@ blind spot, not a policy.
 ## Decision
 
 Two changes to one measurement path, in
-[`tools/complexity-gate.ts`](../../../tools/complexity-gate.ts):
+[`scripts/check/complexity-gate.ts`](../../../scripts/check/complexity-gate.ts):
 
 - **Many sources per linter run.** `complexitiesForMany` writes every probe and
   measures them in as few ESLint runs as the command line allows, grouped by
@@ -52,7 +52,7 @@ of a batch — resolves to "not measured", which the gate prints, and never to
 "measured and clean".
 
 The three violations the repaired measurement found in
-[`scripts/verify-docs.mts`](../../../scripts/verify-docs.mts) are fixed in the same
+[`scripts/check/verify-docs.mts`](../../../scripts/check/verify-docs.mts) are fixed in the same
 change — the post-mortem header scan, numbering, and index checks move into their
 own functions, and the decision-file counters move out of `verifyDocumentation` —
 so this change's own gate run is clean.
@@ -85,8 +85,8 @@ spot is also the one that showed the cost.
 ## Verification
 
 - Old against new on the same 64-file worktree: **identical** verdicts, line for
-  line, except that the two `could not measure scripts/verify-docs.mts` lines are
-  gone — `scripts/verify-docs.mts` is now measured, and clean after the refactor
+  line, except that the two `could not measure scripts/check/verify-docs.mts` lines are
+  gone — `scripts/check/verify-docs.mts` is now measured, and clean after the refactor
   above.
 - `npm run complexity:gate` on that worktree: 97 s → 8–10 s, with the remaining 13
   violations all in files another workstream has open.
@@ -95,7 +95,7 @@ spot is also the one that showed the cost.
   `one unparseable file in a batch leaves the others' verdicts alone`; and
   `probes are written where git cannot see them`, which asserts both the scratch
   location and that `changedFiles` does not return a probe. All in
-  [`tests/tools/complexity-gate-base.test.ts`](../../../tests/tools/complexity-gate-base.test.ts).
+  [`tests/scripts/complexity-gate-base.test.ts`](../../../tests/scripts/complexity-gate-base.test.ts).
 - The four existing honesty tests still pass: baseline selection, the stated basis,
   a measured file above the cap, and a file the linter cannot parse.
 - `npm run docs:check` reports zero errors and zero warnings, and the post-mortem

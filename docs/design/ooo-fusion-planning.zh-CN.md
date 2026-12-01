@@ -38,7 +38,7 @@ Fused session 是不可逆的承诺：已经在一个 session 中运行的两个
 
 ### 执行工具集合
 
-[Pi session runner](../../.pi/extensions/nmg/ooo-execution.ts) 区分两种工具集合：plain execution surface 按首个 attempt 所需工具选择；chain execution surface 则为多个 unit 一次注册工具并集。Chain 模式中，当前 unit 不可用的操作仍会被拒绝。Artifact schema 接受字符串形式的 conclusion kind，但 artifact envelope 与 host 仍验证结果。此能力不授权 fusion，也不证明产品 loop 接入；下方成本比较仍未定价。
+[Pi session runner](../../plugins/pi/ooo-execution.ts) 区分两种工具集合：plain execution surface 按首个 attempt 所需工具选择；chain execution surface 则为多个 unit 一次注册工具并集。Chain 模式中，当前 unit 不可用的操作仍会被拒绝。Artifact schema 接受字符串形式的 conclusion kind，但 artifact envelope 与 host 仍验证结果。此能力不授权 fusion，也不证明产品 loop 接入；下方成本比较仍未定价。
 
 ## 离线：ceiling
 

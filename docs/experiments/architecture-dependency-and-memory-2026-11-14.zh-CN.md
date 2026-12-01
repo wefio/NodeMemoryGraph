@@ -26,7 +26,7 @@
 node --experimental-strip-types docs/experiments/architecture-import-matrix-2026-11-14.mjs --root .
 ```
 
-输出 JSON 包含版本、时间、文件与引用总数、计算路径提示和完整引用清单。`src/` 有未提交改动时脚本拒绝测量；比较时也应固定脚本及共享提取器版本。它复用[验证影响探针](../../scripts/verification-impact-probe.ts)的 `moduleSpecifiers`，再以 AST 遍历补充该提取器未包含的类型查询；结果不证明测试充分。
+输出 JSON 包含版本、时间、文件与引用总数、计算路径提示和完整引用清单。`src/` 有未提交改动时脚本拒绝测量；比较时也应固定脚本及共享提取器版本。它复用[验证影响探针](../../scripts/check/verification-impact-probe.ts)的 `moduleSpecifiers`，再以 AST 遍历补充该提取器未包含的类型查询；结果不证明测试充分。
 
 ## 边界观察
 

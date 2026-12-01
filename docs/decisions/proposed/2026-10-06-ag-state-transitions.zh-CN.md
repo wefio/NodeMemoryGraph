@@ -17,7 +17,7 @@ AG 的定位沿用 [design.md Definition](../../design/design.md#definition) 与
 
 - [`renderSessionActiveGraphSurface()`](../../../src/integration/agent-surface.ts) 显示临时 item 的截断列表；列表不是持续维护的当前状态。
 - 同文件的候选显示携带 ID、node、type、预览等信息；模板还会显示格式说明与下一步提示。需要按用途精简，不把所有字段视为每次必需。
-- [`composeNmgContextMessage()`](../../../.pi/extensions/nmg/index.ts) 组合 recall、runtime AG、nudges 和 status；动态内容作为持久会话消息追加。缓存命中可降低重复计费，但不消除上下文占用。
+- [`composeNmgContextMessage()`](../../../plugins/pi/index.ts) 组合 recall、runtime AG、nudges 和 status；动态内容作为持久会话消息追加。缓存命中可降低重复计费，但不消除上下文占用。
 - [`observe()`](../../../src/core/session-active-graph.ts) 按内容哈希去重，变化后的 statement 仍是另一条 item。仅加入“持续维护”的提示，不能让该接口自动具有替换语义。
 
 ## Proposal

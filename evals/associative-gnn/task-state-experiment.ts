@@ -3,9 +3,9 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { writeJsonAtomic } from "../../tools/parts/fs.ts";
-import { requirePositiveInteger } from "../../tools/parts/numbers.ts";
-import { mean, percentileNearestRank } from "../../tools/parts/stats.ts";
+import { writeJsonAtomic } from "../../scripts/lib/fs.ts";
+import { requirePositiveInteger } from "../../scripts/lib/numbers.ts";
+import { mean, percentileNearestRank } from "../../scripts/lib/stats.ts";
 import {
   LOCOMO_ADJACENCY,
   maskedGroups,

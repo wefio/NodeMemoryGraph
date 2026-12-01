@@ -1,4 +1,4 @@
-import { percentileNearestRank } from "../../tools/parts/stats.ts";
+import { percentileNearestRank } from "../../scripts/lib/stats.ts";
 export interface EvaluationResult {
   questionId: string;
   mode: string;

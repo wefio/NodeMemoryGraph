@@ -14,8 +14,8 @@ import {
 } from "../../src/integration/agent-surface.ts";
 import { compactSearchContext } from "../../src/integration/search-projection.ts";
 import { searchResultFixture } from "../../tests/helpers/search-result.ts";
-import { writeJsonAtomic } from "../../tools/parts/fs.ts";
-import { mean, percentileFloor } from "../../tools/parts/stats.ts";
+import { writeJsonAtomic } from "../../scripts/lib/fs.ts";
+import { mean, percentileFloor } from "../../scripts/lib/stats.ts";
 
 const { values } = parseArgs({
   options: {

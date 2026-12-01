@@ -1,7 +1,7 @@
 /**
  * The unit layer's contract, enforced instead of inferred.
  *
- * `tools/test-layers.ts` reads a test's source to decide its layer, so a test that reaches
+ * `scripts/ci/test-layers.ts` reads a test's source to decide its layer, so a test that reaches
  * `spawn` through a helper still reads as unit until someone notices. The seal closes that gap
  * at run time: the unit tier starts with this module preloaded, and leaving the process,
  * opening a socket or opening a real database throws with the rule it broke.
@@ -38,7 +38,7 @@ function seal(moduleName: string, names: readonly string[], reason: string): voi
     builtin[name] = function sealed(): never {
       throw new Error(
         `unit layer: ${moduleName}.${name} is sealed - ${reason}. Move the test to the next ` +
-          `layer up, or teach tools/test-layers.ts why this file is the exception.`,
+          `layer up, or teach scripts/ci/test-layers.ts why this file is the exception.`,
       );
     };
   }

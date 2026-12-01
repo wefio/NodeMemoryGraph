@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { mean, percentileNearestRank } from "../../../../tools/parts/stats.ts";
+import { mean, percentileNearestRank } from "../../../../scripts/lib/stats.ts";
 
 interface Turn {
   dia_id: string;

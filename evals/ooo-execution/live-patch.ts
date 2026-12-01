@@ -4,7 +4,7 @@
 // This is S0 evidence only: check-event admission and A/B/C integration remain open.
 import { writeFileSync, mkdirSync } from "node:fs";
 import { patchCandidate, preparePatchWork } from "../../src/integration/ooo-patch.ts";
-import { executePiPatch } from "../../.pi/extensions/nmg/ooo-execution.ts";
+import { executePiPatch } from "../../plugins/pi/ooo-execution.ts";
 import { verifyRenameCandidate } from "../../src/integration/check-runner.ts";
 import { expectedRenameOf, RENAME_TARGET, renameSource } from "./rename-probe.ts";
 import { randomUUID } from "node:crypto";

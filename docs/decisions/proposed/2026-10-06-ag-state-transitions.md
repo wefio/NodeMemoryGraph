@@ -17,7 +17,7 @@ Relevant implementation boundaries:
 
 - [`renderSessionActiveGraphSurface()`](../../../src/integration/agent-surface.ts) displays truncated temporary-item lists, not maintained current state.
 - Candidate rendering in that file includes IDs, nodes, types and previews, with templates adding format explanations and next-step hints. Their utility differs; not every field is necessary on every exposure.
-- [`composeNmgContextMessage()`](../../../.pi/extensions/nmg/index.ts) combines recall, runtime AG, nudges and status in persistent appended session messages. Cache hits may reduce billing but do not remove context occupancy.
+- [`composeNmgContextMessage()`](../../../plugins/pi/index.ts) combines recall, runtime AG, nudges and status in persistent appended session messages. Cache hits may reduce billing but do not remove context occupancy.
 - [`observe()`](../../../src/core/session-active-graph.ts) deduplicates content hashes; a changed statement becomes another item. An instruction to maintain state does not give that API replacement semantics.
 
 ## Proposal

@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import nmgExtension from "../../../.pi/extensions/nmg/index.ts";
+import nmgExtension from "../../../plugins/pi/index.ts";
 import {
   observeRecallPreparation,
   registerFirstResponseTiming,
-} from "../../../.pi/extensions/nmg/first-response-timing.ts";
+} from "../../../plugins/pi/first-response-timing.ts";
 import {
   FIRST_RESPONSE_TIMING_ENTRY,
   type FirstResponseTimingEvent,

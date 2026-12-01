@@ -26,6 +26,6 @@
 - 持久化、members、edges 与环检查：[`src/core/store/base.ts`](https://github.com/wefio/NodeMemoryGraph/blob/3cf3bec2147925f49545775f2ff8aa25e00404f0/src/core/store/base.ts)。
 - 可选 chain expansion 及当前边界：[`src/core/store/retrieval.ts`](https://github.com/wefio/NodeMemoryGraph/blob/3cf3bec2147925f49545775f2ff8aa25e00404f0/src/core/store/retrieval.ts)。
 - Session reasoning workspace：[`src/integration/reasoning-workspaces.ts`](../../src/integration/reasoning-workspaces.ts)、[`src/lab/reasoning-workspace.ts`](../../src/lab/reasoning-workspace.ts) 与 [`src/cli/service.ts`](../../src/cli/service.ts)。
-- Reasoner 实现与可选 Lab 调用：[`src/lab/memory-graph-reasoner.ts`](../../src/lab/memory-graph-reasoner.ts)、[`src/cli/service.ts`](../../src/cli/service.ts) 和 [Pi tool gate](../../.pi/extensions/nmg/index.ts)。
+- Reasoner 实现与可选 Lab 调用：[`src/lab/memory-graph-reasoner.ts`](../../src/lab/memory-graph-reasoner.ts)、[`src/cli/service.ts`](../../src/cli/service.ts) 和 [Pi tool gate](../../plugins/pi/index.ts)。
 
 另见[实现沿革](implementation-lineage.zh-CN.md)和当前的 [active-graph 设计](design/active-graph-activation-and-consolidation.md)。

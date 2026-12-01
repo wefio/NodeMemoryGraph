@@ -17,9 +17,9 @@ import {
   type AssociativeTrainingSample,
 } from "../../src/lab/associative-gnn.ts";
 import { removeTempDirectory } from "../../tests/helpers/temp-directory.ts";
-import { writeJsonAtomic } from "../../tools/parts/fs.ts";
-import { requirePositiveInteger } from "../../tools/parts/numbers.ts";
-import { mean, percentileNearestRank } from "../../tools/parts/stats.ts";
+import { writeJsonAtomic } from "../../scripts/lib/fs.ts";
+import { requirePositiveInteger } from "../../scripts/lib/numbers.ts";
+import { mean, percentileNearestRank } from "../../scripts/lib/stats.ts";
 import { REWARD } from "./adaptive-policy.ts";
 import {
   BUDGET,

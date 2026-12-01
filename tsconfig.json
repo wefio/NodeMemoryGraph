@@ -16,11 +16,12 @@
   "include": [
     "src/**/*.ts",
     ".pi/extensions/**/*.ts",
+    "plugins/pi/**/*.ts",
     "plugins/claude/**/*.ts",
-    "tools/repo-context.ts",
-    "tools/agent-verify.ts",
+    "scripts/check/repo-context.ts",
+    "scripts/ci/agent-verify.ts",
     "plugins/codex/**/*.ts",
     "plugins/magpie/**/*.ts",
-    "scripts/build-codex-plugin.ts"
+    "scripts/build/build-codex-plugin.ts"
   ]
 }

@@ -23,4 +23,4 @@ counterexamples:
     resolution: >-
       createResolver now requires the route to resolve to at least one file before
       either the bare or the named form binds; regression test added in
-      tests/tools/rtm-check.test.ts
+      tests/scripts/rtm-check.test.ts

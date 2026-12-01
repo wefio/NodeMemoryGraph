@@ -1,6 +1,6 @@
 ---
 name: complexity-reduction
-description: 降低 NMG 代码的圈复杂度（CodeFactor Complex Method，或本地 `tools/complexity-gate.ts`）。方法被标记为过于复杂，或提交前要给分支已很多的方法增加分支时使用。
+description: 降低 NMG 代码的圈复杂度（CodeFactor Complex Method，或本地 `scripts/check/complexity-gate.ts`）。方法被标记为过于复杂，或提交前要给分支已很多的方法增加分支时使用。
 ---
 
 # 降低圈复杂度

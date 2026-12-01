@@ -26,7 +26,7 @@ flowchart LR
   API --> Objects[(对象存储)]
 ```
 
-依据：[Pi 适配器](../../.pi/extensions/nmg/index.ts)、[daemon 客户端](../../src/cli/daemon-client.ts)、[HTTP 服务](../../src/cli/http-server.ts)、[服务](../../src/cli/service.ts)、[Store 组合](https://github.com/wefio/NodeMemoryGraph/blob/3cf3bec2147925f49545775f2ff8aa25e00404f0/src/core/store.ts)、[云端 worker](../../onlion/backend/worker.mjs)及其[记忆服务](../../onlion/backend/memory-service.ts)。两个 SQLite 节点表示不同执行环境，不表示存在两套独立 Store 实现。
+依据：[Pi 适配器](../../plugins/pi/index.ts)、[daemon 客户端](../../src/cli/daemon-client.ts)、[HTTP 服务](../../src/cli/http-server.ts)、[服务](../../src/cli/service.ts)、[Store 组合](https://github.com/wefio/NodeMemoryGraph/blob/3cf3bec2147925f49545775f2ff8aa25e00404f0/src/core/store.ts)、[云端 worker](../../onlion/backend/worker.mjs)及其[记忆服务](../../onlion/backend/memory-service.ts)。两个 SQLite 节点表示不同执行环境，不表示存在两套独立 Store 实现。
 
 | 边界 | 状态和证据 | 下次审阅要回答的问题 |
 | --- | --- | --- |

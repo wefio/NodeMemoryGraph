@@ -23,9 +23,9 @@ import { fitExplicitSearchPage } from "../../src/integration/explicit-search-pag
 import { portableRecallGraph } from "../../src/integration/portable-recall.ts";
 import { renderSearchHeaders } from "../../src/integration/search-tool.ts";
 import { removeTempDirectory } from "../../tests/helpers/temp-directory.ts";
-import { writeJsonAtomic } from "../../tools/parts/fs.ts";
-import { requirePositiveInteger } from "../../tools/parts/numbers.ts";
-import { mean, percentileNearestRank } from "../../tools/parts/stats.ts";
+import { writeJsonAtomic } from "../../scripts/lib/fs.ts";
+import { requirePositiveInteger } from "../../scripts/lib/numbers.ts";
+import { mean, percentileNearestRank } from "../../scripts/lib/stats.ts";
 import {
   buildExplorationCases,
   EVIDENCE_EXPANSION_FIXTURE,

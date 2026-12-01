@@ -31,9 +31,9 @@ import type {
   MemorySearchResult,
 } from "../../src/core/types.ts";
 import { LearnedAttentionController } from "../../src/lab/associative-attention-policy.ts";
-import { writeJsonAtomic } from "../../tools/parts/fs.ts";
-import { positiveIntegerOr } from "../../tools/parts/numbers.ts";
-import { mean } from "../../tools/parts/stats.ts";
+import { writeJsonAtomic } from "../../scripts/lib/fs.ts";
+import { positiveIntegerOr } from "../../scripts/lib/numbers.ts";
+import { mean } from "../../scripts/lib/stats.ts";
 import {
   LlmResponseCache,
   runLiveProblemSolvingEpisode,

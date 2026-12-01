@@ -116,7 +116,7 @@ routes:
       advisory: [test:chaos]
 
   - id: pi-adapter
-    paths: [extensions/**, .pi/extensions/**]
+    paths: [plugins/pi/**, .pi/extensions/**]
     owners:
       - README.md
       - docs/design/session-memory-lifecycle-hooks-2026-08-10.md
@@ -142,7 +142,7 @@ routes:
       advisory: []
 
   - id: codex-adapter
-    paths: [plugins/codex/**, scripts/build-codex-plugin.ts]
+    paths: [plugins/codex/**, scripts/build/build-codex-plugin.ts]
     owners:
       - plugins/codex/README.md
       - docs/design/unified-architecture/adapter-capability-assembly.md
@@ -152,7 +152,7 @@ routes:
       advisory: []
 
   - id: magpie-adapter
-    paths: [plugins/magpie/**, scripts/build-plugins/magpie.ts]
+    paths: [plugins/magpie/**, scripts/build/build-magpie-plugin.ts]
     owners:
       - plugins/magpie/README.md
       - docs/design/unified-architecture/magpie-integration.md
@@ -212,7 +212,7 @@ routes:
       advisory: [test:research]
 
   - id: ci-and-tests
-    paths: [tests/**, .github/**, scripts/verify-docs.mts, package.json]
+    paths: [tests/**, .github/**, scripts/check/verify-docs.mts, package.json]
     owners:
       - docs/design/ci-cd-and-quality.md
       - docs/README.md
@@ -253,11 +253,11 @@ routes:
       advisory: []
 
   - id: repository-tooling
-    paths: [tools/**, scripts/**, AGENTS.md, agent-context.yaml, tsconfig.json, .gitignore]
+    paths: [scripts/**, AGENTS.md, agent-context.yaml, tsconfig.json, .gitignore]
     owners:
       - docs/design/ci-cd-and-quality.md
       - docs/README.md
-    tests: [tests/tools/**, tests/scripts/**, tests/docs/**]
+    tests: [tests/scripts/**, tests/docs/**]
     verify:
       blocking: [check, test:product, build, agent:context:check]
       advisory: []
@@ -279,7 +279,7 @@ routes:
 
   # The integration layer is split by owner document, not by directory: the Agent Surface
   # presents, and the OoO/task files orchestrate. Both list files because `matches()` in
-  # tools/repo-context.ts reads the first `*` as a directory prefix, so only `dir/**` and exact
+  # scripts/check/repo-context.ts reads the first `*` as a directory prefix, so only `dir/**` and exact
   # paths match - `src/integration/ooo-*.ts` would match nothing and stay silently unrouted.
   - id: agent-surface
     paths:

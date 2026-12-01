@@ -1,6 +1,6 @@
 ---
 name: complexity-reduction
-description: Reduce cyclomatic complexity in NMG code (CodeFactor Complex Method, or local tools/complexity-gate.ts). Use when a method is flagged as too complex, or before committing code that grows a method's branching.
+description: Reduce cyclomatic complexity in NMG code (CodeFactor Complex Method, or local scripts/check/complexity-gate.ts). Use when a method is flagged as too complex, or before committing code that grows a method's branching.
 ---
 
 # Complexity reduction

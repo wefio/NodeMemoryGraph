@@ -26,7 +26,7 @@ Run from a checkout with the repository's Node dependencies available:
 node --experimental-strip-types docs/experiments/architecture-import-matrix-2026-11-14.mjs --root .
 ```
 
-The probe reports the revision, time, file and edge totals, computed-path notices and the full reference list as JSON. It refuses dirty `src/` files; its own script and shared extractor must also match the version being compared. It reuses `moduleSpecifiers` from [the verification impact probe](../../scripts/verification-impact-probe.ts); the extra AST traversal adds type-query references that extractor does not include. It does not establish that a test is sufficient.
+The probe reports the revision, time, file and edge totals, computed-path notices and the full reference list as JSON. It refuses dirty `src/` files; its own script and shared extractor must also match the version being compared. It reuses `moduleSpecifiers` from [the verification impact probe](../../scripts/check/verification-impact-probe.ts); the extra AST traversal adds type-query references that extractor does not include. It does not establish that a test is sufficient.
 
 ## Boundary observations
 
