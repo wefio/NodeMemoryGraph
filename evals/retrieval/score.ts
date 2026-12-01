@@ -1,4 +1,4 @@
-import { percentileNearestRank } from "../../tools/parts/stats.ts";
+import { percentileNearestRank } from "../../scripts/lib/stats.ts";
 /**
  * Pure scoring for the formalized retrieval-quality benchmark.
  *

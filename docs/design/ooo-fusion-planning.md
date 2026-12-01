@@ -73,7 +73,7 @@ it must not turn future facts into an online decision.
 
 ### Execution tool sets
 
-The [Pi session runner](../../.pi/extensions/nmg/ooo-execution.ts) distinguishes a
+The [Pi session runner](../../plugins/pi/ooo-execution.ts) distinguishes a
 plain execution surface, selected from the first attempt's required tools, from
 a chain execution surface that registers the tool union once for several units.
 In chain mode, an unavailable operation still refuses for the current unit. The

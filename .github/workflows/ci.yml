@@ -103,7 +103,7 @@ jobs:
       - run: npm ci --prefer-offline --no-audit --no-fund
       - name: Test layer partition
         if: matrix.shard == 1
-        run: node --experimental-strip-types tools/test-layers.ts --check
+        run: node --experimental-strip-types scripts/ci/test-layers.ts --check
       - name: Generated prompts, before the unit layer reads them
         if: matrix.shard == 1
         run: npm run prompts:generate

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { hardTimeout } from "../../scripts/pi-timeout.ts";
+import { hardTimeout } from "../../scripts/lib/pi-timeout.ts";
 
 test("hardTimeout bounds an RPC that never settles", async () => {
   let timedOut = false;

@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 import type { PerfSnapshot } from "../../src/core/types.ts";
-import { percentileNearestRank } from "../../tools/parts/stats.ts";
+import { percentileNearestRank } from "../../scripts/lib/stats.ts";
 
 interface PerfRow {
   userId: string;

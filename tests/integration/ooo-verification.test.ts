@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { resourceLoader } from "../../.pi/extensions/nmg/ooo-execution.ts";
+import { resourceLoader } from "../../plugins/pi/ooo-execution.ts";
 import {
   ARTIFACT_TOOL,
   artifactEnvelope,

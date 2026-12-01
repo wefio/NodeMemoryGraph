@@ -37,7 +37,7 @@ import { fileURLToPath } from "node:url";
 import { loadLocomo } from "../../../benchmarks/loaders.ts";
 import type { BenchmarkCase } from "../../../benchmarks/types.ts";
 import { loadEnvironmentFile } from "../../../local-env.ts";
-import { percentileNearestRank } from "../../../../tools/parts/stats.ts";
+import { percentileNearestRank } from "../../../../scripts/lib/stats.ts";
 import {
   buildEligibilityManifest,
   evidenceTextFor,
@@ -201,7 +201,7 @@ export type ScopeCounts = {
 };
 
 /** Candidate-count distribution under one counting caliber. Quantiles use the
- * repository's `percentileNearestRank` (tools/parts/stats.ts), the same
+ * repository's `percentileNearestRank` (scripts/lib/stats.ts), the same
  * convention audit-locomo-retrieval.ts uses, so the section's quantiles have a
  * single stated method instead of a rounding dispute. */
 export type CandidateScale = {
@@ -638,7 +638,7 @@ function main(): void {
       ...rescueLocusFor("E", armERows, caseById, rawById),
     ],
     candidateScale: {
-      convention: "percentileNearestRank (tools/parts/stats.ts)",
+      convention: "percentileNearestRank (scripts/lib/stats.ts)",
       multiHop: multi.scale,
       regression: reg.scale,
     },

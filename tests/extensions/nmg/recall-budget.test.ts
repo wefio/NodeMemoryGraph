@@ -6,8 +6,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-import nmgExtension from "../../../.pi/extensions/nmg/index.ts";
-import { ControllerShadowBridge } from "../../../.pi/extensions/nmg/controller-shadow.ts";
+import nmgExtension from "../../../plugins/pi/index.ts";
+import { ControllerShadowBridge } from "../../../plugins/pi/controller-shadow.ts";
 import { acquireServerLease } from "../../../src/cli/lifecycle.ts";
 import { NMG_PROTOCOL_VERSION } from "../../../src/cli/protocol.ts";
 import { SessionActiveGraphRuntime } from "../../../src/core/session-active-graph.ts";

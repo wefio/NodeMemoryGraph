@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { dirname, relative, resolve, sep } from "node:path";
 import { parseArgs } from "node:util";
 import ts from "typescript";
-import { moduleSpecifiers } from "../../scripts/verification-impact-probe.ts";
+import { moduleSpecifiers } from "../../scripts/check/verification-impact-probe.ts";
 
 const { values } = parseArgs({ options: { root: { type: "string" } } });
 if (!values.root)

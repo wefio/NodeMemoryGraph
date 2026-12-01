@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import test from "node:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import { buildCodexPlugin } from "../../scripts/build-codex-plugin.ts";
+import { buildCodexPlugin } from "../../scripts/build/build-codex-plugin.ts";
 
 stripProviderEnv();
 

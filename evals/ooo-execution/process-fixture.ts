@@ -246,7 +246,7 @@ if (process.argv[2] === "daemon" || liveDaemon) {
     const ticket = held.get(String(args.task));
     if (!ticket || typeof args.provider !== "string" || typeof args.model !== "string")
       throw new Error("ticket and explicit model required");
-    const { executePiSnapshot } = await import("../../.pi/extensions/nmg/ooo-execution.ts");
+    const { executePiSnapshot } = await import("../../plugins/pi/ooo-execution.ts");
     const execution = await executePiSnapshot(ticket, args.provider, args.model);
     const resultId = await publish(ticket.taskId, execution.artifact);
     const verdict = await admission({ action: "submit", resultId });

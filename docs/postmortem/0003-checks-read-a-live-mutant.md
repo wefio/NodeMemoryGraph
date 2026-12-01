@@ -19,7 +19,7 @@ which is why the rule did not fire, and the harness left nothing in the tree tha
 
 The slice under work adds fusion legality to `src/integration/ooo-execution.ts`, an accounting mode to
 `evals/ooo-execution/cost-model.ts` and a session policy to `evals/ooo-execution/plan-driver.ts`, with new
-named mutants in `tools/mutation-teeth.ts`. Because the mutation sweep is one of the three expensive
+named mutants in `scripts/ci/mutation-teeth.ts`. Because the mutation sweep is one of the three expensive
 lanes, it was launched detached, and it was still running when I ran the cheap gates in the foreground.
 
 The same class then escaped a **second** time, in the opposite direction, and that is what turned a
@@ -124,7 +124,7 @@ looks like nothing happened at all.
 
 The mechanism is now visible in the tree, and the checks read it:
 
-- `tools/mutation-teeth.ts` writes `.temp/mutation-lock.json` naming the target file for as long as a
+- `scripts/ci/mutation-teeth.ts` writes `.temp/mutation-lock.json` naming the target file for as long as a
   mutant is live (and removes it on restore, on refusal and on exit), and refuses to start while another
   sweep's lock exists - two sweeps in one worktree is the same hazard with a different reader.
 - `tools/mutation-lock.ts` is the one home for that lock: the writers and the readers of the tree agree on
@@ -132,10 +132,10 @@ The mechanism is now visible in the tree, and the checks read it:
   no longer ignored as harmless: it is reported as `a previous sweep died holding <target>`, the target is
   named, `git diff` is named, and a new sweep **refuses to start** rather than taking it over silently - the
   exact step that was skipped here.
-- [`tools/agent-verify.ts`](../../tools/agent-verify.ts) **refuses to verify** while a lock is present
+- [`scripts/ci/agent-verify.ts`](../../scripts/ci/agent-verify.ts) **refuses to verify** while a lock is present
   (running or stale), naming the file the sweep is holding, so the lane that is supposed to summarise this
   work cannot summarise a mutant.
-- [`tools/repo-context.ts`](../../tools/repo-context.ts) (`npm run agent:context`) prints the live lock in
+- [`scripts/check/repo-context.ts`](../../scripts/check/repo-context.ts) (`npm run agent:context`) prints the live lock in
   its reconciliation section, because that is the command a session runs first.
 - [`skills/repo-development/SKILL.md`](../../skills/repo-development/SKILL.md) states the widened rule
   beside the mutation lane: a running sweep makes the tree unreadable for checks, not only unwritable for

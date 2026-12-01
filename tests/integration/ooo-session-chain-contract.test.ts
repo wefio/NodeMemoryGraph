@@ -11,7 +11,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { createPiSessionRunner } from "../../.pi/extensions/nmg/ooo-execution.ts";
+import { createPiSessionRunner } from "../../plugins/pi/ooo-execution.ts";
 import { patchPrompt, preparePatchWork } from "../../src/integration/ooo-patch.ts";
 import {
   ARTIFACT_TOOL,

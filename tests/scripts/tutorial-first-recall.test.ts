@@ -19,10 +19,10 @@ test("first-recall tutorial runs the isolated remember-search-get loop", () => {
   };
   assert.equal(
     packageJson.scripts?.["tutorial:first-recall"],
-    "node --experimental-strip-types scripts/tutorial-first-recall.ts",
+    "node --experimental-strip-types scripts/lib/tutorial-first-recall.ts",
   );
   assert.ok(
-    packageJson.files?.includes("scripts/tutorial-first-recall.ts"),
+    packageJson.files?.includes("scripts/lib/tutorial-first-recall.ts"),
     "the tutorial command remains available in a packed checkout",
   );
 
@@ -30,7 +30,7 @@ test("first-recall tutorial runs the isolated remember-search-get loop", () => {
     process.execPath,
     [
       "--experimental-strip-types",
-      resolve(root, "scripts/tutorial-first-recall.ts"),
+      resolve(root, "scripts/lib/tutorial-first-recall.ts"),
       "--non-interactive",
     ],
     {

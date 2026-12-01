@@ -2,7 +2,7 @@
 
 [English](pmv2-eval-forget-design-2026-08-05.md) | [简体中文](pmv2-eval-forget-design-2026-08-05.zh-CN.md) · [Terms](pmv2-eval-forget-design-2026-08-05.terms.yaml)
 
-Historical evaluation and design record. The run values below are transcribed from the 2026-08-05 report and were not reproduced in this documentation pass. The old runner's infrastructure notes are not current workflow instructions; use the [OmniMemEval evaluation skill](../../.pi/skills/omnimemeval-eval/SKILL.md) and its current config.
+Historical evaluation and design record. The run values below are transcribed from the 2026-08-05 report and were not reproduced in this documentation pass. The old runner's infrastructure notes are not current workflow instructions; use the [OmniMemEval evaluation skill](../../skills/omnimemeval-eval/SKILL.md) and its current config.
 
 ## Forget rendering decision
 

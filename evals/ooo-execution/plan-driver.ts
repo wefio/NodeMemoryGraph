@@ -588,7 +588,7 @@ export function piWorker(worker: { provider: string; model: string }, live: bool
           `${session.units.join(", ")}); a fused live arm needs the extension to hold one session ` +
           "across calls, and this harness creates a session per call",
       };
-    const { executePiPatch } = await import("../../.pi/extensions/nmg/ooo-execution.ts");
+    const { executePiPatch } = await import("../../plugins/pi/ooo-execution.ts");
     const run = await executePiPatch(frozen, worker.provider, worker.model);
     if (!run.artifact) return { failure: `${taskId}: the worker returned no artifact` };
     return {
@@ -634,7 +634,7 @@ export function piSessionWorker(
     const chain = session !== undefined;
     // The mechanism is shared and the adapter is thin: the runner comes from the harness that can
     // open a pi session, while the session input it is fed is built by the shared layer.
-    const { createPiSessionRunner } = await import("../../.pi/extensions/nmg/ooo-execution.ts");
+    const { createPiSessionRunner } = await import("../../plugins/pi/ooo-execution.ts");
     const sessionMechanism = await import("../../src/integration/ooo-session-mechanism.ts");
     let runner = runners.get(key);
     if (!runner) {

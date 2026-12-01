@@ -13,9 +13,9 @@ import {
 import type { ActiveGraphSelection } from "../../src/core/types.ts";
 import { buildShadowDataset, summarizeShadowDataset, type ShadowDatasetRow } from "./dataset.ts";
 import { readShadowEvents, resolveShadowEventPath } from "./report.ts";
-import { mean } from "../../tools/parts/stats.ts";
-import { requirePositiveInteger } from "../../tools/parts/numbers.ts";
-import { writeJsonAtomic } from "../../tools/parts/fs.ts";
+import { mean } from "../../scripts/lib/stats.ts";
+import { requirePositiveInteger } from "../../scripts/lib/numbers.ts";
+import { writeJsonAtomic } from "../../scripts/lib/fs.ts";
 
 export interface ShadowCalibrationOptions {
   epochs?: number;

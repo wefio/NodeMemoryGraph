@@ -14,7 +14,7 @@ The rules already exist: `acceptedDependency`/`selectableTasks`/`startableTasks`
 [`ooo-execution.ts`](../../../src/integration/ooo-execution.ts) cover accepted dependencies and eligible
 concurrency; `sharedSessionLegal` and [`nextSessionMove`](../../../src/integration/ooo-fusion-plan.ts)
 cover session continuation. The ordinary Pi product path already wakes an existing Agent session through
-`deliverWake` in [the extension](../../../.pi/extensions/nmg/index.ts); the Agent uses the existing
+`deliverWake` in [the extension](../../../plugins/pi/index.ts); the Agent uses the existing
 `nmg_board` operations to claim and deliver, with an independent judge. Absence of a product caller for
 `dispatchPlan` is not evidence that these rules or this execution path are absent.
 

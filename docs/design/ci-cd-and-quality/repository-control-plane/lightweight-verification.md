@@ -62,7 +62,7 @@ Narrow executes through `reconcileOnce`, using an authored Contract or a
 synthesized in-memory Contract, and writes a `.rcp/receipts/` receipt. Full also
 uses RCP when an authored Contract applies. Without one, full executes the
 ordinary route plan and records verification evidence without an RCP receipt.
-The selection branches are owned by [the executor](../../../../tools/agent-verify.ts).
+The selection branches are owned by [the executor](../../../../scripts/ci/agent-verify.ts).
 
 For RCP receipts, `gate.mode` is `narrow` or `full`; `gate.reason` is optional,
 and `gate.fullGateRun` is always `false` for narrow. `validateReceipt` rejects a

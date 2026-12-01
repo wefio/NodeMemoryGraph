@@ -26,6 +26,6 @@ The record also contains historical notes about the user assessment of the reaso
 - Persistence, membership, edges, and cycle checks: [`src/core/store/base.ts`](https://github.com/wefio/NodeMemoryGraph/blob/3cf3bec2147925f49545775f2ff8aa25e00404f0/src/core/store/base.ts).
 - Optional chain expansion and its current bounds: [`src/core/store/retrieval.ts`](https://github.com/wefio/NodeMemoryGraph/blob/3cf3bec2147925f49545775f2ff8aa25e00404f0/src/core/store/retrieval.ts).
 - Session reasoning workspace: [`src/integration/reasoning-workspaces.ts`](../../src/integration/reasoning-workspaces.ts), [`src/lab/reasoning-workspace.ts`](../../src/lab/reasoning-workspace.ts), and [`src/cli/service.ts`](../../src/cli/service.ts).
-- Reasoner implementation and optional Lab invocation: [`src/lab/memory-graph-reasoner.ts`](../../src/lab/memory-graph-reasoner.ts), [`src/cli/service.ts`](../../src/cli/service.ts), and the Pi tool gate in [`.pi/extensions/nmg/index.ts`](../../.pi/extensions/nmg/index.ts).
+- Reasoner implementation and optional Lab invocation: [`src/lab/memory-graph-reasoner.ts`](../../src/lab/memory-graph-reasoner.ts), [`src/cli/service.ts`](../../src/cli/service.ts), and the Pi tool gate in [`plugins/pi/index.ts`](../../plugins/pi/index.ts).
 
 See also the [implementation lineage](implementation-lineage.md) and the current [active-graph design](design/active-graph-activation-and-consolidation.md).

@@ -6,7 +6,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import test, { type TestContext } from "node:test";
 
-import { verifyDocumentGroups } from "../../scripts/verify-document-groups.ts";
+import { verifyDocumentGroups } from "../../scripts/check/verify-document-groups.ts";
 
 const suffixes = [".md", ".zh-CN.md", ".terms.yaml"] as const;
 const scratch =
@@ -145,7 +145,9 @@ test("unadmitted directories do not silently acquire this check", (t) => {
 
 test("the real CLI exits nonzero for a missing companion and zero after repair", (t) => {
   const root = fixture(t);
-  const script = fileURLToPath(new URL("../../scripts/verify-document-groups.ts", import.meta.url));
+  const script = fileURLToPath(
+    new URL("../../scripts/check/verify-document-groups.ts", import.meta.url),
+  );
   const env = { ...process.env };
   delete env.NODE_TEST_CONTEXT;
   const run = () =>

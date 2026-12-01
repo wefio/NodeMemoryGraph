@@ -47,11 +47,11 @@ rule's _check_ is mechanism; the rule's _name, wording and enablement_ are polic
 
 **The mechanically checkable rule.** Every vocabulary hit on the declared mechanism surface is
 classified as `mechanism`, `policy`, or `undecided`, with a rationale and an exact occurrence count.
-[The maintained list and classification table](../../../tools/policy-word-list.ts) own the vocabulary,
+[The maintained list and classification table](../../../scripts/check/policy-word-list.ts) own the vocabulary,
 scan paths, and classifications. A word alone does not decide its role: `files` can name a ticket payload
 or a filesystem boundary. Roles are not files.
 
-[`check:policy-words`](../../../tools/policy-word-check.ts) is blocking in the shared static contract.
+[`check:policy-words`](../../../scripts/check/policy-word-check.ts) is blocking in the shared static contract.
 It scans TypeScript identifiers and string/template literals, including SQL, but ignores TypeScript
 comments. Camel, snake and kebab spellings count; `dispatch` does not count as `patch`. Each record is
 keyed by repository path, enclosing named declaration/method chain (or `<module>`), and word. Line

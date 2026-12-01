@@ -1,6 +1,6 @@
 {
   "$schema": "./adapter-manifest.schema.json",
-  "entry": ".pi/extensions/nmg/index.ts",
+  "entry": "plugins/pi/index.ts",
   "capabilities": [
     "reasoning-workspace",
     "lab",

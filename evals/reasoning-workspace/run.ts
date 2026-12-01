@@ -2,8 +2,8 @@ import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 import { RpcClient, type AgentSessionEvent } from "@earendil-works/pi-coding-agent";
-import { mapConcurrent } from "../../tools/parts/async.ts";
-import { definedEnvironment } from "../../tools/parts/env.ts";
+import { mapConcurrent } from "../../scripts/lib/async.ts";
+import { definedEnvironment } from "../../scripts/lib/env.ts";
 
 interface Case {
   id: string;
@@ -15,7 +15,7 @@ interface Case {
 
 const root = resolve(import.meta.dirname, "../..");
 const cliPath = resolve(root, "node_modules/@earendil-works/pi-coding-agent/dist/cli.js");
-const extensionPath = resolve(root, ".pi/extensions/nmg/index.ts");
+const extensionPath = resolve(root, "plugins/pi/index.ts");
 const model = process.env.NMG_PI_MODEL || "deepseek/deepseek-v4-flash";
 const repeats = Math.max(1, Number.parseInt(process.env.NMG_REASONING_REPEATS ?? "1", 10));
 const allCases: Case[] = [

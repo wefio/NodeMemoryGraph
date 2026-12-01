@@ -74,7 +74,7 @@ pi install ./
 pi
 ```
 
-根清单选择 `.pi/extensions/nmg/index.ts`，由它加载共享 Pi 扩展。扩展提供记忆工具、`nmg_state`
+根清单选择 `plugins/pi/index.ts`，由它加载共享 Pi 扩展。扩展提供记忆工具、`nmg_state`
 和可选 `nmg_lab`。宿主控制台使用 `/nmg`；`/nmg state` 读取完整获准状态，其 on／off
 只控制预览。唤醒控制也在 `/nmg` 中。安装细节见 [Pi 指引](../../../README.zh-CN.md#pi)。
 

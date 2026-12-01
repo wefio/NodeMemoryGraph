@@ -55,7 +55,7 @@ provider、daemon 或标定；当前源码视图在下文单列。
 - [`resolveNmgDataDir`](../../../src/cli/data-path.ts) 优先采用非空 `NMG_DATA_DIR`，
   否则使用调用者 fallback（默认用户级 `~/.nmg`）。项目本地 helper 运行不验证普通客户端
   默认值或每个调用者。
-- [`pi-control.ts`](../../../scripts/pi-control.ts) 使用 `finally`，但先等待
+- [`pi-control.ts`](../../../scripts/lib/pi-control.ts) 使用 `finally`，但先等待
   `client.stop()` 再调用 `shutdownOwnedDaemon()`。计时器包住每次 `promptUntilSettled(...)`，
   不覆盖启动、后续取结果调用或清理。本记录不证明该 await 失败或宿主退出时
   仍能清理；受控关闭不等于所有崩溃／竞态都安全。

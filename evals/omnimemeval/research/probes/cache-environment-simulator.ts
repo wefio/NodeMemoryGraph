@@ -3,7 +3,7 @@
  * Prompt text is consumed only while producing fixed-byte prefix checkpoints.
  */
 import { createHash } from "node:crypto";
-import { percentileScaled } from "../../../../tools/parts/stats.ts";
+import { percentileScaled } from "../../../../scripts/lib/stats.ts";
 
 export const DEFAULT_PREFIX_BLOCK_BYTES = 512;
 

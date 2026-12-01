@@ -15,7 +15,7 @@ import { DEFAULT_ENGINE_SEARCH_GRAPH } from "../../src/core/memory/search-comput
 import type { AssociativeCueItem, MemoryContext } from "../../src/core/types.ts";
 import { renderSearchSurface } from "../../src/integration/agent-surface.ts";
 import { removeTempDirectory } from "../../tests/helpers/temp-directory.ts";
-import { mean, percentileNearestRank } from "../../tools/parts/stats.ts";
+import { mean, percentileNearestRank } from "../../scripts/lib/stats.ts";
 import { buildBgeQueryVector, indexBackendWithBge, type LocalBgeHandle } from "./bge-embedder.ts";
 import type { LongMemCase } from "./real-corpus-slice.ts";
 import { EVAL_NOW, type BenchmarkTask, type BuiltDomainWorld } from "./worlds.ts";

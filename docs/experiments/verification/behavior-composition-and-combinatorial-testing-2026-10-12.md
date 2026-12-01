@@ -188,7 +188,7 @@ These are existing observations of this family, not a complete Task Board rule s
 4. If needed, enumerate a small discrete model's existing input coverage, then compare IPOG/IPOG-F gap-fill candidates. Keep regressions and leave generation outside default CI acceptance initially.
 5. Only then allow budgeted sequence exploration, shrinking and replay. Put helpers with demonstrated shared consumers; do not infer a repository-wide action library from one family.
 
-The [RTM source consumer](../../../tools/rtm-check.ts) discovers names from literal `test("name", ...)` declarations; it does not parse the variable in `test(c.name, ...)`. The first round therefore keeps named literals and composes only their bodies. Batch generation separately needs discovery, traceability bindings and executed identity, not merely runnable code.
+The [RTM source consumer](../../../scripts/check/rtm-check.ts) discovers names from literal `test("name", ...)` declarations; it does not parse the variable in `test(c.name, ...)`. The first round therefore keeps named literals and composes only their bodies. Batch generation separately needs discovery, traceability bindings and executed identity, not merely runnable code.
 
 ### Pilot acceptance and exit
 

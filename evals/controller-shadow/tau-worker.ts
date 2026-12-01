@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { DEFAULT_QPP_THRESHOLD } from "../../src/core/qpp.ts";
-import { writeJsonAtomic } from "../../tools/parts/fs.ts";
+import { writeJsonAtomic } from "../../scripts/lib/fs.ts";
 import { buildShadowDataset, type ShadowDatasetRow } from "./dataset.ts";
 import { readShadowEvents, resolveShadowEventPath } from "./report.ts";
 

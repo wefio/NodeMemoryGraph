@@ -43,8 +43,8 @@ In the order these bite:
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 
-import { writeJsonAtomic } from "../tools/parts/fs.ts";
-import { mean } from "../tools/parts/stats.ts";
+import { writeJsonAtomic } from "../scripts/lib/fs.ts";
+import { mean } from "../scripts/lib/stats.ts";
 
 const { values } = parseArgs({
   options: { input: { type: "string" }, out: { type: "string" } },
@@ -65,9 +65,9 @@ writeJsonAtomic(values.out, {
 
 ## The shape of a routine (already in this repo)
 
-`scripts/pi-paths.ts`, `scripts/pi-turns.ts`, and `scripts/pi-timeout.ts` are the
+`scripts/lib/pi-paths.ts`, `scripts/lib/pi-turns.ts`, and `scripts/lib/pi-timeout.ts` are the
 existing example: one routine per file, exporting only functions, imported by
-`scripts/pi-control.ts`, each with its own `tests/scripts/*.test.ts`.
+`scripts/lib/pi-control.ts`, each with its own `tests/scripts/*.test.ts`.
 
 - Put reusable routines at an import boundary that reflects their responsibility.
   Keep closely coupled routines together when they share a contract.
@@ -87,7 +87,7 @@ it. Until then, co-locate it with its only consumer.
 ## Rules about parts
 
 - **A part is an import, not a command.** Do not add an `nmg-rcp` subcommand, an
-  npm script, or a new `tools/*.ts` entry point because one task needed a
+  npm script, or a new `scripts/*.ts` entry point because one task needed a
   composition. Nobody else will call it, and it will rot.
 - **A second definition prompts a review.** Compare responsibility and reasons
   to change. Reuse the owner or extract a shared part when actual callers can
@@ -151,7 +151,7 @@ For conclusions drawn from its output, apply the existing
 
 No gate can decide whether a script is correct or contains an effective self-check
 from the file alone. The parts-shelf check only verifies that named functions are
-still exported from `src/rcp` or `tools/parts`; it does not check signatures,
+still exported from `src/rcp` or `scripts/lib`; it does not check signatures,
 examples, or duplicated helper bodies. The script author remains responsible for
 those properties. Prose is weak by nature — the template above exists so that
 following it is faster than ignoring it.

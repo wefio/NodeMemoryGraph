@@ -15,7 +15,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { Worker } from "node:worker_threads";
 import { loadDataset } from "../../../evals/retrieval/datasets.ts";
-import { percentileFloor } from "../../../tools/parts/stats.ts";
+import { percentileFloor } from "../../../scripts/lib/stats.ts";
 import { heavyDenseWork } from "./dense-work.mjs";
 import {
   runAsymmetricDiamondDag,

@@ -143,7 +143,7 @@ missing inputs, and transitive invalidation.
 
 Selection, input budgets, work instructions and exact artifact checking live in
 [`src/integration/ooo-execution.ts`](../../src/integration/ooo-execution.ts), without
-Pi dependencies. The [Pi adapter](../../.pi/extensions/nmg/ooo-execution.ts) only
+Pi dependencies. The [Pi adapter](../../plugins/pi/ooo-execution.ts) only
 constructs a fresh Pi SDK session and returns its artifact/usage. SQLite lifecycle
 and board transport remain in the research coordinator, not in the Pi adapter.
 This is an explicit SDK integration, not a registered slash command or automatic
@@ -337,7 +337,7 @@ different real defect in the round machinery itself. All runs used
 working tree was never modified.
 
 **The contract changes the runs forced** (all in `src/integration/ooo-cycle.ts`,
-`src/integration/ooo-patch.ts`, `.pi/extensions/nmg/ooo-execution.ts`):
+`src/integration/ooo-patch.ts`, `plugins/pi/ooo-execution.ts`):
 
 | Observed failure                                                                     | Change                                                                                                                                                                                                                                                                           |
 | ------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -437,7 +437,7 @@ accepted before C may promote, and A has now replied with prose in four of six r
 
 **Capabilities these rounds forced** (each from an observed failure, not speculation):
 
-- `.pi/extensions/nmg/ooo-execution.ts` gained a host-provided, host-bounded
+- `plugins/pi/ooo-execution.ts` gained a host-provided, host-bounded
   `run_check` tool: the worker may run the round's own fixed check on proposed files
   (validated through the same shared contract as a submission, `maxRuns` host-frozen),
   so it can verify its own patch. Without it every added test was written blind.

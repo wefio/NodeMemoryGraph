@@ -36,8 +36,8 @@ import {
   type MemoryNode as MgrMemoryNode,
 } from "../../src/lab/memory-graph-reasoner.ts";
 import { removeTempDirectory } from "../../tests/helpers/temp-directory.ts";
-import { writeJsonAtomic } from "../../tools/parts/fs.ts";
-import { mean, percentileNearestRank } from "../../tools/parts/stats.ts";
+import { writeJsonAtomic } from "../../scripts/lib/fs.ts";
+import { mean, percentileNearestRank } from "../../scripts/lib/stats.ts";
 import {
   buildLongMemTrainSamples,
   evaluateRealCorpusSlice,

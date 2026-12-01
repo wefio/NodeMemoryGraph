@@ -2,7 +2,7 @@
 
 [English](lme-eval-notes-2026-08-05.md) | [简体中文](lme-eval-notes-2026-08-05.zh-CN.md) · [Terms](lme-eval-notes-2026-08-05.terms.yaml)
 
-**Status:** Dated historical evaluation record. The scripts, commands, and timings below describe the 2026-08 run and are not current workflow instructions. Use the [OmniMemEval evaluation skill](../../../.pi/skills/omnimemeval-eval/SKILL.md) and current configuration. Related: [PersonaMem v2 and forget-rendering record](../../design/pmv2-eval-forget-design-2026-08-05.md).
+**Status:** Dated historical evaluation record. The scripts, commands, and timings below describe the 2026-08 run and are not current workflow instructions. Use the [OmniMemEval evaluation skill](../../../skills/omnimemeval-eval/SKILL.md) and current configuration. Related: [PersonaMem v2 and forget-rendering record](../../design/pmv2-eval-forget-design-2026-08-05.md).
 
 ## Historical workflow and version contract
 

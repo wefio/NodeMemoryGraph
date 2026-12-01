@@ -16,7 +16,7 @@
 ## Summary
 
 本次改动为 `src/integration/ooo-execution.ts` 增加融合合法性、为 `evals/ooo-execution/cost-model.ts` 增加记账模式、为 `evals/ooo-execution/plan-driver.ts` 增加会话策略，
-并在 `tools/mutation-teeth.ts` 登记新的具名 mutant。mutation 扫描属于三条昂贵车道之一，因此被 detach 启动；当我在前台
+并在 `scripts/ci/mutation-teeth.ts` 登记新的具名 mutant。mutation 扫描属于三条昂贵车道之一，因此被 detach 启动；当我在前台
 跑那些廉价 gate 时，它仍在运行。
 
 `mutation:teeth` 的工作方式是把一个具名的错误版本替换进目标文件、跑本应抓住它的套件、再把文件按字节还原。
@@ -83,15 +83,15 @@ bound 检查被替换成了 `if (false) return undefined;`。没有任何东西�
 
 机制现在写在树里，检查也读它：
 
-- `tools/mutation-teeth.ts` 在 mutant 存活期间写 `.temp/mutation-lock.json`（记录目标文件），在还原、拒绝
+- `scripts/ci/mutation-teeth.ts` 在 mutant 存活期间写 `.temp/mutation-lock.json`（记录目标文件），在还原、拒绝
   与退出时清除；若已存在另一条扫描的锁则拒绝启动——同一 worktree 里两条扫描是同一个风险换了读者。
 - `tools/mutation-lock.ts` 是这把锁的唯一归属：树的写者与读者共用一个文件、一个含义，而不是每个工具各自
   发明信号。
   所有者**已死**的锁不再被当作无害而忽略：它被报成 `a previous sweep died holding <target>`，点名目标、点名 `git diff`，
   并且新的扫描**拒绝启动**而不是静默接手——正是这里被跳过的那一步。
-- [`tools/agent-verify.ts`](../../tools/agent-verify.ts) 在锁存在时**拒绝验证**，并点名扫描正在持有的文件，
+- [`scripts/ci/agent-verify.ts`](../../scripts/ci/agent-verify.ts) 在锁存在时**拒绝验证**，并点名扫描正在持有的文件，
   让本该汇总本次工作的那条车道无法汇总一个 mutant。
-- [`tools/repo-context.ts`](../../tools/repo-context.ts)（`npm run agent:context`）在 Reconciliation 段打印
+- [`scripts/check/repo-context.ts`](../../scripts/check/repo-context.ts)（`npm run agent:context`）在 Reconciliation 段打印
   活锁——因为那是会话最先跑的指令。
 - [`skills/repo-development/SKILL.md`](../../skills/repo-development/SKILL.md) 在 mutation 车道旁写下扩宽后的
   规则：扫描运行时，树对检查是**不可读**的，不止是不可写。

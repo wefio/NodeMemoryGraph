@@ -3,6 +3,7 @@
   "include": [
     "src/**/*.ts",
     ".pi/extensions/**/*.ts",
+    "plugins/pi/**/*.ts",
     "tests/**/*.ts",
     "evals/ooo-execution/*.test.ts"
   ]

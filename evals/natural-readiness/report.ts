@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { writeJsonAtomic } from "../../tools/parts/fs.ts";
+import { writeJsonAtomic } from "../../scripts/lib/fs.ts";
 import { resolveNmgDataDir } from "../../src/cli/data-path.ts";
 import {
   buildShadowDataset,

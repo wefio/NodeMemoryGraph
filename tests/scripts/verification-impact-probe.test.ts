@@ -6,7 +6,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { planImpact } from "../../scripts/verification-impact-probe.ts";
+import { planImpact } from "../../scripts/check/verification-impact-probe.ts";
 
 function fixture(): string {
   const root = mkdtempSync(join(tmpdir(), "nmg-impact-probe-"));
@@ -88,7 +88,7 @@ test("impact probe refuses an absent source instead of treating zero matches as 
 test("CLI reports candidates with a nonpassing exit status", () => {
   const root = fixture();
   const script = fileURLToPath(
-    new URL("../../scripts/verification-impact-probe.ts", import.meta.url),
+    new URL("../../scripts/check/verification-impact-probe.ts", import.meta.url),
   );
   const run = spawnSync(
     process.execPath,

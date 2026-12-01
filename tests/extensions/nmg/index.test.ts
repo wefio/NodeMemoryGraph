@@ -19,7 +19,7 @@ import nmgExtension, {
   resolvePiEvidenceSource,
   selectPiEvidenceSource,
   SKILLOPT_POLICY_CHANNELS,
-} from "../../../.pi/extensions/nmg/index.ts";
+} from "../../../plugins/pi/index.ts";
 import { loadPrompts } from "../../../src/prompts/load.ts";
 import { SEARCH_TOOL_PARAMETERS } from "../../../src/integration/tool-contract.ts";
 import { isProcessAlive, readServerState, serverStatePath } from "../../../src/cli/lifecycle.ts";
@@ -2284,7 +2284,7 @@ test("session recall piggybacks a search proposal without a prepare RPC or injec
 });
 test("composeNmgContextMessage: injects a completion nudge block when provided", async () => {
   const { composeNmgContextMessage, composeNmgSystemPrompt } =
-    await import("../../../.pi/extensions/nmg/index.ts");
+    await import("../../../plugins/pi/index.ts");
   const out = composeNmgContextMessage([{ purpose: "guidance", body: "nudge text" }]);
   assert.match(out, /<nmg_guidance>/);
   assert.match(out, /nudge text/);

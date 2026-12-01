@@ -9,9 +9,9 @@ import {
   inspectNmgSkill,
   recoverInterruptedSync,
   syncNmgSkill,
-} from "../../scripts/sync-nmg-skill.ts";
+} from "../../scripts/build/sync-nmg-skill.ts";
 
-const script = resolve(import.meta.dirname, "../../scripts/sync-nmg-skill.ts");
+const script = resolve(import.meta.dirname, "../../scripts/build/sync-nmg-skill.ts");
 
 test("NMG Skill sync recoverably replaces drifted and stale installed content", (context) => {
   const root = mkdtempSync(join(tmpdir(), "nmg-skill-sync-"));

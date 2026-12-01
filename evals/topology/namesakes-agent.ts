@@ -11,9 +11,9 @@ import { cosineSimilarity, HashingVectorEmbedder } from "../../src/core/vector.t
 import { benchmarkIsolationArgs, counterbalancedOrder } from "../benchmarks/matched.ts";
 import { benchmarkCredentialEnvironment } from "../local-env.ts";
 import { loadNamesakesEntities, type NamesakesEntity, type NamesakesMention } from "./namesakes.ts";
-import { mean } from "../../tools/parts/stats.ts";
-import { positiveIntegerOr } from "../../tools/parts/numbers.ts";
-import { definedEnvironment } from "../../tools/parts/env.ts";
+import { mean } from "../../scripts/lib/stats.ts";
+import { positiveIntegerOr } from "../../scripts/lib/numbers.ts";
+import { definedEnvironment } from "../../scripts/lib/env.ts";
 
 export type NamesakesAttributionArm = "clean" | "contaminated";
 

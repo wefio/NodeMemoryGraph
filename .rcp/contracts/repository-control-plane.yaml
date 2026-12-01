@@ -18,10 +18,10 @@ spec:
       - package.json
       - src/rcp/**
       - tests/rcp/**
-      - tests/tools/agent-verify.test.ts
-      - tools/agent-verify.ts
-      - tools/repo-context.ts
-      - tools/verify-package.ts
+      - tests/scripts/agent-verify.test.ts
+      - scripts/ci/agent-verify.ts
+      - scripts/check/repo-context.ts
+      - scripts/build/verify-package.ts
       - tsconfig.build.json
     exclude:
       - docs/experiments/**

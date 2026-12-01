@@ -16,4 +16,4 @@ The evidence has two paths. The research-instrument test `tests/integration/ooo-
 
 The research drivers still use separate storage paths: `plan-driver.ts` constructs `BoardAdmission` with its research `databasePath`, while `live-continuation.ts` opens `NmgStoreBase` directly. Neither uses daemon `taskRun`, so their writes do not pass through the managed-entry coordinator. The evidence drivers' daemon-client boundary is a separate D14 result and does not close this runner gap. A managed-write proof for the daemon must not be reported as proof that these research runners are integrated.
 
-The rule's design owner is [run-record ownership](../task-unit-semantics/run-record-ownership.md); current proof rows are in the [persistence ledger](persistence.md). The optional source-level mutant names are maintained in [`tools/mutation-teeth.ts`](../../../tools/mutation-teeth.ts).
+The rule's design owner is [run-record ownership](../task-unit-semantics/run-record-ownership.md); current proof rows are in the [persistence ledger](persistence.md). The optional source-level mutant names are maintained in [`scripts/ci/mutation-teeth.ts`](../../../scripts/ci/mutation-teeth.ts).

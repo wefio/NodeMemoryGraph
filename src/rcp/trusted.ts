@@ -166,6 +166,7 @@ const ALLOWED_CANDIDATE_ROOTS = [
   "src",
   "docs",
   ".pi/extensions",
+  "plugins/pi",
   "plugins/claude",
   "plugins/workbuddy",
   "dsh/dsh-nmg/src",

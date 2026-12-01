@@ -21,7 +21,7 @@ import type { ComputeGraphSpec } from "../../src/core/compute-graph.ts";
 import { assessMemoryWrite, MemoryWriteRejected } from "../../src/core/write-policy.ts";
 import type { AssociativeTrainingSample } from "../../src/lab/associative-gnn.ts";
 import { removeTempDirectory } from "../../tests/helpers/temp-directory.ts";
-import { mean, percentileNearestRank } from "../../tools/parts/stats.ts";
+import { mean, percentileNearestRank } from "../../scripts/lib/stats.ts";
 import { buildBgeQueryVector, indexBackendWithBge, type LocalBgeHandle } from "./bge-embedder.ts";
 
 interface LongMemTurn {

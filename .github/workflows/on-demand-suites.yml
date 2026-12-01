@@ -51,7 +51,7 @@ jobs:
         run: |
           echo "### Runnable on-demand suites" >> "$GITHUB_STEP_SUMMARY"
           npm run ci:uncovered-tests
-          node --experimental-strip-types tools/ci-uncovered-tests.ts --list > unreached.txt
+          node --experimental-strip-types scripts/ci/ci-uncovered-tests.ts --list > unreached.txt
           echo "\`\`\`" >> "$GITHUB_STEP_SUMMARY"
           cat unreached.txt >> "$GITHUB_STEP_SUMMARY"
           echo "\`\`\`" >> "$GITHUB_STEP_SUMMARY"

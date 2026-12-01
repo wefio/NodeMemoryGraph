@@ -3,8 +3,8 @@ import test from "node:test";
 import { SessionActiveGraphRuntime } from "../../../src/core/session-active-graph.ts";
 import type { SessionActiveGraphSnapshot } from "../../../src/core/session-active-graph.ts";
 import { PI_WORKING_STATE_INPUT_CAPABILITY } from "../../../src/integration/working-state-input.ts";
-import nmgExtension from "../../../.pi/extensions/nmg/index.ts";
-import { registerWorkingStateView } from "../../../.pi/extensions/nmg/working-state-view.ts";
+import nmgExtension from "../../../plugins/pi/index.ts";
+import { registerWorkingStateView } from "../../../plugins/pi/working-state-view.ts";
 
 type Handler = (event: never, context: never) => Promise<unknown>;
 

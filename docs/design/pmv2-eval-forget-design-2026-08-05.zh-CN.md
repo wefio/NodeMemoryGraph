@@ -2,7 +2,7 @@
 
 [English](pmv2-eval-forget-design-2026-08-05.md) | [简体中文](pmv2-eval-forget-design-2026-08-05.zh-CN.md) · [术语](pmv2-eval-forget-design-2026-08-05.terms.yaml)
 
-历史评测与设计记录。下方 run 数值转录自 2026-08-05 报告，本次文档审计没有复跑。旧 runner 的基础设施记录不是当前工作流说明；当前配置请使用 [OmniMemEval 评测 Skill](../../.pi/skills/omnimemeval-eval/SKILL.md)。
+历史评测与设计记录。下方 run 数值转录自 2026-08-05 报告，本次文档审计没有复跑。旧 runner 的基础设施记录不是当前工作流说明；当前配置请使用 [OmniMemEval 评测 Skill](../../skills/omnimemeval-eval/SKILL.md)。
 
 ## Forget 渲染决策
 

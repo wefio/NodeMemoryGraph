@@ -51,7 +51,7 @@ TAP 接受规则与可信基线路由测试相同：`tests > 0`、`pass == tests
 
 Narrow 经 `reconcileOnce` 执行，使用 authored Contract 或合成的内存 Contract，并写入
 `.rcp/receipts/` 收据。Full 有适用 authored Contract 时也走 RCP；没有时直接执行普通 route
-计划，记录验证证据，但不生成 RCP 收据。选择分支由[执行器](../../../../tools/agent-verify.ts)拥有。
+计划，记录验证证据，但不生成 RCP 收据。选择分支由[执行器](../../../../scripts/ci/agent-verify.ts)拥有。
 
 RCP 收据的 `gate.mode` 为 `narrow` 或 `full`，`gate.reason` 可选；narrow 的
 `gate.fullGateRun` 恒为 `false`。`validateReceipt` 拒绝 mode 与 flag 矛盾的收据。

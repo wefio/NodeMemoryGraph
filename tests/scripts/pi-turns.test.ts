@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { parsePiPromptTurns } from "../../scripts/pi-turns.ts";
+import { parsePiPromptTurns } from "../../scripts/lib/pi-turns.ts";
 
 test("Pi prompt parser preserves the legacy free-form single turn", () => {
   assert.deepEqual(parsePiPromptTurns(["why", "ANN? "]), ["why ANN?"]);

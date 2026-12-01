@@ -72,7 +72,7 @@ Lease 过期使用显式 coordinator test clock，推进 61 秒。真实 board c
 
 ## Live Pi SDK 运行 — 2026-09-09
 
-选择逻辑、输入预算、工作指令和精确 artifact 检查位于 [`src/integration/ooo-execution.ts`](../../src/integration/ooo-execution.ts)，不依赖 Pi。 [Pi adapter](../../.pi/extensions/nmg/ooo-execution.ts) 只构造一个新的 Pi SDK session 并返回 artifact/usage。SQLite 生命周期与 board 传输留在研究 coordinator 中，不在 Pi adapter 里。这是显式 SDK 集成，不是注册的 slash command，也不会自动替换用户当前的 Pi session。
+选择逻辑、输入预算、工作指令和精确 artifact 检查位于 [`src/integration/ooo-execution.ts`](../../src/integration/ooo-execution.ts)，不依赖 Pi。 [Pi adapter](../../plugins/pi/ooo-execution.ts) 只构造一个新的 Pi SDK session 并返回 artifact/usage。SQLite 生命周期与 board 传输留在研究 coordinator 中，不在 Pi adapter 里。这是显式 SDK 集成，不是注册的 slash command，也不会自动替换用户当前的 Pi session。
 
 adapter 不加载 extensions、skills、AGENTS 文件或 prompt templates。唯一启用的工具是 `read_snapshot`，它不接受路径/命令，只返回已捕获的任务数据。adapter 会检查活动工具列表，要求成功调用工具读取，限制读取次数/turn 数，并在 45 秒后中止模型运行。最终文本仍须由 coordinator 接受。每个 task 都使用全新 context，不迁移 AG。
 
@@ -154,7 +154,7 @@ Coordinator 现在也会在同一 SQLite plan 中把 patch task 作为一等 wor
 
 第一轮结束时留有一个漏洞：只要 no-change conclusion 有非空文本就会被接受。第二轮先封闭这个漏洞，然后又运行四个 live round，每轮都暴露 round machinery 自身的不同真实缺陷。所有运行使用 `deepseek/deepseek-v4-flash`、与第一轮相同的 revision 和 check command，且从未修改工作树。
 
-**这些运行迫使 contract 作出的改变**（均在 `src/integration/ooo-cycle.ts`、`src/integration/ooo-patch.ts`、`.pi/extensions/nmg/ooo-execution.ts` 中）：
+**这些运行迫使 contract 作出的改变**（均在 `src/integration/ooo-cycle.ts`、`src/integration/ooo-patch.ts`、`plugins/pi/ooo-execution.ts` 中）：
 
 | 观察到的失败 | 改动 |
 | --- | --- |
@@ -216,7 +216,7 @@ Round 3.6 是这一研究线第一次产出经过宿主验证的有用变更：�
 
 **这些 round 迫使系统具备的能力**（每项都来自观察到的失败，不是推测）：
 
-- `.pi/extensions/nmg/ooo-execution.ts` 增加宿主提供且有界的 `run_check` 工具：worker 可对提议的文件运行本轮固定检查（通过与提交相同的共享 contract 校验，`maxRuns` 由宿主冻结），因此可以自检 patch。没有这个工具时，每个新增测试都是盲写。
+- `plugins/pi/ooo-execution.ts` 增加宿主提供且有界的 `run_check` 工具：worker 可对提议的文件运行本轮固定检查（通过与提交相同的共享 contract 校验，`maxRuns` 由宿主冻结），因此可以自检 patch。没有这个工具时，每个新增测试都是盲写。
 - 在通过自检后 worker 改为叙述；工具结果和 system prompt 现在会在决策点重申 artifact 形状。
 - `cycle.ts` 把声明的 mutants 和 case rules 打印进 task instruction，并绑定到 digest，使 worker 能读到每条接受规则。
 - 拒绝原因与已接受 candidate 会持久化；否则有用产物只存在于生成它的进程里。Round 3.6 的 accepted 文本曾因这个缺口丢失，现在只剩其 mutant-kill 结果描述。

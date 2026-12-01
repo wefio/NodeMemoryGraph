@@ -6,7 +6,7 @@
 # so it is safe in a shared worktree. Requires prettier (devDependency).
 #
 # Scoped to the root Prettier surface — the exact paths `format:check` verifies, and
-# tests/tools/test-groups.test.ts asserts the two surfaces agree, so this comment
+# tests/scripts/test-groups.test.ts asserts the two surfaces agree, so this comment
 # cannot drift from the check without a red test. Sub-packages with their own
 # style/format pipeline (e.g. dsh/dsh-nmg) are deliberately excluded: root Prettier
 # would reformat the whole file and break their tooling/tests.
@@ -19,7 +19,7 @@ set -eu
 # files are excluded: prettier has nothing to format on a path that is gone.
 # Keep only paths under the root Prettier surface.
 files="$(git diff --cached --name-only --diff-filter=ACM -- '*.ts' \
-  | grep -E '^(src|\\.pi|plugins|tests|evals|scripts|tools)/' || true)"
+  | grep -E '^(src|\\.pi|plugins|tests|evals|scripts)/' || true)"
 [ -z "$files" ] && exit 0
 
 # Format only files still present on disk, then re-stage what prettier rewrote.
