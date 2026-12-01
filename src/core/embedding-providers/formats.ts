@@ -34,6 +34,20 @@ const FRESH_MS = 7 * 24 * 60 * 60 * 1000;
 const FLOAT_BYTES = Float32Array.BYTES_PER_ELEMENT;
 const LITTLE_ENDIAN = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;
 
+export function embeddingProviderIdentity(scope: FormatScope): string {
+  return createHash("sha256")
+    .update(
+      JSON.stringify([
+        "embedding-format-v1",
+        new URL(scope.endpoint).href,
+        scope.model,
+        scope.indexId,
+        scope.credential ?? "",
+      ]),
+    )
+    .digest("hex");
+}
+
 export function embeddingFormats(
   store: EmbeddingFormatStore | undefined,
   scope: FormatScope,
@@ -56,17 +70,7 @@ export class EmbeddingFormats {
     this.model = scope.model;
     this.configuredDimensions = scope.dimensions;
     this.origin = url.origin;
-    this.keyPrefix = createHash("sha256")
-      .update(
-        JSON.stringify([
-          "embedding-format-v1",
-          url.href,
-          scope.model,
-          scope.indexId,
-          scope.credential ?? "",
-        ]),
-      )
-      .digest("hex");
+    this.keyPrefix = embeddingProviderIdentity(scope);
   }
 
   noteNativeJson(purpose: EmbeddingPurpose): void {
@@ -190,7 +194,7 @@ function rejectsEncoding(error: unknown): boolean {
   );
 }
 
-function packedVectors(
+export function packedVectors(
   rows: OpenAIEmbeddingRow[],
   dimensions?: number,
 ): Float32Array[] | undefined {

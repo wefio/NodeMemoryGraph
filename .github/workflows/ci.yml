@@ -68,14 +68,14 @@ jobs:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
         with:
-          node-version: "24"
+          node-version: "26"
           cache: npm
-      - run: npm ci
+      - run: npm ci --prefer-offline --no-audit --no-fund
       # Subpackage builds (verify:packages) use pnpm via the dsh/dsh-nmg
-      # pnpm-lock.yaml; corepack is bundled with the Node distribution.
-      - name: Enable corepack pnpm
+      # pnpm-lock.yaml. Provision pnpm independently of the Node distribution.
+      - name: Install pnpm
         run: |
-          corepack enable
+          npm install --global pnpm@11.20.0
           pnpm --version
       - name: Every test suite is run by a CI job, or acknowledged
         run: npm run ci:uncovered-tests
@@ -94,41 +94,48 @@ jobs:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
         with:
-          node-version: "24"
+          node-version: "26"
           cache: npm
           # Two manifests: the service builds its prompt tables with a root-level
           # tool, so both dependency trees are installed.
           cache-dependency-path: |
             package-lock.json
             onlion/package-lock.json
-      - run: npm ci
+      - run: npm ci --prefer-offline --no-audit --no-fund
       - name: Install service dependencies
-        run: npm ci
+        run: npm ci --prefer-offline --no-audit --no-fund
         working-directory: onlion
       - name: Service verification contract
         run: npm run verify:onlion
 
   tests:
-    name: Product tests and coverage
+    name: Product tests and coverage (${{ matrix.shard }}/3)
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
         with:
-          node-version: "24"
+          node-version: "26"
           cache: npm
-      - run: npm ci
+      - run: npm ci --prefer-offline --no-audit --no-fund
       - name: Test layer partition
+        if: matrix.shard == 1
         run: node --experimental-strip-types tools/test-layers.ts --check
       - name: Generated prompts, before the unit layer reads them
+        if: matrix.shard == 1
         run: npm run prompts:generate
       - name: Unit layer, with the process boundary sealed
+        if: matrix.shard == 1
         run: npm run test:unit
       - name: Shared product verification contract
-        run: npm run verify:product-ci
+        run: npm run verify:product-ci -- -- --test-shard=${{ matrix.shard }}/3
 
   research-tests:
     name: Research characterization (non-blocking)
@@ -145,14 +152,14 @@ jobs:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
         with:
-          node-version: "24"
+          node-version: "26"
           cache: npm
-      - run: npm ci
+      - run: npm ci --prefer-offline --no-audit --no-fund
       - name: Shared research verification contract
         run: npm run verify:research
 
   node-compat:
-    name: Node 22 compatibility
+    name: Node 24 compatibility
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
@@ -161,9 +168,9 @@ jobs:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
         with:
-          node-version: "22.19.0"
+          node-version: "24.0.0"
           cache: npm
-      - run: npm ci
+      - run: npm ci --prefer-offline --no-audit --no-fund
       - name: Shared minimum-Node verification contract
         run: npm run verify:node-compat
 
@@ -184,9 +191,9 @@ jobs:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
         with:
-          node-version: "24"
+          node-version: "26"
           cache: npm
-      - run: npm ci
+      - run: npm ci --prefer-offline --no-audit --no-fund
       - name: Chaos tests (Windows)
         env:
           NMG_DAEMON_READY_TIMEOUT_MS: "60000"
@@ -204,9 +211,9 @@ jobs:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
         with:
-          node-version: "24"
+          node-version: "26"
           cache: npm
-      - run: npm ci
+      - run: npm ci --prefer-offline --no-audit --no-fund
       - run: npm run docs:check
       - run: npm run glossary:check
       - run: npm run rtm:check

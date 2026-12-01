@@ -25,6 +25,17 @@ Free allocations and rate limits are provider policies, not NMG guarantees.
 They can change, and free-tier inputs may be used to improve provider products.
 Do not send sensitive memories unless the provider's data policy is acceptable.
 
+The shared factory keeps a query embedding cache per configured client. Keys
+are exact query inputs. Least-recently-used eviction bounds it to 2,048 entries
+and approximately 24 MiB of text and vector payloads. Each caller receives its
+own array. Document embedding uses its existing path. Clients that explicitly
+provide a data isolation scope can reuse completed values across instances.
+The shared cache is bounded independently and expires entries after ten minutes.
+Onlion scopes reuse to the user and provider configuration. Its cache keys are
+hashed and provider calls and cancellation remain request-local. The wrapper
+also preserves the configured transport timeout for callers that budget each
+attempt.
+
 ## Cloudflare Workers AI
 
 The default is the multilingual `@cf/baai/bge-m3` model through Cloudflare's
@@ -109,6 +120,13 @@ triggers one retry with smaller batches. The vector index publishes the page
 after all its embedding batches succeed.
 
 ## Local response format negotiation
+
+Set `NMG_EMBED_DOCUMENT_ENCODING=base64` for an OpenAI-compatible provider
+whose packed Float32 document vectors have been checked. The shared client
+requests packed documents directly, accepts a numeric response, and rejects
+malformed packed batches. This setting leaves query encoding and the index
+identity unchanged. Use the daemon's negotiated path for providers whose
+packed representation is unknown.
 
 The local daemon keeps separate format records for each endpoint, API model,
 and query or document purpose. The record key also covers the embedding

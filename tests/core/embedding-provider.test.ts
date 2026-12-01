@@ -154,7 +154,17 @@ for (const [provider, contract] of Object.entries(requestContracts)) {
       name: "AbortError",
     });
     assert.equal(fetch.mock.callCount(), 0);
-    assert.deepEqual(await client.embedQueries([query]), [[0, 1]]);
+    const [firstVector] = await client.embedQueries([query]);
+    assert.deepEqual(firstVector, [0, 1]);
+    firstVector![0] = 42;
+    assert.deepEqual(await client.embedQueries([query, query]), [
+      [0, 1],
+      [0, 1],
+    ]);
+    await assert.rejects(client.embedQueries([query], { signal: AbortSignal.abort() }), {
+      name: "AbortError",
+    });
+    assert.equal(fetch.mock.callCount(), 1);
     assert.deepEqual(await client.embedDocuments(documents), [
       [0, 1],
       [1, 1],
@@ -188,6 +198,65 @@ test("Gemini HTTP refusals can be reproduced with synthetic responses", async (t
     );
   }
   assert.equal(fetch.mock.callCount(), 2);
+});
+
+test("query cache batches misses in order and isolates configured clients", async (t) => {
+  const environment = {
+    NMG_EMBED_PROVIDER: "openai",
+    NMG_EMBED_API_KEY: key,
+    NMG_EMBED_BASE_URL: "http://127.0.0.1:12345/v1",
+    NMG_EMBED_QUERY_TEMPLATE: "{text}",
+  };
+  const batches: string[][] = [];
+  t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+    const { input: texts } = (await new Request(input, init).json()) as { input: string[] };
+    batches.push(texts);
+    return Response.json({
+      data: texts.map((text, index) => ({ index, embedding: [text.length, 1] })),
+    });
+  });
+  const client = createEmbeddingClientFromEnv(environment)!;
+  await client.embedQueries(["a"]);
+  assert.deepEqual(await client.embedQueries(["bbb", "a", "bbb", "cc"]), [
+    [3, 1],
+    [1, 1],
+    [3, 1],
+    [2, 1],
+  ]);
+  await createEmbeddingClientFromEnv(environment)!.embedQueries(["a"]);
+  assert.deepEqual(batches, [["a"], ["bbb", "cc"], ["a"]]);
+});
+
+test("explicit query cache scope survives client recreation and isolates credentials and namespaces", async (t) => {
+  const environment = {
+    NMG_EMBED_BASE_URL: "http://127.0.0.1:12345/v1",
+    NMG_EMBED_API_KEY: key,
+    NMG_EMBED_TIMEOUT_MS: "137",
+  };
+  const fetch = t.mock.method(globalThis, "fetch", async () =>
+    Response.json({ data: [{ index: 0, embedding: [1, 2] }] }),
+  );
+  const make = (scope: string, apiKey = key) =>
+    createEmbeddingClientFromEnv(
+      { ...environment, NMG_EMBED_API_KEY: apiKey },
+      { queryCacheScope: scope },
+    )!;
+  const client = make("namespace-a");
+  assert.equal(client.timeoutMs, 137);
+  const [vector] = await client.embedQueries(["query"]);
+  vector![0] = 99;
+  assert.deepEqual(await make("namespace-a").embedQueries(["query"]), [[1, 2]]);
+  assert.equal(fetch.mock.callCount(), 1);
+  const controller = new AbortController();
+  controller.abort();
+  await assert.rejects(make("namespace-a").embedQueries(["query"], { signal: controller.signal }));
+  await make("namespace-b").embedQueries(["query"]);
+  await make("namespace-a", "another-key").embedQueries(["query"]);
+  assert.equal(fetch.mock.callCount(), 3);
+  const expiredAt = Date.now() + 11 * 60 * 1000;
+  t.mock.method(Date, "now", () => expiredAt);
+  await make("namespace-a").embedQueries(["query"]);
+  assert.equal(fetch.mock.callCount(), 4);
 });
 
 test("provider configuration reports missing credentials without exposing secrets", () => {

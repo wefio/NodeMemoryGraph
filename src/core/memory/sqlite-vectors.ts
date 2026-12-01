@@ -30,6 +30,7 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
   private readonly namespace: string;
   private readonly reader: (view: MemoryReadView) => DatabaseSync;
   private readonly matrixSlot = Symbol("sqlite-vector-matrix");
+  private emptyPending?: { indexId: string; version: number; changes: number };
 
   releaseMatrix(): void {
     clearVectorMatrix(this.matrixSlot);
@@ -96,6 +97,17 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
     limit: number,
     after?: MemoryVectorCursor,
   ): (MemoryVectorDocument & MemoryVectorCursor)[] {
+    const snapshot =
+      !after && Number.isSafeInteger(limit) && limit > 0
+        ? this.pendingSnapshot(indexId)
+        : undefined;
+    if (
+      snapshot &&
+      this.emptyPending?.indexId === indexId &&
+      this.emptyPending.version === snapshot.version &&
+      this.emptyPending.changes === snapshot.changes
+    )
+      return [];
     const start = [this.namespace, indexId] as const;
     const selection = after
       ? `same_time AS MATERIALIZED (
@@ -117,8 +129,18 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
       FROM pending m ORDER BY m.createdAt DESC, m.id`,
       )
       .all(...bind);
+    if (snapshot && rows.length === 0) this.emptyPending = snapshot;
     const chunkChars = resolveEmbedChunkChars();
     return rows.flatMap((row) => expandPendingRow(row, chunkChars));
+  }
+
+  private pendingSnapshot(indexId: string) {
+    // data_version changes on other connections' commits. total_changes covers
+    // this writer. Observe only autocommit state so a rollback cannot cache emptiness.
+    if (this.db.isTransaction !== false) return;
+    const version = Number(this.db.prepare("PRAGMA data_version").get()!.data_version);
+    const changes = Number(this.db.prepare("SELECT total_changes() AS n").get()!.n);
+    return { indexId, version, changes };
   }
 
   save(

@@ -96,7 +96,7 @@ exit_criteria: Replace with a stable contract test or remove after the redesign 
 - `static` 通过 `verify:static` 阻塞执行 `check:tests`，不重复运行 advisory 类型检查步骤。ESLint 在开发面上的两条活性规则仍是 `warn`，与 TypeScript 的类型及 unused 检查分别执行（决策：[静态覆盖面](../decisions/implemented/2026-09-16-ci-static-coverage.md)）；
 - `tests`：Node 24 产品测试和覆盖率；
 - `research-tests`：研究/benchmark adapter 表征，**非阻塞但可见**：它不进入 `all-checks-passed`，因此失败不阻塞合并；但它未设置 `continue-on-error`，所以失败会以红色 check 出现在 PR 上，而不是永远显示绿色（决策：`docs/decisions/implemented/2026-09-12-visible-non-blocking-research-track.md`）。
-- `node-compat`：最低支持版本 Node 22.19 的 build/package；
+- `node-compat`：最低支持版本 Node 24 的 build/package；
 - `chaos`：Windows 上的资源与 daemon 故障注入，仅在推送到 `main` 时运行（该决策的历史样本为 145 次 CI 运行、1 次失败且在 `main` 上；见[决策](../decisions/implemented/2026-09-09-chaos-tests-on-main-pushes.md)）；
 - `all-checks-passed`：只聚合阻塞轨道。
 - `static` 内的 `ci:uncovered-tests`：从 job 调用的 glob 推导未覆盖的 tracked 测试；全部未覆盖文件仍在 inventory 中可见，未认领的文件失败关闭。认领根注明能否直接运行：`evals/` 的独立 harness 可运行；更具体的 `evals/ooo-execution/fixtures/` 是填入候选后执行的冻结检查，`docs/experiments/execution/archive/` 是历史证据，均不可直接运行。具体根优先，不按泛化的 `fixtures` 名称过滤其他测试。

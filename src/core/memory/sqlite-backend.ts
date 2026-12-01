@@ -66,7 +66,8 @@ import {
   projectRelationalMemories,
   projectRelationalMemoriesWithTopology,
   readRelationalCounts,
-  readRelationalLexicalMemoryPage,
+  hydrateMemoriesFromRows,
+  readRelationalLexicalMemoryRows,
   readRelationalLexicalSearchPage,
   readRelationalMemoryNeighbors,
   readRelationalOrderedGetPage,
@@ -246,9 +247,7 @@ export class SqliteMemoryBackend implements MemoryBackend {
     semantic: MemoryVectorQuery,
   ): MemoryHybridPage {
     const vector = this.vectorIndex.candidates(view, query, semantic);
-    const vectorScores = new Map(
-      vector.map(({ entity, recordScore }) => [entity.value.id, recordScore]),
-    );
+    const vectorById = new Map(vector.map((candidate) => [candidate.entity.value.id, candidate]));
     const expression = ftsExpression(query.text);
     const surfaceExpr = surfaceTrigramExpression(query.text);
     const db = this.reader(view);
@@ -258,6 +257,7 @@ export class SqliteMemoryBackend implements MemoryBackend {
       query,
       expression,
       surfaceExpr,
+      vectorById,
     );
     const lexical = [...lexicalById.values()].sort(
       (left, right) =>
@@ -270,7 +270,7 @@ export class SqliteMemoryBackend implements MemoryBackend {
     const lexicalSet = new Set(lexicalIds);
     const extraVector = this.vectorIndex.scoresFor(
       view,
-      lexicalIds.filter((id) => !vectorScores.has(id)),
+      lexicalIds.filter((id) => !vectorById.has(id)),
       semantic,
     );
     const extraLexical =
@@ -280,14 +280,15 @@ export class SqliteMemoryBackend implements MemoryBackend {
             this.namespace,
             expression,
             surfaceExpr,
-            [...vectorScores.keys()].filter((id) => !lexicalSet.has(id)),
+            [...vectorById.keys()].filter((id) => !lexicalSet.has(id)),
           )
         : new Map<string, number>();
     const candidates = [
       ...lexical.map(({ entity, bm25 }) => ({
         entity,
         bm25,
-        recordScore: vectorScores.get(entity.value.id) ?? extraVector.get(entity.value.id) ?? 0,
+        recordScore:
+          vectorById.get(entity.value.id)?.recordScore ?? extraVector.get(entity.value.id) ?? 0,
       })),
       ...vector
         .filter(({ entity }) => !lexicalSet.has(entity.value.id))
@@ -297,7 +298,7 @@ export class SqliteMemoryBackend implements MemoryBackend {
         })),
     ];
     return {
-      vectorIds: [...vectorScores.keys()],
+      vectorIds: [...vectorById.keys()],
       lexicalIds,
       candidates: withSourceTurnMetadata(db, this.namespace, candidates),
     };
@@ -506,31 +507,44 @@ function collectHybridLexicalHits(
   query: MemoryEntityQuery,
   expression: string,
   surfaceExpr: string,
+  vectorById: ReadonlyMap<string, MemoryVectorCandidate>,
 ): Map<string, { entity: Extract<MemoryEntity, { kind: "memory" }>; bm25: number }> {
-  const lexicalById = new Map<
-    string,
-    { entity: Extract<MemoryEntity, { kind: "memory" }>; bm25: number }
-  >();
+  const rowsById = new Map<string, Record<string, unknown>>();
   if (expression) {
-    for (const hit of readRelationalLexicalMemoryPage(db, namespace, query, expression)) {
-      lexicalById.set(hit.entity.value.id, { ...hit });
+    for (const row of readRelationalLexicalMemoryRows(db, namespace, query, expression)) {
+      rowsById.set(String(row.id), row);
     }
   }
   if (surfaceExpr) {
-    for (const hit of readRelationalLexicalMemoryPage(
+    for (const row of readRelationalLexicalMemoryRows(
       db,
       namespace,
       query,
       surfaceExpr,
       "nmg_memory_surface_fts",
     )) {
-      const bm25 = hit.bm25 * SURFACE_TRIGRAM_WEIGHT;
-      const existing = lexicalById.get(hit.entity.value.id);
-      if (existing) existing.bm25 += bm25;
-      else lexicalById.set(hit.entity.value.id, { entity: hit.entity, bm25 });
+      const bm25 = Number(row.bm25) * SURFACE_TRIGRAM_WEIGHT;
+      const id = String(row.id);
+      const existing = rowsById.get(id);
+      if (existing) existing.bm25 = Number(existing.bm25) + bm25;
+      else rowsById.set(id, { ...row, bm25 });
     }
   }
-  return lexicalById;
+  const { memories } = hydrateMemoriesFromRows(
+    db,
+    namespace,
+    [...rowsById].flatMap(([id, row]) => (vectorById.has(id) ? [] : [row])),
+  );
+  const memoryById = new Map(memories.map((memory) => [memory.id, memory]));
+  return new Map(
+    [...rowsById].map(([id, row]) => [
+      id,
+      {
+        entity: vectorById.get(id)?.entity ?? { kind: "memory", value: memoryById.get(id)! },
+        bm25: Number(row.bm25),
+      },
+    ]),
+  );
 }
 
 function readCrossBm25(

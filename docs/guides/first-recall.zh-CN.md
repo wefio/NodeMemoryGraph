@@ -12,7 +12,7 @@ remember -> 紧凑搜索目录 -> 精确 get
 
 ## 运行
 
-在仓库根目录中，确保已经安装 Node.js 22.19 或更新版本及项目依赖，然后执行：
+在仓库根目录中，确保已经安装 Node.js 24 或更新版本及项目依赖，然后执行：
 
 ```powershell
 npm run tutorial:first-recall

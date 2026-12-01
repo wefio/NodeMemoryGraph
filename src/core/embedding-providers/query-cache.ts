@@ -1,0 +1,101 @@
+import { createHash } from "node:crypto";
+import type { EmbeddingClient, EmbeddingRequestOptions } from "./types.ts";
+
+const MAX_ENTRIES = 2048;
+const MAX_PAYLOAD_BYTES = 24 * 1024 * 1024;
+
+/** The lifetime of the configured client defines the cache's provider identity. */
+class QueryCache {
+  private readonly entries = new Map<string, { vector: readonly number[]; expires: number }>();
+  private readonly ttlMs: number;
+  private payloadBytes = 0;
+
+  constructor(ttlMs = Infinity) {
+    this.ttlMs = ttlMs;
+  }
+
+  get(text: string): readonly number[] | undefined {
+    const entry = this.entries.get(text);
+    if (!entry) return;
+    if (entry.expires <= Date.now()) {
+      this.remove(text);
+      return;
+    }
+    this.entries.delete(text);
+    this.entries.set(text, entry);
+    return entry.vector;
+  }
+
+  set(text: string, vector: readonly number[]): void {
+    const size = this.sizeOf(text, vector);
+    if (size > MAX_PAYLOAD_BYTES || !vector.length || !vector.every(Number.isFinite)) return;
+    this.remove(text);
+    while (this.entries.size >= MAX_ENTRIES || this.payloadBytes + size > MAX_PAYLOAD_BYTES) {
+      this.remove(this.entries.keys().next().value!);
+    }
+    this.entries.set(text, { vector: [...vector], expires: Date.now() + this.ttlMs });
+    this.payloadBytes += size;
+  }
+
+  private remove(text: string): void {
+    const entry = this.entries.get(text);
+    if (!entry) return;
+    this.entries.delete(text);
+    this.payloadBytes -= this.sizeOf(text, entry.vector);
+  }
+
+  private sizeOf(text: string, vector: readonly number[]): number {
+    return text.length * 2 + vector.length * 8;
+  }
+}
+
+// Share completed values only. A request's I/O and cancellation stay with its client.
+const sharedQueries = new QueryCache(10 * 60 * 1000);
+
+export function withQueryCache(client: EmbeddingClient, scope?: string): EmbeddingClient {
+  const cache = scope === undefined ? new QueryCache() : sharedQueries;
+  const cacheKey = (text: string) =>
+    scope === undefined
+      ? text
+      : createHash("sha256").update(scope).update(text, "utf16le").digest("hex");
+  return {
+    indexId: client.indexId,
+    model: client.model,
+    profile: client.profile,
+    get timeoutMs() {
+      return client.timeoutMs;
+    },
+    get batchSize() {
+      return client.batchSize;
+    },
+    embed: client.embed.bind(client),
+    embedDocuments: client.embedDocuments.bind(client),
+    embedDocumentsForStorage: client.embedDocumentsForStorage?.bind(client),
+    async embedQueries(inputs: string[], options?: EmbeddingRequestOptions) {
+      options?.signal?.throwIfAborted();
+      const vectorsByText = new Map<string, readonly number[]>();
+      const misses: string[] = [];
+      const missingKeys: string[] = [];
+      for (const text of new Set(inputs)) {
+        const key = cacheKey(text);
+        const cached = cache.get(key);
+        if (cached) vectorsByText.set(text, cached);
+        else {
+          misses.push(text);
+          missingKeys.push(key);
+        }
+      }
+      if (misses.length) {
+        const vectors = await client.embedQueries(misses, options);
+        options?.signal?.throwIfAborted();
+        if (vectors.length !== misses.length) throw new Error("Invalid query vector batch");
+        misses.forEach((text, index) => {
+          const vector = vectors[index]!;
+          vectorsByText.set(text, vector);
+          cache.set(missingKeys[index]!, vector);
+        });
+      }
+      return inputs.map((text) => [...vectorsByText.get(text)!]);
+    },
+  };
+}

@@ -16,7 +16,7 @@ tutorial never reads or writes the user's normal `~/.nmg` memory.
 
 ## Run it
 
-From the repository root, with Node.js 22.19 or newer and dependencies installed:
+From the repository root, with Node.js 24 or newer and dependencies installed:
 
 ```powershell
 npm run tutorial:first-recall

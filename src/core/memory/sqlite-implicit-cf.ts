@@ -12,6 +12,12 @@ import {
   type ImplicitCfStorage,
 } from "./implicit-cf-graph.ts";
 
+const CF_OUTGOING_SELECT = `SELECT p.*, COALESCE(s.session_count, 1) AS source_count,
+  COALESCE(t.session_count, 1) AS target_count`;
+const CF_OUTGOING_COUNTS = `
+  LEFT JOIN nmg_associative_cf_items s ON s.namespace=p.namespace AND s.memory_id=p.source_id
+  LEFT JOIN nmg_associative_cf_items t ON t.namespace=p.namespace AND t.memory_id=p.target_id`;
+
 /** Auxiliary, non-factual CF tables: never joined into memories or relations. */
 export function ensureSqliteImplicitCf(db: DatabaseSync): void {
   db.exec(`CREATE TABLE IF NOT EXISTS nmg_associative_cf_items (
@@ -104,20 +110,33 @@ class SqliteCfStorage implements ImplicitCfStorage {
   outgoing(namespace: string, sourceId: string): CfOutgoingRow[] {
     const rows = this.db
       .prepare(
-        `SELECT p.*, COALESCE(s.session_count, 1) AS source_count,
-                COALESCE(t.session_count, 1) AS target_count
+        `${CF_OUTGOING_SELECT}
          FROM nmg_associative_cf_pairs p
-         LEFT JOIN nmg_associative_cf_items s ON s.namespace=p.namespace AND s.memory_id=p.source_id
-         LEFT JOIN nmg_associative_cf_items t ON t.namespace=p.namespace AND t.memory_id=p.target_id
+         ${CF_OUTGOING_COUNTS}
          WHERE p.namespace=? AND p.source_id=?`,
       )
       .all(namespace, sourceId);
-    return rows.map((row) => ({
-      targetId: String(row.target_id),
-      state: pairFromRow(row),
-      sourceCount: Number(row.source_count),
-      targetCount: Number(row.target_count),
-    }));
+    return rows.map(outgoingFromRow);
+  }
+
+  outgoingBatch(namespace: string, sourceIds: readonly string[]): Map<string, CfOutgoingRow[]> {
+    const rows = this.db
+      .prepare(
+        `${CF_OUTGOING_SELECT}
+         FROM json_each(?) seeds
+         CROSS JOIN nmg_associative_cf_pairs p ON p.namespace=? AND p.source_id=seeds.value
+         ${CF_OUTGOING_COUNTS}`,
+      )
+      .all(JSON.stringify(sourceIds), namespace);
+    const bySource = new Map<string, CfOutgoingRow[]>();
+    for (const row of rows) {
+      const source = String(row.source_id);
+      const outgoing = outgoingFromRow(row);
+      const group = bySource.get(source);
+      if (group) group.push(outgoing);
+      else bySource.set(source, [outgoing]);
+    }
+    return bySource;
   }
 
   deletePair(namespace: string, sourceId: string, targetId: string): void {
@@ -127,6 +146,15 @@ class SqliteCfStorage implements ImplicitCfStorage {
       )
       .run(namespace, sourceId, targetId);
   }
+}
+
+function outgoingFromRow(row: Record<string, unknown>): CfOutgoingRow {
+  return {
+    targetId: String(row.target_id),
+    state: pairFromRow(row),
+    sourceCount: Number(row.source_count),
+    targetCount: Number(row.target_count),
+  };
 }
 
 function pairFromRow(row: Record<string, unknown>): CfPairState {

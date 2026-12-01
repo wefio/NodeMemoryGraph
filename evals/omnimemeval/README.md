@@ -50,6 +50,19 @@ HaluMem's operation-level scoring are unavailable, so leave `--clear 0` and
 
 ## Integration boundary
 
+A local CUDA BGE service can use `bge_server.py --device cuda --dtype float16
+--batch-wait-ms 0` for a latency-oriented run. Float32 remains the default.
+Use a distinct `NMG_EMBED_MODEL` label and build a separate index before using
+float16 with an existing store. The precision change can alter retrieval order.
+Compare against float32 on the same data before switching a workload.
+
+Set `--max-padded-tokens` or `BGE_MAX_PADDED_TOKENS` to group model inputs
+by token length. The budget counts the number of inputs times the longest
+tokenized input in a microbatch. The existing `--encode-batch-size` still
+caps the input count. An oversized input runs by itself with the model's
+existing truncation policy. Set the budget to zero to use fixed-size
+microbatches. That is the default.
+
 The installer registers the `nmg` client with OmniMemEval and installs the
 shared temporal presentation policy next to it. [Installer](install-adapter.ts)
 

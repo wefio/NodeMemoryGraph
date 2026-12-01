@@ -37,6 +37,25 @@ function reply(embedding: number[] | string) {
   return Response.json({ data: [{ index: 0, embedding }] });
 }
 
+test("a configured packed document transport preserves index identity and leaves queries numeric", async (t) => {
+  const formats: (string | undefined)[] = [];
+  let encoded = base64;
+  t.mock.method(globalThis, "fetch", async (_url: string, request: RequestInit) => {
+    const { encoding_format } = JSON.parse(String(request.body)) as { encoding_format?: string };
+    formats.push(encoding_format);
+    return reply(encoding_format ? encoded : floats);
+  });
+  const env = { NMG_EMBED_BASE_URL: "https://packed.test/v1", NMG_EMBED_DIMENSIONS: "2" };
+  const client = createEmbeddingClientFromEnv({ ...env, NMG_EMBED_DOCUMENT_ENCODING: "base64" })!;
+  assert.ok(client.embedDocumentsForStorage);
+  assert.equal(client.indexId, createEmbeddingClientFromEnv(env)?.indexId);
+  assert.deepEqual(await client.embedDocumentsForStorage(["write"]), [Float32Array.from(floats)]);
+  assert.deepEqual(await client.embedQueries(["query"]), [floats]);
+  encoded = "AAAAAA==";
+  await assert.rejects(client.embedDocumentsForStorage(["bad"]), /Invalid packed document/u);
+  assert.deepEqual(formats, ["base64", undefined, "base64"]);
+});
+
 test("Base64 confirmation is scoped to endpoint, raw model and query or document semantics", async (t) => {
   const { records, store } = fixtureStore();
   const calls: (string | undefined)[] = [];

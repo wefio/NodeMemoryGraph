@@ -71,7 +71,7 @@ export async function buildCodexPlugin(options: {
     bundle: true,
     format: "esm",
     platform: "node",
-    target: "node22.19",
+    target: "node24",
     metafile: true,
     banner: {
       js: 'import { createRequire as nmgCreateRequire } from "node:module"; const require = nmgCreateRequire(import.meta.url);',

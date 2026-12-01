@@ -21,7 +21,7 @@
 
 MCP server 自动管理本地 daemon（HTTP 上的 JSON-RPC；连接时确保可用，退出时只停止自己启动的进程，复用兼容已有 owner）。
 
-要求：Node.js ≥ 22.19，在项目中跑过 `npm install`。
+要求：Node.js ≥ 24，在项目中跑过 `npm install`。
 
 ## 性能反馈（默认关闭）
 

@@ -352,11 +352,11 @@ function embeddingTextOf(message) {
 }
 /** Seeds the client with vectors the entry already carries, so a fold finds them instead of
  *  calling the provider. Keyed by text, which is what the store asks for. */
-function embeddingClient(env, seed) {
+function embeddingClient(env, seed, queryCacheScope) {
   const client = createEmbeddingClientFromEnv({
     ...env,
     NMG_EMBED_TIMEOUT_MS: env.NMG_EMBED_TIMEOUT_MS ?? String(EMBED_TIMEOUT_MS),
-  });
+  }, { queryCacheScope });
   if (!client) return undefined;
   /** text -> vector, for every feature this request has needed so far. */
   const vectorsByText = new Map();
@@ -1270,7 +1270,7 @@ async function search(env, input) {
   const hasAppendOnly = appendOnly.some(Boolean);
   const appendedById = new Map();
   const contributions = clauses.map((_clause, index) => ({ index, contributed: 0, exclusive: 0 }));
-  const client = embeddingClient(env),
+  const client = embeddingClient(env, undefined, userId),
     started = Date.now();
   // The search is a read. It touches the manifest and each partition once, embeds only the
   // query side, and answers from what it read: no staging, no snapshot, no compare-and-swap.

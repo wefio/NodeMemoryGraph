@@ -1,7 +1,12 @@
 import { createHash } from "node:crypto";
 
 import { optionalNumber, requiredValue } from "./environment.ts";
-import { embeddingFormats, type EmbeddingFormats, type EmbeddingFormatStore } from "./formats.ts";
+import {
+  embeddingFormats,
+  embeddingProviderIdentity,
+  type EmbeddingFormats,
+  type EmbeddingFormatStore,
+} from "./formats.ts";
 import { embeddingHttpTransport } from "./http.ts";
 import type {
   EmbeddingAttemptObserver,
@@ -28,6 +33,7 @@ export class GeminiEmbeddingClient {
   readonly apiKey: string;
   readonly model: string;
   readonly indexId: string;
+  readonly providerIdentity: string;
   readonly dimensions?: number;
   readonly profile = "gemini-retrieval";
   readonly timeoutMs: number;
@@ -52,12 +58,14 @@ export class GeminiEmbeddingClient {
       .update(JSON.stringify({ dimensions: this.dimensions ?? null, task: "retrieval" }))
       .digest("hex")
       .slice(0, 12)}`;
-    this.formats = embeddingFormats(options.formatStore, {
+    const formatScope = {
       endpoint: `${this.baseUrl}/${this.modelPath}:batchEmbedContents`,
       model: this.model,
       indexId: this.indexId,
       credential: this.apiKey,
-    });
+    };
+    this.providerIdentity = embeddingProviderIdentity(formatScope);
+    this.formats = embeddingFormats(options.formatStore, formatScope);
   }
 
   embedQueries(inputs: string[], options?: EmbeddingRequestOptions): Promise<number[][]> {

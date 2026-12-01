@@ -1096,19 +1096,19 @@ function resolveTextFtsJoin(
   return { fromSql: sub.fromSql, bind: sub.bind, emptyFts: false };
 }
 
-/** Read FTS-scored lexical memory candidates directly from `nmg_memories` + FTS5 indexes. */
-export function readRelationalLexicalMemoryPage(
+/** Read FTS-scored rows so the caller can unite lexical channels before loading full records. */
+export function readRelationalLexicalMemoryRows(
   db: DatabaseSync,
   namespace: string,
   query: MemoryEntityQuery,
   expression: string,
   table?: string,
-): Array<{ entity: Extract<MemoryEntity, { kind: "memory" }>; bm25: number }> {
+): Array<Record<string, unknown>> {
   const { limit, offset } = queryBounds(query);
   const fts = resolveTextFtsJoin(namespace, "memory", undefined, expression, table);
   if (fts.emptyFts || !fts.fromSql) return [];
   const filter = buildMemoryQueryFilter(namespace, query, "m");
-  const rows = db
+  return db
     .prepare(
       `SELECT ${MEMORY_SELECT_COLUMNS}, -fts_rank AS bm25
        FROM ${fts.fromSql}
@@ -1118,12 +1118,6 @@ export function readRelationalLexicalMemoryPage(
        LIMIT ? OFFSET ?`,
     )
     .all(...fts.bind, namespace, ...filter.bind, limit, offset) as Array<Record<string, unknown>>;
-  if (!rows.length) return [];
-  const { memories } = hydrateMemoriesFromRows(db, namespace, rows);
-  return memories.map((value, idx) => ({
-    entity: { kind: "memory", value },
-    bm25: Number(rows[idx]!.bm25),
-  }));
 }
 
 function mapHistoryRow(row: Record<string, unknown>): HistoryRecord {
