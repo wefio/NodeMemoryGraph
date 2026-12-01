@@ -32,7 +32,7 @@
 ### 判断 lint 与格式检查覆盖了哪里
 
 `npm run lint` 扫描
-`src/ .pi/extensions/ claude-plugins/ workbuddy-plugin/ tests/ evals/ scripts/ tools/`。
+`src/ .pi/extensions/ claude-plugins/ plugins/workbuddy/ tests/ evals/ scripts/ tools/`。
 解释结果时区分以下例外：
 
 - `@typescript-eslint/no-unused-vars` 和 `no-useless-assignment` 两条活性规则都判断
@@ -49,7 +49,7 @@
 config 中每个以目录锚定的 `files:` 块均落在扫描面内，且仍能匹配文件。
 生效 severity 由 ESLint 自己回答；提升规则级别必须是刻意的规则变更。
 
-`format` 与 `format:check` 的 `**/*.ts` 面为 `src/`、`.pi/`、`workbuddy-plugin/`、`tests/`、`evals/`、`scripts/`、`tools/`；暂存格式 hook 与它们同面，子包保留独立流程。守卫测试锁定两条命令及 hook 一致，评估 fixture 的故意错误行为不因格式化而修正（[静态覆盖面决策](../../decisions/implemented/2026-09-16-ci-static-coverage.md)）。
+`format` 与 `format:check` 的 `**/*.ts` 面为 `src/`、`.pi/`、`plugins/workbuddy/`、`tests/`、`evals/`、`scripts/`、`tools/`；暂存格式 hook 与它们同面，子包保留独立流程。守卫测试锁定两条命令及 hook 一致，评估 fixture 的故意错误行为不因格式化而修正（[静态覆盖面决策](../../decisions/implemented/2026-09-16-ci-static-coverage.md)）。
 
 ### 区分类型检查与机制词检查
 

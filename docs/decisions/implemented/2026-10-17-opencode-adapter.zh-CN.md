@@ -17,7 +17,7 @@ step 重试会从转录重建请求上下文，丢失插件上一次推入的任
 
 ## Decision
 
-`opencode-plugin/` 是与既有 `workbuddy-plugin/` 同风格的薄传输插件：包根为
+`plugins/opencode/` 是与既有 `plugins/workbuddy/` 同风格的薄传输插件：包根为
 `index.ts`、`rpc.ts`、`tui.ts` 与经 exports 解析的 `package.json`；项目安装
 是 `.opencode/plugins/` 下一个可指向仓库的 junction 入口（在 OpenCode 2.0.32
 实证透明，顶层 `.ts` 文件与目录包均可）。

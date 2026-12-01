@@ -12,7 +12,7 @@ A third-party review reported an unused `throws` declaration in
 `evals/ooo-execution/live-continuation.ts`. The finding was real, and no gate this
 repository owns could have produced it:
 
-- `npm run lint` scanned `src/ .pi/extensions/ claude-plugins/ workbuddy-plugin/`.
+- `npm run lint` scanned `src/ .pi/extensions/ claude-plugins/ plugins/workbuddy/`.
 - `npm run check` type-checks the `tsconfig.json` include, which holds `src/`,
   `.pi/extensions/`, `claude-plugins/` and three files under `tools/` — not `tests/`,
   not `evals/`, not `scripts/`, not the rest of `tools/`.
@@ -74,7 +74,7 @@ boundary, and presentation fixtures use complete retrieval records. The blocking
 contract test pins one `check:tests` invocation and rejects a duplicate advisory step.
 
 **Formatting covers the declared TypeScript surfaces.** `format` and `format:check`
-scan `src/`, `.pi/`, `workbuddy-plugin/`, `tests/`, `evals/`, `scripts/` and `tools/`
+scan `src/`, `.pi/`, `plugins/workbuddy/`, `tests/`, `evals/`, `scripts/` and `tools/`
 with `**/*.ts`. The staged-file hook uses the same directory set; subpackages retain
 their own formatting pipelines. This does not extend to `.mjs`, `.mts`, Python or
 other file types. `test-groups.test.ts` pins both commands' surface and hook parity.

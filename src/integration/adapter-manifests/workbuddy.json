@@ -1,6 +1,6 @@
 {
   "$schema": "./adapter-manifest.schema.json",
-  "entry": "workbuddy-plugin/nmg-hook.ts",
+  "entry": "plugins/workbuddy/nmg-hook.ts",
   "capabilities": [
     "automatic-recall",
     "completion-nudge",

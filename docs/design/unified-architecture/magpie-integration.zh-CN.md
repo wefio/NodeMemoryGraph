@@ -9,7 +9,7 @@
 ## 首版实现
 
 插件使用 Magpie 0.1.4338 的社区包声明。NMG 能力由共享 JSON Schema 校验并装配。网关 hook、独立工具和管理页已在隔离宿主运行。会话交接通过限时密封句柄完成。组合配置可以按 agent 跳过由原生插件承担的操作，跨入口状态合并仍待验证。
-[安装说明](../../../magpie-plugin/README.zh-CN.md)
+[安装说明](../../../plugins/magpie/README.zh-CN.md)
 
 ## 边界与上游接口
 

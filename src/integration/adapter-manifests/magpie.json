@@ -1,6 +1,6 @@
 {
   "$schema": "./adapter-manifest.schema.json",
-  "entry": "magpie-plugin/index.ts",
+  "entry": "plugins/magpie/index.ts",
   "capabilities": [
     "search",
     "get",

@@ -36,7 +36,7 @@ NMG 使用 Skill 将全部已交付适配器及 CLI／MCP 连接的安装、使�
 
 初始[能力装配](../../design/unified-architecture/adapter-capability-assembly.zh-CN.md)已在六个现有插件入口执行声明。共享工具注册、上下文、观察、归因、投递及提醒模块消费原生绑定。必需绑定缺失会使启动失败，端点／会话检查仍在操作路径中。跨提供方组合及整体矩阵的自动生成仍是目标。
 
-[Codex 适配器](../../../codex-plugin/README.zh-CN.md)按每次请求绑定会话，装配共享工具与原生 hook。[原生联调](../../experiments/runtime/codex-plugin-capabilities-2026-11-13.zh-CN.md)记录独立分发包安装、并发聊天、恢复和分叉隔离。
+[Codex 适配器](../../../plugins/codex/README.zh-CN.md)按每次请求绑定会话，装配共享工具与原生 hook。[原生联调](../../experiments/runtime/codex-plugin-capabilities-2026-11-13.zh-CN.md)记录独立分发包安装、并发聊天、恢复和分叉隔离。
 
 [daemon 兼容合同](../../design/unified-architecture/adapter-capability-assembly.zh-CN.md#可执行装配)
 提供统一的工具选择依据。记忆写操作由统一引擎发布。daemon 持久化拒绝汇总，

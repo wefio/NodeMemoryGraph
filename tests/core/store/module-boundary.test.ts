@@ -60,7 +60,7 @@ const EXTRACTED: ExtractedGroup[] = [
 ];
 
 /** Directories scanned for stale imports (skip vendored/build output). */
-const SCAN_DIRS = ["src", "tests", "evals", "claude-plugins", ".pi"];
+const SCAN_DIRS = ["src", "tests", "evals", "plugins/claude", ".pi"];
 const SKIP_DIRS = new Set(["node_modules", ".git", "dist", "coverage", ".nmg", "build"]);
 
 function tsFiles(directory: string): string[] {

@@ -24,15 +24,15 @@
 | 适配器 | 代码 | 契约归属 |
 |---|---|---|
 | Pi | `.pi/extensions/nmg/` | 参照适配器 —— 基准行 |
-| OpenCode v2 | `opencode-plugin/` | [适配器决策](../decisions/implemented/2026-10-17-opencode-adapter.zh-CN.md) |
-| WorkBuddy 钩子 | `workbuddy-plugin/nmg-hook.ts` | 可安装钩子，见 `workbuddy-plugin/README.md` |
-| Claude Code（MCP stdio） | `claude-plugins/nmg-memory/agents/memory-copilot.ts` | [MCP 插件卡](../../claude-plugins/nmg-memory/CLAUDE.md) |
-| Kimi Code hook | `kimi-plugin/nmg-hook.mjs` | [Hook 配置](../../kimi-plugin/README.zh-CN.md)，工具另经 MCP 连接 |
+| OpenCode v2 | `plugins/opencode/` | [适配器决策](../decisions/implemented/2026-10-17-opencode-adapter.zh-CN.md) |
+| WorkBuddy 钩子 | `plugins/workbuddy/nmg-hook.ts` | 可安装钩子，见 `plugins/workbuddy/README.md` |
+| Claude Code（MCP stdio） | `plugins/claude/agents/memory-copilot.ts` | [MCP 插件卡](../../plugins/claude/CLAUDE.md) |
+| Kimi Code hook | `plugins/kimi/nmg-hook.mjs` | [Hook 配置](../../plugins/kimi/README.zh-CN.md)，工具另经 MCP 连接 |
 | DeepSeek Harness | `dsh/dsh-nmg/src/plugin/index.ts` | 当前[宿主包](../../dsh/dsh-nmg/README.md)与[安装指南](../../skills/nmg-memory/references/harness-adapters.zh-CN.md#deepseek-harness仓库内的包) |
 
 这里 DSH 只有一个当前集成目标，即宿主包。较早的 `dsh/nmg-plugin.mjs` preset 是历史集成代码，不是第二个当前适配目标，不纳入对照与 Magpie 功能对齐计划。
 
-[Codex 插件包](../../codex-plugin/README.zh-CN.md)将原生 hook 与 MCP 组成一个适配器。
+[Codex 插件包](../../plugins/codex/README.zh-CN.md)将原生 hook 与 MCP 组成一个适配器。
 [原生联调](../experiments/runtime/codex-plugin-capabilities-2026-11-13.zh-CN.md)记录安装分发包与多会话证据。
 
 Codex 承载完整 Owner 状态，使用原生传输会话元数据。黑板批次在用户 prompt 时到达，
@@ -42,7 +42,7 @@ Stop 报告处理状态未知，提出续接后报告 busy。工具观察接收�
 后台空闲唤醒、交互控制台及 CLI 兜底尚未接入。
 
 
-[Magpie 插件](../../magpie-plugin/README.zh-CN.md)通过网关 hook 提供预算内召回、状态和通知，通过 MCP 提供共享工具。它的生命周期证据来自网关请求，空闲唤醒需要其他宿主。组合时可按 agent 选定原生能力所有者。
+[Magpie 插件](../../plugins/magpie/README.zh-CN.md)通过网关 hook 提供预算内召回、状态和通知，通过 MCP 提供共享工具。它的生命周期证据来自网关请求，空闲唤醒需要其他宿主。组合时可按 agent 选定原生能力所有者。
 
 ## 矩阵
 

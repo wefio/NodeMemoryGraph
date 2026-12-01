@@ -20,8 +20,8 @@ every retry, never flush attribution, and leave sessions unmapped.
 
 ## Decision
 
-`opencode-plugin/` is a thin transport plugin in the worktree style already
-used for `workbuddy-plugin/`: the package root holds `index.ts`, `rpc.ts`,
+`plugins/opencode/` is a thin transport plugin in the worktree style already
+used for `plugins/workbuddy/`: the package root holds `index.ts`, `rpc.ts`,
 `tui.ts`, and a `package.json` that resolves through its exports; project
 installs are a `.opencode/plugins/` entry that may be a junction pointing at
 the repo (verified transparent in OpenCode 2.0.32, for top-level `.ts` files

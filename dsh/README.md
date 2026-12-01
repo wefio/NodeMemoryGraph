@@ -4,7 +4,7 @@ A [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (DSH) adap
 that exposes [Node Memory Graph](../../README.md) durable memory to a DSH agent.
 
 It mirrors the other NMG harness adapters — the [Pi extension](../../.pi/extensions/nmg/index.ts)
-and the [Claude Code MCP plugin](../../claude-plugins/nmg-memory/agents/memory-copilot.ts) —
+and the [Claude Code MCP plugin](../../plugins/claude/agents/memory-copilot.ts) —
 but targets DSH's Cordis plugin system. The agent-facing contract and the recall
 workflow follow the packaged [NMG skill](../../skills/nmg-memory/SKILL.md).
 

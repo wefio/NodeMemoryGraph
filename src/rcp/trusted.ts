@@ -166,8 +166,8 @@ const ALLOWED_CANDIDATE_ROOTS = [
   "src",
   "docs",
   ".pi/extensions",
-  "claude-plugins",
-  "workbuddy-plugin",
+  "plugins/claude",
+  "plugins/workbuddy",
   "dsh/dsh-nmg/src",
 ];
 

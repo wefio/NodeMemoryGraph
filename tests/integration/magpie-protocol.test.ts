@@ -4,7 +4,7 @@ import {
   injectContext,
   completedAnswer,
   type GatewayProtocol,
-} from "../../magpie-plugin/protocol.ts";
+} from "../../plugins/magpie/protocol.ts";
 
 test("Magpie protocol injection preserves original user input, tool pairs and declarations", () => {
   const fixtures: Array<[GatewayProtocol, Record<string, unknown>]> = [

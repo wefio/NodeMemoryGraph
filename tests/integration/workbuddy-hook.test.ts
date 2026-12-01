@@ -7,7 +7,7 @@ import test from "node:test";
 import type { MemoryContext } from "../../src/core/types.ts";
 import { NmgService } from "../../src/cli/service.ts";
 import type { NmgMethod } from "../../src/cli/protocol.ts";
-import { liveLease, runHook } from "../../workbuddy-plugin/nmg-hook.ts";
+import { liveLease, runHook } from "../../plugins/workbuddy/nmg-hook.ts";
 import { stripProviderEnv } from "../helpers/test-env.ts";
 
 stripProviderEnv();

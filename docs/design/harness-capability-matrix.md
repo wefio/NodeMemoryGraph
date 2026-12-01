@@ -30,21 +30,21 @@ Adapters compared:
 | Adapter | Code | Contract home |
 |---|---|---|
 | Pi | `.pi/extensions/nmg/` | reference adapter — the baseline row |
-| OpenCode v2 | `opencode-plugin/` | [adapter decision](../decisions/implemented/2026-10-17-opencode-adapter.md) |
-| WorkBuddy hook | `workbuddy-plugin/nmg-hook.ts` | installable hook in `workbuddy-plugin/README.md` |
-| Claude code (MCP stdio) | `claude-plugins/nmg-memory/agents/memory-copilot.ts` | [MCP plugin card](../../claude-plugins/nmg-memory/CLAUDE.md) |
-| Kimi Code hook | `kimi-plugin/nmg-hook.mjs` | [Hook setup](../../kimi-plugin/README.md); tools connect separately through MCP |
+| OpenCode v2 | `plugins/opencode/` | [adapter decision](../decisions/implemented/2026-10-17-opencode-adapter.md) |
+| WorkBuddy hook | `plugins/workbuddy/nmg-hook.ts` | installable hook in `plugins/workbuddy/README.md` |
+| Claude code (MCP stdio) | `plugins/claude/agents/memory-copilot.ts` | [MCP plugin card](../../plugins/claude/CLAUDE.md) |
+| Kimi Code hook | `plugins/kimi/nmg-hook.mjs` | [Hook setup](../../plugins/kimi/README.md); tools connect separately through MCP |
 | DeepSeek Harness | `dsh/dsh-nmg/src/plugin/index.ts` | Current [host package](../../dsh/dsh-nmg/README.md) and [installation recipe](../../skills/nmg-memory/references/harness-adapters.md#deepseek-harness-repository-package) |
 
 DSH has one current integration target here: the host package. The older
 `dsh/nmg-plugin.mjs` preset is historical integration code, not a second current
 adapter target. It is excluded from the comparison and Magpie parity plan.
 
-The [Codex package](../../codex-plugin/README.md) combines native hooks and MCP
+The [Codex package](../../plugins/codex/README.md) combines native hooks and MCP
 in one adapter. Its [native exercise](../experiments/runtime/codex-plugin-capabilities-2026-11-13.md)
 records artifact installation and multi-session evidence.
 
-[Magpie](../../magpie-plugin/README.md) supplies budgeted recall, state and notices through gateway hooks and shared tools through MCP. Its lifecycle evidence covers gateway requests. Idle wake needs another host, and per-agent options select native lifecycle owners.
+[Magpie](../../plugins/magpie/README.md) supplies budgeted recall, state and notices through gateway hooks and shared tools through MCP. Its lifecycle evidence covers gateway requests. Idle wake needs another host, and per-agent options select native lifecycle owners.
 
 ## Matrix
 

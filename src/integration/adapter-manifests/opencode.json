@@ -1,6 +1,6 @@
 {
   "$schema": "./adapter-manifest.schema.json",
-  "entry": "opencode-plugin/index.ts",
+  "entry": "plugins/opencode/index.ts",
   "capabilities": [
     "search",
     "get",

@@ -238,10 +238,10 @@ test("public plugin entry points participate in the executable capability catalo
   const entries = Object.values(ADAPTER_CAPABILITY_CATALOG).map((entry) => entry.entry);
   assert.equal(new Set(entries).size, entries.length);
   const discovered: string[] = [];
-  for (const dir of readdirSync(root, { withFileTypes: true })) {
-    if (!dir.isDirectory() || !dir.name.endsWith("-plugin")) continue;
-    for (const file of ["index.ts", "nmg-hook.ts", "nmg-hook.mjs"]) {
-      const entry = `${dir.name}/${file}`;
+  for (const dir of readdirSync(resolve(root, "plugins"), { withFileTypes: true })) {
+    if (!dir.isDirectory()) continue;
+    for (const file of ["index.ts", "nmg-hook.ts", "nmg-hook.mjs", "agents/memory-copilot.ts"]) {
+      const entry = `plugins/${dir.name}/${file}`;
       if (existsSync(resolve(root, entry))) discovered.push(entry);
     }
   }
@@ -249,15 +249,11 @@ test("public plugin entry points participate in the executable capability catalo
   for (const entry of manifest.pi.extensions as string[]) {
     const path = resolve(root, entry);
     const target = readFileSync(path, "utf8").match(/export \{ default \} from "([^"]+)"/);
-    assert.ok(target, "Pi public entry must resolve its implementation");
-    const resolved = resolve(dirname(path), target[1]!).replaceAll("\\", "/");
+    const resolved = (target ? resolve(dirname(path), target[1]!) : path).replaceAll("\\", "/");
     assert.ok(
       entries.some((candidate) => resolved === resolve(root, candidate).replaceAll("\\", "/")),
+      "Pi public entry must resolve its implementation",
     );
-  }
-  for (const dir of readdirSync(resolve(root, "claude-plugins"))) {
-    const path = `claude-plugins/${dir}/agents/memory-copilot.ts`;
-    if (existsSync(resolve(root, path))) discovered.push(path);
   }
   for (const dir of readdirSync(resolve(root, "dsh"))) {
     const path = `dsh/${dir}/src/plugin/index.ts`;

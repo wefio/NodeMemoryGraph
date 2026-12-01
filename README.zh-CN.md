@@ -168,13 +168,13 @@ NMG 从正确性、运行效率与检索质量三个维度维护可复现基准�
 | 宿主环境 | 可用能力 | 接入方式与说明 |
 | --- | --- | --- |
 | [Pi](skills/nmg-memory/references/adapter-usage.zh-CN.md) | 记忆读写、`nmg_get`、自动召回、工作状态、Task Board 与可选 Lab | 构建后在仓库根目录 `pi install ./` |
-| [OpenCode v2](opencode-plugin/README.md) | 记忆工具、自动召回、工作状态与 Task Board | 插件集成，支持首回合原生作用域查找 |
-| [Claude Code / MCP](claude-plugins/nmg-memory/CLAUDE.zh-CN.md#接入任意-mcp-客户端) | 记忆工具、工作状态、Task Board 与可选 Lab | 通过本地 `.mcp.json` 提供显式 MCP 工具调用 |
+| [OpenCode v2](plugins/opencode/README.md) | 记忆工具、自动召回、工作状态与 Task Board | 插件集成，支持首回合原生作用域查找 |
+| [Claude Code / MCP](plugins/claude/CLAUDE.zh-CN.md#接入任意-mcp-客户端) | 记忆工具、工作状态、Task Board 与可选 Lab | 通过本地 `.mcp.json` 提供显式 MCP 工具调用 |
 | [DeepSeek Harness](dsh/dsh-nmg/README.md) | 记忆工具、自动召回、工作状态承载与 Task Board | 使用当前宿主包集成 |
-| [Codex](codex-plugin/README.zh-CN.md) | 自包含插件包，支持多会话映射、五类工具与共享 hooks | 构建并安装生成包，启用并信任 hook |
-| [Magpie](magpie-plugin/README.zh-CN.md) | 网关召回、共享工具、记忆统计与向量索引管理 | 构建后装入 Magpie 并连接 daemon |
-| [WorkBuddy](workbuddy-plugin/README.zh-CN.md) | 基于 Hook 的自动召回；可与 MCP 工具及 Skill 组合 | 自动召回 Hook 配合 MCP 记忆工具使用 |
-| [Kimi Code CLI](kimi-plugin/README.zh-CN.md) | MCP 工具加可选提醒、在线登记与 prompt 时任务板轮询 | MCP 工具配合可选 prompt hook |
+| [Codex](plugins/codex/README.zh-CN.md) | 自包含插件包，支持多会话映射、五类工具与共享 hooks | 构建并安装生成包，启用并信任 hook |
+| [Magpie](plugins/magpie/README.zh-CN.md) | 网关召回、共享工具、记忆统计与向量索引管理 | 构建后装入 Magpie 并连接 daemon |
+| [WorkBuddy](plugins/workbuddy/README.zh-CN.md) | 基于 Hook 的自动召回；可与 MCP 工具及 Skill 组合 | 自动召回 Hook 配合 MCP 记忆工具使用 |
+| [Kimi Code CLI](plugins/kimi/README.zh-CN.md) | MCP 工具加可选提醒、在线登记与 prompt 时任务板轮询 | MCP 工具配合可选 prompt hook |
 | 其他可调用工具的 Agent | [CLI + Skill](#cli-skill-与-http--wasm-运行时) | 由 Agent 遵循 `SKILL.md` 调用 CLI |
 
 各适配器通过声明式 JSON 能力清单装配共享工具 schema 与 **Agent Surface**（精简目录、无损 `get`、后续写入、任务板格式、脱敏与逻辑链投影，见[声明式适配器装配](docs/design/unified-architecture/adapter-capability-assembly.zh-CN.md)），同时绑定各自宿主的原生生命周期与传输通道。详细对比见[适配能力矩阵](docs/design/harness-capability-matrix.zh-CN.md)与[适配器使用指南](skills/nmg-memory/references/adapter-usage.zh-CN.md)。

@@ -4,7 +4,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import plugin from "../../opencode-plugin/index.ts";
+import plugin from "../../plugins/opencode/index.ts";
 import { NmgService } from "../../src/cli/service.ts";
 import { httpHandler } from "../../src/cli/http-server.ts";
 import { dropCompatibleLease } from "../../src/integration/lease-transport.ts";

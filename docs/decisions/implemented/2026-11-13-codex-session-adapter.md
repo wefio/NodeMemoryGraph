@@ -58,7 +58,7 @@ Store and NmgService imports. MCP uses a plugin-relative cwd and explicitly
 forwards NMG data-directory and coordination settings. The client uses a compatible
 daemon lease and clears its cached lease after RPC failure for the next request.
 The installation guide owns commands and trust requirements.
-[Codex package](../../../codex-plugin/README.md)
+[Codex package](../../../plugins/codex/README.md)
 
 ## Consequences
 

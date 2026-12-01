@@ -47,7 +47,7 @@ const SERVICE_FILE = "src/cli/service.ts";
 const RETIRED = ["src/cli/grpc.ts", "src/cli/grpc-client.ts", "src/cli/grpc-server.ts"];
 const PKG = "package.json";
 
-const SCAN_DIRS = ["src", "tests", "evals", "claude-plugins", ".pi"];
+const SCAN_DIRS = ["src", "tests", "evals", "plugins/claude", ".pi"];
 const SKIP_DIRS = new Set(["node_modules", ".git", "dist", "coverage", ".nmg", "build"]);
 
 function tsFiles(directory: string): string[] {

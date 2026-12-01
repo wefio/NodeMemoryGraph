@@ -33,4 +33,4 @@ Daemon 在共享 HTTP 传输层按配置的服务商和请求的模型统计向�
 Daemon 批量写入最近 30 个 UTC 日期的聚合数据，聚合表不保存输入正文或凭据。
 计数从 daemon 加载统计代码时开始。
 
-[安装指南](../../../magpie-plugin/README.zh-CN.md)提供打包和使用步骤。[私有宿主复现脚本](../../experiments/runtime/magpie-plugin-probe.mjs)在 Magpie 0.1.4338 下验证已安装包、八项 MCP 工具声明、两次 Chat Completions 请求、会话隔离、所有者状态承载和受保护的管理快照。模型使用本地模拟服务，付费调用为零。[管理接口测试](../../../tests/cli/operator.test.ts)使用本地模拟向量服务验证候选配置激活。
+[安装指南](../../../plugins/magpie/README.zh-CN.md)提供打包和使用步骤。[私有宿主复现脚本](../../experiments/runtime/magpie-plugin-probe.mjs)在 Magpie 0.1.4338 下验证已安装包、八项 MCP 工具声明、两次 Chat Completions 请求、会话隔离、所有者状态承载和受保护的管理快照。模型使用本地模拟服务，付费调用为零。[管理接口测试](../../../tests/cli/operator.test.ts)使用本地模拟向量服务验证候选配置激活。

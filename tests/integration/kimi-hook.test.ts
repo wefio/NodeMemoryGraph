@@ -12,11 +12,11 @@ import {
   isBoardWakeCandidate,
   kimiAgentIdentity,
   reportAgentPresence,
-} from "../../kimi-plugin/nmg-hook.mjs";
+} from "../../plugins/kimi/nmg-hook.mjs";
 
 stripProviderEnv();
 
-const hookPath = resolve(import.meta.dirname, "../../kimi-plugin/nmg-hook.mjs");
+const hookPath = resolve(import.meta.dirname, "../../plugins/kimi/nmg-hook.mjs");
 
 function runHook(payload: unknown): string {
   const dataDir = mkdtempSync(resolve(tmpdir(), "nmg-kimi-hook-test-"));

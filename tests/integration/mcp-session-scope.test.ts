@@ -8,7 +8,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { NmgService } from "../../src/cli/service.ts";
 import { createNmgMcpServer } from "../../src/integration/mcp-tools.ts";
-import { codexMcpBinding } from "../../codex-plugin/session.ts";
+import { codexMcpBinding } from "../../plugins/codex/session.ts";
 import {
   assertAgentActivityContract,
   mcpToolContractText,

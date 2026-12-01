@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { codexHookBinding, codexMcpBinding } from "../../codex-plugin/session.ts";
+import { codexHookBinding, codexMcpBinding } from "../../plugins/codex/session.ts";
 
 const a = "00000000-0000-7000-8000-000000000001";
 const b = "00000000-0000-7000-8000-000000000002";
