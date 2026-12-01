@@ -8,15 +8,14 @@ For new benchmark runs, follow the [NMG HTTP guide](../README.md).
 
 ## Layout
 
-- `audits/` — inspect completed result artifacts, retrieval coverage, QPP signals,
-  and ranking distributions. They do not call an answer model unless their own
-  command says so.
-- `probes/` — bounded mechanism checks for retrieval, HyDE, progressive disclosure,
-  MGR, and answer behaviour. Treat results as experimental evidence.
-- `ablations/` — paired counterfactual arms such as reverse retrieval, pagination,
-  and PersonaMem variants. They must not silently become product policy.
-- `polarity/` — offline extraction, normalization, validation, and BEAM-specific
-  polarity experiments.
+- `audits/` — inspect completed result artifacts, retrieval coverage,
+  clause/neighbor recall, and loss decomposition. They do not call an answer
+  model unless their own command says so.
+- `probes/` — bounded mechanism checks for adjacency rendering and prefix-cache
+  behaviour. Treat results as experimental evidence.
+- `ablations/` — paired counterfactual arms such as reverse retrieval. They
+  must not silently become product policy.
+- `context-live-canary.py` — live context canary check.
 
 The repository-level scripts intentionally expose only the maintained audit and
 ablation entry points from `package.json`. Run an unlisted file directly only

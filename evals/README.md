@@ -23,10 +23,9 @@ exceeding its retrieval budget, or rebuilding an index unnecessarily.
 - `omnimemeval/` contains the maintained NMG HTTP client and its upstream
   evaluation guide. Its `research/` subtree contains probes, audits and ablations.
 - `official/` pins benchmark sources and supplies offline scoring utilities.
-- `controller*`, `topology/`, `retrieval/`, `consolidation/`, `disclosure/`,
-  `reasoning-workspace/`, and scale/performance directories are focused research
-  families. Use their local README or package script instead of treating the
-  directory root as a command surface.
+- `controller*`, `topology/`, `retrieval/`, `consolidation/`, and
+  `reasoning-workspace/` are focused research families. Use their local README or
+  package script instead of treating the directory root as a command surface.
 
 Only stable entry points belong in `package.json`. One-off scripts live beside
 their evidence family and must not silently define benchmark or product policy.

@@ -17,7 +17,6 @@
     "src/**/*.ts",
     ".pi/extensions/**/*.ts",
     "plugins/claude/**/*.ts",
-    "tools/autodiff-benchmark.ts",
     "tools/repo-context.ts",
     "tools/agent-verify.ts",
     "plugins/codex/**/*.ts",

@@ -2,7 +2,7 @@
 
 [English](README.md) · [术语](README.terms.yaml)
 
-OmniMemEval 的用户记忆评测通过 NMG 适配器向 NMG HTTP 服务发送 Add 和 Search 请求。数据集解析、生成答案、评分、检查点和报告由 OmniMemEval 负责。[NMG HTTP 服务部署](../../onlion/README.zh-CN.md)
+[OmniMemEval](https://github.com/MemTensor/OmniMemEval) 的用户记忆评测通过 NMG 适配器向 NMG HTTP 服务发送 Add 和 Search 请求。数据集解析、生成答案、评分、检查点和报告由 OmniMemEval 负责。[NMG HTTP 服务部署](../../onlion/README.zh-CN.md)
 
 ## 通过 NMG HTTP 运行 LongMemEval
 

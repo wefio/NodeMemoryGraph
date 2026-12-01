@@ -2,7 +2,7 @@
 
 [简体中文](README.zh-CN.md) · [Terms](README.terms.yaml)
 
-OmniMemEval's user-memory track uses the NMG adapter to send Add and Search
+[OmniMemEval](https://github.com/MemTensor/OmniMemEval)'s user-memory track uses the NMG adapter to send Add and Search
 requests to the NMG HTTP service. OmniMemEval owns dataset parsing, answer
 generation, judging, checkpoints, and reports. [NMG HTTP service setup](../../onlion/README.md)
 
