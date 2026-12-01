@@ -102,7 +102,7 @@ cannot be dropped by omitting its constraint. The [controlled refinement cases](
 exercise opaque numeric resource identities, not file paths, and retain obligation coverage.
 
 Generic session input, state and runner contracts carry rendered text, counters and caller-declared
-bounds without patch interpretation. [The default session adopter](../../../src/integration/ooo-patch-session.ts)
+bounds without patch interpretation. [The default session adopter](../../../src/coordination/tasks/ooo-patch-session.ts)
 owns patch rendering, artifact validation, tool names and its snapshot-read minimum. Compatibility
 exports in the shared module refer to these same functions, not copies. The adapter remains in the
 scan surface, classified as policy; relocation is not a file exemption or a claim of zero policy.

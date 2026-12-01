@@ -3,15 +3,15 @@ import test, { type TestContext } from "node:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { BoardAdmission } from "../../src/integration/ooo-board.ts";
-import { verifyRenameCandidate } from "../../src/integration/check-runner.ts";
+import { BoardAdmission } from "../../src/coordination/tasks/ooo-board.ts";
+import { verifyRenameCandidate } from "../../src/coordination/tasks/check-runner.ts";
 import { expectedRenameOf, renameSource } from "./rename-probe.ts";
 import {
   checkResultValid,
   sameCheck,
   type CheckResult,
   type CheckTicket,
-} from "../../src/integration/check-ticket.ts";
+} from "../../src/coordination/tasks/check-ticket.ts";
 
 test("contract: real syntax-check terminal identity is admitted by the board coordinator", async (t) => {
   const { gate } = fixture(t);

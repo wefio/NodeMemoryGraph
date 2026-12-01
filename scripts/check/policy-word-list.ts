@@ -10,18 +10,18 @@ export const POLICY_WORDS: readonly string[] = [
 /** The measured middle, plus the compiler model and the shared session mechanism. */
 export const MECHANISM_PATHS: readonly string[] = [
   "src/core/store",
-  "src/integration/ooo-board.ts",
-  "src/integration/ooo-dispatch.ts",
-  "src/integration/ooo-execution.ts",
-  "src/integration/ooo-candidate.ts",
-  "src/integration/ooo-fusion-plan.ts",
-  "src/integration/ooo-session-mechanism.ts",
-  "src/integration/ooo-patch-session.ts",
-  "src/integration/ooo-declaration-store.ts",
+  "src/coordination/tasks/ooo-board.ts",
+  "src/coordination/tasks/ooo-dispatch.ts",
+  "src/coordination/tasks/ooo-execution.ts",
+  "src/coordination/tasks/ooo-candidate.ts",
+  "src/coordination/tasks/ooo-fusion-plan.ts",
+  "src/coordination/tasks/ooo-session-mechanism.ts",
+  "src/coordination/tasks/ooo-patch-session.ts",
+  "src/coordination/tasks/ooo-declaration-store.ts",
   "src/integration/task-unit-declaration-store.ts",
-  "src/integration/task-semantics.ts",
-  "src/integration/task-semantics-model.ts",
-  "src/integration/task-semantics-interleavings.ts",
+  "src/coordination/tasks/task-semantics.ts",
+  "src/coordination/tasks/task-semantics-model.ts",
+  "src/coordination/tasks/task-semantics-interleavings.ts",
 ];
 
 export interface ClassifiedSite {
@@ -36,7 +36,7 @@ export interface ClassifiedSite {
 // Counts are maintained by review, never refreshed automatically by the checker.
 export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
   {
-    path: "src/integration/ooo-declaration-store.ts",
+    path: "src/coordination/tasks/ooo-declaration-store.ts",
     scope: "<module>",
     word: "patch",
     count: 6,
@@ -44,7 +44,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
     reason: "The default patch adopter owns frozen-input persistence and recovery.",
   },
   {
-    path: "src/integration/ooo-declaration-store.ts",
+    path: "src/coordination/tasks/ooo-declaration-store.ts",
     scope: "FrozenInputs",
     word: "files",
     count: 2,
@@ -52,7 +52,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
     reason: "The default patch adopter owns frozen-input persistence and recovery.",
   },
   {
-    path: "src/integration/ooo-declaration-store.ts",
+    path: "src/coordination/tasks/ooo-declaration-store.ts",
     scope: "FrozenInputs",
     word: "patch",
     count: 4,
@@ -60,7 +60,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
     reason: "The default patch adopter owns frozen-input persistence and recovery.",
   },
   {
-    path: "src/integration/ooo-declaration-store.ts",
+    path: "src/coordination/tasks/ooo-declaration-store.ts",
     scope: "recordPatchInputs",
     word: "patch",
     count: 5,
@@ -68,7 +68,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
     reason: "The default patch adopter owns frozen-input persistence and recovery.",
   },
   {
-    path: "src/integration/ooo-declaration-store.ts",
+    path: "src/coordination/tasks/ooo-declaration-store.ts",
     scope: "recordPatchInputs",
     word: "files",
     count: 2,
@@ -76,7 +76,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
     reason: "The default patch adopter owns frozen-input persistence and recovery.",
   },
   {
-    path: "src/integration/ooo-declaration-store.ts",
+    path: "src/coordination/tasks/ooo-declaration-store.ts",
     scope: "frozenInputs",
     word: "patch",
     count: 6,
@@ -84,7 +84,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
     reason: "The default patch adopter owns frozen-input persistence and recovery.",
   },
   {
-    path: "src/integration/ooo-declaration-store.ts",
+    path: "src/coordination/tasks/ooo-declaration-store.ts",
     scope: "frozenInputs",
     word: "files",
     count: 2,
@@ -92,7 +92,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
     reason: "The default patch adopter owns frozen-input persistence and recovery.",
   },
   {
-    path: "src/integration/ooo-declaration-store.ts",
+    path: "src/coordination/tasks/ooo-declaration-store.ts",
     scope: "restorePatchInputs",
     word: "patch",
     count: 7,
@@ -100,7 +100,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
     reason: "The default patch adopter owns frozen-input persistence and recovery.",
   },
   {
-    path: "src/integration/ooo-declaration-store.ts",
+    path: "src/coordination/tasks/ooo-declaration-store.ts",
     scope: "restorePatchInputs",
     word: "instruction",
     count: 1,
@@ -109,7 +109,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
       "Restoration reads the instruction from its authoritative Task-Unit row, never from a second task body.",
   },
   {
-    path: "src/integration/ooo-declaration-store.ts",
+    path: "src/coordination/tasks/ooo-declaration-store.ts",
     scope: "restorePatchInputs",
     word: "files",
     count: 3,
@@ -117,7 +117,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
     reason: "The default patch adopter owns frozen-input persistence and recovery.",
   },
   {
-    path: "src/integration/ooo-declaration-store.ts",
+    path: "src/coordination/tasks/ooo-declaration-store.ts",
     scope: "restorePatchInputs",
     word: "editable",
     count: 2,
@@ -301,7 +301,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
       "Filesystem fingerprint storage; patch declaration DDL is owned and scanned in the default protocol adapter.",
   },
   {
-    path: "src/integration/ooo-board.ts",
+    path: "src/coordination/tasks/ooo-board.ts",
     scope: "<module>",
     word: "patch",
     count: 8,
@@ -309,7 +309,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
     reason: "The board ticket, schema, freeze or submission path knows the patch work shape.",
   },
   {
-    path: "src/integration/ooo-board.ts",
+    path: "src/coordination/tasks/ooo-board.ts",
     scope: "PatchTaskSpec",
     word: "patch",
     count: 4,
@@ -317,7 +317,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
     reason: "The board ticket, schema, freeze or submission path knows the patch work shape.",
   },
   {
-    path: "src/integration/ooo-board.ts",
+    path: "src/coordination/tasks/ooo-board.ts",
     scope: "PatchTaskSpec",
     word: "instruction",
     count: 1,
@@ -325,7 +325,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
     reason: "The board ticket, schema, freeze or submission path knows the patch work shape.",
   },
   {
-    path: "src/integration/ooo-board.ts",
+    path: "src/coordination/tasks/ooo-board.ts",
     scope: "PatchTaskSpec",
     word: "files",
     count: 1,
@@ -333,7 +333,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
     reason: "The board ticket, schema, freeze or submission path knows the patch work shape.",
   },
   {
-    path: "src/integration/ooo-board.ts",
+    path: "src/coordination/tasks/ooo-board.ts",
     scope: "PatchTaskSpec",
     word: "editable",
     count: 1,
@@ -341,7 +341,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
     reason: "The board ticket, schema, freeze or submission path knows the patch work shape.",
   },
   {
-    path: "src/integration/ooo-board.ts",
+    path: "src/coordination/tasks/ooo-board.ts",
     scope: "Row",
     word: "patch",
     count: 2,
@@ -349,7 +349,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
     reason: "The board ticket, schema, freeze or submission path knows the patch work shape.",
   },
   {
-    path: "src/integration/ooo-board.ts",
+    path: "src/coordination/tasks/ooo-board.ts",
     scope: "Row",
     word: "files",
     count: 1,
@@ -357,7 +357,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
     reason: "The board ticket, schema, freeze or submission path knows the patch work shape.",
   },
   {
-    path: "src/integration/ooo-board.ts",
+    path: "src/coordination/tasks/ooo-board.ts",
     scope: "Row",
     word: "editable",
     count: 1,
@@ -365,7 +365,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
     reason: "The board ticket, schema, freeze or submission path knows the patch work shape.",
   },
   {
-    path: "src/integration/ooo-board.ts",
+    path: "src/coordination/tasks/ooo-board.ts",
     scope: "BoardAdmission",
     word: "patch",
     count: 2,
@@ -373,7 +373,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
     reason: "The board ticket, schema, freeze or submission path knows the patch work shape.",
   },
   {
-    path: "src/integration/ooo-board.ts",
+    path: "src/coordination/tasks/ooo-board.ts",
     scope: "BoardAdmission.constructor",
     word: "patch",
     count: 10,
@@ -381,7 +381,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
     reason: "The board ticket, schema, freeze or submission path knows the patch work shape.",
   },
   {
-    path: "src/integration/ooo-board.ts",
+    path: "src/coordination/tasks/ooo-board.ts",
     scope: "BoardAdmission.constructor",
     word: "editable",
     count: 2,
@@ -389,7 +389,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
     reason: "The board ticket, schema, freeze or submission path knows the patch work shape.",
   },
   {
-    path: "src/integration/ooo-board.ts",
+    path: "src/coordination/tasks/ooo-board.ts",
     scope: "BoardAdmission.constructor",
     word: "files",
     count: 2,
@@ -397,7 +397,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
     reason: "The board ticket, schema, freeze or submission path knows the patch work shape.",
   },
   {
-    path: "src/integration/ooo-board.ts",
+    path: "src/coordination/tasks/ooo-board.ts",
     scope: "BoardAdmission.constructor",
     word: "instruction",
     count: 1,
@@ -405,7 +405,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
     reason: "The board ticket, schema, freeze or submission path knows the patch work shape.",
   },
   {
-    path: "src/integration/ooo-board.ts",
+    path: "src/coordination/tasks/ooo-board.ts",
     scope: "BoardAdmission.createManifestTables",
     word: "patch",
     count: 4,
@@ -413,7 +413,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
     reason: "The board ticket, schema, freeze or submission path knows the patch work shape.",
   },
   {
-    path: "src/integration/ooo-board.ts",
+    path: "src/coordination/tasks/ooo-board.ts",
     scope: "BoardAdmission.createManifestTables",
     word: "editable",
     count: 2,
@@ -421,7 +421,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
     reason: "The board ticket, schema, freeze or submission path knows the patch work shape.",
   },
   {
-    path: "src/integration/ooo-board.ts",
+    path: "src/coordination/tasks/ooo-board.ts",
     scope: "BoardAdmission.createManifestTables",
     word: "files",
     count: 2,
@@ -429,7 +429,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
     reason: "The board ticket, schema, freeze or submission path knows the patch work shape.",
   },
   {
-    path: "src/integration/ooo-board.ts",
+    path: "src/coordination/tasks/ooo-board.ts",
     scope: "BoardAdmission.createCheckTable",
     word: "checks",
     count: 1,
@@ -438,7 +438,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
       "Executes or records caller-declared checks; does not choose their wording or enablement.",
   },
   {
-    path: "src/integration/ooo-board.ts",
+    path: "src/coordination/tasks/ooo-board.ts",
     scope: "BoardAdmission.migrateToTaskTables",
     word: "checks",
     count: 14,
@@ -447,7 +447,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
       "Executes or records caller-declared checks; does not choose their wording or enablement.",
   },
   {
-    path: "src/integration/ooo-board.ts",
+    path: "src/coordination/tasks/ooo-board.ts",
     scope: "BoardAdmission.migrateToTaskTables",
     word: "patch",
     count: 4,
@@ -455,7 +455,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
     reason: "The board ticket, schema, freeze or submission path knows the patch work shape.",
   },
   {
-    path: "src/integration/ooo-board.ts",
+    path: "src/coordination/tasks/ooo-board.ts",
     scope: "BoardAdmission.migrateToTaskTables",
     word: "editable",
     count: 2,
@@ -463,7 +463,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
     reason: "The board ticket, schema, freeze or submission path knows the patch work shape.",
   },
   {
-    path: "src/integration/ooo-board.ts",
+    path: "src/coordination/tasks/ooo-board.ts",
     scope: "BoardAdmission.migrateToTaskTables",
     word: "files",
     count: 2,
@@ -471,7 +471,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
     reason: "The board ticket, schema, freeze or submission path knows the patch work shape.",
   },
   {
-    path: "src/integration/ooo-board.ts",
+    path: "src/coordination/tasks/ooo-board.ts",
     scope: "BoardAdmission.patchSpec",
     word: "patch",
     count: 3,
@@ -479,7 +479,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
     reason: "The board ticket, schema, freeze or submission path knows the patch work shape.",
   },
   {
-    path: "src/integration/ooo-board.ts",
+    path: "src/coordination/tasks/ooo-board.ts",
     scope: "BoardAdmission.patchFrozen",
     word: "patch",
     count: 4,
@@ -487,7 +487,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
     reason: "The board ticket, schema, freeze or submission path knows the patch work shape.",
   },
   {
-    path: "src/integration/ooo-board.ts",
+    path: "src/coordination/tasks/ooo-board.ts",
     scope: "BoardAdmission.patchFrozen",
     word: "instruction",
     count: 2,
@@ -495,7 +495,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
     reason: "The board ticket, schema, freeze or submission path knows the patch work shape.",
   },
   {
-    path: "src/integration/ooo-board.ts",
+    path: "src/coordination/tasks/ooo-board.ts",
     scope: "BoardAdmission.patchFrozen",
     word: "files",
     count: 2,
@@ -503,7 +503,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
     reason: "The board ticket, schema, freeze or submission path knows the patch work shape.",
   },
   {
-    path: "src/integration/ooo-board.ts",
+    path: "src/coordination/tasks/ooo-board.ts",
     scope: "BoardAdmission.patchFrozen",
     word: "editable",
     count: 2,
@@ -511,7 +511,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
     reason: "The board ticket, schema, freeze or submission path knows the patch work shape.",
   },
   {
-    path: "src/integration/ooo-board.ts",
+    path: "src/coordination/tasks/ooo-board.ts",
     scope: "BoardAdmission.inputDigest",
     word: "patch",
     count: 2,
@@ -519,7 +519,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
     reason: "The board ticket, schema, freeze or submission path knows the patch work shape.",
   },
   {
-    path: "src/integration/ooo-board.ts",
+    path: "src/coordination/tasks/ooo-board.ts",
     scope: "BoardAdmission.externalReady",
     word: "checks",
     count: 1,
@@ -528,7 +528,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
       "Executes or records caller-declared checks; does not choose their wording or enablement.",
   },
   {
-    path: "src/integration/ooo-board.ts",
+    path: "src/coordination/tasks/ooo-board.ts",
     scope: "BoardAdmission.issueCheck",
     word: "checks",
     count: 2,
@@ -537,7 +537,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
       "Executes or records caller-declared checks; does not choose their wording or enablement.",
   },
   {
-    path: "src/integration/ooo-board.ts",
+    path: "src/coordination/tasks/ooo-board.ts",
     scope: "BoardAdmission.cancelCheck",
     word: "checks",
     count: 1,
@@ -546,7 +546,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
       "Executes or records caller-declared checks; does not choose their wording or enablement.",
   },
   {
-    path: "src/integration/ooo-board.ts",
+    path: "src/coordination/tasks/ooo-board.ts",
     scope: "BoardAdmission.checkRecord",
     word: "checks",
     count: 1,
@@ -555,7 +555,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
       "Executes or records caller-declared checks; does not choose their wording or enablement.",
   },
   {
-    path: "src/integration/ooo-board.ts",
+    path: "src/coordination/tasks/ooo-board.ts",
     scope: "BoardAdmission.submitCheck",
     word: "checks",
     count: 1,
@@ -564,7 +564,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
       "Executes or records caller-declared checks; does not choose their wording or enablement.",
   },
   {
-    path: "src/integration/ooo-board.ts",
+    path: "src/coordination/tasks/ooo-board.ts",
     scope: "BoardAdmission.projection",
     word: "patch",
     count: 1,
@@ -572,7 +572,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
     reason: "The board ticket, schema, freeze or submission path knows the patch work shape.",
   },
   {
-    path: "src/integration/ooo-board.ts",
+    path: "src/coordination/tasks/ooo-board.ts",
     scope: "BoardAdmission.claim",
     word: "patch",
     count: 4,
@@ -580,7 +580,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
     reason: "The board ticket, schema, freeze or submission path knows the patch work shape.",
   },
   {
-    path: "src/integration/ooo-board.ts",
+    path: "src/coordination/tasks/ooo-board.ts",
     scope: "BoardAdmission.proposalCommit",
     word: "patch",
     count: 6,
@@ -588,7 +588,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
     reason: "The board ticket, schema, freeze or submission path knows the patch work shape.",
   },
   {
-    path: "src/integration/ooo-board.ts",
+    path: "src/coordination/tasks/ooo-board.ts",
     scope: "BoardAdmission.proposalCommit",
     word: "files",
     count: 1,
@@ -596,7 +596,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
     reason: "The board ticket, schema, freeze or submission path knows the patch work shape.",
   },
   {
-    path: "src/integration/ooo-board.ts",
+    path: "src/coordination/tasks/ooo-board.ts",
     scope: "BoardAdmission.installPatchTask",
     word: "patch",
     count: 4,
@@ -604,7 +604,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
     reason: "The board ticket, schema, freeze or submission path knows the patch work shape.",
   },
   {
-    path: "src/integration/ooo-board.ts",
+    path: "src/coordination/tasks/ooo-board.ts",
     scope: "BoardAdmission.submit",
     word: "patch",
     count: 1,
@@ -612,7 +612,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
     reason: "The board ticket, schema, freeze or submission path knows the patch work shape.",
   },
   {
-    path: "src/integration/ooo-board.ts",
+    path: "src/coordination/tasks/ooo-board.ts",
     scope: "BoardAdmission.verifyCandidate",
     word: "patch",
     count: 2,
@@ -620,7 +620,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
     reason: "The board ticket, schema, freeze or submission path knows the patch work shape.",
   },
   {
-    path: "src/integration/ooo-board.ts",
+    path: "src/coordination/tasks/ooo-board.ts",
     scope: "BoardAdmission.cancel",
     word: "checks",
     count: 1,
@@ -629,7 +629,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
       "Executes or records caller-declared checks; does not choose their wording or enablement.",
   },
   {
-    path: "src/integration/ooo-board.ts",
+    path: "src/coordination/tasks/ooo-board.ts",
     scope: "BoardAdmission.refreshDerived",
     word: "patch",
     count: 2,
@@ -637,7 +637,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
     reason: "The board ticket, schema, freeze or submission path knows the patch work shape.",
   },
   {
-    path: "src/integration/ooo-board.ts",
+    path: "src/coordination/tasks/ooo-board.ts",
     scope: "BoardAdmission.abandonCheck",
     word: "checks",
     count: 1,
@@ -646,7 +646,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
       "Executes or records caller-declared checks; does not choose their wording or enablement.",
   },
   {
-    path: "src/integration/ooo-dispatch.ts",
+    path: "src/coordination/tasks/ooo-dispatch.ts",
     scope: "WorkerMetrics",
     word: "checks",
     count: 1,
@@ -655,7 +655,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
       "Executes or records caller-declared checks; does not choose their wording or enablement.",
   },
   {
-    path: "src/integration/ooo-candidate.ts",
+    path: "src/coordination/tasks/ooo-candidate.ts",
     scope: "DataCheck",
     word: "files",
     count: 1,
@@ -663,7 +663,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
     reason: "The data-check contract binds candidate values to a file-shaped mapping.",
   },
   {
-    path: "src/integration/ooo-candidate.ts",
+    path: "src/coordination/tasks/ooo-candidate.ts",
     scope: "verifyCandidate",
     word: "files",
     count: 3,
@@ -671,7 +671,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
     reason: "Writes caller-supplied relative paths at the filesystem runner boundary.",
   },
   {
-    path: "src/integration/ooo-candidate.ts",
+    path: "src/coordination/tasks/ooo-candidate.ts",
     scope: "verifyCandidate",
     word: "checks",
     count: 4,
@@ -680,7 +680,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
       "Executes or records caller-declared checks; does not choose their wording or enablement.",
   },
   {
-    path: "src/integration/ooo-candidate.ts",
+    path: "src/coordination/tasks/ooo-candidate.ts",
     scope: "verifyDataChecks",
     word: "checks",
     count: 5,
@@ -689,7 +689,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
       "Executes or records caller-declared checks; does not choose their wording or enablement.",
   },
   {
-    path: "src/integration/ooo-candidate.ts",
+    path: "src/coordination/tasks/ooo-candidate.ts",
     scope: "verifyDataChecks",
     word: "files",
     count: 3,
@@ -697,7 +697,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
     reason: "The data-check contract binds candidate values to a file-shaped mapping.",
   },
   {
-    path: "src/integration/ooo-fusion-plan.ts",
+    path: "src/coordination/tasks/ooo-fusion-plan.ts",
     scope: "<module>",
     word: "repair-first",
     count: 1,
@@ -705,7 +705,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
     reason: "The protocol constraint vocabulary is still declared inside the planner module.",
   },
   {
-    path: "src/integration/ooo-fusion-plan.ts",
+    path: "src/coordination/tasks/ooo-fusion-plan.ts",
     scope: "nextSessionMove",
     word: "repair-first",
     count: 2,
@@ -713,7 +713,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
     reason: "Checks the plan-declared constraint and reports why this session cannot continue.",
   },
   {
-    path: "src/integration/ooo-session-mechanism.ts",
+    path: "src/coordination/tasks/ooo-session-mechanism.ts",
     scope: "<module>",
     word: "patch",
     count: 4,
@@ -722,7 +722,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
       "Compatibility exports carry the default adapter; generic session input/state/runner contracts do not require its work shape.",
   },
   {
-    path: "src/integration/ooo-patch-session.ts",
+    path: "src/coordination/tasks/ooo-patch-session.ts",
     scope: "<module>",
     word: "patch",
     count: 8,
@@ -731,7 +731,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
       "The default adopter owns patch rendering and validation, above the generic session lifecycle.",
   },
   {
-    path: "src/integration/ooo-patch-session.ts",
+    path: "src/coordination/tasks/ooo-patch-session.ts",
     scope: "CheckTool",
     word: "files",
     count: 1,
@@ -740,7 +740,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
       "Patch-specific worker inputs, artifact envelopes or prompt rendering remain in the session module.",
   },
   {
-    path: "src/integration/ooo-patch-session.ts",
+    path: "src/coordination/tasks/ooo-patch-session.ts",
     scope: "checkToolCandidate",
     word: "patch",
     count: 2,
@@ -749,7 +749,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
       "Patch-specific worker inputs, artifact envelopes or prompt rendering remain in the session module.",
   },
   {
-    path: "src/integration/ooo-patch-session.ts",
+    path: "src/coordination/tasks/ooo-patch-session.ts",
     scope: "checkToolCandidate",
     word: "files",
     count: 2,
@@ -758,7 +758,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
       "Patch-specific worker inputs, artifact envelopes or prompt rendering remain in the session module.",
   },
   {
-    path: "src/integration/ooo-patch-session.ts",
+    path: "src/coordination/tasks/ooo-patch-session.ts",
     scope: "ArtifactParams",
     word: "files",
     count: 1,
@@ -767,7 +767,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
       "Patch-specific worker inputs, artifact envelopes or prompt rendering remain in the session module.",
   },
   {
-    path: "src/integration/ooo-patch-session.ts",
+    path: "src/coordination/tasks/ooo-patch-session.ts",
     scope: "artifactEnvelope",
     word: "patch",
     count: 2,
@@ -776,7 +776,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
       "Patch-specific worker inputs, artifact envelopes or prompt rendering remain in the session module.",
   },
   {
-    path: "src/integration/ooo-patch-session.ts",
+    path: "src/coordination/tasks/ooo-patch-session.ts",
     scope: "artifactEnvelope",
     word: "files",
     count: 4,
@@ -785,7 +785,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
       "Patch-specific worker inputs, artifact envelopes or prompt rendering remain in the session module.",
   },
   {
-    path: "src/integration/ooo-patch-session.ts",
+    path: "src/coordination/tasks/ooo-patch-session.ts",
     scope: "patchEnvelope",
     word: "patch",
     count: 2,
@@ -794,7 +794,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
       "Patch-specific worker inputs, artifact envelopes or prompt rendering remain in the session module.",
   },
   {
-    path: "src/integration/ooo-patch-session.ts",
+    path: "src/coordination/tasks/ooo-patch-session.ts",
     scope: "patchEnvelope",
     word: "files",
     count: 3,
@@ -803,7 +803,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
       "Patch-specific worker inputs, artifact envelopes or prompt rendering remain in the session module.",
   },
   {
-    path: "src/integration/ooo-patch-session.ts",
+    path: "src/coordination/tasks/ooo-patch-session.ts",
     scope: "conclusionEnvelope",
     word: "patch",
     count: 1,
@@ -812,7 +812,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
       "Patch-specific worker inputs, artifact envelopes or prompt rendering remain in the session module.",
   },
   {
-    path: "src/integration/ooo-patch-session.ts",
+    path: "src/coordination/tasks/ooo-patch-session.ts",
     scope: "conclusionEnvelope",
     word: "files",
     count: 1,
@@ -821,7 +821,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
       "Patch-specific worker inputs, artifact envelopes or prompt rendering remain in the session module.",
   },
   {
-    path: "src/integration/ooo-patch-session.ts",
+    path: "src/coordination/tasks/ooo-patch-session.ts",
     scope: "PatchExecOptions",
     word: "patch",
     count: 1,
@@ -830,7 +830,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
       "Patch-specific worker inputs, artifact envelopes or prompt rendering remain in the session module.",
   },
   {
-    path: "src/integration/ooo-patch-session.ts",
+    path: "src/coordination/tasks/ooo-patch-session.ts",
     scope: "patchSessionInput",
     word: "patch",
     count: 4,
@@ -839,7 +839,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
       "Patch-specific worker inputs, artifact envelopes or prompt rendering remain in the session module.",
   },
   {
-    path: "src/integration/ooo-patch-session.ts",
+    path: "src/coordination/tasks/ooo-patch-session.ts",
     scope: "patchSessionInput",
     word: "files",
     count: 2,
@@ -848,7 +848,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
       "Patch-specific worker inputs, artifact envelopes or prompt rendering remain in the session module.",
   },
   {
-    path: "src/integration/ooo-patch-session.ts",
+    path: "src/coordination/tasks/ooo-patch-session.ts",
     scope: "piCompletionAllowed",
     word: "patch",
     count: 1,
@@ -857,7 +857,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
       "Patch-specific worker inputs, artifact envelopes or prompt rendering remain in the session module.",
   },
   {
-    path: "src/integration/ooo-session-mechanism.ts",
+    path: "src/coordination/tasks/ooo-session-mechanism.ts",
     scope: "PiRun",
     word: "checks",
     count: 1,
@@ -866,7 +866,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
       "Executes or records caller-declared checks; does not choose their wording or enablement.",
   },
   {
-    path: "src/integration/ooo-patch-session.ts",
+    path: "src/coordination/tasks/ooo-patch-session.ts",
     scope: "UnitState",
     word: "patch",
     count: 1,
@@ -875,7 +875,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
       "Patch-specific worker inputs, artifact envelopes or prompt rendering remain in the session module.",
   },
   {
-    path: "src/integration/ooo-patch-session.ts",
+    path: "src/coordination/tasks/ooo-patch-session.ts",
     scope: "snapshotText",
     word: "patch",
     count: 1,
@@ -884,7 +884,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
       "Patch-specific worker inputs, artifact envelopes or prompt rendering remain in the session module.",
   },
   {
-    path: "src/integration/ooo-patch-session.ts",
+    path: "src/coordination/tasks/ooo-patch-session.ts",
     scope: "snapshotText",
     word: "files",
     count: 4,
@@ -893,7 +893,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
       "Patch-specific worker inputs, artifact envelopes or prompt rendering remain in the session module.",
   },
   {
-    path: "src/integration/ooo-patch-session.ts",
+    path: "src/coordination/tasks/ooo-patch-session.ts",
     scope: "snapshotText",
     word: "instruction",
     count: 2,
@@ -902,7 +902,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
       "Patch-specific worker inputs, artifact envelopes or prompt rendering remain in the session module.",
   },
   {
-    path: "src/integration/ooo-patch-session.ts",
+    path: "src/coordination/tasks/ooo-patch-session.ts",
     scope: "snapshotText",
     word: "editable",
     count: 2,
@@ -911,7 +911,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
       "Patch-specific worker inputs, artifact envelopes or prompt rendering remain in the session module.",
   },
   {
-    path: "src/integration/ooo-patch-session.ts",
+    path: "src/coordination/tasks/ooo-patch-session.ts",
     scope: "artifactFromText",
     word: "patch",
     count: 1,
@@ -920,7 +920,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
       "Patch-specific worker inputs, artifact envelopes or prompt rendering remain in the session module.",
   },
   {
-    path: "src/integration/ooo-patch-session.ts",
+    path: "src/coordination/tasks/ooo-patch-session.ts",
     scope: "artifactFromText",
     word: "files",
     count: 2,
@@ -929,7 +929,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
       "Patch-specific worker inputs, artifact envelopes or prompt rendering remain in the session module.",
   },
   {
-    path: "src/integration/ooo-patch-session.ts",
+    path: "src/coordination/tasks/ooo-patch-session.ts",
     scope: "SessionRunInput",
     word: "patch",
     count: 1,
@@ -938,7 +938,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
       "Patch-specific worker inputs, artifact envelopes or prompt rendering remain in the session module.",
   },
   {
-    path: "src/integration/task-semantics.ts",
+    path: "src/coordination/tasks/task-semantics.ts",
     scope: "<module>",
     word: "patch",
     count: 7,
@@ -947,7 +947,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
       "The compiler or refinement rule names patch-specific fields, validation and permissions.",
   },
   {
-    path: "src/integration/task-semantics.ts",
+    path: "src/coordination/tasks/task-semantics.ts",
     scope: "TaskUnit",
     word: "instruction",
     count: 1,
@@ -956,7 +956,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
       "The compiler or refinement rule names patch-specific fields, validation and permissions.",
   },
   {
-    path: "src/integration/task-semantics.ts",
+    path: "src/coordination/tasks/task-semantics.ts",
     scope: "TaskUnit",
     word: "patch",
     count: 3,
@@ -965,7 +965,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
       "The compiler or refinement rule names patch-specific fields, validation and permissions.",
   },
   {
-    path: "src/integration/task-semantics.ts",
+    path: "src/coordination/tasks/task-semantics.ts",
     scope: "TaskUnit",
     word: "files",
     count: 2,
@@ -974,7 +974,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
       "Combines patch envelope paths with input-file granularity; the latter remains an experiment question.",
   },
   {
-    path: "src/integration/task-semantics.ts",
+    path: "src/coordination/tasks/task-semantics.ts",
     scope: "TaskUnit",
     word: "editable",
     count: 1,
@@ -983,7 +983,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
       "The compiler or refinement rule names patch-specific fields, validation and permissions.",
   },
   {
-    path: "src/integration/task-semantics.ts",
+    path: "src/coordination/tasks/task-semantics.ts",
     scope: "CompileInput",
     word: "patch",
     count: 1,
@@ -992,7 +992,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
       "The compiler or refinement rule names patch-specific fields, validation and permissions.",
   },
   {
-    path: "src/integration/task-semantics.ts",
+    path: "src/coordination/tasks/task-semantics.ts",
     scope: "<module>",
     word: "instruction",
     count: 1,
@@ -1001,7 +1001,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
       "The compiler or refinement rule names patch-specific fields, validation and permissions.",
   },
   {
-    path: "src/integration/task-semantics.ts",
+    path: "src/coordination/tasks/task-semantics.ts",
     scope: "<module>",
     word: "files",
     count: 1,
@@ -1010,7 +1010,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
       "The compiler or refinement rule names patch-specific fields, validation and permissions.",
   },
   {
-    path: "src/integration/task-semantics.ts",
+    path: "src/coordination/tasks/task-semantics.ts",
     scope: "<module>",
     word: "editable",
     count: 1,
@@ -1019,7 +1019,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
       "The compiler or refinement rule names patch-specific fields, validation and permissions.",
   },
   {
-    path: "src/integration/task-semantics.ts",
+    path: "src/coordination/tasks/task-semantics.ts",
     scope: "within",
     word: "patch",
     count: 2,
@@ -1028,7 +1028,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
       "The compiler or refinement rule names patch-specific fields, validation and permissions.",
   },
   {
-    path: "src/integration/task-semantics.ts",
+    path: "src/coordination/tasks/task-semantics.ts",
     scope: "refuseForeignSpecs",
     word: "patch",
     count: 1,
@@ -1037,7 +1037,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
       "The compiler or refinement rule names patch-specific fields, validation and permissions.",
   },
   {
-    path: "src/integration/task-semantics.ts",
+    path: "src/coordination/tasks/task-semantics.ts",
     scope: "refuseOutOfRange",
     word: "patch",
     count: 3,
@@ -1046,7 +1046,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
       "The compiler or refinement rule names patch-specific fields, validation and permissions.",
   },
   {
-    path: "src/integration/task-semantics.ts",
+    path: "src/coordination/tasks/task-semantics.ts",
     scope: "refusePermissionExpansion",
     word: "patch",
     count: 1,
@@ -1055,7 +1055,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
       "The compiler or refinement rule names patch-specific fields, validation and permissions.",
   },
   {
-    path: "src/integration/task-semantics.ts",
+    path: "src/coordination/tasks/task-semantics.ts",
     scope: "refusePermissionExpansion",
     word: "editable",
     count: 2,
@@ -1064,7 +1064,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
       "The compiler or refinement rule names patch-specific fields, validation and permissions.",
   },
   {
-    path: "src/integration/task-semantics.ts",
+    path: "src/coordination/tasks/task-semantics.ts",
     scope: "refusePermissionExpansion",
     word: "files",
     count: 1,
@@ -1073,7 +1073,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
       "The compiler or refinement rule names patch-specific fields, validation and permissions.",
   },
   {
-    path: "src/integration/task-semantics.ts",
+    path: "src/coordination/tasks/task-semantics.ts",
     scope: "refuseSpecFields",
     word: "patch",
     count: 1,
@@ -1082,7 +1082,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
       "The compiler or refinement rule names patch-specific fields, validation and permissions.",
   },
   {
-    path: "src/integration/task-semantics.ts",
+    path: "src/coordination/tasks/task-semantics.ts",
     scope: "freezeEnvelope",
     word: "patch",
     count: 3,
@@ -1091,7 +1091,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
       "The compiler or refinement rule names patch-specific fields, validation and permissions.",
   },
   {
-    path: "src/integration/task-semantics.ts",
+    path: "src/coordination/tasks/task-semantics.ts",
     scope: "freezeEnvelope",
     word: "instruction",
     count: 2,
@@ -1100,7 +1100,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
       "The compiler or refinement rule names patch-specific fields, validation and permissions.",
   },
   {
-    path: "src/integration/task-semantics.ts",
+    path: "src/coordination/tasks/task-semantics.ts",
     scope: "freezeEnvelope",
     word: "files",
     count: 4,
@@ -1109,7 +1109,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
       "The compiler or refinement rule names patch-specific fields, validation and permissions.",
   },
   {
-    path: "src/integration/task-semantics.ts",
+    path: "src/coordination/tasks/task-semantics.ts",
     scope: "freezeEnvelope",
     word: "editable",
     count: 4,
@@ -1118,7 +1118,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
       "The compiler or refinement rule names patch-specific fields, validation and permissions.",
   },
   {
-    path: "src/integration/task-semantics.ts",
+    path: "src/coordination/tasks/task-semantics.ts",
     scope: "frozenPatch",
     word: "patch",
     count: 3,
@@ -1127,7 +1127,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
       "The compiler or refinement rule names patch-specific fields, validation and permissions.",
   },
   {
-    path: "src/integration/task-semantics.ts",
+    path: "src/coordination/tasks/task-semantics.ts",
     scope: "frozenPatch",
     word: "files",
     count: 1,
@@ -1136,7 +1136,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
       "The compiler or refinement rule names patch-specific fields, validation and permissions.",
   },
   {
-    path: "src/integration/task-semantics.ts",
+    path: "src/coordination/tasks/task-semantics.ts",
     scope: "unitFor",
     word: "patch",
     count: 7,
@@ -1145,7 +1145,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
       "The compiler or refinement rule names patch-specific fields, validation and permissions.",
   },
   {
-    path: "src/integration/task-semantics.ts",
+    path: "src/coordination/tasks/task-semantics.ts",
     scope: "unitFor",
     word: "instruction",
     count: 2,
@@ -1154,7 +1154,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
       "The compiler or refinement rule names patch-specific fields, validation and permissions.",
   },
   {
-    path: "src/integration/task-semantics.ts",
+    path: "src/coordination/tasks/task-semantics.ts",
     scope: "unitFor",
     word: "files",
     count: 2,
@@ -1163,7 +1163,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
       "The compiler or refinement rule names patch-specific fields, validation and permissions.",
   },
   {
-    path: "src/integration/task-semantics.ts",
+    path: "src/coordination/tasks/task-semantics.ts",
     scope: "unitFor",
     word: "editable",
     count: 1,

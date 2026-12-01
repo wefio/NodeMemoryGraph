@@ -3,7 +3,7 @@
  * the three outcomes the design names (true publishes, false discards the candidate and closes its
  * branch session, unknown waits).
  *
- * The rules live in `src/integration/ooo-execution.ts` beside the fusion conditions, because a guessed
+ * The rules live in `src/coordination/tasks/ooo-execution.ts` beside the fusion conditions, because a guessed
  * branch and a fused session answer the same kind of question: what the host may hand out, and what it
  * may keep. Each case below breaks exactly one thing, and the last one pins the rule that joins the two
  * halves - an invalidated branch is not reusable for the real path.
@@ -19,7 +19,7 @@ import {
   type SessionDeclaration,
   type SessionPlan,
   type SpeculationCandidate,
-} from "../../src/integration/ooo-execution.ts";
+} from "../../src/coordination/tasks/ooo-execution.ts";
 
 function candidate(over: Partial<SpeculationCandidate> = {}): SpeculationCandidate {
   return {

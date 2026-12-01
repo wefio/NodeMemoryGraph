@@ -7,8 +7,8 @@
 // declared slot budget, with each handoff directed at its own claimant) from the driver's side.
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { ProbePlan } from "../../src/integration/ooo-board.ts";
-import type { DataCheck, DataCheckResult } from "../../src/integration/ooo-candidate.ts";
+import type { ProbePlan } from "../../src/coordination/tasks/ooo-board.ts";
+import type { DataCheck, DataCheckResult } from "../../src/coordination/tasks/ooo-candidate.ts";
 import {
   comparePlanSlots,
   piWorker,

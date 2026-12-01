@@ -11,7 +11,7 @@ import { join } from "node:path";
 import test from "node:test";
 
 import { SqliteLocalDaemonState } from "../../src/core/store/local-daemon-state.ts";
-import { type DispatchTask, type SessionPlan } from "../../src/integration/ooo-execution.ts";
+import { type DispatchTask, type SessionPlan } from "../../src/coordination/tasks/ooo-execution.ts";
 import {
   SESSION_MOVE_FACT,
   decideSessionMove,
@@ -20,7 +20,7 @@ import {
   recordedSessionMoves,
   recordSessionMove,
   sessionKey,
-} from "../../src/integration/ooo-session-facts.ts";
+} from "../../src/coordination/tasks/ooo-session-facts.ts";
 import { RUN_CANCELLED_FACT } from "../../src/integration/task-coordinator.ts";
 
 /** Windows can still hold a handle to a just-closed store for a few milliseconds. */

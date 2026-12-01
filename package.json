@@ -29,6 +29,7 @@
     "scripts/lib/tutorial-first-recall.ts",
     "skills/",
     "src/cli/",
+    "src/coordination/",
     "src/core/",
     "src/integration/",
     "src/lab/context-features.ts",

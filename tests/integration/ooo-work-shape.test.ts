@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { dispatchPlan, type DispatchTicket } from "../../src/integration/ooo-dispatch.ts";
-import { workDigest } from "../../src/integration/work-identity.ts";
-import type { LegalityAnswer } from "../../src/integration/ooo-execution.ts";
+import { dispatchPlan, type DispatchTicket } from "../../src/coordination/tasks/ooo-dispatch.ts";
+import { workDigest } from "../../src/coordination/tasks/work-identity.ts";
+import type { LegalityAnswer } from "../../src/coordination/tasks/ooo-execution.ts";
 
 /** A declaration the shared loop has never seen: numeric values, not source files. */
 const VALUES = Object.freeze({

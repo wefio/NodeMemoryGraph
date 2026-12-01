@@ -17,15 +17,15 @@ import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 
-import { patchCandidate, preparePatchWork } from "../../src/integration/ooo-patch.ts";
-import { workDigest } from "../../src/integration/work-identity.ts";
+import { patchCandidate, preparePatchWork } from "../../src/coordination/tasks/ooo-patch.ts";
+import { workDigest } from "../../src/coordination/tasks/work-identity.ts";
 import {
   speculationOutcome,
   type ResolvedPredicate,
   type SpeculationCandidate,
-} from "../../src/integration/ooo-execution.ts";
+} from "../../src/coordination/tasks/ooo-execution.ts";
 import { createPiSessionRunner } from "../../plugins/pi/ooo-execution.ts";
-import { patchSessionInput } from "../../src/integration/ooo-session-mechanism.ts";
+import { patchSessionInput } from "../../src/coordination/tasks/ooo-session-mechanism.ts";
 
 /** A named provider and model, refused by name rather than defaulted: the operator names the spend. */
 function required(name: string): string {

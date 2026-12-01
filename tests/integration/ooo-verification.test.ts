@@ -8,11 +8,15 @@ import {
   checkToolCandidate,
   piCompletionAllowed,
   snapshotText,
-} from "../../src/integration/ooo-session-mechanism.ts";
-import { patchCandidate, patchPrompt, preparePatchWork } from "../../src/integration/ooo-patch.ts";
-import { verifyRenameCandidate } from "../../src/integration/check-runner.ts";
+} from "../../src/coordination/tasks/ooo-session-mechanism.ts";
+import {
+  patchCandidate,
+  patchPrompt,
+  preparePatchWork,
+} from "../../src/coordination/tasks/ooo-patch.ts";
+import { verifyRenameCandidate } from "../../src/coordination/tasks/check-runner.ts";
 import { expectedRenameOf, renameSource } from "../../evals/ooo-execution/rename-probe.ts";
-import { mutate } from "../../src/integration/ooo-mutation.ts";
+import { mutate } from "../../src/coordination/tasks/ooo-mutation.ts";
 
 const patchWorkFields = () => ({
   taskId: "run-1:A",
@@ -98,7 +102,7 @@ test("safety: the worker's check tool validates proposed files through the share
     "src/check.test.ts": "new\n",
   });
   for (const files of [
-    [{ path: "src/integration/check-ticket.ts", content: "injected\n" }],
+    [{ path: "src/coordination/tasks/check-ticket.ts", content: "injected\n" }],
     [{ path: "../outside.ts", content: "injected\n" }],
     [{ path: "src/check.test.ts", content: "old\n" }],
     [],
@@ -184,29 +188,29 @@ test("scope: the snapshot carries the readable subset only, and names what is hi
     attempt: 1,
     instruction: "Repair the check.",
     files: {
-      "src/integration/check-ticket.ts": "export const a = 1;\n",
-      "src/integration/ooo-patch.ts": "export const big = 1;\n",
+      "src/coordination/tasks/check-ticket.ts": "export const a = 1;\n",
+      "src/coordination/tasks/ooo-patch.ts": "export const big = 1;\n",
     },
-    editable: ["src/integration/check-ticket.ts"],
-    visible: ["src/integration/check-ticket.ts"],
+    editable: ["src/coordination/tasks/check-ticket.ts"],
+    visible: ["src/coordination/tasks/check-ticket.ts"],
   });
   const snapshot = JSON.parse(snapshotText(frozen)) as {
     files: Record<string, string>;
     hidden?: string[];
   };
-  assert.deepEqual(Object.keys(snapshot.files), ["src/integration/check-ticket.ts"]);
-  assert.deepEqual(snapshot.hidden, ["src/integration/ooo-patch.ts"]);
+  assert.deepEqual(Object.keys(snapshot.files), ["src/coordination/tasks/check-ticket.ts"]);
+  assert.deepEqual(snapshot.hidden, ["src/coordination/tasks/ooo-patch.ts"]);
   const prompt = patchPrompt(frozen, ARTIFACT_TOOL);
   // What is frozen but not shown is stated, so narrowing the view is never a hidden rule.
   assert.ok(prompt.includes("Frozen but not shown"));
-  assert.ok(prompt.includes("src/integration/ooo-patch.ts"));
+  assert.ok(prompt.includes("src/coordination/tasks/ooo-patch.ts"));
   // An unscoped task says nothing about hidden files and ships the whole baseline.
   const whole = preparePatchWork({
     taskId: "run-1:B",
     attempt: 1,
     instruction: "Add a regression.",
-    files: { "src/integration/check-ticket.ts": "export const a = 1;\n" },
-    editable: ["src/integration/check-ticket.ts"],
+    files: { "src/coordination/tasks/check-ticket.ts": "export const a = 1;\n" },
+    editable: ["src/coordination/tasks/check-ticket.ts"],
   });
   assert.ok(!patchPrompt(whole, ARTIFACT_TOOL).includes("Frozen but not shown"));
   assert.ok(snapshotText(whole).includes('"hidden"') === false);

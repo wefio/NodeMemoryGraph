@@ -399,28 +399,28 @@ routes:
 
   - id: ooo-execution
     paths:
-      - src/integration/ooo-board.ts
-      - src/integration/ooo-candidate.ts
-      - src/integration/ooo-declaration-store.ts
-      - src/integration/ooo-dispatch.ts
-      - src/integration/ooo-execution.ts
-      - src/integration/ooo-fusion-plan.ts
-      - src/integration/ooo-mutation.ts
-      - src/integration/ooo-patch.ts
-      - src/integration/ooo-runner.ts
-      - src/integration/check-ticket.ts
-      - src/integration/check-runner.ts
-      - src/integration/ooo-session-facts.ts
-      - src/integration/ooo-session-mechanism.ts
-      - src/integration/ooo-patch-session.ts
-      - src/integration/task-advisers.ts
+      - src/coordination/tasks/ooo-board.ts
+      - src/coordination/tasks/ooo-candidate.ts
+      - src/coordination/tasks/ooo-declaration-store.ts
+      - src/coordination/tasks/ooo-dispatch.ts
+      - src/coordination/tasks/ooo-execution.ts
+      - src/coordination/tasks/ooo-fusion-plan.ts
+      - src/coordination/tasks/ooo-mutation.ts
+      - src/coordination/tasks/ooo-patch.ts
+      - src/coordination/tasks/ooo-runner.ts
+      - src/coordination/tasks/check-ticket.ts
+      - src/coordination/tasks/check-runner.ts
+      - src/coordination/tasks/ooo-session-facts.ts
+      - src/coordination/tasks/ooo-session-mechanism.ts
+      - src/coordination/tasks/ooo-patch-session.ts
+      - src/coordination/tasks/task-advisers.ts
       - src/integration/task-coordinator.ts
       - src/integration/coordination-port.ts
       - src/integration/task-unit-declaration-store.ts
-      - src/integration/task-semantics-interleavings.ts
-      - src/integration/task-semantics-model.ts
-      - src/integration/task-semantics.ts
-      - src/integration/work-identity.ts
+      - src/coordination/tasks/task-semantics-interleavings.ts
+      - src/coordination/tasks/task-semantics-model.ts
+      - src/coordination/tasks/task-semantics.ts
+      - src/coordination/tasks/work-identity.ts
     owners:
       - docs/design/ooo-execution-bootstrap.md
       - docs/design/task-unit-semantics.md

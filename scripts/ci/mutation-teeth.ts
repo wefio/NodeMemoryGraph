@@ -84,7 +84,7 @@ interface Target {
 
 const TARGETS: readonly Target[] = [
   {
-    target: "src/integration/task-semantics.ts",
+    target: "src/coordination/tasks/task-semantics.ts",
     suites: [
       "tests/integration/task-semantics.test.ts",
       "tests/integration/task-semantics-cases.test.ts",
@@ -287,7 +287,7 @@ const TARGETS: readonly Target[] = [
     ],
   },
   {
-    target: "src/integration/ooo-board.ts",
+    target: "src/coordination/tasks/ooo-board.ts",
     suites: [
       "evals/ooo-execution/patch-cycle.test.ts",
       "evals/ooo-execution/board-slots.test.ts",
@@ -406,7 +406,7 @@ const TARGETS: readonly Target[] = [
     ],
   },
   {
-    target: "src/integration/ooo-execution.ts",
+    target: "src/coordination/tasks/ooo-execution.ts",
     suites: [
       "tests/integration/ooo-ordinary-failure.test.ts",
       "tests/integration/ooo-publication-invariants.test.ts",
@@ -564,7 +564,7 @@ const TARGETS: readonly Target[] = [
     ],
   },
   {
-    target: "src/integration/ooo-fusion-plan.ts",
+    target: "src/coordination/tasks/ooo-fusion-plan.ts",
     suites: ["tests/integration/ooo-fusion-plan.test.ts"],
     mutants: [
       {
@@ -592,7 +592,7 @@ const TARGETS: readonly Target[] = [
     ],
   },
   {
-    target: "src/integration/task-semantics-interleavings.ts",
+    target: "src/coordination/tasks/task-semantics-interleavings.ts",
     suites: ["tests/integration/ooo-publication-invariants.test.ts"],
     mutants: [
       {
@@ -675,7 +675,7 @@ const TARGETS: readonly Target[] = [
     ],
   },
   {
-    target: "src/integration/task-semantics-model.ts",
+    target: "src/coordination/tasks/task-semantics-model.ts",
     suites: ["tests/integration/task-semantics-model.test.ts"],
     mutants: [
       {
@@ -769,7 +769,7 @@ const TARGETS: readonly Target[] = [
     // that fusion counts the session the worker *reported*. Each mutant removes one of those jobs and
     // the case that fails names the job. The suite is the one that drives the loop, whichever caller
     // it drives it through.
-    target: "src/integration/ooo-dispatch.ts",
+    target: "src/coordination/tasks/ooo-dispatch.ts",
     // The loop's own suite: it drives the loop through a board in memory, so a case costs milliseconds
     // and every job below is asserted there by name. A suite run per mutant is the sweep's cost, and
     // this one is cheap enough that the sweep is seconds rather than an afternoon.
@@ -886,7 +886,7 @@ const TARGETS: readonly Target[] = [
     // dependency and no read of `assumptions` is what enforces it, and the out-of-set refusal is the
     // layer a mutant can reach - which is why the first mutant's `expect` is the case that asserts
     // both an out-of-set task and a soft premise claiming the dependency is satisfied.
-    target: "src/integration/task-advisers.ts",
+    target: "src/coordination/tasks/task-advisers.ts",
     suites: ["tests/integration/ooo-advisers.test.ts"],
     mutants: [
       {
@@ -1202,7 +1202,7 @@ const TARGETS: readonly Target[] = [
     // out of the window and four of its mutants read as uncaught. One mutant per condition the design
     // puts on reusing a session, so a condition that stops being enforced fails a test by name rather
     // than quietly widening what a host may run in one session.
-    target: "src/integration/ooo-execution.ts",
+    target: "src/coordination/tasks/ooo-execution.ts",
     suites: ["tests/integration/ooo-fusion.test.ts"],
     mutants: [
       {
@@ -1377,7 +1377,7 @@ const TARGETS: readonly Target[] = [
     // verdict was about: another encoding (which changes every digest without changing any bytes), and a
     // different serialisation of the JSON variant. The shortening two callers apply stays out of it - it
     // is their choice, and a mutant there would be testing a caller rather than the rule.
-    target: "src/integration/work-identity.ts",
+    target: "src/coordination/tasks/work-identity.ts",
     suites: ["tests/integration/work-identity.test.ts"],
     mutants: [
       {

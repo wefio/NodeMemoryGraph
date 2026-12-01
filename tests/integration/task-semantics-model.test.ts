@@ -12,14 +12,14 @@ import {
   UNMODELLED_BY_MODEL,
   compareModes,
   type ModelInput,
-} from "../../src/integration/task-semantics-model.ts";
-import type { PatchTaskSpec, ProbePlan } from "../../src/integration/ooo-board.ts";
+} from "../../src/coordination/tasks/task-semantics-model.ts";
+import type { PatchTaskSpec, ProbePlan } from "../../src/coordination/tasks/ooo-board.ts";
 
 const verify = async () => "accept" as const;
 const spec = (): PatchTaskSpec => ({
   instruction: "Rename byId to planIndex in nextTask only.",
-  files: { "src/integration/ooo-execution.ts": "export const planIndex = 1;\n" },
-  editable: ["src/integration/ooo-execution.ts"],
+  files: { "src/coordination/tasks/ooo-execution.ts": "export const planIndex = 1;\n" },
+  editable: ["src/coordination/tasks/ooo-execution.ts"],
   verify,
 });
 

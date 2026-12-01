@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { SqliteLocalDaemonState } from "../../src/core/store/local-daemon-state.ts";
-import { dispatchPlan, type DispatchBoard } from "../../src/integration/ooo-dispatch.ts";
-import { workDigest } from "../../src/integration/work-identity.ts";
+import { dispatchPlan, type DispatchBoard } from "../../src/coordination/tasks/ooo-dispatch.ts";
+import { workDigest } from "../../src/coordination/tasks/work-identity.ts";
 
 /** The adopter owns numeric declaration/acceptance. The store sees only the existing board header. */
 test("a numeric adopter uses the real board's lease, delivery and outside verdict without a patch declaration", async () => {

@@ -11,9 +11,9 @@
  * Nothing here decides: the decision is `nextSessionMove`'s, a pure function of the plan and the
  * facts. This module only gives that decision a name and a home in the run's log.
  */
-import type { SqliteLocalDaemonState } from "../core/store/local-daemon-state.ts";
+import type { SqliteLocalDaemonState } from "../../core/store/local-daemon-state.ts";
 import { nextSessionMove, type SessionMove, type SessionMoveInput } from "./ooo-fusion-plan.ts";
-import { taskCancellation } from "./task-coordinator.ts";
+import { taskCancellation } from "../../integration/task-coordinator.ts";
 
 /** The fact kind that records one session move. Declared next to its one write. */
 export const SESSION_MOVE_FACT = "session-move";

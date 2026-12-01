@@ -18,7 +18,7 @@
 import assert from "node:assert/strict";
 import vm from "node:vm";
 import ts from "typescript";
-import type { DataCheck, DataCheckResult } from "../../src/integration/ooo-candidate.ts";
+import type { DataCheck, DataCheckResult } from "../../src/coordination/tasks/ooo-candidate.ts";
 
 interface TestCase {
   name: string;

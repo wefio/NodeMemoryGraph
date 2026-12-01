@@ -24,20 +24,20 @@ import {
   enumerateTable,
   type InterleavingEventKind,
   type UnitScript,
-} from "../../src/integration/task-semantics-interleavings.ts";
+} from "../../src/coordination/tasks/task-semantics-interleavings.ts";
 import {
   compileTaskUnits,
   deriveStatus,
   type RecordedFacts,
   type CompileInput,
-} from "../../src/integration/task-semantics.ts";
-import { nextTask, type DispatchTask } from "../../src/integration/ooo-execution.ts";
-import type { PatchTaskSpec } from "../../src/integration/ooo-board.ts";
+} from "../../src/coordination/tasks/task-semantics.ts";
+import { nextTask, type DispatchTask } from "../../src/coordination/tasks/ooo-execution.ts";
+import type { PatchTaskSpec } from "../../src/coordination/tasks/ooo-board.ts";
 
 const spec = (): PatchTaskSpec => ({
   instruction: "Rename byId to planIndex in nextTask only.",
-  files: { "src/integration/ooo-execution.ts": "export const planIndex = 1;\n" },
-  editable: ["src/integration/ooo-execution.ts"],
+  files: { "src/coordination/tasks/ooo-execution.ts": "export const planIndex = 1;\n" },
+  editable: ["src/coordination/tasks/ooo-execution.ts"],
   verify: async () => "accept",
 });
 
