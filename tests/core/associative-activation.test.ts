@@ -23,7 +23,7 @@ import {
   updateOutcomeVerifiedPlasticity,
   updateUngatedHebbianPlasticity,
 } from "../../src/core/memory/associative-activation.ts";
-import { renderSearchSurface } from "../../src/integration/agent-surface.ts";
+import { renderSearchSurface } from "../../src/integration/renderers/index.ts";
 import { compactSearchContext } from "../../src/integration/search-projection.ts";
 import { MemoryEngine } from "../../src/core/memory/engine.ts";
 import { createSnapshotPort } from "../../src/core/memory/hydration.ts";

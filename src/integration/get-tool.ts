@@ -1,6 +1,6 @@
 import type { NmgMethodResult } from "../cli/protocol.ts";
 import { loadPrompts, renderDisclosure } from "../prompts/load.ts";
-import { renderEvidenceSurface } from "./agent-surface.ts";
+import { renderEvidenceSurface } from "./renderers/index.ts";
 import {
   discloseMemoryContext,
   renderFoldedDisclosure,

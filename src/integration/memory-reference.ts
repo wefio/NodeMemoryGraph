@@ -46,8 +46,13 @@ function normalizedStatement(value: string): string {
   return value.replace(/\s+/gu, " ").trim();
 }
 
+const QUOTE_BOUNDARY = /[\s/\\()（）[\]【】{}<>:：,，;；.。!?！？|]/u;
+
 function statementQuote(value: string): string {
-  return Array.from(normalizedStatement(value)).slice(0, QUOTE_CODE_POINTS).join("").trimEnd();
+  const chars = Array.from(normalizedStatement(value)).slice(0, QUOTE_CODE_POINTS);
+  const boundary = chars.findIndex((character) => QUOTE_BOUNDARY.test(character));
+  const sliced = boundary > 0 ? chars.slice(0, boundary) : chars;
+  return sliced.join("").trimEnd();
 }
 
 function unsafeQuote(value: string): boolean {

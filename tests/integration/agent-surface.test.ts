@@ -27,7 +27,7 @@ import {
   renderSearchSurface,
   renderSessionActiveGraphSurface,
   renderTaskBoardSurface,
-} from "../../src/integration/agent-surface.ts";
+} from "../../src/integration/renderers/index.ts";
 
 test("session Active Graph surface renders only projected temporary items", () => {
   const rendered = renderSessionActiveGraphSurface({
@@ -219,7 +219,7 @@ test("shared disclosure wrappers preserve the complete surface and its protected
   assert.match(headers, /mode=lexical; reason=embedding_unavailable/u);
   assert.match(headers, /activeGraphId=ag-atlas/u);
   assert.match(headers, /logical_chains=1/u);
-  assert.match(headers, /use nmg_get with key \+ activeGraphId/u);
+  assert.match(headers, /verify exact facts via nmg_get with key \+ activeGraphId/u);
   assert.equal(compactSearchContext(memory).candidates[0].preview.length, 320);
   assert.ok(evidence.includes(first.statement), "exact statements are not shortened");
   assert.match(evidence, /\[external, unverified\]/u);
@@ -246,7 +246,7 @@ test("exact evidence compacts optional metadata and keeps distinct scopes with t
   const context = { results: [first, second], relations: [] };
   const search = renderSearchSurface(context);
   assert.doesNotMatch(search, /node=|type=fact|memory=|preview=/u);
-  assert.match(search, /- \[constraint\] `second` An inferred constraint/u);
+  assert.match(search, /- \[constraint\] `second` \(rel=1\.00\) An inferred constraint/u);
 
   const text = renderEvidenceSurface(context);
   assert.match(text, /memory=first; node=Atlas first; scope=\{"project":"atlas"\}/u);
@@ -284,8 +284,8 @@ test("explicit search puts dates in a time chain without reordering candidates",
     activeGraph: { id: "12345678-1234-4123-8123-123456789abc" } as MemoryContext["activeGraph"],
   };
   const search = renderSearchSurface(context);
-  assert.match(search, /- \[A\] `new` The decision was changed\./u);
-  assert.match(search, /- \[B\] `old` The original decision\./u);
+  assert.match(search, /- \[A\] `new` \(rel=1\.00\) The decision was changed\./u);
+  assert.match(search, /- \[B\] `old` \(rel=1\.00\) The original decision\./u);
   assert.match(search, /\nactiveGraphId=12345678$/u);
   assert.ok(search.indexOf("`new`") < search.indexOf("`old`"));
   assert.match(search, /Event time:\n2026-08-20 B\n2026-08-21T19:30Z A/u);
@@ -739,4 +739,27 @@ test("task-board readInbox labels the actionable-for-me view", () => {
   );
   assert.match(rendered, /Actionable for me/u);
   assert.match(rendered, /Review the staged handoff/u);
+});
+
+test("search surface exposes batch-normalized rel=0..1 score when scores are positive", () => {
+  const withScores: MemoryContext = {
+    results: [
+      { ...searchResultFixture("mem-top", "Atlas primary result."), combinedScore: 0.8 },
+      { ...searchResultFixture("mem-half", "Atlas secondary result."), combinedScore: 0.4 },
+    ],
+    relations: [],
+    chainEdges: [],
+    activeGraph: {
+      id: "11111111-2222-4333-8444-555555555555",
+    } as MemoryContext["activeGraph"],
+  };
+  const rendered = renderSearchSurface(withScores);
+  assert.match(rendered, /`mem-top` \(rel=1\.00\)/u);
+  assert.match(rendered, /`mem-half` \(rel=0\.50\)/u);
+
+  const withoutScores: MemoryContext = {
+    ...withScores,
+    results: withScores.results.map((r) => ({ ...r, combinedScore: 0 })),
+  };
+  assert.doesNotMatch(renderSearchSurface(withoutScores), /rel=/u);
 });

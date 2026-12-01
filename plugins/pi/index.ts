@@ -101,7 +101,7 @@ import {
 import {
   renderEvidenceSurface,
   searchInformationViews,
-} from "../../src/integration/agent-surface.ts";
+} from "../../src/integration/renderers/index.ts";
 import {
   selectEvidence,
   type AgentHistoryMessage,

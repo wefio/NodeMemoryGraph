@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { prepareAutomaticRecallSurface } from "../../src/integration/agent-surface.ts";
+import { prepareAutomaticRecallSurface } from "../../src/integration/renderers/index.ts";
 import { compactSearchContext } from "../../src/integration/search-projection.ts";
 import {
   confirmInformationOutput,
@@ -132,7 +132,7 @@ test("economy displays common labels once while keeping each candidate receipt s
   );
   assert.equal(rows.text.match(/activeGraphId=graph-one/gu)?.length, 1);
   assert.doesNotMatch(rows.text, /node=|type=|memory=|preview=/u);
-  assert.match(rows.text, /- `memory` Original context/u);
+  assert.match(rows.text, /- `memory` \(rel=1\.00\) Original context/u);
   assert.deepEqual(rows.included, plain.included);
   const mixed = prepareInformationOutput(
     [

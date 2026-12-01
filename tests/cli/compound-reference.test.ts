@@ -12,7 +12,7 @@ import { httpHandler } from "../../src/cli/http-server.ts";
 import type { ServerState } from "../../src/cli/lifecycle.ts";
 import type { NmgMethodResult } from "../../src/cli/protocol.ts";
 import { NmgService } from "../../src/cli/service.ts";
-import { renderSearchSurface } from "../../src/integration/agent-surface.ts";
+import { renderSearchSurface } from "../../src/integration/renderers/index.ts";
 import { compactSearchContext } from "../../src/integration/search-projection.ts";
 import { renderSearchHeaders } from "../../src/integration/search-tool.ts";
 import {
@@ -103,7 +103,7 @@ test("shared search displays a copied compound reference that exact get resolves
 test("search uses the full ID when a statement would break the displayed key", async () => {
   await withService(async (service) => {
     const saved = await service.invoke("remember", {
-      statement: "Use `Atlas` for offline storage.",
+      statement: "`Atlas` stores offline data.",
       nodeName: "Atlas storage",
     });
     const context = await service.invoke("search", {
@@ -112,6 +112,34 @@ test("search uses the full ID when a statement would break the displayed key", a
       limit: 1,
     });
     assert.deepEqual(searchCandidateKeys(renderSearchSurface(context)), [saved.memory.id]);
+  });
+});
+
+test("reference keys stop at natural word/path/bracket boundaries within 6 code points", () => {
+  const cases = [
+    ["docs/temporary-todo.md tracks debt", "docs"],
+    ["MGR（Memory Graph Reasoner）traversal", "MGR"],
+    ["Atlas must use SQLite", "Atlas"],
+    ["用户偏好深色主题", "用户偏好深色"],
+  ] as const;
+  const targets = cases.map(([statement], index) => ({
+    memory: {
+      id: `${String(index + 1).padStart(8, "0")}-0000-4000-8000-000000000000`,
+      statement,
+    },
+  }));
+  const context = {
+    activeGraph: { id: "ag-boundary", query: "test", totalActivated: cases.length },
+    results: targets.map(({ memory }) => ({
+      memory: { ...memory, markers: [] },
+      node: { canonicalName: "test" },
+    })),
+  } as unknown as Parameters<typeof createMemoryReferences>[0];
+  const refs = createMemoryReferences(context, captureMemoryReferenceTargets(targets));
+  cases.forEach(([, expectedQuote], index) => {
+    const id = targets[index]!.memory.id;
+    assert.equal(refs[id]?.split("|")[1], expectedQuote);
+    assert.deepEqual(resolveMemoryReferences([refs[id]!], targets), [id]);
   });
 });
 

@@ -7,7 +7,7 @@ import {
   type AdapterSearchBinding,
   type AdapterToolSession,
 } from "./adapter-tool-session.ts";
-import { renderSearchSurface, renderUserProfile } from "./agent-surface.ts";
+import { renderSearchSurface, renderUserProfile } from "./renderers/index.ts";
 import { isUserProfileCatalog } from "../core/user-profile.ts";
 import { isNeighborhoodQuery, shortActiveGraphId } from "./memory-reference.ts";
 import { SEARCH_REQUIRED_PARAMETERS, searchParameterProperties } from "./tool-contract.ts";

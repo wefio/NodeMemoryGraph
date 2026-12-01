@@ -134,33 +134,7 @@ export async function captureWorkingStateInvocation(
   };
 }
 
-/** Ordinary text is short; the native structured RPC envelope remains intact. */
-export function renderLabOutput(result: unknown): string {
-  const value = result as {
-    action?: string;
-    capability?: string;
-    output?: unknown;
-  } | null;
-  if (
-    value?.action === "invoke" &&
-    value.capability === "working_state" &&
-    typeof value.output === "string" &&
-    ["updated", "unchanged", "cleared"].includes(value.output)
-  )
-    return value.output;
-  if (value?.action === "list") {
-    const catalog = result as { capabilities?: LabCapabilityDescriptor[] };
-    return JSON.stringify(
-      {
-        ...catalog,
-        capabilities: catalog.capabilities?.filter((item) => item.id !== "working_state"),
-      },
-      null,
-      2,
-    );
-  }
-  return JSON.stringify(result, null, 2) ?? "";
-}
+export { renderLabOutput } from "./renderers/state.ts";
 
 export class LabActivationAuthority {
   readonly #now: () => number;

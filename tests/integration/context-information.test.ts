@@ -6,7 +6,7 @@ import { SessionActiveGraphRuntime } from "../../src/core/session-active-graph.t
 import {
   prepareSessionActiveGraphSurface,
   searchInformationViews,
-} from "../../src/integration/agent-surface.ts";
+} from "../../src/integration/renderers/index.ts";
 import {
   contextStateViews,
   contextBoardEntries,

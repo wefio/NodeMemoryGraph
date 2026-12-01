@@ -12,7 +12,7 @@ import { ADAPTER_CAPABILITY_CATALOG } from "../../src/integration/adapter-capabi
  *
  * Recipe source: skills/nmg-memory/references/harness-adapters.md
  * ("Automatic recall (hook, optional but recommended)"). Model-visible text is
- * rendered by the shared Agent Surface (src/integration/agent-surface.ts) —
+ * rendered by the shared Agent Surface (src/integration/renderers/index.ts) —
  * this hook never hand-builds candidate strings.
  *
  * The hook is deliberately passive: it never starts a daemon and only talks to
@@ -73,7 +73,7 @@ interface WakeEntry {
   createdAt?: string | null;
 }
 
-let prepareAutomaticRecallSurface: typeof import("../../src/integration/agent-surface.ts").prepareAutomaticRecallSurface;
+let prepareAutomaticRecallSurface: typeof import("../../src/integration/renderers/index.ts").prepareAutomaticRecallSurface;
 let prepareNudge: typeof import("../../src/integration/completion-nudge.ts").promptCompletionNudge;
 let collectWakeCandidates: typeof import("../../src/integration/board-wake.ts").collectWakeCandidates;
 let preparePendingBoardWake: typeof import("../../src/integration/board-wake-batch.ts").preparePendingBoardWake;

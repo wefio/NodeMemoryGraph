@@ -45,7 +45,7 @@ export {
   searchInformationViews,
   renderTaskBoardSurface,
   TASK_BOARD_CONVENTIONS,
-} from "./integration/agent-surface.ts";
+} from "./integration/renderers/index.ts";
 export type {
   EvidenceSurfaceOptions,
   RememberSurfaceOptions,
@@ -55,7 +55,7 @@ export type {
   TaskBoardSurfaceEntry,
   TaskBoardSurfaceOptions,
   TaskBoardSurfaceResult,
-} from "./integration/agent-surface.ts";
+} from "./integration/renderers/index.ts";
 export {
   prepareInformationOutput,
   confirmInformationOutput,

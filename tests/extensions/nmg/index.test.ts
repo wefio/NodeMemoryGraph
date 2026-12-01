@@ -1918,7 +1918,7 @@ test("formatters keep search headers compact and exact evidence separate", () =>
   assert.doesNotMatch(headers, /works offline/);
   assert.match(headers, /NMG candidates/u);
   assert.deepEqual(searchCandidateKeys(headers), ["memory-1"]);
-  assert.match(headers, /order != relevance/u);
+  assert.match(headers, /ranked by retrieval score with rel=0\.\.1/u);
   assert.match(headers, /More ranked records are folded/);
   assert.match(headers, /memory-2/);
   assert.match(headers, /do not repeat nmg_search/);
@@ -2239,7 +2239,7 @@ test("session recall piggybacks a search proposal without a prepare RPC or injec
       cued.message?.content ?? "",
       /temporary assistant-proposed cue|heuristic skip/u,
     );
-    assert.match(cued.message?.content ?? "", /\x60 Fixture palette prefers azure/u);
+    assert.match(cued.message?.content ?? "", /\x60 \(rel=1\.00\) Fixture palette prefers azure/u);
     await lab.execute(
       "retire-trial",
       {

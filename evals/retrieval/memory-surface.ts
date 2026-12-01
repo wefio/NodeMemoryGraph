@@ -11,7 +11,7 @@ import {
   renderCompactSearchSurface,
   renderEvidenceSurface,
   renderRememberSurface,
-} from "../../src/integration/agent-surface.ts";
+} from "../../src/integration/renderers/index.ts";
 import { compactSearchContext } from "../../src/integration/search-projection.ts";
 import { searchResultFixture } from "../../tests/helpers/search-result.ts";
 import { writeJsonAtomic } from "../../scripts/lib/fs.ts";
@@ -119,7 +119,7 @@ const report = {
     [
       "evals/retrieval/memory-surface.ts",
       "tests/helpers/search-result.ts",
-      "src/integration/agent-surface.ts",
+      "src/integration/renderers/index.ts",
       "src/integration/information-output.ts",
       "src/integration/search-projection.ts",
       "src/integration/chain-projection.ts",
