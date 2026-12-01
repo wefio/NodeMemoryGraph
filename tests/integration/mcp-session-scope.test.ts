@@ -57,7 +57,6 @@ test("one MCP connection isolates concurrent native sessions and refuses a forei
     await Promise.all(
       [a, b].map((id) =>
         call(id, "nmg_state", {
-          action: "write",
           space: "ag",
           operation: "enable",
           reason: "Concurrent test",
@@ -67,7 +66,6 @@ test("one MCP connection isolates concurrent native sessions and refuses a forei
     await Promise.all(
       [a, b].map((id) =>
         call(id, "nmg_state", {
-          action: "write",
           space: "ag",
           operation: "replace",
           text: `private-${id}`,
@@ -75,7 +73,7 @@ test("one MCP connection isolates concurrent native sessions and refuses a forei
       ),
     );
     const states = await Promise.all(
-      [a, b].map((id) => call(id, "nmg_state", { action: "read", space: "ag" })),
+      [a, b].map((id) => call(id, "nmg_state", { operation: "read", space: "ag" })),
     );
     assert.match(JSON.stringify(states[0]), new RegExp(`private-${a}`));
     assert.doesNotMatch(JSON.stringify(states[0]), new RegExp(`private-${b}`));

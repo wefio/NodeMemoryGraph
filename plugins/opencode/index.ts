@@ -521,7 +521,6 @@ export default {
                 requester: "agent:opencode",
                 invoke: (method, params, cliFallback) =>
                   invokeDaemon(method, params, { dataDir, fallbackArgs: cliFallback ?? null }),
-                legacyBoardVerbs: true,
                 memory: {
                   projectDir: projectDirectory(sessionId),
                   recallFlow,

@@ -19,9 +19,12 @@ import {
 export type StateToolSpace = "ag" | "board";
 
 export interface StateToolArguments extends Record<string, unknown> {
-  action: string;
   space: string;
-  operation?: string;
+  operation: string;
+}
+
+interface StateToolRpcArguments extends StateToolArguments {
+  action: "read" | "write";
 }
 
 const prompts = loadPrompts();
@@ -58,10 +61,16 @@ function stateToolSchema(spaces: readonly StateToolSpace[]) {
   return {
     type: "object" as const,
     properties: {
-      action: { type: "string", enum: ["read", "write"] },
-      space: { type: "string", enum: [...spaces] },
+      space: {
+        type: "string",
+        enum: [...spaces],
+        description:
+          "Target state space: ag (private session working state) or board (shared task board).",
+      },
       operation: {
         type: "string",
+        description:
+          "State operation to perform. For ag: read, status, enable, disable, replace, clear. For board: read, readInbox, readPreviews, discover, list, put, claim, release, acknowledge, deliver, judge, resolve, subscribe, unsubscribe, rename, event*, agentStatus (writes when text is set), agentActivity (writes when activity is set).",
         enum: [
           ...new Set([
             ...(spaces.includes("ag")
@@ -78,9 +87,21 @@ function stateToolSchema(spaces: readonly StateToolSpace[]) {
       text: { ...string, description: "Working state text or public Agent status note." },
       ...(spaces.includes("board") ? boardFields : {}),
     },
-    required: ["action", "space"],
+    required: ["space", "operation"],
     additionalProperties: false,
   };
+}
+
+export function stateToolDirection(
+  space: StateToolSpace,
+  operation: string,
+  args: Record<string, unknown>,
+): "read" | "write" {
+  if (space === "ag")
+    return (STATE_AG_READ_OPERATIONS as readonly string[]).includes(operation) ? "read" : "write";
+  if (operation === "agentActivity") return args.activity !== undefined ? "write" : "read";
+  if (operation === "agentStatus") return args.text !== undefined ? "write" : "read";
+  return boardStateDirection(operation, undefined);
 }
 
 export function createStateTool(spaces: readonly StateToolSpace[]) {
@@ -101,44 +122,36 @@ export function createStateTool(spaces: readonly StateToolSpace[]) {
       const scoped = Object.fromEntries(
         Object.entries(input).filter(([key]) => Object.hasOwn(allowed, key)),
       ) as StateToolArguments;
-      const args =
-        session.legacyBoardVerbs && scoped.space === "board"
-          ? normalizeBoardArguments(scoped)
-          : scoped;
-      const operation = stateOperation(args);
+      const requestedOperation = String(scoped.operation ?? "").trim();
+      const action = stateToolDirection(scoped.space as StateToolSpace, requestedOperation, scoped);
+      const operation = stateOperation({
+        action,
+        space: scoped.space,
+        operation: requestedOperation,
+      });
+      const rpcArgs: StateToolRpcArguments = { ...scoped, action, operation };
       if (!session.sessionId.trim()) throw new Error("NMG state requires a host session binding");
-      return args.space === "ag"
-        ? invokeAg(args, operation, session)
-        : invokeBoard(args, operation, session);
+      return scoped.space === "ag"
+        ? invokeAg(rpcArgs, operation, session)
+        : invokeBoard(rpcArgs, operation, session);
     },
   };
 }
 
 export type SharedStateTool = ReturnType<typeof createStateTool>;
 
-export function resolveBoardOperation(args: Record<string, unknown>): string | null {
-  const operation = String(args.operation ?? args.action ?? "").trim();
-  return !operation || operation === "write" ? null : operation;
-}
-
-function normalizeBoardArguments(args: Record<string, unknown>): StateToolArguments {
-  const operation = resolveBoardOperation(args);
-  if (!operation) throw new Error("nmg_state board requires a concrete operation");
-  return {
-    ...args,
-    action: boardStateDirection(operation, args.action),
-    space: "board",
-    operation,
-  };
-}
-
 export function assembleBoardStateParams(
   args: Record<string, unknown>,
   sessionId: string,
   identity: StateToolIdentity,
 ): Record<string, unknown> & { taskId: string } {
+  const operation = String(args.operation ?? "").trim();
+  if (!operation) throw new Error("nmg_state board requires a concrete operation");
   return {
-    ...normalizeBoardArguments(args),
+    ...args,
+    action: stateToolDirection("board", operation, args),
+    space: "board",
+    operation,
     taskId: String(args.taskId ?? "").trim() || WORLD_BOARD_ID,
     sessionId,
     sourceSessionId: sessionId,
@@ -148,7 +161,11 @@ export function assembleBoardStateParams(
   };
 }
 
-async function invokeAg(input: StateToolArguments, operation: string, session: AdapterToolSession) {
+async function invokeAg(
+  input: StateToolRpcArguments,
+  operation: string,
+  session: AdapterToolSession,
+) {
   const { sessionId, requester } = session;
   const params = await captureStateInvocation({ ...input, operation, sessionId, requester }, () =>
     session.invoke("state", { action: "read", space: "ag", operation: "status", sessionId }),
@@ -164,7 +181,7 @@ async function invokeAg(input: StateToolArguments, operation: string, session: A
   };
 }
 
-function checkBoardInput(input: StateToolArguments, operation: string): void {
+function checkBoardInput(input: StateToolRpcArguments, operation: string): void {
   if (operation === "deliver" && !input.digest)
     throw new Error("deliver requires digest: the sha256 identity of the artifact being handed in");
   if (operation === "judge" && !input.verdict)
@@ -176,7 +193,7 @@ function checkBoardInput(input: StateToolArguments, operation: string): void {
 }
 
 async function invokeBoard(
-  input: StateToolArguments,
+  input: StateToolRpcArguments,
   operation: string,
   session: AdapterToolSession,
 ) {
@@ -187,7 +204,7 @@ async function invokeBoard(
   const name = String(input.agentName ?? "").trim();
   if (operation === "rename" && !name) {
     return {
-      text: `当前 agent 名：${identity.agentName}（id=${identity.id}）。用法：nmg_state action=write space=board operation=rename agentName=<新名>`,
+      text: `当前 agent 名：${identity.agentName}（id=${identity.id}）。用法：nmg_state space=board operation=rename agentName=<新名>`,
       details: { action: "rename", id: identity.id, agentName: identity.agentName },
     };
   }
@@ -216,7 +233,7 @@ function boardText(result: NmgStateResult): string {
     case "subscribe":
       return `已加入频道 ${result.result.taskId}（未订阅的频道不会打扰你）。`;
     case "unsubscribe":
-      return `已退出频道 ${result.result.taskId}。重新加入使用 nmg_state space=board action=write operation=subscribe。`;
+      return `已退出频道 ${result.result.taskId}。重新加入使用 nmg_state space=board operation=subscribe。`;
     case "rename":
       return `已改名：${result.result.agentName}（id=${result.result.id}）——定向 to= 可用新名或 id。`;
     default:

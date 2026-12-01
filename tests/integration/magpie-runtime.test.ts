@@ -47,7 +47,6 @@ test("Magpie tools and gateway share admitted sessions, preserve state and rejec
     await state.execute(
       {
         binding: a.handle,
-        action: "write",
         space: "ag",
         operation: "enable",
         reason: "Track Atlas task",
@@ -57,7 +56,6 @@ test("Magpie tools and gateway share admitted sessions, preserve state and rejec
     await state.execute(
       {
         binding: a.handle,
-        action: "write",
         space: "ag",
         operation: "replace",
         text: "OwnerInvariantMarker\nKeep the complete invariant.",
@@ -95,10 +93,13 @@ test("Magpie tools and gateway share admitted sessions, preserve state and rejec
       ).sessionId,
       a.sessionId,
     );
-    const other = await state.execute({ binding: b.handle, action: "read", space: "ag" }, {});
+    const other = await state.execute({ binding: b.handle, operation: "read", space: "ag" }, {});
     assert.doesNotMatch(other, /OwnerInvariantMarker/);
     await assert.rejects(
-      state.execute({ binding: b.handle, action: "read", space: "ag", sessionId: a.sessionId }, {}),
+      state.execute(
+        { binding: b.handle, operation: "read", space: "ag", sessionId: a.sessionId },
+        {},
+      ),
       /arguments/,
     );
     const searchText = await runtime.tools.nmg_search!.execute(

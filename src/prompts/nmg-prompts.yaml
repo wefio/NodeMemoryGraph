@@ -76,21 +76,23 @@ board_description: >-
   Expand memory=<id> pointers with nmg_get.
 
 state_description: >-
-  Read or write temporary state through one entry: select ag or board and a
-  domain operation. AG is private session working state: read/status, or
-  enable/disable its writer lease and replace(text)/clear. Board is shared
-  TTL/lease-based coordination: read, readInbox, readPreviews, discover/list;
-  write put, claim/release, acknowledge, deliver/judge, resolve, subscribe/
-  unsubscribe or rename. Event records supplement ordinary world/channel
-  messages: eventRead (eventId optional; event.afterRevision paginates history;
-  event.offset paginates the directory; event.historyOnly omits repeated snapshot),
-  eventCreate (event: title/summary/participants/resources/parentId/dependencies;
-  participants use stable Agent IDs),
-  eventUpdate (eventId and event: expectedRevision, kind, text; kind is note,
-  channel, relations, effect, close, reopen, phasePropose, phaseAgree, phaseSwitch
-  or phaseWithdraw). Phase changes also need expectedPhaseRevision and a unique
-  proposalId; propose adds target:discussion|execution and optional requiredApprovers
-  (default participants, always including proposer). Read the event between writes;
+  Read or write temporary state through one entry: set space=ag|board and
+  operation=<verb>. AG (space=ag) is private session working state: read
+  (returns working state items, or empty JSON when none), status (returns
+  writer lease activation JSON), enable/disable (writer lease), replace(text),
+  or clear. Board (space=board) is shared TTL/lease-based coordination: read,
+  readInbox, readPreviews, discover, list, put, claim, release, acknowledge,
+  deliver, judge, resolve, subscribe, unsubscribe, or rename. Event records
+  supplement ordinary world/channel messages: eventRead (eventId optional;
+  event.afterRevision paginates history; event.offset paginates the directory;
+  event.historyOnly omits repeated snapshot), eventCreate (event:
+  title/summary/participants/resources/parentId/dependencies; participants use
+  stable Agent IDs), eventUpdate (eventId and event: expectedRevision, kind,
+  text; kind is note, channel, relations, effect, close, reopen, phasePropose,
+  phaseAgree, phaseSwitch or phaseWithdraw). Phase changes also need
+  expectedPhaseRevision and a unique proposalId; propose adds
+  target:discussion|execution and optional requiredApprovers (default
+  participants, always including proposer). Read the event between writes;
   agree confirms the pending proposal, switch requires all named confirmations,
   and only its proposer may withdraw it. Phase is scoped coordination, not a tool
   permit or cancellation of running operations. Use eventSubscribe/eventUnsubscribe,
@@ -98,38 +100,40 @@ state_description: >-
   event.channel {channelId,summary,state:active|ended|abandoned}; effect data is
   event.effect {id,resource,condition,state:active|released}. Participants may
   update records; only an effect owner can release it. agentStatus reads default
-  idle/task associations or writes a public note via text; presence is separate.
-  In space=board, agentActivity reads this session's processing state with
-  action=read or writes with action=write and activity
-  {state:busy|idle|unknown,capabilities?:string[],ttlSeconds?:number,expectedVersion?:string}.
-  Agent declarations and Harness observations have separate leases. Any live busy
-  report keeps automatic reply batches pending. Capabilities are a union of
-  available features and remain distinct from task ownership and execution permission.
-  put may carry notification {key,scopes:[direct|channel|event],recipients?:stable
-  Agent IDs,invite?:boolean}. Reuse key only for retries of the same notice.
-  Explicit notification messages use default kind=note; task handoffs are separate.
+  idle/task associations, or writes a public note when text is provided; presence
+  is separate. In space=board, agentActivity reads this session's processing
+  state when activity is omitted, or writes when activity
+  {state:busy|idle|unknown,capabilities?:string[],ttlSeconds?:number,expectedVersion?:string}
+  is provided. Agent declarations and Harness observations have separate leases.
+  Any live busy report keeps automatic reply batches pending. Capabilities are a
+  union of available features and remain distinct from task ownership and execution
+  permission. put may carry notification
+  {key,scopes:[direct|channel|event],recipients?:stable Agent
+  IDs,invite?:boolean}. Reuse key only for retries of the same notice. Explicit
+  notification messages use default kind=note; task handoffs are separate.
   invite:true directly notifies invitees and enrolls them plus the organizer in
   taskId; no prior subscription or claim is required. Channel discussion follows
   channel subscriptions; eventId association alone does not notify the event.
   Leaving a channel stops its reminders; old invitation retries do not re-enroll.
-  System ACKs stay silent; do not post a confirmation merely to acknowledge.
-  There is no new chain-length/round cap or mandatory manual continuation.
-  Writes retain the original owner permissions and state machines. AG writes are provisional; a board self-report is not an
-  acceptance. Views retain source identities, required labels and budgets.
+  System ACKs stay silent; do not post a confirmation merely to acknowledge. There
+  is no new chain-length/round cap or mandatory manual continuation. Writes retain
+  the original owner permissions and state machines. AG writes are provisional; a
+  board self-report is not an acceptance. Views retain source identities, required
+  labels and budgets.
 
 board_discussion_disclosure: >-
-  [NMG discussion] {content} {enrollment} Read source with nmg_state action=read
-  space=board taskId={channelId}. This notice is not a task handoff: no claim
+  [NMG discussion] {content} {enrollment} Read source with nmg_state space=board
+  operation=read taskId={channelId}. This notice is not a task handoff: no claim
   or confirmation reply required. Use acknowledge for protocol acknowledgement,
   not a new chat confirmation. Continue substantive discussion in that channel;
-  notification scopes do not automatically re-broadcast the whole event.
-  Leave with action=write space=board operation=unsubscribe taskId={channelId}.
+  notification scopes do not automatically re-broadcast the whole event. Leave
+  with nmg_state space=board operation=unsubscribe taskId={channelId}.
 
 board_event_update_disclosure: >-
-  [NMG event update] {content} Read the record with nmg_state action=read
-  space=board operation=eventRead eventId={eventId}. This is a versioned update,
-  not a task handoff: no claim or confirmation required. Ending an event does
-  not finish tasks or release resource restrictions. Opt out with action=write
+  [NMG event update] {content} Read the record with nmg_state space=board
+  operation=eventRead eventId={eventId}. This is a versioned update, not a task
+  handoff: no claim or confirmation required. Ending an event does not finish
+  tasks or release resource restrictions. Opt out with nmg_state space=board
   operation=eventUnsubscribe and the same eventId; history remains readable.
 
 lab_description: >-

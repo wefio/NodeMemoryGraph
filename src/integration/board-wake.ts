@@ -371,7 +371,7 @@ export async function deliverBoardWake(input: {
       ? renderDiscussionNotice(entry)
       : isCoordinationEventNotice(entry)
         ? renderEventNotice(entry)
-        : `[NMG board] 你订阅的频道 ${entry.taskId} 有新${label}：#${entry.id} — ${preview}（open，可认领）。需要的话用 nmg_state space=board action=read 查看详情、action=write operation=claim 认领处理。`,
+        : `[NMG board] 你订阅的频道 ${entry.taskId} 有新${label}：#${entry.id} — ${preview}（open，可认领）。需要的话用 nmg_state space=board operation=read 查看详情、operation=claim 认领处理。`,
   );
   // Delivery receipt: this session has been reached for this entry, so the
   // wake loop will not re-notify it (idempotent in the store).

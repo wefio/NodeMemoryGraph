@@ -99,7 +99,6 @@ test("real OpenCode registration forwards event payloads and public status to pr
     );
     const created = await state.execute(
       {
-        action: "write",
         space: "board",
         operation: "eventCreate",
         event: { title: "OpenCode collaboration", participants: ["receiver"] },
@@ -117,7 +116,6 @@ test("real OpenCode registration forwards event payloads and public status to pr
     const eventId = "events" in list.result && list.result.events![0]!.id;
     const ended = await state.execute(
       {
-        action: "write",
         space: "board",
         operation: "eventUpdate",
         eventId,
@@ -132,7 +130,7 @@ test("real OpenCode registration forwards event payloads and public status to pr
     );
     assert.match(JSON.stringify(ended), /ended/);
     const note = await state.execute(
-      { action: "write", space: "board", operation: "agentStatus", text: "Waiting for review" },
+      { space: "board", operation: "agentStatus", text: "Waiting for review" },
       context,
     );
     assert.match(JSON.stringify(note), /Waiting for review/);
@@ -148,7 +146,6 @@ test("real OpenCode registration forwards event payloads and public status to pr
     );
     await state.execute(
       {
-        action: "write",
         space: "board",
         operation: "put",
         taskId: "native-discussion",

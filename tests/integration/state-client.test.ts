@@ -6,6 +6,7 @@ import {
   stateOperation,
 } from "../../src/integration/state.ts";
 import { prepareInformationOutput } from "../../src/integration/information-output.ts";
+import { createStateTool } from "../../src/integration/state-tool.ts";
 
 const binding = {
   sessionId: "owner",
@@ -126,4 +127,27 @@ test("state rendering uses prepared views unchanged and AG writes keep short ack
     }),
     "updated",
   );
+  assert.equal(
+    renderStateOutput({
+      action: "read",
+      space: "ag",
+      operation: "read",
+      result: { action: "snapshot", snapshot: null },
+      information: prepareInformationOutput([
+        {
+          body: JSON.stringify({ space: "ag", operation: "read", empty: true, items: [] }, null, 2),
+        },
+      ]),
+    }),
+    JSON.stringify({ space: "ag", operation: "read", empty: true, items: [] }, null, 2),
+  );
+});
+
+test("nmg_state schema uses space + operation without action", () => {
+  const tool = createStateTool(["ag", "board"]);
+  assert.equal("action" in tool.inputSchema.properties, false);
+  assert.deepEqual(tool.inputSchema.required, ["space", "operation"]);
+  assert.match(tool.description, /set space=ag\|board and operation=<verb>/u);
+  assert.match(tool.inputSchema.properties.space.description, /ag.*board/u);
+  assert.match(tool.inputSchema.properties.operation.description, /State operation to perform/u);
 });
