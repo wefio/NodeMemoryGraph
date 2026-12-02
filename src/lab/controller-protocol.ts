@@ -7,8 +7,8 @@ import type {
   MemoryContext,
   MemorySearchResult,
   RetrievalTrace,
-} from "../core/types.ts";
-import { queryIntentFamilies } from "../core/store/search-ranking.ts";
+} from "../engine/types.ts";
+import { queryIntentFamilies } from "../engine/operators/search-ranking.ts";
 
 /**
  * Versioned, bounded feature contract shared by STG, LTG and the runtime Active Graph.

@@ -8,14 +8,14 @@ import {
   fibonacciEvidenceBudgets,
   selectWithinActiveGraphBudget,
   stableTaskId,
-} from "../core/store/active-graph.ts";
+} from "../engine/active-graph.ts";
 import type {
   ActiveGraph,
   ActiveGraphBudget,
   MemoryContext,
   MemoryTier,
   QppTriggerDecision,
-} from "../core/types.ts";
+} from "../engine/types.ts";
 import type { NmgSearchParams } from "../cli/protocol.ts";
 import {
   computeQppComponents,
@@ -24,11 +24,11 @@ import {
   STRONG_HIT_INITIAL_TARGET,
   STRONG_HIT_TOP_GAP,
 } from "../scheduler/orchestration/qpp.ts";
-import { MIN_WARM_DISCLOSURE_SIZE } from "../core/store/graph-policy.ts";
-import { hybridScore } from "../core/store/search-ranking.ts";
-import type { MemorySearchResult } from "../core/types.ts";
+import { MIN_WARM_DISCLOSURE_SIZE } from "../engine/graph-policy.ts";
+import { hybridScore } from "../engine/operators/search-ranking.ts";
+import type { MemorySearchResult } from "../engine/types.ts";
 import { searchPreview } from "../surface/search-projection.ts";
-import { isUserProfileRecord, USER_PROFILE_PREVIEW_CODE_POINTS } from "../core/user-profile.ts";
+import { isUserProfileRecord, USER_PROFILE_PREVIEW_CODE_POINTS } from "../engine/user-profile.ts";
 
 /** Apply the session graph budget to already-authorized engine results. */
 export function portableRecallGraph(

@@ -4,7 +4,7 @@ import { RecallContextPolicy } from "../../src/scheduler/orchestration/recall-co
 import { searchResultFixture } from "../helpers/search-result.ts";
 import { compactSearchContext } from "../../src/surface/search-projection.ts";
 import { prepareAutomaticRecallSurface } from "../../src/surface/renderers/index.ts";
-import type { MemoryContext } from "../../src/core/types.ts";
+import type { MemoryContext } from "../../src/engine/types.ts";
 
 test("contextual ordering preserves recall@20 membership, follows continuations and releases old topics", () => {
   const policy = new RecallContextPolicy();

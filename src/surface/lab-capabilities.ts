@@ -1,4 +1,4 @@
-import type { WorkingStateBinding } from "../core/session-active-graph.ts";
+import type { WorkingStateBinding } from "../engine/session-active-graph.ts";
 
 export const LAB_CAPABILITIES = [
   "working_state",

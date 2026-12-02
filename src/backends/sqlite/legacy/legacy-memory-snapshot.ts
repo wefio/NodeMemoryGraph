@@ -8,11 +8,11 @@ import {
   mapRelation,
   parseScope,
 } from "./rows.ts";
-import type { StoreRow } from "../../../core/store/search-ranking.ts";
-import { stateAliasId } from "../../../core/memory/model.ts";
-import { claimOutcomeId, claimPosteriorId } from "../../../core/memory/claim-outcomes.ts";
-import { claimPosterior } from "../../../core/claims.ts";
-import type { ClaimOutcomeEvent, TesseraRecord } from "../../../core/types.ts";
+import type { StoreRow } from "../../../engine/operators/search-ranking.ts";
+import { stateAliasId } from "../../../engine/model.ts";
+import { claimOutcomeId, claimPosteriorId } from "../../../engine/claim-outcomes.ts";
+import { claimPosterior } from "../../../engine/claims.ts";
+import type { ClaimOutcomeEvent, TesseraRecord } from "../../../engine/types.ts";
 
 /** Read a consistent graph from a current legacy schema without changing the source. */
 export function readLegacyMemorySnapshot(

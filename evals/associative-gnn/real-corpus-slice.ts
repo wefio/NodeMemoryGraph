@@ -9,16 +9,16 @@ import {
   ASSOCIATIVE_WORLD_INFO_SEARCH_GRAPH,
   type AssociativeScorerLike,
   type AssociativeSubgraph,
-} from "../../src/core/memory/associative-activation.ts";
-import { MemoryEngine } from "../../src/core/memory/engine.ts";
-import { createSnapshotPort } from "../../src/core/memory/hydration.ts";
+} from "../../src/engine/operators/associative-activation.ts";
+import { MemoryEngine } from "../../src/engine/engine.ts";
+import { createSnapshotPort } from "../../src/engine/hydration.ts";
 import { openMemoryBackend } from "../../src/backends/open.ts";
 import {
   DEFAULT_ENGINE_SEARCH_GRAPH,
   ENGINE_SEARCH_REGISTRY,
-} from "../../src/core/memory/search-compute-graph.ts";
+} from "../../src/engine/search-compute-graph.ts";
 import type { ComputeGraphSpec } from "../../src/compute/compute-graph.ts";
-import { assessMemoryWrite, MemoryWriteRejected } from "../../src/core/write-policy.ts";
+import { assessMemoryWrite, MemoryWriteRejected } from "../../src/engine/write-policy.ts";
 import type { AssociativeTrainingSample } from "../../src/lab/associative-gnn.ts";
 import { removeTempDirectory } from "../../tests/helpers/temp-directory.ts";
 import { mean, percentileNearestRank } from "../../scripts/lib/stats.ts";

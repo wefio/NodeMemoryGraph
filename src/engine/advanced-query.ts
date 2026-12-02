@@ -24,7 +24,7 @@ import {
   eventWindowEnd,
   eventWindowStart,
   extractChineseEventWindow,
-} from "../event-time.ts";
+} from "./event-time.ts";
 import sqp from "search-query-parser";
 
 export interface AdvancedQueryFilters {

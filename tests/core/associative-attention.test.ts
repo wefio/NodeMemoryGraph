@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { buildAssociativeSubgraph } from "../../src/core/memory/associative-activation.ts";
+import { buildAssociativeSubgraph } from "../../src/engine/operators/associative-activation.ts";
 import {
   aggregateActiveAttentionState,
   computeAttentionObservation,
@@ -10,14 +10,14 @@ import {
   generateAttentionCandidates,
   packAttentionDisclosure,
   propagateExternalAttention,
-} from "../../src/core/memory/associative-attention.ts";
-import { newHistory, newMemory, newNode } from "../../src/core/memory/model.ts";
+} from "../../src/engine/operators/associative-attention.ts";
+import { newHistory, newMemory, newNode } from "../../src/engine/model.ts";
 import type {
   MemoryNode,
   MemoryRecord,
   MemoryRelationRecord,
   MemorySearchResult,
-} from "../../src/core/types.ts";
+} from "../../src/engine/types.ts";
 
 const NOW = "2026-11-28T10:00:00.000Z";
 const NOW_MS = Date.parse(NOW);

@@ -5,11 +5,11 @@ import {
   type ComputeGraphSpec,
   type ComputeRegisterOptions,
 } from "../../compute/compute-graph.ts";
-import { relationActivationDefaults } from "../edge-activation.ts";
+import { relationActivationDefaults } from "./edge-activation.ts";
 import { normalize } from "../memory-normalization.ts";
 import { recallTriggersFromStoredMarkers } from "../../scheduler/orchestration/recall-triggers.ts";
-import { activeGraphBudget, selectWithinActiveGraphBudget } from "../store/active-graph.ts";
-import { lexicalTextScore, searchTerms } from "../store/search-ranking.ts";
+import { activeGraphBudget, selectWithinActiveGraphBudget } from "../active-graph.ts";
+import { lexicalTextScore, searchTerms } from "./search-ranking.ts";
 import type {
   ActiveGraphBudget,
   AssociativeActivationSummary,
@@ -34,9 +34,9 @@ import {
   type MemoryQueryOptions,
   type MemorySnapshotPort,
   type SearchCandidate,
-} from "./hydration.ts";
+} from "../hydration.ts";
 import { registerAssociativeAttentionOperators } from "./associative-attention.ts";
-import { searchableMemory, unboundMemoryNode } from "./model.ts";
+import { searchableMemory, unboundMemoryNode } from "../model.ts";
 
 export const ASSOCIATIVE_META_MARKER = "associative_meta";
 export const ASSOCIATIVE_HASH_DIM = 32;

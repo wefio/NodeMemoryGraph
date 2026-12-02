@@ -1,5 +1,5 @@
-import { attachStateStamp, type ComputeGraphSpec } from "../../compute/compute-graph.ts";
-import { TESSERA_REF_MARKER } from "../types.ts";
+import { attachStateStamp, type ComputeGraphSpec } from "../compute/compute-graph.ts";
+import { TESSERA_REF_MARKER } from "./types.ts";
 import type {
   ActiveGraphBudget,
   EdgePathStep,
@@ -12,7 +12,7 @@ import type {
   MemorySearchResult,
   NodeRelation,
   TesseraHit,
-} from "../types.ts";
+} from "./types.ts";
 import type {
   MemoryBackend,
   MemoryChainProjection,
@@ -31,9 +31,9 @@ import type {
   MemoryVectorQuery,
   RelationalMemoryNeighbor,
   SourceNeighbor,
-} from "../../backends/backend.ts";
+} from "../backends/backend.ts";
 import { searchableMemory, unboundMemoryNode } from "./model.ts";
-import type { ImplicitCfNeighbor } from "./implicit-cf-graph.ts";
+import type { ImplicitCfNeighbor } from "./operators/implicit-cf-graph.ts";
 
 export interface MemoryQueryOptions {
   scope?: MemoryScope;

@@ -5,7 +5,7 @@ import {
 } from "../../compute/compute-graph.ts";
 import { normalize } from "../memory-normalization.ts";
 import { computeQppComponents, qppCandidates } from "../../scheduler/orchestration/qpp.ts";
-import { searchTerms } from "../store/search-ranking.ts";
+import { searchTerms } from "./search-ranking.ts";
 import type {
   ActiveGraphSelection,
   AssociativeCueItem,
@@ -39,8 +39,8 @@ import {
   inEventWindow,
   type MemoryQueryOptions,
   type MemorySnapshotPort,
-} from "./hydration.ts";
-import { searchableMemory, unboundMemoryNode } from "./model.ts";
+} from "../hydration.ts";
+import { searchableMemory, unboundMemoryNode } from "../model.ts";
 
 export const ATTENTION_ACTION_TYPES = [
   "stop",

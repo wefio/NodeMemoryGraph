@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { MemoryChainProjection } from "../backend.ts";
-import type { MemoryChainType } from "../../core/types.ts";
+import type { MemoryChainType } from "../../engine/types.ts";
 
 export function ensureSqliteMemoryChains(db: DatabaseSync): void {
   db.exec(`

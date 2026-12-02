@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
-import { normalizeStatement } from "../../core/memory-normalization.ts";
-import { serializeScope } from "../../core/scope.ts";
+import { normalizeStatement } from "../../engine/memory-normalization.ts";
+import { serializeScope } from "../../engine/scope.ts";
 import type {
   ClaimOutcomeEvent,
   ClaimPosterior,
@@ -13,7 +13,7 @@ import type {
   NodeRelation,
   TesseraRecord,
   TopologyProposal,
-} from "../../core/types.ts";
+} from "../../engine/types.ts";
 import type {
   MemoryCommitReceipt,
   MemoryCommitRequest,

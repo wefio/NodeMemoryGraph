@@ -1,4 +1,4 @@
-import { Tensor, gradientStep } from "../compute/autodiff.ts";
+import { Tensor, gradientStep } from "../../compute/autodiff.ts";
 
 /**
  * Phase D: full hierarchical activation — g₁/g₂/g₃ + h₁/h₂/h₃.

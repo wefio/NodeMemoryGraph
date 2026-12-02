@@ -18,7 +18,7 @@ Relevant implementation boundaries:
 - [`renderSessionActiveGraphSurface()`](../../../src/surface/renderers/state.ts) displays truncated temporary-item lists, not maintained current state.
 - Candidate rendering in that file includes IDs, nodes, types and previews, with templates adding format explanations and next-step hints. Their utility differs; not every field is necessary on every exposure.
 - [`composeNmgContextMessage()`](../../../plugins/pi/index.ts) combines recall, runtime AG, nudges and status in persistent appended session messages. Cache hits may reduce billing but do not remove context occupancy.
-- [`observe()`](../../../src/core/session-active-graph.ts) deduplicates content hashes; a changed statement becomes another item. An instruction to maintain state does not give that API replacement semantics.
+- [`observe()`](../../../src/engine/session-active-graph.ts) deduplicates content hashes; a changed statement becomes another item. An instruction to maintain state does not give that API replacement semantics.
 
 ## Proposal
 
@@ -58,7 +58,7 @@ Avoid repeating the same content in state, recall and evidence within one dynami
 
 ### 2.1 Borrow compact reads and explicit maintenance, not the shared state machine
 
-Existing board primitives live in [`TaskBoardEntry/TaskBoardPreview`](../../../src/core/types.ts), [`readTaskBoardPreviews/readInboxTaskBoard`](https://github.com/wefio/NodeMemoryGraph/blob/3cf3bec2147925f49545775f2ff8aa25e00404f0/src/core/store/base.ts) and [`renderTaskBoardSurface`](../../../src/surface/renderers/state.ts). Borrow their read/maintenance semantics without forcing AG into the same DTO or writing private state to the board:
+Existing board primitives live in [`TaskBoardEntry/TaskBoardPreview`](../../../src/engine/types.ts), [`readTaskBoardPreviews/readInboxTaskBoard`](https://github.com/wefio/NodeMemoryGraph/blob/3cf3bec2147925f49545775f2ff8aa25e00404f0/src/core/store/base.ts) and [`renderTaskBoardSurface`](../../../src/surface/renderers/state.ts). Borrow their read/maintenance semantics without forcing AG into the same DTO or writing private state to the board:
 
 | Board mechanism | AG counterpart | What not to import |
 | --- | --- | --- |

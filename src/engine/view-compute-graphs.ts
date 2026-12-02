@@ -6,10 +6,10 @@ import {
   type ComputeMemoCache,
   type PhysicalPlanOptions,
   type RelationalQueryExpr,
-} from "../../compute/compute-graph.ts";
-import { eventWindowEnd, eventWindowStart } from "../event-time.ts";
-import { normalizeStatement } from "../memory-normalization.ts";
-import { isUserProfileRecord, userProfileMatch, USER_PROFILE_SCOPE } from "../user-profile.ts";
+} from "../compute/compute-graph.ts";
+import { eventWindowEnd, eventWindowStart } from "./event-time.ts";
+import { normalizeStatement } from "./memory-normalization.ts";
+import { isUserProfileRecord, userProfileMatch, USER_PROFILE_SCOPE } from "./user-profile.ts";
 import type {
   MemoryContext,
   MemoryNode,
@@ -17,13 +17,13 @@ import type {
   MemoryRelationRecord,
   MemorySearchResult,
   NodeRelation,
-} from "../types.ts";
+} from "./types.ts";
 import {
   buildGraphProjection,
   type GraphProjectionOptions,
   type MemoryGraphProjection,
 } from "./graph-projection.ts";
-import type { MemoryEntity, MemoryEntityQuery } from "../../backends/backend.ts";
+import type { MemoryEntity, MemoryEntityQuery } from "../backends/backend.ts";
 import {
   appendLeafPeers,
   attachedTesserae,

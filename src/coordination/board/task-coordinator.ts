@@ -16,7 +16,7 @@
 import type { CoordinationPort } from "./coordination-port.ts";
 import type { TransactionPort } from "../../backends/sqlite/legacy/store-ctor.ts";
 import type { TaskUnitDeclarationInput } from "./task-unit-declaration-store.ts";
-import type { TaskBoardEntry } from "../../core/types.ts";
+import type { TaskBoardEntry } from "../../engine/types.ts";
 
 /** The fact kind that says a run was cancelled. One home for the vocabulary: the write that appends
  *  it and the fence that reads it must agree, and neither may guess at the string. */

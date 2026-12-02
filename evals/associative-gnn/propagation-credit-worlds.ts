@@ -1,4 +1,4 @@
-import type { MemoryRecord, MemorySearchResult, NodeRelationType } from "../../src/core/types.ts";
+import type { MemoryRecord, MemorySearchResult, NodeRelationType } from "../../src/engine/types.ts";
 import { evidenceText } from "./evidence-expansion.ts";
 import type { ExplorationCase } from "./evidence-expansion-worlds.ts";
 import { deterministicFixtureWrites, type BuiltDomainWorld } from "./worlds.ts";

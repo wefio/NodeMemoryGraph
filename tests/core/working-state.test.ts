@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { SessionActiveGraphRuntime } from "../../src/core/session-active-graph.ts";
+import { SessionActiveGraphRuntime } from "../../src/engine/session-active-graph.ts";
 import { prepareSessionActiveGraphSurface } from "../../src/surface/renderers/index.ts";
 
 function state(runtime: SessionActiveGraphRuntime, sessionId = "owner") {

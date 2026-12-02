@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { sameScope } from "../scope.ts";
-import { scopesOverlap, validityIntervalsOverlap } from "../semantic-domain.ts";
-import type { MemoryRecord, MemoryResolution, TopologyProposal } from "../types.ts";
+import { sameScope } from "./scope.ts";
+import { scopesOverlap, validityIntervalsOverlap } from "./semantic-domain.ts";
+import type { MemoryRecord, MemoryResolution, TopologyProposal } from "./types.ts";
 import type { MemoryPlan } from "./plan.ts";
 import { memoryIdentity } from "./model.ts";
 

@@ -34,6 +34,7 @@
     "src/compute/",
     "src/coordination/",
     "src/core/",
+    "src/engine/",
     "src/integration/",
     "src/providers/",
     "src/lab/context-features.ts",

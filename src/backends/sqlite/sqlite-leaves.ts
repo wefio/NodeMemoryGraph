@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import type { HistoryRecord } from "../../core/types.ts";
+import type { HistoryRecord } from "../../engine/types.ts";
 import type { MemoryEntity, MemoryEntityQuery, SourceNeighbor } from "../backend.ts";
 import { queryBounds } from "../entity-rows.ts";
 import {

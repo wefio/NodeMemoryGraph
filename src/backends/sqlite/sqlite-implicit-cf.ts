@@ -10,7 +10,7 @@ import {
   type ImplicitCfNeighbor,
   type ImplicitCfRecordInput,
   type ImplicitCfStorage,
-} from "../../core/memory/implicit-cf-graph.ts";
+} from "../../engine/operators/implicit-cf-graph.ts";
 
 const CF_OUTGOING_SELECT = `SELECT p.*, COALESCE(s.session_count, 1) AS source_count,
   COALESCE(t.session_count, 1) AS target_count`;

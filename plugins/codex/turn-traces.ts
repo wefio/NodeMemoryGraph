@@ -5,7 +5,7 @@ import {
   answerAttributionReferences,
   type AnswerAttributionReference,
 } from "../../src/core/feedback.ts";
-import type { MemoryContext } from "../../src/core/types.ts";
+import type { MemoryContext } from "../../src/engine/types.ts";
 import { codexHookBinding, type CodexBinding } from "./session.ts";
 
 export interface CodexTurnTrace {

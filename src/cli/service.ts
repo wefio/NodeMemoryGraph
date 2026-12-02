@@ -1,4 +1,4 @@
-import type { EvidenceRanker } from "../core/memory/evidence-ranking.ts";
+import type { EvidenceRanker } from "../engine/evidence-ranking.ts";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { deriveAnswerOverlapMemoryIds, statementFingerprint } from "../core/feedback.ts";
@@ -12,7 +12,7 @@ import {
   parseBoardNotification,
 } from "../coordination/board/board-notifications.ts";
 import { configuredProvider, type EmbeddingClient } from "../providers/embedding-provider.ts";
-import { eventWindowEnd, eventWindowStart, resolveWriteEventTime } from "../core/event-time.ts";
+import { eventWindowEnd, eventWindowStart, resolveWriteEventTime } from "../engine/event-time.ts";
 import type { MemoryBackendOptions } from "../backends/open.ts";
 import { LOCAL_MEMORY_NAMESPACE, activatedLocalMemory } from "../backends/sqlite/sqlite-backend.ts";
 import { normalizeRecallTriggers } from "../scheduler/orchestration/recall-triggers.ts";
@@ -20,14 +20,14 @@ import {
   SessionActiveGraphRuntime,
   type ActiveGraphProjectionPart,
   type WorkingStateBinding,
-} from "../core/session-active-graph.ts";
+} from "../engine/session-active-graph.ts";
 import {
   SessionRecallTrial,
   type SessionRecallPreparation,
 } from "../scheduler/orchestration/session-recall.ts";
 import { hammingDistance, simhash64, simhashFromHex, simhashToHex } from "../compute/simhash.ts";
 import { SqliteLocalDaemonState } from "../backends/sqlite/legacy/local-daemon-state.ts";
-import type { RelevanceModelLike, TesseraHit, TesseraInput } from "../core/types.ts";
+import type { RelevanceModelLike, TesseraHit, TesseraInput } from "../engine/types.ts";
 import {
   CLAIM_OUTCOMES,
   CLAIM_OUTCOME_SOURCES,
@@ -48,8 +48,8 @@ import {
   type MemoryMarker,
   type MemoryScope,
   type MemoryTier,
-} from "../core/types.ts";
-import { MemoryWriteRejected } from "../core/write-policy.ts";
+} from "../engine/types.ts";
+import { MemoryWriteRejected } from "../engine/write-policy.ts";
 import {
   prepareSessionActiveGraphSurface,
   prepareTaskBoardSurface,

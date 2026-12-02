@@ -4,9 +4,9 @@ import {
   STRONG_HIT_INITIAL_TARGET,
   STRONG_HIT_TOP_GAP,
 } from "../../src/scheduler/orchestration/qpp.ts";
-import { DEFAULT_EDGE_ACTIVATION } from "../../src/core/edge-activation.ts";
-import { DEFAULT_HIERARCHICAL_ACTIVATION } from "../../src/core/hierarchical-activation.ts";
-import { DEFAULT_ACTIVE_GRAPH_BUDGET } from "../../src/core/store/active-graph.ts";
+import { DEFAULT_EDGE_ACTIVATION } from "../../src/engine/operators/edge-activation.ts";
+import { DEFAULT_HIERARCHICAL_ACTIVATION } from "../../src/engine/operators/hierarchical-activation.ts";
+import { DEFAULT_ACTIVE_GRAPH_BUDGET } from "../../src/engine/active-graph.ts";
 import {
   DEFAULT_CONSOLIDATION_POLICY,
   DEFAULT_RETENTION_POLICY,
@@ -20,8 +20,8 @@ import {
   SUPERSEDE_SUCCESSOR_BOOST,
   TEMPORAL_ASOF_BOOST,
   TEMPORAL_ASOF_DECAY_DAYS,
-} from "../../src/core/store/graph-policy.ts";
-import { DEFAULT_HYBRID_WEIGHTS } from "../../src/core/store/search-ranking.ts";
+} from "../../src/engine/graph-policy.ts";
+import { DEFAULT_HYBRID_WEIGHTS } from "../../src/engine/operators/search-ranking.ts";
 
 export interface BenchmarkParameters {
   qpp: {

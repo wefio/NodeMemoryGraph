@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { openMemoryBackend } from "../../src/backends/open.ts";
-import { MemoryEngine } from "../../src/core/memory/engine.ts";
+import { MemoryEngine } from "../../src/engine/engine.ts";
 import { startObjectServer } from "../helpers/s3-object-server.ts";
 
 test(

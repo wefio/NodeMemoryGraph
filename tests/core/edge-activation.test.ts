@@ -5,8 +5,8 @@ import {
   propagateEdgeActivation,
   relationActivationDefaults,
   updateRelationStrength,
-} from "../../src/core/edge-activation.ts";
-import type { NodeRelation } from "../../src/core/types.ts";
+} from "../../src/engine/operators/edge-activation.ts";
+import type { NodeRelation } from "../../src/engine/types.ts";
 
 function relation(overrides: Partial<NodeRelation> = {}): NodeRelation {
   return {

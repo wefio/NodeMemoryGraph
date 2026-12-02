@@ -23,13 +23,13 @@ import type {
   RelationalMemoryNeighbor,
   SourceNeighbor,
 } from "../backend.ts";
-import type { HistoryRecord, MemoryRecord, MemorySearchResult } from "../../core/types.ts";
+import type { HistoryRecord, MemoryRecord, MemorySearchResult } from "../../engine/types.ts";
 import { validateCommit } from "../entity-rows.ts";
-import { graphImportRequest } from "../../core/memory/graph-import.ts";
+import { graphImportRequest } from "../../engine/graph-import.ts";
 import { readLegacyClaimRows, readLegacyMemoryRows } from "./legacy/legacy-memory-snapshot.ts";
-import { requestHash } from "../../core/memory/model.ts";
+import { requestHash } from "../../engine/model.ts";
 import { ensureLocalDaemonSchema, migrate } from "./legacy/schema.ts";
-import { ftsExpression, surfaceTrigramExpression } from "../../core/store/search-ranking.ts";
+import { ftsExpression, surfaceTrigramExpression } from "../../engine/operators/search-ranking.ts";
 import {
   ensureSqliteTextIndexes,
   rebuildSqliteTextIndexes,
@@ -43,7 +43,7 @@ import {
   readSqliteLeafPeers,
 } from "./sqlite-leaves.ts";
 import { SqliteMemoryVectors } from "./sqlite-vectors.ts";
-import type { ImplicitCfRecordInput } from "../../core/memory/implicit-cf-graph.ts";
+import type { ImplicitCfRecordInput } from "../../engine/operators/implicit-cf-graph.ts";
 import {
   ensureSqliteImplicitCf,
   readSqliteImplicitCfNeighbors,

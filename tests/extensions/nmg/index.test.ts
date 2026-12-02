@@ -26,7 +26,7 @@ import { isProcessAlive, readServerState, serverStatePath } from "../../../src/c
 import { LegacySqliteFixture } from "../../helpers/legacy-sqlite-fixture.ts";
 import { connectDaemon, invokeDaemon } from "../../../src/cli/daemon-client.ts";
 import { renameAgentIdentity } from "../../../src/adapters/agent-identity.ts";
-import type { MemoryContext } from "../../../src/core/types.ts";
+import type { MemoryContext } from "../../../src/engine/types.ts";
 import { assertGetToolContract } from "../../helpers/get-tool-contract.ts";
 import { assertAgentActivityContract } from "../../helpers/agent-activity-contract.ts";
 import { assertRememberToolContract } from "../../helpers/remember-tool-contract.ts";

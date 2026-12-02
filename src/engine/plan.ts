@@ -4,18 +4,18 @@ import type {
   MemoryRecord,
   MemoryWriteEvent,
   RememberResult,
-} from "../types.ts";
-import { TESSERA_REF_MARKER } from "../types.ts";
-import { serializeScope } from "../scope.ts";
-import { normalizeStatement } from "../memory-normalization.ts";
-import { statementSimilarity } from "../store/search-ranking.ts";
+} from "./types.ts";
+import { TESSERA_REF_MARKER } from "./types.ts";
+import { serializeScope } from "./scope.ts";
+import { normalizeStatement } from "./memory-normalization.ts";
+import { statementSimilarity } from "./operators/search-ranking.ts";
 import type {
   MemoryBackend,
   MemoryEntity,
   MemoryEntityQuery,
   MemoryReadView,
-} from "../../backends/backend.ts";
-import { sessionScopedEntity } from "../../backends/backend.ts";
+} from "../backends/backend.ts";
+import { sessionScopedEntity } from "../backends/backend.ts";
 import {
   memoryIdentity,
   memoryResidence,

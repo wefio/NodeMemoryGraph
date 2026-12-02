@@ -5,7 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { NmgService } from "../../src/cli/service.ts";
 import { createEmbeddingClientFromEnv } from "../../src/providers/embedding-provider.ts";
-import { MemoryEngine } from "../../src/core/memory/engine.ts";
+import { MemoryEngine } from "../../src/engine/engine.ts";
 import { SqliteMemoryBackend } from "../../src/backends/sqlite/sqlite-backend.ts";
 import { compactSearchContext } from "../../src/surface/search-projection.ts";
 import {

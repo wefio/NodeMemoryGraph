@@ -8,7 +8,7 @@ import type {
   MemoryVectorQuery,
 } from "../backends/backend.ts";
 import { HashingVectorEmbedder } from "../compute/vector.ts";
-import { memoryEmbeddingModelId } from "../core/store/search-ranking.ts";
+import { memoryEmbeddingModelId } from "../engine/operators/search-ranking.ts";
 import { saveEmbeddedDocuments } from "../backends/vector-backfill.ts";
 import {
   DAEMON_AUTOMATIC_RECALL_MAX_MS,

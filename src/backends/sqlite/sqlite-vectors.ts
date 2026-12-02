@@ -4,7 +4,7 @@ import {
   memoryEmbeddingModelId,
   memoryEmbeddingText,
   type StoreRow,
-} from "../../core/store/search-ranking.ts";
+} from "../../engine/operators/search-ranking.ts";
 import { planEmbeddingWindows, resolveEmbedChunkChars } from "../../providers/text-chunking.ts";
 import { encodeVector, scoringVector } from "./legacy/vector-codec.ts";
 import type {

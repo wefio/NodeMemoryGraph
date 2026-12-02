@@ -4,7 +4,7 @@ import type {
   EvidenceCollectionOrigin,
   MemoryActor,
   MemoryContext,
-} from "../core/types.ts";
+} from "../engine/types.ts";
 import { loadPrompts } from "../surface/prompts/load.ts";
 import type { AgentAttributionFlow } from "../integration/agent-attribution.ts";
 import type { SelectedEvidence } from "../surface/evidence.ts";

@@ -86,7 +86,7 @@ import {
 } from "../../src/scheduler/orchestration/session-task-window.ts";
 import { messageText } from "../../src/scheduler/orchestration/tool-observation.ts";
 import { resolveSkillOptPolicyChannels } from "../../src/lab/skillopt-policy.ts";
-import type { ActiveGraphBudget, MemoryContext, MemoryTier } from "../../src/core/types.ts";
+import type { ActiveGraphBudget, MemoryContext, MemoryTier } from "../../src/engine/types.ts";
 import {
   configuredAutoRecallLimit,
   configuredAutoRecallTier,
@@ -251,7 +251,8 @@ export default function nmgExtension(pi: ExtensionAPI): void {
       action: "snapshot",
       sessionId,
     })) as {
-      snapshot: import("../../src/core/session-active-graph.ts").SessionActiveGraphSnapshot | null;
+      snapshot:
+        import("../../src/engine/session-active-graph.ts").SessionActiveGraphSnapshot | null;
     };
     return result.snapshot;
   });

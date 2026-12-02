@@ -1,4 +1,4 @@
-import type { EdgePathStep, NodeRelation, NodeRelationType } from "./types.ts";
+import type { EdgePathStep, NodeRelation, NodeRelationType } from "../types.ts";
 
 export const DEFAULT_EDGE_ACTIVATION = {
   maxHops: 1,

@@ -2,7 +2,7 @@ import { AgentAttributionFlow } from '../../../../src/integration/agent-attribut
 import { messageText } from '../../../../src/scheduler/orchestration/tool-observation.ts'
 import { observeAdapterToolResult } from '../../../../src/adapters/adapter-capability-assembly.ts'
 import { deriveAnswerOverlapMemoryIds } from '../../../../src/core/feedback.ts'
-import type { MemoryContext } from '../../../../src/core/types.ts'
+import type { MemoryContext } from '../../../../src/engine/types.ts'
 
 type Agent = { id: string }
 type Invoke = (

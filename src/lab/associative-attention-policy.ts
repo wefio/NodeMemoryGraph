@@ -5,7 +5,7 @@ import {
   ATTENTION_OBS_DIM,
   type AttentionStepAction,
   type LearnedAttentionPolicyLike,
-} from "../core/memory/associative-attention.ts";
+} from "../engine/operators/associative-attention.ts";
 
 export interface AttentionStepTrainingExample {
   readonly obsVector: readonly number[];

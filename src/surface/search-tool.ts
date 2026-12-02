@@ -1,5 +1,5 @@
 import type { NmgSearchParams } from "../cli/protocol.ts";
-import type { MemoryContext } from "../core/types.ts";
+import type { MemoryContext } from "../engine/types.ts";
 import { loadPrompts, renderDisclosure } from "./prompts/load.ts";
 import {
   discloseMemoryContext,
@@ -8,7 +8,7 @@ import {
   type AdapterToolSession,
 } from "../adapters/adapter-tool-session.ts";
 import { renderSearchSurface, renderUserProfile } from "./renderers/index.ts";
-import { isUserProfileCatalog } from "../core/user-profile.ts";
+import { isUserProfileCatalog } from "../engine/user-profile.ts";
 import { isNeighborhoodQuery, shortActiveGraphId } from "./memory-reference.ts";
 import { SEARCH_REQUIRED_PARAMETERS, searchParameterProperties } from "./tool-contract.ts";
 

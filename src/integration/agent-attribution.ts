@@ -1,4 +1,4 @@
-import type { MemoryContext, MemorySearchResult } from "../core/types.ts";
+import type { MemoryContext, MemorySearchResult } from "../engine/types.ts";
 import { messageText } from "../scheduler/orchestration/tool-observation.ts";
 import type { AnswerAttributionReference } from "../core/feedback.ts";
 

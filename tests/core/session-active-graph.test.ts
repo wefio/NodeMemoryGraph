@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { SessionActiveGraphRuntime } from "../../src/core/session-active-graph.ts";
-import type { ActiveGraph } from "../../src/core/types.ts";
+import { SessionActiveGraphRuntime } from "../../src/engine/session-active-graph.ts";
+import type { ActiveGraph } from "../../src/engine/types.ts";
 
 test("session Active Graph keeps one mutable identity and immutable projection revisions", () => {
   let now = Date.parse("2026-08-29T00:00:00.000Z");

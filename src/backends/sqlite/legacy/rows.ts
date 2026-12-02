@@ -31,11 +31,11 @@ import type {
   QppTriggerDecision,
   SearchOptions,
   TopologyProposal,
-} from "../../../core/types.ts";
-import { normalize } from "../../../core/store/search-ranking.ts";
-import { normalizeMarkers } from "../../../core/memory-normalization.ts";
+} from "../../../engine/types.ts";
+import { normalize } from "../../../engine/operators/search-ranking.ts";
+import { normalizeMarkers } from "../../../engine/memory-normalization.ts";
 import { parseStringArray } from "./row-parse.ts";
-import type { StoreRow as Row } from "../../../core/store/search-ranking.ts";
+import type { StoreRow as Row } from "../../../engine/operators/search-ranking.ts";
 
 export function mapNode(row: Row, prefix = ""): MemoryNode {
   return {

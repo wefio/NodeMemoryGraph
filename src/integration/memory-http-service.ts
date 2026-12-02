@@ -1,14 +1,14 @@
 import { createHash } from "node:crypto";
 import type { ComputeGraphSpec } from "../compute/compute-graph.ts";
 import { getRuntimeScheduler } from "../compute/runtime/scheduler.ts";
-import type { MemoryEngine } from "../core/memory/engine.ts";
-import type { MemoryInput } from "../core/memory/model.ts";
+import type { MemoryEngine } from "../engine/engine.ts";
+import type { MemoryInput } from "../engine/model.ts";
 import { saveEmbeddedDocuments } from "../backends/vector-backfill.ts";
-import { sortResultsChronologically } from "../core/memory/page-stitch-operators.ts";
-import { normalize } from "../core/memory-normalization.ts";
-import { searchTerms } from "../core/store/search-ranking.ts";
+import { sortResultsChronologically } from "../engine/operators/page-stitch-operators.ts";
+import { normalize } from "../engine/memory-normalization.ts";
+import { searchTerms } from "../engine/operators/search-ranking.ts";
 import type { EmbeddingClient } from "../providers/embedding-provider.ts";
-import type { MemoryContext, MemorySearchResult } from "../core/types.ts";
+import type { MemoryContext, MemorySearchResult } from "../engine/types.ts";
 import { projectAmlMemory, projectAmlMultimodalMemory } from "../surface/aml-projection.ts";
 import {
   fitExplicitSearchPage,

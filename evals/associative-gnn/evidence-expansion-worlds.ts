@@ -1,6 +1,6 @@
-import { associativeMetaMarker } from "../../src/core/memory/associative-activation.ts";
-import type { MemoryEngine } from "../../src/core/memory/engine.ts";
-import type { MemoryScope } from "../../src/core/types.ts";
+import { associativeMetaMarker } from "../../src/engine/operators/associative-activation.ts";
+import type { MemoryEngine } from "../../src/engine/engine.ts";
+import type { MemoryScope } from "../../src/engine/types.ts";
 import { deterministicFixtureWrites, type BenchmarkTask, type BuiltDomainWorld } from "./worlds.ts";
 
 export const EVIDENCE_EXPANSION_FIXTURE = "evidence-expansion-v1";

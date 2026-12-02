@@ -5,7 +5,7 @@ import {
   CF_MAX_NEIGHBORS_PER_ITEM,
   InMemoryImplicitCfStore,
   computeCfAssociationScore,
-} from "../../src/core/memory/implicit-cf-graph.ts";
+} from "../../src/engine/operators/implicit-cf-graph.ts";
 import {
   ensureSqliteImplicitCf,
   readSqliteImplicitCfNeighbors,

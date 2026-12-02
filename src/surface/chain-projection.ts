@@ -1,5 +1,5 @@
-import type { MemoryContext, MemorySearchResult } from "../core/types.ts";
-import { eventTimeMillis } from "../core/event-time.ts";
+import type { MemoryContext, MemorySearchResult } from "../engine/types.ts";
+import { eventTimeMillis } from "../engine/event-time.ts";
 
 export const DEFAULT_LOGICAL_CHAIN_MAX_CHARS = 2_048;
 

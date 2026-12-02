@@ -1,4 +1,4 @@
-import type { MemoryTier } from "./types.ts";
+import type { MemoryTier } from "../types.ts";
 
 export interface WeightedMemory {
   id: string;

@@ -54,7 +54,7 @@ import type { PreparedInformationOutput } from "../../src/surface/information-vi
 import { SessionTaskWindow } from "../../src/scheduler/orchestration/session-task-window.ts";
 import { probeAdapterEndpoint } from "../../src/adapters/lease-transport.ts";
 import { messageText } from "../../src/scheduler/orchestration/tool-observation.ts";
-import type { MemoryContext, MemoryTier } from "../../src/core/types.ts";
+import type { MemoryContext, MemoryTier } from "../../src/engine/types.ts";
 import { deriveAnswerOverlapMemoryIds } from "../../src/core/feedback.ts";
 import type { NmgStateResult, NmgSessionActiveGraphResult } from "../../src/cli/protocol.ts";
 import { recallInput } from "../../src/scheduler/orchestration/recall-matcher.ts";

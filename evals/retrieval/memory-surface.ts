@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { performance } from "node:perf_hooks";
 import { parseArgs } from "node:util";
 
-import type { MemoryContext } from "../../src/core/types.ts";
+import type { MemoryContext } from "../../src/engine/types.ts";
 import {
   renderSearchSurface,
   renderCompactSearchSurface,

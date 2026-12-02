@@ -4,7 +4,7 @@ import {
   type SubgraphOverrideSpec,
 } from "./capability-config.ts";
 import type { ComputeGraphSpec } from "../../compute/compute-graph.ts";
-import type { MemoryEngineGraphOptions } from "../../core/memory/engine.ts";
+import type { MemoryEngineGraphOptions } from "../../engine/engine.ts";
 import {
   DEFAULT_PIECEWISE_RERANK_GRAPH,
   HEAD_BM25F_R3_SUBGRAPH,
@@ -12,8 +12,8 @@ import {
   MID_DEDUP_RECENCY_SUBGRAPH,
   TAIL_SESSION_TEMPORAL_SUBGRAPH,
   createPiecewiseRerankGraph,
-} from "../../core/memory/piecewise-rerank.ts";
-import { DEFAULT_ENGINE_SEARCH_GRAPH } from "../../core/memory/search-compute-graph.ts";
+} from "../../engine/operators/piecewise-rerank.ts";
+import { DEFAULT_ENGINE_SEARCH_GRAPH } from "../../engine/search-compute-graph.ts";
 import {
   ASSOCIATIVE_CMR_SEARCH_GRAPH,
   ASSOCIATIVE_GNN_SEARCH_GRAPH,
@@ -21,18 +21,18 @@ import {
   ASSOCIATIVE_SPREADING_SEARCH_GRAPH,
   ASSOCIATIVE_TAVERN_RESIDUAL_SEARCH_GRAPH,
   ASSOCIATIVE_WORLD_INFO_SEARCH_GRAPH,
-} from "../../core/memory/associative-activation.ts";
-import { ASSOCIATIVE_EXTERNAL_ATTENTION_SEARCH_GRAPH } from "../../core/memory/associative-attention.ts";
+} from "../../engine/operators/associative-activation.ts";
+import { ASSOCIATIVE_EXTERNAL_ATTENTION_SEARCH_GRAPH } from "../../engine/operators/associative-attention.ts";
 import {
   DEFAULT_GET_CONTEXT_GRAPH,
   DEFAULT_NEIGHBORHOOD_GRAPH,
   DEFAULT_PROJECT_GRAPH,
   DEFAULT_USER_PROFILE_GRAPH,
-} from "../../core/memory/view-compute-graphs.ts";
+} from "../../engine/view-compute-graphs.ts";
 import {
   DEFAULT_LIFECYCLE_PLAN_GRAPH,
   DEFAULT_REMEMBER_PLAN_GRAPH,
-} from "../../core/memory/write-compute-graphs.ts";
+} from "../../engine/write-compute-graphs.ts";
 import { DEFAULT_HTTP_PROFILE_GRAPH } from "../../integration/http-profile-view.ts";
 import { DEFAULT_HTTP_SEARCH_GRAPH } from "../../integration/http-search-graph.ts";
 import { DEFAULT_HTTP_WRITE_PREPROCESS_GRAPH } from "../../integration/http-write-preprocess.ts";

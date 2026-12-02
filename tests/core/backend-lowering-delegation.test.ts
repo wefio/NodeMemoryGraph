@@ -18,18 +18,18 @@ import {
   type ComputeBackendAdapter,
   type ComputeGraphSpec,
 } from "../../src/compute/compute-graph.ts";
-import { MemoryEngine } from "../../src/core/memory/engine.ts";
+import { MemoryEngine } from "../../src/engine/engine.ts";
 import { openMemoryBackend } from "../../src/backends/open.ts";
 import {
   DEFAULT_GET_CONTEXT_GRAPH,
   DEFAULT_PROJECT_GRAPH,
   DEFAULT_USER_PROFILE_GRAPH,
   ENGINE_VIEW_REGISTRY,
-} from "../../src/core/memory/view-compute-graphs.ts";
+} from "../../src/engine/view-compute-graphs.ts";
 import {
   DEFAULT_ENGINE_SEARCH_GRAPH,
   ENGINE_SEARCH_REGISTRY,
-} from "../../src/core/memory/search-compute-graph.ts";
+} from "../../src/engine/search-compute-graph.ts";
 import {
   resolveEffectiveNmgConfig,
   bindMemoryEngineConfig,

@@ -1,5 +1,5 @@
-import { serializeScope } from "../core/scope.ts";
-import { normalizeStatement } from "../core/memory-normalization.ts";
+import { serializeScope } from "../engine/scope.ts";
+import { normalizeStatement } from "../engine/memory-normalization.ts";
 import { MAX_MEMORY_COMMIT_ENTITIES, sessionScopedEntity } from "./backend.ts";
 import type {
   MemoryCommitReceipt,

@@ -3,7 +3,7 @@ import type {
   MemoryCommitReceipt,
   MemoryCommitRequest,
   MemoryEntity,
-} from "../../backends/backend.ts";
+} from "../backends/backend.ts";
 import { requestHash } from "./model.ts";
 
 /** Rehearse graph migration into one empty namespace in a single publication. */

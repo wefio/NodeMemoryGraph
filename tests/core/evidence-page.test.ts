@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { evidenceCharacterCount, packRankedEvidence } from "../../src/core/memory/evidence-page.ts";
+import { evidenceCharacterCount, packRankedEvidence } from "../../src/engine/evidence-page.ts";
 
 function item(value: string, utility: number, length: number) {
   return { key: value, value, utility, text: "x".repeat(length) };

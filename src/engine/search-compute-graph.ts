@@ -5,20 +5,20 @@ import {
   type ComputeGraphSpec,
   type ComputeMemoCache,
   type PhysicalPlanOptions,
-} from "../../compute/compute-graph.ts";
-import { calendarDay, eventWindowEnd, eventWindowStart, futureDueDays } from "../event-time.ts";
-import { normalize } from "../memory-normalization.ts";
-import { recallTriggersFromStoredMarkers } from "../../scheduler/orchestration/recall-triggers.ts";
-import { hostTimeZone, queryEventWindow, referenceTimeZone } from "../store/advanced-query.ts";
-import { hybridScore, lexicalTextScore, searchTerms } from "../store/search-ranking.ts";
-import type { MemoryContext, MemorySearchResult, NodeRelation, TesseraHit } from "../types.ts";
+} from "../compute/compute-graph.ts";
+import { calendarDay, eventWindowEnd, eventWindowStart, futureDueDays } from "./event-time.ts";
+import { normalize } from "./memory-normalization.ts";
+import { recallTriggersFromStoredMarkers } from "../scheduler/orchestration/recall-triggers.ts";
+import { hostTimeZone, queryEventWindow, referenceTimeZone } from "./advanced-query.ts";
+import { hybridScore, lexicalTextScore, searchTerms } from "./operators/search-ranking.ts";
+import type { MemoryContext, MemorySearchResult, NodeRelation, TesseraHit } from "./types.ts";
 import type {
   MemoryEntity,
   MemoryEntityQuery,
   MemoryHybridPage,
   MemoryVectorQuery,
   SourceNeighbor,
-} from "../../backends/backend.ts";
+} from "../backends/backend.ts";
 import { evidenceShortlist } from "./evidence-ranking.ts";
 import {
   MAX_LEAF_CONTEXT_RESULTS,
@@ -34,20 +34,20 @@ import {
   type MemorySnapshotPort,
   type SearchCandidate,
 } from "./hydration.ts";
-import { rankLocalLogOdds } from "./local-log-odds.ts";
+import { rankLocalLogOdds } from "./operators/local-log-odds.ts";
 import { searchableMemory } from "./model.ts";
 import {
   capSupplementalTailScores,
   isAdjacentTurnResult,
   toRerankCandidateFromRecord,
-} from "./page-stitch-operators.ts";
-import { rankCandidatesForSearch } from "./piecewise-rerank.ts";
-import { expandTierThreeAssociativeCues } from "./tiered-associative-cues.ts";
+} from "./operators/page-stitch-operators.ts";
+import { rankCandidatesForSearch } from "./operators/piecewise-rerank.ts";
+import { expandTierThreeAssociativeCues } from "./operators/tiered-associative-cues.ts";
 import {
   registerAssociativeSearchOperators,
   type ExpandedAssociativeState,
-} from "./associative-activation.ts";
-import type { AssociativeActivationSummary, AssociativeCueItem } from "../types.ts";
+} from "./operators/associative-activation.ts";
+import type { AssociativeActivationSummary, AssociativeCueItem } from "./types.ts";
 
 export interface EngineSearchInput {
   readonly text: string;

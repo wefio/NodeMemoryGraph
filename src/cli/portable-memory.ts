@@ -5,15 +5,15 @@ import {
   MAX_LEAF_CONTEXT_RESULTS,
   MemoryEngine,
   type MemoryQueryOptions,
-} from "../core/memory/engine.ts";
-import { stitchSupplementalPage } from "../core/memory/page-stitch-operators.ts";
+} from "../engine/engine.ts";
+import { stitchSupplementalPage } from "../engine/operators/page-stitch-operators.ts";
 import {
   MAX_EVIDENCE_CANDIDATES,
   rankEvidencePage,
   type EvidenceRanker,
-} from "../core/memory/evidence-ranking.ts";
-import { exactLookupAnchor } from "../core/store/search-ranking.ts";
-import { MemoryLifecycleError } from "../core/memory/lifecycle.ts";
+} from "../engine/evidence-ranking.ts";
+import { exactLookupAnchor } from "../engine/operators/search-ranking.ts";
+import { MemoryLifecycleError } from "../engine/lifecycle.ts";
 import type { MemoryBackend } from "../backends/backend.ts";
 import { openMemoryBackend } from "../backends/open.ts";
 import type { MemoryBackendOptions } from "../backends/open.ts";
@@ -35,8 +35,8 @@ import {
   mergeStgLtgContexts,
   stgConsolidationInput,
   stgStorePath,
-} from "../core/stg-projection.ts";
-import type { ClaimPosterior, MemoryContext, MemorySearchResult } from "../core/types.ts";
+} from "../engine/stg-projection.ts";
+import type { ClaimPosterior, MemoryContext, MemorySearchResult } from "../engine/types.ts";
 import type { StgConsolidationPolicyConfig } from "../scheduler/config/config.ts";
 import { LocalMemoryEmbeddings, type QueryEmbedding } from "./local-memory-embeddings.ts";
 import {
@@ -49,7 +49,7 @@ import {
 } from "../scheduler/config/runtime-config.ts";
 import { openLocalMemory } from "./local-memory-migration.ts";
 import type { EmbeddingClient } from "../providers/embedding-provider.ts";
-import { isUserProfileScope, USER_PROFILE_SCOPE } from "../core/user-profile.ts";
+import { isUserProfileScope, USER_PROFILE_SCOPE } from "../engine/user-profile.ts";
 import { TASK_CONTEXT_SEPARATOR } from "../scheduler/orchestration/session-task-window.ts";
 
 type PortableSearchContext = MemoryContext & { hybridRanked?: boolean };

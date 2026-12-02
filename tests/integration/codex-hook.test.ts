@@ -10,7 +10,7 @@ import { codexHookBinding } from "../../plugins/codex/session.ts";
 import { NmgService } from "../../src/cli/service.ts";
 import { runCli } from "../../src/cli/main.ts";
 import { LegacySqliteFixture } from "../helpers/legacy-sqlite-fixture.ts";
-import { stgStorePath } from "../../src/core/stg-projection.ts";
+import { stgStorePath } from "../../src/engine/stg-projection.ts";
 import type { NmgMethod } from "../../src/cli/protocol.ts";
 import { ADAPTER_CAPABILITY_CATALOG } from "../../src/adapters/adapter-capability-catalog.ts";
 import { adapterToolCapability } from "../../src/adapters/adapter-capability-assembly.ts";

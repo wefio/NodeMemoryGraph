@@ -1,11 +1,11 @@
-import { claimPosterior } from "../claims.ts";
+import { claimPosterior } from "./claims.ts";
 import type {
   ClaimOutcomeEvent,
   ClaimOutcomeVoteInput,
   ClaimPosterior,
   MemoryRecord,
   RecordClaimOutcomesInput,
-} from "../types.ts";
+} from "./types.ts";
 import { MemoryLifecycleError } from "./lifecycle.ts";
 import type { MemoryPlan } from "./plan.ts";
 import { memoryIdentity } from "./model.ts";

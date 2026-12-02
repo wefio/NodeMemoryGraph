@@ -12,8 +12,8 @@ import {
   readNodesForMemories,
   type MemoryQueryOptions,
   type MemorySnapshotPort,
-} from "./hydration.ts";
-import { searchableMemory, unboundMemoryNode } from "./model.ts";
+} from "../hydration.ts";
+import { searchableMemory, unboundMemoryNode } from "../model.ts";
 
 /** Tier-3 supplement: short `[assoc]` cues beside primary hits and rule neighbors. */
 export const TIER_THREE_ACTIVATION_THRESHOLD = 0.36;

@@ -7,7 +7,7 @@ import {
   contextUseReward,
   type ContextFeedbackLabels,
 } from "./context-reward.ts";
-import type { MemoryContext, MemorySearchResult } from "../core/types.ts";
+import type { MemoryContext, MemorySearchResult } from "../engine/types.ts";
 
 /**
  * Shared online learner over the real auto-recall loop.

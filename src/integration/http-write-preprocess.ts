@@ -5,7 +5,7 @@ import {
   type ComputeGraphSpec,
 } from "../compute/compute-graph.ts";
 import { MAX_RECALL_TRIGGER_CHARACTERS } from "../scheduler/orchestration/recall-triggers.ts";
-import type { MemoryMarker } from "../core/types.ts";
+import type { MemoryMarker } from "../engine/types.ts";
 
 export interface PreprocessedHttpMessage {
   readonly memoryType: "event" | "constraint" | "preference";

@@ -1,9 +1,9 @@
 import type { DatabaseSync } from "node:sqlite";
-import { CANONICAL_EVENT_TIME_GLOB } from "../../core/event-time.ts";
-import { normalizeStatement } from "../../core/memory-normalization.ts";
-import { serializeScope } from "../../core/scope.ts";
-import { ftsExpression, surfaceTrigramExpression } from "../../core/store/search-ranking.ts";
-import { USER_PROFILE_SCOPE, userProfileMatch } from "../../core/user-profile.ts";
+import { CANONICAL_EVENT_TIME_GLOB } from "../../engine/event-time.ts";
+import { normalizeStatement } from "../../engine/memory-normalization.ts";
+import { serializeScope } from "../../engine/scope.ts";
+import { ftsExpression, surfaceTrigramExpression } from "../../engine/operators/search-ranking.ts";
+import { USER_PROFILE_SCOPE, userProfileMatch } from "../../engine/user-profile.ts";
 import type {
   ClaimOutcomeEvent,
   HistoryRecord,
@@ -24,7 +24,7 @@ import type {
   NodeRelationType,
   TesseraRecord,
   TopologyProposal,
-} from "../../core/types.ts";
+} from "../../engine/types.ts";
 import {
   sessionScopedEntity,
   type MemoryCommitReceipt,
@@ -40,7 +40,7 @@ import {
   type RelationalMemoryNeighbor,
 } from "../backend.ts";
 import { queryBounds } from "../entity-rows.ts";
-import { unboundMemoryNode } from "../../core/memory/model.ts";
+import { unboundMemoryNode } from "../../engine/model.ts";
 
 const SURFACE_TRIGRAM_WEIGHT = 0.35;
 

@@ -1,4 +1,4 @@
-import type { MemoryContext, MemorySearchResult } from "../core/types.ts";
+import type { MemoryContext, MemorySearchResult } from "../engine/types.ts";
 
 const UUID_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 const MEMORY_ID =

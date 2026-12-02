@@ -60,8 +60,8 @@ Source landmarks for replay include
 [the HTTP search service](../../../src/integration/memory-http-service.ts),
 [the provider factory](../../../src/providers/embedding-provider.ts),
 [the daemon query client](../../../src/cli/local-memory-embeddings.ts),
-[associative activation](../../../src/core/memory/associative-activation.ts),
-[external attention](../../../src/core/memory/associative-attention.ts),
+[associative activation](../../../src/engine/operators/associative-activation.ts),
+[external attention](../../../src/engine/operators/associative-attention.ts),
 [effective configuration](../../../src/scheduler/config/runtime-config.ts) and
 [the agent experiment](../../../evals/associative-gnn/agent-problem-solving.ts).
 

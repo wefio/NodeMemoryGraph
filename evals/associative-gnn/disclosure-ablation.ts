@@ -7,12 +7,12 @@ import {
   ASSOCIATIVE_OUTLET_SLOTTED_SEARCH_GRAPH,
   ASSOCIATIVE_TAVERN_RESIDUAL_SEARCH_GRAPH,
   type AssociativeScorerLike,
-} from "../../src/core/memory/associative-activation.ts";
+} from "../../src/engine/operators/associative-activation.ts";
 import type { ComputeGraphSpec } from "../../src/compute/compute-graph.ts";
-import { MemoryEngine } from "../../src/core/memory/engine.ts";
+import { MemoryEngine } from "../../src/engine/engine.ts";
 import { openMemoryBackend } from "../../src/backends/open.ts";
-import { DEFAULT_ENGINE_SEARCH_GRAPH } from "../../src/core/memory/search-compute-graph.ts";
-import type { AssociativeCueItem, MemoryContext } from "../../src/core/types.ts";
+import { DEFAULT_ENGINE_SEARCH_GRAPH } from "../../src/engine/search-compute-graph.ts";
+import type { AssociativeCueItem, MemoryContext } from "../../src/engine/types.ts";
 import { renderSearchSurface } from "../../src/surface/renderers/index.ts";
 import { removeTempDirectory } from "../../tests/helpers/temp-directory.ts";
 import { mean, percentileNearestRank } from "../../scripts/lib/stats.ts";

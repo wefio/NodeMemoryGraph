@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { Tensor } from "../../src/compute/autodiff.ts";
-import { HierarchicalActivation } from "../../src/core/hierarchical-activation.ts";
+import { HierarchicalActivation } from "../../src/engine/operators/hierarchical-activation.ts";
 
 // ── numerical edge cases ──
 

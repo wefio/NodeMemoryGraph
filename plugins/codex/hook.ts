@@ -22,7 +22,7 @@ import {
   type WakeCandidate,
 } from "../../src/coordination/board/board-wake.ts";
 import type { InformationView } from "../../src/surface/information-view.ts";
-import type { MemoryContext } from "../../src/core/types.ts";
+import type { MemoryContext } from "../../src/engine/types.ts";
 import type { NmgStateResult, NmgSessionActiveGraphResult } from "../../src/cli/protocol.ts";
 import { completedCodexTools, normalizeCodexToolResult } from "./tool-result.ts";
 import { CodexSessionStore } from "./session-store.ts";

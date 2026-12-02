@@ -4,9 +4,9 @@ import { dirname } from "node:path";
 
 import { createEmbeddingClientFromEnv } from "../providers/embedding-provider.ts";
 import { MemoryOperationConflict, type MemoryBackend } from "../backends/backend.ts";
-import { MemoryEngine } from "../core/memory/engine.ts";
+import { MemoryEngine } from "../engine/engine.ts";
 import { openMemoryBackend } from "../backends/open.ts";
-import { MemoryWriteRejected } from "../core/write-policy.ts";
+import { MemoryWriteRejected } from "../engine/write-policy.ts";
 import { renderSearchSurface } from "../surface/renderers/index.ts";
 import {
   HttpError,

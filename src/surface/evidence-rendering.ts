@@ -1,5 +1,5 @@
-import { serializeScope } from "../core/scope.ts";
-import type { MemoryRecord, MemorySearchResult } from "../core/types.ts";
+import { serializeScope } from "../engine/scope.ts";
+import type { MemoryRecord, MemorySearchResult } from "../engine/types.ts";
 
 export const SOURCE_EXCERPT_CHARS = 320;
 

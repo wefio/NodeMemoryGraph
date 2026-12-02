@@ -1,5 +1,5 @@
-import type { MemoryContext, MemorySearchResult } from "../types.ts";
-import { MAX_EVIDENCE_SOURCE_CHARACTERS } from "../types.ts";
+import type { MemoryContext, MemorySearchResult } from "./types.ts";
+import { MAX_EVIDENCE_SOURCE_CHARACTERS } from "./types.ts";
 import { MAX_RANKED_EVIDENCE_RECORDS, packRankedEvidence } from "./evidence-page.ts";
 import type { EvidencePackItem } from "./evidence-page.ts";
 

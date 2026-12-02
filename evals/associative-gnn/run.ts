@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { performance } from "node:perf_hooks";
 import { parseArgs } from "node:util";
 import { type ComputeGraphSpec, runGraphExperiments } from "../../src/compute/compute-graph.ts";
-import { HierarchicalActivation } from "../../src/core/hierarchical-activation.ts";
+import { HierarchicalActivation } from "../../src/engine/operators/hierarchical-activation.ts";
 import {
   ASSOCIATIVE_CMR_SEARCH_GRAPH,
   ASSOCIATIVE_GNN_SEARCH_GRAPH,
@@ -20,13 +20,13 @@ import {
   updateClickAttributionPlasticity,
   updateOutcomeVerifiedPlasticity,
   updateUngatedHebbianPlasticity,
-} from "../../src/core/memory/associative-activation.ts";
-import { createSnapshotPort } from "../../src/core/memory/hydration.ts";
+} from "../../src/engine/operators/associative-activation.ts";
+import { createSnapshotPort } from "../../src/engine/hydration.ts";
 import {
   DEFAULT_ENGINE_SEARCH_GRAPH,
   ENGINE_SEARCH_REGISTRY,
-} from "../../src/core/memory/search-compute-graph.ts";
-import type { MemoryContext } from "../../src/core/types.ts";
+} from "../../src/engine/search-compute-graph.ts";
+import type { MemoryContext } from "../../src/engine/types.ts";
 import {
   AssociativeGraphNetwork,
   type AssociativeTrainingSample,
@@ -424,7 +424,7 @@ async function measureEngineeringAttribution(world: BuiltDomainWorld) {
   const sqlTimes: number[] = [];
   const portTimes: number[] = [];
   let parity = true;
-  const { MemoryEngine } = await import("../../src/core/memory/engine.ts");
+  const { MemoryEngine } = await import("../../src/engine/engine.ts");
   const portableEngine = new MemoryEngine(world.backend, () => EVAL_NOW, {
     optimization: {
       backend: "portable",

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { ATTENTION_OBS_DIM } from "../../src/core/memory/associative-attention.ts";
+import { ATTENTION_OBS_DIM } from "../../src/engine/operators/associative-attention.ts";
 import { LearnedAttentionController } from "../../src/lab/associative-attention-policy.ts";
 
 describe("LearnedAttentionController", () => {

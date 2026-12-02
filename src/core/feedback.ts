@@ -12,7 +12,7 @@
  * supervision: provider-controlled API-model behavior is neither causal use nor
  * a portable property of the memory system.
  */
-import type { MemorySearchResult } from "./types.ts";
+import type { MemorySearchResult } from "../engine/types.ts";
 import { createHash } from "node:crypto";
 
 export interface AnswerAttributionReference {

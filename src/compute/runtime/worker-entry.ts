@@ -1,7 +1,7 @@
 import { performance } from "node:perf_hooks";
 import { pathToFileURL } from "node:url";
 import { parentPort } from "node:worker_threads";
-import "../../core/memory/piecewise-rerank.ts";
+import "../../engine/operators/piecewise-rerank.ts";
 import { localWorkerOperator } from "./worker-pool.ts";
 
 interface WorkerMessage {

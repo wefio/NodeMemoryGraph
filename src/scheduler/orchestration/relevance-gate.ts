@@ -2,7 +2,7 @@ import {
   DEFAULT_HYBRID_WEIGHTS,
   hybridScore,
   type HybridWeights,
-} from "../../core/store/search-ranking.ts";
+} from "../../engine/operators/search-ranking.ts";
 
 /**
  * Program-side relevance gate — the deterministic half of the two-gate design

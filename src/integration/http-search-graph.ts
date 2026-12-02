@@ -7,8 +7,8 @@ import {
 import {
   capScoreBelowFloor,
   isSupplementalTailResult,
-} from "../core/memory/page-stitch-operators.ts";
-import type { MemorySearchResult } from "../core/types.ts";
+} from "../engine/operators/page-stitch-operators.ts";
+import type { MemorySearchResult } from "../engine/types.ts";
 
 export interface ClauseContribution {
   /** Position of the clause in the request's clause list. */

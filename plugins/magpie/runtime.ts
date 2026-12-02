@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { Unsafe } from "typebox";
 import { Value } from "typebox/value";
 import { join } from "node:path";
-import type { MemoryContext } from "../../src/core/types.ts";
+import type { MemoryContext } from "../../src/engine/types.ts";
 import type { InformationView } from "../../src/surface/information-view.ts";
 import type {
   NmgStateResult,

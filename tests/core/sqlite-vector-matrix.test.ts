@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
 import type { MemoryEntityQuery, MemoryReadView } from "../../src/backends/backend.ts";
-import { MemoryEngine } from "../../src/core/memory/engine.ts";
+import { MemoryEngine } from "../../src/engine/engine.ts";
 import { SqliteMemoryBackend } from "../../src/backends/sqlite/sqlite-backend.ts";
 import { removeTempDirectory } from "../helpers/temp-directory.ts";
 

@@ -1,4 +1,4 @@
-import type { VectorEmbedder } from "../core/types.ts";
+import type { VectorEmbedder } from "../engine/types.ts";
 
 /**
  * Deterministic lexical feature hasher, not a semantic embedding model.

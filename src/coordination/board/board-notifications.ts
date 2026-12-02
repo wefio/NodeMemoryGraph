@@ -1,4 +1,4 @@
-import type { TaskBoardEntry, TaskBoardKind } from "../../core/types.ts";
+import type { TaskBoardEntry, TaskBoardKind } from "../../engine/types.ts";
 import { coordinationNames, coordinationText } from "./coordination-events.ts";
 
 export type BoardNotificationScope = "direct" | "channel" | "event";

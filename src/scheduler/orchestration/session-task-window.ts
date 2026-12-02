@@ -1,6 +1,6 @@
 import { recallTermDecision } from "./gate.ts";
 import { RecallPool } from "./recall-pool.ts";
-import type { MemoryTier, MemoryGateDecision } from "../../core/types.ts";
+import type { MemoryTier, MemoryGateDecision } from "../../engine/types.ts";
 import { excerpt } from "./tool-observation.ts";
 
 export const TASK_CONTEXT_SEPARATOR = "\nRecent task context:\n";

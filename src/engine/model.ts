@@ -3,22 +3,22 @@ import {
   normalizeAbsoluteEventTime,
   resolveEventTime,
   resolveWriteEventTime,
-} from "../event-time.ts";
-import { normalizeClaims } from "../claims.ts";
-import { serializeScope } from "../scope.ts";
-import { recallTriggerMarkers } from "../../scheduler/orchestration/recall-triggers.ts";
-import { assertTemporalValidity } from "../semantic-domain.ts";
-import { normalizeMarkers } from "../memory-normalization.ts";
-import { defaultResidence } from "../memory-residence.ts";
-import { validateEvidenceSource } from "../memory-evidence.ts";
-import { assessMemoryWrite, MemoryWriteRejected } from "../write-policy.ts";
+} from "./event-time.ts";
+import { normalizeClaims } from "./claims.ts";
+import { serializeScope } from "./scope.ts";
+import { recallTriggerMarkers } from "../scheduler/orchestration/recall-triggers.ts";
+import { assertTemporalValidity } from "./semantic-domain.ts";
+import { normalizeMarkers } from "./memory-normalization.ts";
+import { defaultResidence } from "./memory-residence.ts";
+import { validateEvidenceSource } from "./memory-evidence.ts";
+import { assessMemoryWrite, MemoryWriteRejected } from "./write-policy.ts";
 import type {
   HistoryRecord,
   MemoryActor,
   MemoryNode,
   MemoryRecord,
   RememberInput,
-} from "../types.ts";
+} from "./types.ts";
 
 export type MemoryInput = RememberInput & {
   unsafe?: boolean;

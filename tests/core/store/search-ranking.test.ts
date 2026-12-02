@@ -7,7 +7,7 @@ import {
   rerankEqualScoresByQueryCoverage,
   searchTerms,
   surfaceTrigramExpression,
-} from "../../../src/core/store/search-ranking.ts";
+} from "../../../src/engine/operators/search-ranking.ts";
 
 test("query coverage resolves lexical score ties without crossing score boundaries", () => {
   const candidates = [

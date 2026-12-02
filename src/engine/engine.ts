@@ -1,20 +1,14 @@
-import type {
-  OptimizationPolicy,
-  RuntimePolicy,
-} from "../../scheduler/config/capability-config.ts";
-import {
-  withRuntimePolicy,
-  type UnifiedRuntimeScheduler,
-} from "../../compute/runtime/scheduler.ts";
+import type { OptimizationPolicy, RuntimePolicy } from "../scheduler/config/capability-config.ts";
+import { withRuntimePolicy, type UnifiedRuntimeScheduler } from "../compute/runtime/scheduler.ts";
 import { randomUUID } from "node:crypto";
 import type {
   ComputeGraphSpec,
   ComputeMemoCache,
   ComputeRegistry,
   PhysicalPlanOptions,
-} from "../../compute/compute-graph.ts";
-import type { ExactLookupAnchor } from "../store/search-ranking.ts";
-import { MemoryWriteRejected } from "../write-policy.ts";
+} from "../compute/compute-graph.ts";
+import type { ExactLookupAnchor } from "./operators/search-ranking.ts";
+import { MemoryWriteRejected } from "./write-policy.ts";
 import type {
   LinkMemoriesInput,
   MemoryActor,
@@ -28,15 +22,18 @@ import type {
   NodeRelation,
   RememberResult,
   RecordClaimOutcomesInput,
-} from "../types.ts";
+} from "./types.ts";
 import type {
   MemoryBackend,
   MemoryCommitReceipt,
   MemoryReadView,
   MemoryVectorQuery,
-} from "../../backends/backend.ts";
-import { MemoryOperationConflict } from "../../backends/backend.ts";
-import { InMemoryImplicitCfStore, type ImplicitCfRecordInput } from "./implicit-cf-graph.ts";
+} from "../backends/backend.ts";
+import { MemoryOperationConflict } from "../backends/backend.ts";
+import {
+  InMemoryImplicitCfStore,
+  type ImplicitCfRecordInput,
+} from "./operators/implicit-cf-graph.ts";
 import type { GraphProjectionOptions, MemoryGraphProjection } from "./graph-projection.ts";
 import {
   boundedGraphHops,

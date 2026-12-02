@@ -4,7 +4,7 @@ import {
   evaluateSyncComputeGraph,
   type ComputeGraphSpec,
 } from "../compute/compute-graph.ts";
-import type { MemoryMarker, MemoryRecord } from "../core/types.ts";
+import type { MemoryMarker, MemoryRecord } from "../engine/types.ts";
 
 export interface ProfileHeadItem {
   readonly id: string;

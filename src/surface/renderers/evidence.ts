@@ -1,5 +1,5 @@
 import type { InformationView, PreparedInformationOutput } from "../information-view.ts";
-import type { MemoryContext, RememberResult } from "../../core/types.ts";
+import type { MemoryContext, RememberResult } from "../../engine/types.ts";
 import { DEFAULT_LOGICAL_CHAIN_MAX_CHARS, projectLogicalChains } from "../chain-projection.ts";
 import {
   displayExcerpt,

@@ -10,8 +10,8 @@ import { assertSearchToolContract } from "../helpers/search-tool-contract.ts";
 import { searchResultFixture } from "../helpers/search-result.ts";
 import { removeTempDirectory } from "../helpers/temp-directory.ts";
 import { stripProviderEnv } from "../helpers/test-env.ts";
-import { SessionActiveGraphRuntime } from "../../src/core/session-active-graph.ts";
-import type { SessionActiveGraphSnapshot } from "../../src/core/session-active-graph.ts";
+import { SessionActiveGraphRuntime } from "../../src/engine/session-active-graph.ts";
+import type { SessionActiveGraphSnapshot } from "../../src/engine/session-active-graph.ts";
 import { NmgService } from "../../src/cli/service.ts";
 import type { NmgMethod } from "../../src/cli/protocol.ts";
 

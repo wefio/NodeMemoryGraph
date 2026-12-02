@@ -9,9 +9,9 @@ import type {
   MemorySearchResult,
   MemoryTier,
   SearchOptions,
-} from "../types.ts";
-import { normalize } from "./search-ranking.ts";
-import { evidenceRecordParts } from "../../surface/evidence-rendering.ts";
+} from "./types.ts";
+import { normalize } from "./operators/search-ranking.ts";
+import { evidenceRecordParts } from "../surface/evidence-rendering.ts";
 
 export const DEFAULT_ACTIVE_GRAPH_BUDGET: ActiveGraphBudget = {
   maxNodes: 8,

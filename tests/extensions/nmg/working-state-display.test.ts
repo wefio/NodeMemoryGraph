@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { SessionActiveGraphRuntime } from "../../../src/core/session-active-graph.ts";
-import type { SessionActiveGraphSnapshot } from "../../../src/core/session-active-graph.ts";
+import { SessionActiveGraphRuntime } from "../../../src/engine/session-active-graph.ts";
+import type { SessionActiveGraphSnapshot } from "../../../src/engine/session-active-graph.ts";
 import { registerWorkingStateView } from "../../../plugins/pi/working-state-view.ts";
 
 type Handler = (event: never, context: never) => Promise<unknown>;

@@ -4,7 +4,7 @@ import {
   executeComputeGraph,
   type ComputeGraphSpec,
   type PhysicalPlanOptions,
-} from "../../compute/compute-graph.ts";
+} from "../compute/compute-graph.ts";
 import type {
   LinkMemoriesInput,
   MemoryNode,
@@ -15,7 +15,7 @@ import type {
   NodeRelation,
   RememberResult,
   RecordClaimOutcomesInput,
-} from "../types.ts";
+} from "./types.ts";
 import { recordClaimOutcomes } from "./claim-outcomes.ts";
 import {
   changeResolution,

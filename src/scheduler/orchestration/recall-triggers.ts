@@ -1,4 +1,4 @@
-import type { MemoryMarker } from "../../core/types.ts";
+import type { MemoryMarker } from "../../engine/types.ts";
 
 export const RECALL_TRIGGER_MARKER = "recall_trigger";
 export const LEGACY_RECALL_TRIGGER_MARKER = "retrieveHint";

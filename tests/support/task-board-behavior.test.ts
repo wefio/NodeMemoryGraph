@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { SqliteLocalDaemonState } from "../../src/backends/sqlite/legacy/local-daemon-state.ts";
-import type { TaskBoardEntry } from "../../src/core/types.ts";
+import type { TaskBoardEntry } from "../../src/engine/types.ts";
 import { claimAndDeliver } from "./task-board-behavior.ts";
 
 const WHEN_LIVE = "1999-12-31T23:59:00.000Z";

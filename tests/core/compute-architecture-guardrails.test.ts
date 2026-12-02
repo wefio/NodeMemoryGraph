@@ -26,20 +26,20 @@ import {
   type ComputeExecutionDiagnostics,
   type ComputeGraphSpec,
 } from "../../src/compute/compute-graph.ts";
-import { MemoryEngine } from "../../src/core/memory/engine.ts";
-import type { MemorySnapshotPort } from "../../src/core/memory/hydration.ts";
+import { MemoryEngine } from "../../src/engine/engine.ts";
+import type { MemorySnapshotPort } from "../../src/engine/hydration.ts";
 import { openMemoryBackend } from "../../src/backends/open.ts";
-import { RERANK_COMPUTE_REGISTRY } from "../../src/core/memory/piecewise-rerank.ts";
-import { RETRIEVAL_COMPUTE_REGISTRY } from "../../src/core/memory/retrieval-graph.ts";
+import { RERANK_COMPUTE_REGISTRY } from "../../src/engine/operators/piecewise-rerank.ts";
+import { RETRIEVAL_COMPUTE_REGISTRY } from "../../src/engine/retrieval-graph.ts";
 import {
   DEFAULT_ENGINE_SEARCH_GRAPH,
   ENGINE_SEARCH_REGISTRY,
-} from "../../src/core/memory/search-compute-graph.ts";
+} from "../../src/engine/search-compute-graph.ts";
 import {
   DEFAULT_PROJECT_GRAPH,
   ENGINE_VIEW_REGISTRY,
-} from "../../src/core/memory/view-compute-graphs.ts";
-import { ENGINE_WRITE_REGISTRY } from "../../src/core/memory/write-compute-graphs.ts";
+} from "../../src/engine/view-compute-graphs.ts";
+import { ENGINE_WRITE_REGISTRY } from "../../src/engine/write-compute-graphs.ts";
 import { HTTP_PROFILE_COMPUTE_REGISTRY } from "../../src/integration/http-profile-view.ts";
 import { HTTP_SEARCH_COMPUTE_REGISTRY } from "../../src/integration/http-search-graph.ts";
 import { HTTP_WRITE_PREPROCESS_REGISTRY } from "../../src/integration/http-write-preprocess.ts";

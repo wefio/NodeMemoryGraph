@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { normalizeMarkers } from "../../../src/core/memory-normalization.ts";
-import { defaultResidence } from "../../../src/core/memory-residence.ts";
-import type { MemoryMarker, MemoryScope, SearchOptions } from "../../../src/core/types.ts";
-import type { StoreRow } from "../../../src/core/store/search-ranking.ts";
-import { sameScope, serializeScope } from "../../../src/core/scope.ts";
+import { normalizeMarkers } from "../../../src/engine/memory-normalization.ts";
+import { defaultResidence } from "../../../src/engine/memory-residence.ts";
+import type { MemoryMarker, MemoryScope, SearchOptions } from "../../../src/engine/types.ts";
+import type { StoreRow } from "../../../src/engine/operators/search-ranking.ts";
+import { sameScope, serializeScope } from "../../../src/engine/scope.ts";
 import {
   canonicalNodeIdentity,
   clamp,

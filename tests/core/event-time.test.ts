@@ -11,7 +11,7 @@ import {
   futureDueDays,
   normalizeEventTime,
   parseEventTime,
-} from "../../src/core/event-time.ts";
+} from "../../src/engine/event-time.ts";
 import { migrate } from "../../src/backends/sqlite/legacy/schema.ts";
 
 const NOW = new Date("2026-11-07T10:30:00+08:00");

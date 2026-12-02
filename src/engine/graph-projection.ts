@@ -1,5 +1,5 @@
-import { recallTriggersFromStoredMarkers } from "../../scheduler/orchestration/recall-triggers.ts";
-import { serializeScope } from "../scope.ts";
+import { recallTriggersFromStoredMarkers } from "../scheduler/orchestration/recall-triggers.ts";
+import { serializeScope } from "./scope.ts";
 import type {
   MemoryActor,
   MemoryNode,
@@ -10,7 +10,7 @@ import type {
   MemoryType,
   NodeRelation,
   NodeRelationType,
-} from "../types.ts";
+} from "./types.ts";
 
 export const GRAPH_PROJECTION_DIMENSIONS = [
   "node",

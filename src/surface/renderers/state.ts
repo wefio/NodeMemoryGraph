@@ -8,7 +8,7 @@ import {
   type InformationView,
   type PreparedInformationOutput,
 } from "../information-view.ts";
-import type { SessionActiveGraphSnapshot } from "../../core/session-active-graph.ts";
+import type { SessionActiveGraphSnapshot } from "../../engine/session-active-graph.ts";
 import {
   agentStatusViews,
   coordinationDirectoryViews,

@@ -48,14 +48,14 @@ import type {
   TaskBoardKind,
   TaskBoardPreview,
   TruthStatus,
-} from "../core/types.ts";
+} from "../engine/types.ts";
 import type {
   SessionDisclosureLevel,
   SessionActiveGraphItem,
   SessionActiveGraphItemKind,
   SessionActiveGraphSnapshot,
   WorkingStateBinding,
-} from "../core/session-active-graph.ts";
+} from "../engine/session-active-graph.ts";
 import type {
   LabActivation,
   LabCapability,

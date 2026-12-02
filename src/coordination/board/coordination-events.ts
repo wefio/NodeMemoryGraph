@@ -1,4 +1,4 @@
-import { containsSecret } from "../../core/write-policy.ts";
+import { containsSecret } from "../../engine/write-policy.ts";
 import {
   applyPhaseMutation,
   isPhaseMutation,

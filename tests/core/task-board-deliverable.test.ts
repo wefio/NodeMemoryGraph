@@ -5,7 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 
 import { SqliteLocalDaemonState } from "../../src/backends/sqlite/legacy/local-daemon-state.ts";
-import type { TaskBoardEntry } from "../../src/core/types.ts";
+import type { TaskBoardEntry } from "../../src/engine/types.ts";
 import { claimAndDeliver } from "../support/task-board-behavior.ts";
 
 /** Board-governance P1 slice: deliverable + independent verdict.

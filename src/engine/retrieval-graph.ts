@@ -4,19 +4,19 @@ import {
   executeComputeGraph,
   type ComputeGraphSpec,
   type ComputeMemoCache,
-} from "../../compute/compute-graph.ts";
-import type { MemoryRecord } from "../types.ts";
+} from "../compute/compute-graph.ts";
+import type { MemoryRecord } from "./types.ts";
 import {
   buildGraphProjection,
   type GraphProjectionDimension,
   type MemoryGraphProjection,
 } from "./graph-projection.ts";
-import { fuseDualChannelCandidates } from "./page-stitch-operators.ts";
+import { fuseDualChannelCandidates } from "./operators/page-stitch-operators.ts";
 import {
   DEFAULT_PIECEWISE_RERANK_GRAPH,
   rerankCandidatesWithGraph,
   type RerankCandidate,
-} from "./piecewise-rerank.ts";
+} from "./operators/piecewise-rerank.ts";
 
 export interface RecallCandidateItem {
   readonly memory: MemoryRecord;

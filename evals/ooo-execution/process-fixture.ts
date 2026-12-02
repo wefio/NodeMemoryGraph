@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { snapshotAnswer } from "../../src/coordination/tasks/ooo-execution.ts";
 import { httpCall } from "../../src/cli/http-client.ts";
 import type { ServerState } from "../../src/cli/lifecycle.ts";
-import type { TaskBoardEntry } from "../../src/core/types.ts";
+import type { TaskBoardEntry } from "../../src/engine/types.ts";
 import type { BoardTicket, BoardAdmission } from "../../src/coordination/tasks/ooo-board.ts";
 
 type Command = { id: string; action: string; args: Record<string, unknown> };

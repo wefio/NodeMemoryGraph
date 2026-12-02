@@ -18,7 +18,7 @@ AG 的定位沿用 [design.md Definition](../../design/design.md#definition) 与
 - [`renderSessionActiveGraphSurface()`](../../../src/surface/renderers/state.ts) 显示临时 item 的截断列表；列表不是持续维护的当前状态。
 - 同文件的候选显示携带 ID、node、type、预览等信息；模板还会显示格式说明与下一步提示。需要按用途精简，不把所有字段视为每次必需。
 - [`composeNmgContextMessage()`](../../../plugins/pi/index.ts) 组合 recall、runtime AG、nudges 和 status；动态内容作为持久会话消息追加。缓存命中可降低重复计费，但不消除上下文占用。
-- [`observe()`](../../../src/core/session-active-graph.ts) 按内容哈希去重，变化后的 statement 仍是另一条 item。仅加入“持续维护”的提示，不能让该接口自动具有替换语义。
+- [`observe()`](../../../src/engine/session-active-graph.ts) 按内容哈希去重，变化后的 statement 仍是另一条 item。仅加入“持续维护”的提示，不能让该接口自动具有替换语义。
 
 ## Proposal
 
@@ -58,7 +58,7 @@ AG 的定位沿用 [design.md Definition](../../design/design.md#definition) 与
 
 ### 2.1 参考黑板：分层短读与显式维护，不复制共享状态机
 
-现有黑板的可复用部分由 [`TaskBoardEntry/TaskBoardPreview`](../../../src/core/types.ts)、[`readTaskBoardPreviews/readInboxTaskBoard`](https://github.com/wefio/NodeMemoryGraph/blob/3cf3bec2147925f49545775f2ff8aa25e00404f0/src/core/store/base.ts) 与 [`renderTaskBoardSurface`](../../../src/surface/renderers/state.ts) 承载。借鉴的是读取和维护语义，不要求 AG 使用同一 DTO 或调用黑板写入：
+现有黑板的可复用部分由 [`TaskBoardEntry/TaskBoardPreview`](../../../src/engine/types.ts)、[`readTaskBoardPreviews/readInboxTaskBoard`](https://github.com/wefio/NodeMemoryGraph/blob/3cf3bec2147925f49545775f2ff8aa25e00404f0/src/core/store/base.ts) 与 [`renderTaskBoardSurface`](../../../src/surface/renderers/state.ts) 承载。借鉴的是读取和维护语义，不要求 AG 使用同一 DTO 或调用黑板写入：
 
 | 黑板做法 | AG 中的对应 | 不直接搬用的部分 |
 | --- | --- | --- |

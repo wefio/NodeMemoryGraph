@@ -29,7 +29,7 @@ import {
 import {
   rankCandidatesForSearch,
   rerankCandidatesWithGraph,
-} from "../../src/core/memory/piecewise-rerank.ts";
+} from "../../src/engine/operators/piecewise-rerank.ts";
 import { resolveEffectiveNmgConfig } from "../../src/scheduler/config/runtime-config.ts";
 
 function sleep(ms: number): Promise<void> {

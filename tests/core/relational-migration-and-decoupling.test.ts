@@ -16,15 +16,15 @@ import {
   type ComputeGraphSpec,
 } from "../../src/compute/compute-graph.ts";
 import type { MemoryEntity } from "../../src/backends/backend.ts";
-import { MemoryEngine } from "../../src/core/memory/engine.ts";
+import { MemoryEngine } from "../../src/engine/engine.ts";
 import { ENTITY_COLUMNS, entityRow, receiptRow } from "../../src/backends/entity-rows.ts";
 import { openMemoryBackend } from "../../src/backends/open.ts";
 import {
   createRetrievalAndProjectionGraph,
   runDecoupledRetrievalGraph,
-} from "../../src/core/memory/retrieval-graph.ts";
+} from "../../src/engine/retrieval-graph.ts";
 import { SqliteMemoryBackend } from "../../src/backends/sqlite/sqlite-backend.ts";
-import type { MemoryRecord } from "../../src/core/types.ts";
+import type { MemoryRecord } from "../../src/engine/types.ts";
 import { removeTempDirectory } from "../helpers/temp-directory.ts";
 
 function sampleFullMemory(id: string, evA: string, evB: string, relatedId: string): MemoryRecord {

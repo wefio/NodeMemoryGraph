@@ -23,10 +23,10 @@ capabilities:
     aliases: [associative-retrieval]
     summary: Compose candidate recall, expansion and disclosure using registered search operators and recipe bindings.
     paths:
-      - src/core/memory/search-compute-graph.ts
+      - src/engine/search-compute-graph.ts
       - src/scheduler/config/runtime-config.ts
-      - src/core/memory/associative-activation.ts
-      - src/core/memory/associative-attention.ts
+      - src/engine/operators/associative-activation.ts
+      - src/engine/operators/associative-attention.ts
     entrypoints: [resolveEffectiveNmgConfig, bindMemoryEngineConfig]
     supports: [memory.search, recipe selection, associative activation]
 

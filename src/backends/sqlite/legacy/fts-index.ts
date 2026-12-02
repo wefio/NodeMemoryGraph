@@ -1,7 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 
 import { recallTriggersFromStoredMarkers } from "../../../scheduler/orchestration/recall-triggers.ts";
-import { ftsIndexedText, surfaceIndexedText } from "../../../core/store/search-ranking.ts";
+import { ftsIndexedText, surfaceIndexedText } from "../../../engine/operators/search-ranking.ts";
 
 export const MEMORY_FTS_SCHEMA = `
   CREATE VIRTUAL TABLE IF NOT EXISTS memory_fts USING fts5(
