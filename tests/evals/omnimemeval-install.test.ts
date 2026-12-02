@@ -40,7 +40,7 @@ test("OmniMemEval adapter installer patches the registry idempotently", () => {
     assert.equal(
       readFileSync(join(factory, "nmg_temporal_evidence_policy.json"), "utf8"),
       readFileSync(
-        new URL("../../src/integration/temporal-evidence-policy.json", import.meta.url),
+        new URL("../../src/surface/temporal-evidence-policy.json", import.meta.url),
         "utf8",
       ),
     );

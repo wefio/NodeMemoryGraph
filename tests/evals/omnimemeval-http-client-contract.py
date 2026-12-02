@@ -149,7 +149,7 @@ class HttpTransportTest(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="nmg-installed-client-") as directory:
             target = Path(directory) / "nmg_client.py"
             shutil.copyfile(ROOT / "evals/omnimemeval/nmg_client.py", target)
-            shutil.copyfile(ROOT / "src/integration/temporal-evidence-policy.json",
+            shutil.copyfile(ROOT / "src/surface/temporal-evidence-policy.json",
                             target.with_name("nmg_temporal_evidence_policy.json"))
             spec = importlib.util.spec_from_file_location("installed_nmg_client", target)
             assert spec is not None and spec.loader is not None

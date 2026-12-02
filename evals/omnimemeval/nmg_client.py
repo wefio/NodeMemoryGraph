@@ -28,7 +28,7 @@ def _temporal_policy() -> dict[str, re.Pattern[str]]:
     directory = Path(__file__).resolve().parent
     path = directory / "nmg_temporal_evidence_policy.json"
     if not path.is_file():
-        path = directory.parent.parent / "src/integration/temporal-evidence-policy.json"
+        path = directory.parent.parent / "src/surface/temporal-evidence-policy.json"
     policy = json.loads(path.read_text(encoding="utf-8"))
     return {key: re.compile("|".join(value) if isinstance(value, list) else value,
                             re.ASCII | (0 if key == "isoTime" else re.IGNORECASE))
