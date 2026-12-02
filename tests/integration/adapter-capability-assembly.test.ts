@@ -195,7 +195,7 @@ test("the catalog loads through the Pi harness module loader", async () => {
     };
   };
   const loaded = await createJiti(import.meta.url, { moduleCache: false }).import(
-    fileURLToPath(new URL("../../src/integration/adapter-capability-catalog.ts", import.meta.url)),
+    fileURLToPath(new URL("../../src/adapters/adapter-capability-catalog.ts", import.meta.url)),
   );
   assert.deepEqual(loaded.ADAPTER_CAPABILITY_CATALOG, ADAPTER_CAPABILITY_CATALOG);
 });

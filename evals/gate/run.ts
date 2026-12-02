@@ -1,4 +1,4 @@
-import { decideMemoryLoad } from "../../src/core/gate.ts";
+import { decideMemoryLoad } from "../../src/scheduler/orchestration/gate.ts";
 
 interface GateCase {
   language: string;

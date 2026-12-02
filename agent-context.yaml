@@ -4,7 +4,7 @@ capabilities:
   - id: memory-runtime
     aliases: [memory-daemon, durable-memory]
     summary: Run the local-first NMG daemon and its durable memory, session AG, and Task Board surfaces.
-    paths: [src/cli, src/core, src/integration]
+    paths: [src/cli, src/core, src/integration, src/surface, src/adapters, src/scheduler]
     entrypoints: [nmg daemon start, nmg search, nmg remember]
     supports: [remember, search, get, session-active-graph, task-board]
 
@@ -24,7 +24,7 @@ capabilities:
     summary: Compose candidate recall, expansion and disclosure using registered search operators and recipe bindings.
     paths:
       - src/core/memory/search-compute-graph.ts
-      - src/integration/runtime-config.ts
+      - src/scheduler/config/runtime-config.ts
       - src/core/memory/associative-activation.ts
       - src/core/memory/associative-attention.ts
     entrypoints: [resolveEffectiveNmgConfig, bindMemoryEngineConfig]
@@ -284,29 +284,29 @@ routes:
   - id: agent-surface
     paths:
       - src/adapters/mcp-tools.ts
-      - src/integration/renderers/**
+      - src/surface/renderers/**
       - src/surface/evidence-rendering.ts
       - src/surface/aml-projection.ts
       - src/providers/multimodal-content.ts
       - src/surface/temporal-evidence.ts
       - src/surface/temporal-evidence-policy.json
       - src/surface/chain-projection.ts
-      - src/integration/config.ts
-      - src/integration/parameter-config.ts
-      - src/integration/runtime-config.ts
-      - src/integration/controller-channel.ts
+      - src/scheduler/config/config.ts
+      - src/scheduler/config/parameter-config.ts
+      - src/scheduler/config/runtime-config.ts
+      - src/scheduler/orchestration/controller-channel.ts
       - src/surface/evidence.ts
       - src/integration/first-response-timing.ts
       - src/surface/information-output.ts
-      - src/integration/context-information.ts
-      - src/integration/working-state-input.ts
+      - src/scheduler/orchestration/context-information.ts
+      - src/scheduler/orchestration/working-state-input.ts
       - src/surface/lab-capabilities.ts
       - src/surface/state.ts
       - src/coordination/board/coordination-state.ts
       - src/coordination/board/board-delivery.ts
       - src/surface/memory-reference.ts
       - src/surface/reasoning-workspaces.ts
-      - src/integration/recall-budget.ts
+      - src/scheduler/orchestration/recall-budget.ts
       - src/surface/explicit-search-page.ts
       - src/surface/search-projection.ts
       - src/integration/search.ts
@@ -349,11 +349,11 @@ routes:
       - src/adapters/agent-identity.ts
       - src/coordination/board/board-wake.ts
       - src/coordination/board/board-wake-batch.ts
-      - src/integration/session-recall-flow.ts
-      - src/integration/session-task-window.ts
-      - src/integration/recall-context-policy.ts
+      - src/scheduler/orchestration/session-recall-flow.ts
+      - src/scheduler/orchestration/session-task-window.ts
+      - src/scheduler/orchestration/recall-context-policy.ts
       - src/integration/portable-recall.ts
-      - src/integration/tool-observation.ts
+      - src/scheduler/orchestration/tool-observation.ts
     owners:
       - docs/design/session-memory-lifecycle-hooks-2026-08-10.md
     tests:
@@ -377,7 +377,7 @@ routes:
       - src/surface/search-tool.ts
       - src/surface/remember-tool.ts
       - src/surface/daemon-health-tool.ts
-      - src/integration/completion-nudge.ts
+      - src/scheduler/orchestration/completion-nudge.ts
     owners:
       - docs/design/unified-architecture/adapter-capability-assembly.md
     tests:
@@ -471,7 +471,7 @@ routes:
     paths:
       - src/integration/leaf-summarizer.ts
       - src/integration/node-summarizer.ts
-      - src/integration/summary-drain.ts
+      - src/scheduler/orchestration/summary-drain.ts
       - src/providers/openai-completion.ts
     owners:
       - docs/design/design.md

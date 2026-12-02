@@ -1,5 +1,5 @@
 import type { RecallTerm } from "./recall-vocabulary.ts";
-import { containsSecret } from "./write-policy.ts";
+import { containsSecret } from "../../core/write-policy.ts";
 
 export function normalizeRecallPhrase(value: string): string {
   return value.normalize("NFKC").replace(/\s+/gu, " ").trim().toLowerCase();

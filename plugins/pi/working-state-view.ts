@@ -4,7 +4,7 @@ import type { SessionActiveGraphSnapshot } from "../../src/core/session-active-g
 import {
   prepareWorkingStateInput,
   type WorkingStateInput,
-} from "../../src/integration/working-state-input.ts";
+} from "../../src/scheduler/orchestration/working-state-input.ts";
 
 /** The read-only user view of the current state. index.ts exposes it through the
  * `/nmg` menu, so the extension adds no top-level command of its own.

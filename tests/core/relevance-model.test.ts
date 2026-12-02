@@ -8,7 +8,7 @@ import {
   BLOCK_COLUMNS,
   columnsForBlocks,
   RELEVANCE_FEATURE_COUNT,
-} from "../../src/core/relevance-features.ts";
+} from "../../src/scheduler/orchestration/relevance-features.ts";
 import {
   RelevanceModel,
   readRelevanceModel,

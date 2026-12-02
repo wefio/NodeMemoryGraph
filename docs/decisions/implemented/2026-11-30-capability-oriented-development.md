@@ -62,7 +62,7 @@ Source landmarks for replay include
 [the daemon query client](../../../src/cli/local-memory-embeddings.ts),
 [associative activation](../../../src/core/memory/associative-activation.ts),
 [external attention](../../../src/core/memory/associative-attention.ts),
-[effective configuration](../../../src/integration/runtime-config.ts) and
+[effective configuration](../../../src/scheduler/config/runtime-config.ts) and
 [the agent experiment](../../../evals/associative-gnn/agent-problem-solving.ts).
 
 ### Normal development and consolidation in the associative change

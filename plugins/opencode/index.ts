@@ -41,23 +41,23 @@ import {
   configuredAutoRecallLimit,
   configuredAutoRecallTier,
   coordinationEnabled,
-} from "../../src/integration/config.ts";
+} from "../../src/scheduler/config/config.ts";
 import {
   loadOrCreateAgentIdentity,
   renameAgentIdentity,
 } from "../../src/adapters/agent-identity.ts";
 import { compactSearchContext } from "../../src/surface/search-projection.ts";
-import { SessionRecallFlow } from "../../src/integration/session-recall-flow.ts";
-import { RecallBudget } from "../../src/integration/recall-budget.ts";
+import { SessionRecallFlow } from "../../src/scheduler/orchestration/session-recall-flow.ts";
+import { RecallBudget } from "../../src/scheduler/orchestration/recall-budget.ts";
 import { prepareInformationOutput } from "../../src/surface/information-output.ts";
 import type { PreparedInformationOutput } from "../../src/surface/information-view.ts";
-import { SessionTaskWindow } from "../../src/integration/session-task-window.ts";
+import { SessionTaskWindow } from "../../src/scheduler/orchestration/session-task-window.ts";
 import { probeAdapterEndpoint } from "../../src/adapters/lease-transport.ts";
-import { messageText } from "../../src/integration/tool-observation.ts";
+import { messageText } from "../../src/scheduler/orchestration/tool-observation.ts";
 import type { MemoryContext, MemoryTier } from "../../src/core/types.ts";
 import { deriveAnswerOverlapMemoryIds } from "../../src/core/feedback.ts";
 import type { NmgStateResult, NmgSessionActiveGraphResult } from "../../src/cli/protocol.ts";
-import { recallInput } from "../../src/core/recall-matcher.ts";
+import { recallInput } from "../../src/scheduler/orchestration/recall-matcher.ts";
 import { resolveNmgDataDir } from "../../src/cli/data-path.ts";
 import { loadPrompts, renderDisclosure } from "../../src/surface/prompts/load.ts";
 import { invokeDaemon } from "./rpc.ts";
@@ -194,7 +194,7 @@ export default {
   id: "nmg",
   setup: async (ctx: PluginContext): Promise<(() => Promise<void>) | undefined> => {
     let prepareAutomaticRecallSurface: typeof import("../../src/surface/renderers/index.ts").prepareAutomaticRecallSurface;
-    let contextStateViews: typeof import("../../src/integration/context-information.ts").contextStateViews;
+    let contextStateViews: typeof import("../../src/scheduler/orchestration/context-information.ts").contextStateViews;
     let collectWakeCandidates: typeof import("../../src/coordination/board/board-wake.ts").collectWakeCandidates;
     let deliverBoardWakeBatch: typeof import("../../src/coordination/board/board-wake-batch.ts").deliverBoardWakeBatch;
     let reportHarnessActivity: typeof import("../../src/coordination/board/board-wake-batch.ts").reportHarnessActivity;

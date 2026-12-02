@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { SessionActiveGraphRuntime } from "../../../src/core/session-active-graph.ts";
 import type { SessionActiveGraphSnapshot } from "../../../src/core/session-active-graph.ts";
-import { PI_WORKING_STATE_INPUT_CAPABILITY } from "../../../src/integration/working-state-input.ts";
+import { PI_WORKING_STATE_INPUT_CAPABILITY } from "../../../src/scheduler/orchestration/working-state-input.ts";
 import nmgExtension from "../../../plugins/pi/index.ts";
 import { registerWorkingStateView } from "../../../plugins/pi/working-state-view.ts";
 

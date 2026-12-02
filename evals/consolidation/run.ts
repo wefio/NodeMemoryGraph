@@ -6,7 +6,7 @@ import {
   DEFAULT_STG_CONSOLIDATION_POLICY,
   configuredStgConsolidationPolicy,
   type StgConsolidationPolicyConfig,
-} from "../../src/integration/config.ts";
+} from "../../src/scheduler/config/config.ts";
 
 export interface PosteriorSnapshot {
   alpha: number;

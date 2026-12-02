@@ -2,14 +2,14 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 
-import type { ActiveGraphBudget, MemoryContext } from "../core/types.ts";
+import type { ActiveGraphBudget, MemoryContext } from "../../core/types.ts";
 import {
   ControllerRuntime,
   type ControllerBudgetDecision,
   type ControllerMemoryFold,
   type ControllerShadowDecision,
-} from "../lab/controller-runtime.ts";
-import { CONTROLLER_FEATURE_PROTOCOL_VERSION } from "../lab/controller-protocol.ts";
+} from "../../lab/controller-runtime.ts";
+import { CONTROLLER_FEATURE_PROTOCOL_VERSION } from "../../lab/controller-protocol.ts";
 
 export type ControllerRuntimeMode = "off" | "shadow" | "controlled" | "active";
 

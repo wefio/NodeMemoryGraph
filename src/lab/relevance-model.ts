@@ -1,6 +1,9 @@
 import { readFileSync } from "node:fs";
 
-import { BLOCK_COLUMNS, RELEVANCE_FEATURE_COUNT } from "../core/relevance-features.ts";
+import {
+  BLOCK_COLUMNS,
+  RELEVANCE_FEATURE_COUNT,
+} from "../scheduler/orchestration/relevance-features.ts";
 import { gradientStep, Tensor } from "../compute/autodiff.ts";
 
 /**

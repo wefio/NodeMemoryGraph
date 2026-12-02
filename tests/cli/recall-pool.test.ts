@@ -4,9 +4,12 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { NmgService } from "../../src/cli/service.ts";
-import { SessionTaskWindow } from "../../src/integration/session-task-window.ts";
-import { RECALL_VOCABULARY, RECALL_POOL_CAPACITY } from "../../src/core/recall-vocabulary.ts";
-import { SessionRecallTrial } from "../../src/core/session-recall.ts";
+import { SessionTaskWindow } from "../../src/scheduler/orchestration/session-task-window.ts";
+import {
+  RECALL_VOCABULARY,
+  RECALL_POOL_CAPACITY,
+} from "../../src/scheduler/orchestration/recall-vocabulary.ts";
+import { SessionRecallTrial } from "../../src/scheduler/orchestration/session-recall.ts";
 import { stripProviderEnv } from "../helpers/test-env.ts";
 stripProviderEnv();
 

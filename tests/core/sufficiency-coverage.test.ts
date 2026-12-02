@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { coverageThreshold } from "../../src/core/sufficiency-features.ts";
+import { coverageThreshold } from "../../src/scheduler/orchestration/sufficiency-features.ts";
 
 const countAt = (scores: readonly number[], tau: number) => scores.filter((s) => s >= tau).length;
 

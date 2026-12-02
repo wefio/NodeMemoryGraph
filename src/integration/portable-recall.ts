@@ -23,7 +23,7 @@ import {
   shouldTriggerSecondPass,
   STRONG_HIT_INITIAL_TARGET,
   STRONG_HIT_TOP_GAP,
-} from "../core/qpp.ts";
+} from "../scheduler/orchestration/qpp.ts";
 import { MIN_WARM_DISCLOSURE_SIZE } from "../core/store/graph-policy.ts";
 import { hybridScore } from "../core/store/search-ranking.ts";
 import type { MemorySearchResult } from "../core/types.ts";

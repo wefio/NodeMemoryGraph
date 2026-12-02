@@ -1,6 +1,6 @@
 import type { ComputeOperator } from "../../compute/compute-graph.ts";
 import { eventDateIndexText, normalize } from "../memory-normalization.ts";
-import { recallTriggersFromStoredMarkers } from "../recall-triggers.ts";
+import { recallTriggersFromStoredMarkers } from "../../scheduler/orchestration/recall-triggers.ts";
 import { searchTerms } from "../store/search-ranking.ts";
 import {
   compareScored,

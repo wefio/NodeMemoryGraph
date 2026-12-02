@@ -30,8 +30,8 @@ export {
   configuredQpp2Mode,
   configuredQpp2RetainedMass,
   configuredSearchRecommendationMode,
-} from "./integration/config.ts";
-export type { QppActuationMode, SearchRecommendationMode } from "./integration/config.ts";
+} from "./scheduler/config/config.ts";
+export type { QppActuationMode, SearchRecommendationMode } from "./scheduler/config/config.ts";
 export {
   prepareSearchSurface,
   prepareAutomaticRecallSurface,
@@ -70,7 +70,7 @@ export {
   contextNotice,
   checkpointInformationViews,
   contextBoardEntries,
-} from "./integration/context-information.ts";
+} from "./scheduler/orchestration/context-information.ts";
 export type {
   InformationPurpose,
   InformationSource,
@@ -82,8 +82,8 @@ export type {
 export {
   prepareWorkingStateInput,
   PI_WORKING_STATE_INPUT_CAPABILITY,
-} from "./integration/working-state-input.ts";
-export type { WorkingStateInput } from "./integration/working-state-input.ts";
+} from "./scheduler/orchestration/working-state-input.ts";
+export type { WorkingStateInput } from "./scheduler/orchestration/working-state-input.ts";
 export type { AgentHistoryMessage, AgentHistorySnapshot } from "./surface/evidence.ts";
 export { renderTemporalEvidence } from "./surface/temporal-evidence.ts";
 export { projectAmlMemory, projectAmlMultimodalMemory } from "./surface/aml-projection.ts";
@@ -110,7 +110,7 @@ export {
 } from "./surface/memory-reference.ts";
 export type { MemoryReferenceTarget } from "./surface/memory-reference.ts";
 export { UsearchAnnIndex } from "./compute/ann.ts";
-export { decideMemoryLoad } from "./core/gate.ts";
+export { decideMemoryLoad } from "./scheduler/orchestration/gate.ts";
 export { SessionActiveGraphRuntime } from "./core/session-active-graph.ts";
 export type {
   SessionActiveGraphItem,
@@ -142,7 +142,7 @@ export {
   type OptimizationPolicy,
   type OptimizationPolicyOverride,
   type SubgraphOverrideSpec,
-} from "./core/capability-config.ts";
+} from "./scheduler/config/capability-config.ts";
 export {
   ComputeBackendRegistry,
   DEFAULT_BACKEND_REGISTRY,
@@ -160,7 +160,7 @@ export {
   NMG_L0_CONTRACT_GRAPHS,
   NMG_NAMED_RECIPES,
   type EffectiveNmgConfig,
-} from "./integration/runtime-config.ts";
+} from "./scheduler/config/runtime-config.ts";
 export {
   ComputeCostModel,
   HostLoadGovernor,

@@ -1,5 +1,5 @@
 import { relevanceFeatureMatrix, type RelevanceFeatureOptions } from "./relevance-features.ts";
-import type { MemorySearchResult, RelevanceModelLike } from "./types.ts";
+import type { MemorySearchResult, RelevanceModelLike } from "../../core/types.ts";
 
 /**
  * Model-side (learned) relevance gate — the strict half of the two-gate design

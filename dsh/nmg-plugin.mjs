@@ -19,7 +19,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { resolveNmgDataDir } from '../src/cli/data-path.ts'
-import { configuredAutoRecallLimit, configuredAutoRecallTier } from '../src/integration/config.ts'
+import { configuredAutoRecallLimit, configuredAutoRecallTier } from '../src/scheduler/config/config.ts'
 import { compactSearchContext } from '../src/surface/search-projection.ts'
 import { appendRememberTimeContext } from '../src/surface/tool-contract.ts'
 

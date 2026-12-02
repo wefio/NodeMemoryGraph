@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { resolveNmgDataDir } from "../cli/data-path.ts";
+import { resolveNmgDataDir } from "../../cli/data-path.ts";
 import {
   resolveLayeredConfig,
   type ConfigLayer,
@@ -11,7 +11,7 @@ import {
   type ResolvedLayerBundle,
   type RuntimePolicyOverride,
   type RuntimePolicy,
-} from "../core/capability-config.ts";
+} from "./capability-config.ts";
 
 export interface EffectiveAutoRecallPolicy {
   readonly tier: 0 | 1 | 2 | 3;

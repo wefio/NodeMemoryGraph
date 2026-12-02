@@ -1,4 +1,8 @@
-import { DEFAULT_HYBRID_WEIGHTS, hybridScore, type HybridWeights } from "./store/search-ranking.ts";
+import {
+  DEFAULT_HYBRID_WEIGHTS,
+  hybridScore,
+  type HybridWeights,
+} from "../../core/store/search-ranking.ts";
 
 /**
  * Program-side relevance gate — the deterministic half of the two-gate design

@@ -7,9 +7,9 @@ import { MemoryEngine } from "../../src/core/memory/engine.ts";
 import { openMemoryBackend } from "../../src/core/memory/open.ts";
 import { parseLocalMemoryHttpConfig } from "../../src/cli/local-memory-http-config.ts";
 import { NmgService } from "../../src/cli/service.ts";
-import { configuredAutoRecallLimit } from "../../src/integration/config.ts";
+import { configuredAutoRecallLimit } from "../../src/scheduler/config/config.ts";
 import { HttpMemoryService } from "../../src/integration/memory-http-service.ts";
-import { resolveEffectiveNmgConfig } from "../../src/integration/runtime-config.ts";
+import { resolveEffectiveNmgConfig } from "../../src/scheduler/config/runtime-config.ts";
 import { removeTempDirectory } from "../helpers/temp-directory.ts";
 import { stripProviderEnv } from "../helpers/test-env.ts";
 

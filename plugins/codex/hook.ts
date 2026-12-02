@@ -5,12 +5,15 @@ import {
   type CapabilityServices,
   type AdapterCapability,
 } from "../../src/adapters/adapter-capability-assembly.ts";
-import { contextNotice } from "../../src/integration/context-information.ts";
+import { contextNotice } from "../../src/scheduler/orchestration/context-information.ts";
 import { prepareInformationOutput } from "../../src/surface/information-output.ts";
 import { compactSearchContext } from "../../src/surface/search-projection.ts";
-import { RecallBudget } from "../../src/integration/recall-budget.ts";
-import { SessionTaskWindow } from "../../src/integration/session-task-window.ts";
-import { coordinationEnabled, configuredAutoRecallLimit } from "../../src/integration/config.ts";
+import { RecallBudget } from "../../src/scheduler/orchestration/recall-budget.ts";
+import { SessionTaskWindow } from "../../src/scheduler/orchestration/session-task-window.ts";
+import {
+  coordinationEnabled,
+  configuredAutoRecallLimit,
+} from "../../src/scheduler/config/config.ts";
 import {
   readWakeConfig,
   loadWakeState,

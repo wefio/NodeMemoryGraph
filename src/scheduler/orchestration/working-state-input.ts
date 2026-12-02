@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import type { SessionActiveGraphSnapshot } from "../core/session-active-graph.ts";
-import { prepareSessionActiveGraphSurface } from "../surface/renderers/index.ts";
+import type { SessionActiveGraphSnapshot } from "../../core/session-active-graph.ts";
+import { prepareSessionActiveGraphSurface } from "../../surface/renderers/index.ts";
 
 /** Host metadata identifies one dedicated fragment, not arbitrary matching prose.
  * It is context fencing, not authentication, fact support or a disclosure receipt.

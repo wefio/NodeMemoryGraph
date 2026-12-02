@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { RecallPool } from "../../src/core/recall-pool.ts";
-import { RECALL_VOCABULARY, RECALL_POOL_CAPACITY } from "../../src/core/recall-vocabulary.ts";
-import { decideMemoryLoad } from "../../src/core/gate.ts";
+import { RecallPool } from "../../src/scheduler/orchestration/recall-pool.ts";
+import {
+  RECALL_VOCABULARY,
+  RECALL_POOL_CAPACITY,
+} from "../../src/scheduler/orchestration/recall-vocabulary.ts";
+import { decideMemoryLoad } from "../../src/scheduler/orchestration/gate.ts";
 
 const seed = (phrase: string) => ({ phrase, mode: "cue" as const });
 

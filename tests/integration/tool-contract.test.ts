@@ -48,7 +48,7 @@ test("shared remember schema exposes recall triggers and only supported actions"
 test("Pi, MCP, DSH, and OpenCode register and call shared definitions", () => {
   const sources = [
     "../../plugins/pi/index.ts",
-    "../../src/integration/mcp-tools.ts",
+    "../../src/adapters/mcp-tools.ts",
     "../../dsh/dsh-nmg/src/plugin/index.ts",
     "../../plugins/opencode/index.ts",
   ];

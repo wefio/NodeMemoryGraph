@@ -28,7 +28,7 @@ import { describeContent } from "../providers/multimodal-content.ts";
 import {
   bindMemoryEngineConfig,
   resolveEffectiveNmgConfig,
-} from "../integration/runtime-config.ts";
+} from "../scheduler/config/runtime-config.ts";
 import {
   readLocalMemoryHttpConfig,
   type LocalMemoryHttpConfig,

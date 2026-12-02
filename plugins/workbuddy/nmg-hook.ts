@@ -30,9 +30,9 @@ import {
   configuredAutoRecallTier,
   configuredGraphHops,
   coordinationEnabled as configuredCoordinationEnabled,
-} from "../../src/integration/config.ts";
+} from "../../src/scheduler/config/config.ts";
 import { compatibleLease, liveLease, rpcCall } from "../../src/adapters/lease-transport.ts";
-import { RecallBudget } from "../../src/integration/recall-budget.ts";
+import { RecallBudget } from "../../src/scheduler/orchestration/recall-budget.ts";
 import {
   isBoardWakeCandidate as sharedIsBoardWakeCandidate,
   readWakeConfig,
@@ -74,7 +74,7 @@ interface WakeEntry {
 }
 
 let prepareAutomaticRecallSurface: typeof import("../../src/surface/renderers/index.ts").prepareAutomaticRecallSurface;
-let prepareNudge: typeof import("../../src/integration/completion-nudge.ts").promptCompletionNudge;
+let prepareNudge: typeof import("../../src/scheduler/orchestration/completion-nudge.ts").promptCompletionNudge;
 let collectWakeCandidates: typeof import("../../src/coordination/board/board-wake.ts").collectWakeCandidates;
 let preparePendingBoardWake: typeof import("../../src/coordination/board/board-wake-batch.ts").preparePendingBoardWake;
 let recordBoardWakeBatchDelivery: typeof import("../../src/coordination/board/board-wake-batch.ts").recordBoardWakeBatchDelivery;

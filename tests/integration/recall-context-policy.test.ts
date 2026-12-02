@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { RecallContextPolicy } from "../../src/integration/recall-context-policy.ts";
+import { RecallContextPolicy } from "../../src/scheduler/orchestration/recall-context-policy.ts";
 import { searchResultFixture } from "../helpers/search-result.ts";
 import { compactSearchContext } from "../../src/surface/search-projection.ts";
 import { prepareAutomaticRecallSurface } from "../../src/surface/renderers/index.ts";

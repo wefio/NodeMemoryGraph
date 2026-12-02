@@ -1,6 +1,6 @@
 import { normalize, normalizeStatement } from "../memory-normalization.ts";
 export { normalize };
-import { recallTriggersFromStoredMarkers } from "../recall-triggers.ts";
+import { recallTriggersFromStoredMarkers } from "../../scheduler/orchestration/recall-triggers.ts";
 import type { MemoryNode, MemorySearchResult, MemoryType, RecallCue } from "../types.ts";
 
 export type StoreRow = Record<string, string | number | Uint8Array | null>;

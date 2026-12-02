@@ -1,6 +1,6 @@
 import { open } from "node:fs/promises";
 import { isAbsolute } from "node:path";
-import type { ToolObservationEvent } from "../../src/integration/tool-observation.ts";
+import type { ToolObservationEvent } from "../../src/scheduler/orchestration/tool-observation.ts";
 import type { CodexBinding } from "./session.ts";
 
 function object(value: unknown): Record<string, unknown> {

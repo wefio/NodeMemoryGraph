@@ -2,8 +2,8 @@ import { recallTermDecision } from "./gate.ts";
 import { RecallPool } from "./recall-pool.ts";
 import { type RecallTerm, RECALL_VOCABULARY, RECALL_POOL_CAPACITY } from "./recall-vocabulary.ts";
 import { recallInput, normalizeRecallPhrase, literalPositions } from "./recall-matcher.ts";
-import type { MemoryGateDecision } from "./types.ts";
-import { containsSecret } from "./write-policy.ts";
+import type { MemoryGateDecision } from "../../core/types.ts";
+import { containsSecret } from "../../core/write-policy.ts";
 
 export interface SessionRecallCue {
   phrase: string;

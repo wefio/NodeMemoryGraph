@@ -1,4 +1,7 @@
-import type { OptimizationPolicy, RuntimePolicy } from "../capability-config.ts";
+import type {
+  OptimizationPolicy,
+  RuntimePolicy,
+} from "../../scheduler/config/capability-config.ts";
 import {
   withRuntimePolicy,
   type UnifiedRuntimeScheduler,

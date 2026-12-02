@@ -9,7 +9,7 @@ import { loadPrompts } from "../surface/prompts/load.ts";
 import type { AgentAttributionFlow } from "../integration/agent-attribution.ts";
 import type { SelectedEvidence } from "../surface/evidence.ts";
 import { memoryDisclosureEntries } from "../surface/search-projection.ts";
-import type { SessionRecallFlow } from "../integration/session-recall-flow.ts";
+import type { SessionRecallFlow } from "../scheduler/orchestration/session-recall-flow.ts";
 
 export interface StateToolIdentity {
   id: string;

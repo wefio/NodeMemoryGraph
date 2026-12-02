@@ -4,8 +4,8 @@ import {
   rawRelevance,
   type RelevanceScale,
 } from "./relevance-gate.ts";
-import type { HybridWeights } from "./store/search-ranking.ts";
-import type { MemorySearchResult } from "./types.ts";
+import type { HybridWeights } from "../../core/store/search-ranking.ts";
+import type { MemorySearchResult } from "../../core/types.ts";
 
 /**
  * Deterministic feature extraction for the learned (model-side) relevance gate.

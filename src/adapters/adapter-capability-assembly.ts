@@ -3,8 +3,8 @@ import {
   prepareEvidenceSurface,
 } from "../surface/renderers/index.ts";
 import type { NmgHelloResult, NmgMethod } from "../cli/protocol.ts";
-import { contextStateViews } from "../integration/context-information.ts";
-import { promptCompletionNudge } from "../integration/completion-nudge.ts";
+import { contextStateViews } from "../scheduler/orchestration/context-information.ts";
+import { promptCompletionNudge } from "../scheduler/orchestration/completion-nudge.ts";
 import { createGetTool, type SharedGetTool } from "../surface/get-tool.ts";
 import {
   createDaemonHealthTool,
@@ -43,7 +43,7 @@ import {
   isMemorableToolResult,
   isSuccessfulCommit,
   summarizeToolResult,
-} from "../integration/tool-observation.ts";
+} from "../scheduler/orchestration/tool-observation.ts";
 
 export type CapabilityCleanup = () => void | Promise<void>;
 type Installation = void | CapabilityCleanup | Promise<void | CapabilityCleanup>;

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { normalizeCodexToolResult } from "../../plugins/codex/tool-result.ts";
 import { codexHookBinding } from "../../plugins/codex/session.ts";
-import { isSuccessfulCommit } from "../../src/integration/tool-observation.ts";
+import { isSuccessfulCommit } from "../../src/scheduler/orchestration/tool-observation.ts";
 
 const session = "00000000-0000-7000-8000-000000000001";
 const turn = "00000000-0000-7000-8000-000000000002";

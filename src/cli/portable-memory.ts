@@ -37,7 +37,7 @@ import {
   stgStorePath,
 } from "../core/stg-projection.ts";
 import type { ClaimPosterior, MemoryContext, MemorySearchResult } from "../core/types.ts";
-import type { StgConsolidationPolicyConfig } from "../integration/config.ts";
+import type { StgConsolidationPolicyConfig } from "../scheduler/config/config.ts";
 import { LocalMemoryEmbeddings, type QueryEmbedding } from "./local-memory-embeddings.ts";
 import {
   DEFAULT_EXPLICIT_SEARCH_LIMIT,
@@ -46,11 +46,11 @@ import {
 import {
   bindMemoryEngineConfig,
   resolveEffectiveNmgConfig,
-} from "../integration/runtime-config.ts";
+} from "../scheduler/config/runtime-config.ts";
 import { openLocalMemory } from "./local-memory-migration.ts";
 import type { EmbeddingClient } from "../providers/embedding-provider.ts";
 import { isUserProfileScope, USER_PROFILE_SCOPE } from "../core/user-profile.ts";
-import { TASK_CONTEXT_SEPARATOR } from "../integration/session-task-window.ts";
+import { TASK_CONTEXT_SEPARATOR } from "../scheduler/orchestration/session-task-window.ts";
 
 type PortableSearchContext = MemoryContext & { hybridRanked?: boolean };
 

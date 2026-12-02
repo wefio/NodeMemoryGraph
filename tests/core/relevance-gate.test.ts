@@ -8,7 +8,7 @@ import {
   applyRelevanceGate,
   boundedRelevance,
   queryScoreStats,
-} from "../../src/core/relevance-gate.ts";
+} from "../../src/scheduler/orchestration/relevance-gate.ts";
 
 const high = { lexicalScore: 20, vectorScore: 1, routeScore: 1 };
 const low = { lexicalScore: 0, vectorScore: 0, routeScore: 0 };

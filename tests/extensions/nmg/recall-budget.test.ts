@@ -12,7 +12,7 @@ import { acquireServerLease } from "../../../src/cli/lifecycle.ts";
 import { NMG_PROTOCOL_VERSION } from "../../../src/cli/protocol.ts";
 import { SessionActiveGraphRuntime } from "../../../src/core/session-active-graph.ts";
 import { NmgService } from "../../../src/cli/service.ts";
-import { decideMemoryLoad } from "../../../src/core/gate.ts";
+import { decideMemoryLoad } from "../../../src/scheduler/orchestration/gate.ts";
 
 type HookResult = {
   message?: {

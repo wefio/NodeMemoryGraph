@@ -12,7 +12,7 @@ import {
   contextBoardEntries,
   checkpointInformationViews,
   contextNotice,
-} from "../../src/integration/context-information.ts";
+} from "../../src/scheduler/orchestration/context-information.ts";
 import type { MemoryContext } from "../../src/core/types.ts";
 import type { ReasoningCheckpoint } from "../../src/lab/reasoning-workspace.ts";
 import { searchResultFixture } from "../helpers/search-result.ts";

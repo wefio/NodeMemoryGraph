@@ -1,4 +1,4 @@
-import type { MemoryTier } from "../core/types.ts";
+import type { MemoryTier } from "../../core/types.ts";
 import { resolveParameterConfig } from "./parameter-config.ts";
 
 export type QppActuationMode = "off" | "shadow" | "active";
@@ -95,7 +95,7 @@ export function configuredControllerRerankMode(
 
 export function configuredControllerRuntimeMode(
   environment: NodeJS.ProcessEnv = process.env,
-): import("./controller-channel.ts").ControllerRuntimeMode {
+): import("../orchestration/controller-channel.ts").ControllerRuntimeMode {
   return (
     parseMode(environment.NMG_CONTROLLER_RUNTIME_MODE, ["off", "shadow", "controlled", "active"]) ??
     "shadow"

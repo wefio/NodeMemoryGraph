@@ -19,7 +19,7 @@ import { executeHttpSearchGraph, type HttpClauseHitBatch } from "./http-search-g
 import { preprocessHttpMessage } from "./http-write-preprocess.ts";
 import { normalizeContent } from "../providers/multimodal-content.ts";
 import type { HttpMemoryMessage } from "./memory-http-protocol.ts";
-import type { EffectiveNmgConfig } from "./runtime-config.ts";
+import type { EffectiveNmgConfig } from "../scheduler/config/runtime-config.ts";
 
 // Fixed service profile, independent of agent sessions, online feedback and AG
 // disclosure. These are the same store/search primitives used by NmgService.

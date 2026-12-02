@@ -5,13 +5,13 @@ import {
   isBoardWakeCandidate,
   maybeBroadcastToWorld,
 } from "../../src/coordination/board/board-wake.ts";
-import { SessionRecallFlow } from "../../src/integration/session-recall-flow.ts";
-import { SessionTaskWindow } from "../../src/integration/session-task-window.ts";
+import { SessionRecallFlow } from "../../src/scheduler/orchestration/session-recall-flow.ts";
+import { SessionTaskWindow } from "../../src/scheduler/orchestration/session-task-window.ts";
 import {
   isMemorableToolResult,
   isSuccessfulCommit,
   summarizeToolResult,
-} from "../../src/integration/tool-observation.ts";
+} from "../../src/scheduler/orchestration/tool-observation.ts";
 
 // Session-flow behaviour lives in the shared integration layer (every harness
 // adapter forwards the same rules), so its tests track the module not a host.

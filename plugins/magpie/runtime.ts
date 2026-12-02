@@ -17,14 +17,17 @@ import {
   type AdapterCapability,
 } from "../../src/adapters/adapter-capability-assembly.ts";
 import { prepareInformationOutput } from "../../src/surface/information-output.ts";
-import { contextNotice } from "../../src/integration/context-information.ts";
+import { contextNotice } from "../../src/scheduler/orchestration/context-information.ts";
 import {
   answerAttributionReferences,
   type AnswerAttributionReference,
 } from "../../src/core/feedback.ts";
-import { configuredAutoRecallLimit, coordinationEnabled } from "../../src/integration/config.ts";
-import { SessionTaskWindow } from "../../src/integration/session-task-window.ts";
-import { RecallBudget } from "../../src/integration/recall-budget.ts";
+import {
+  configuredAutoRecallLimit,
+  coordinationEnabled,
+} from "../../src/scheduler/config/config.ts";
+import { SessionTaskWindow } from "../../src/scheduler/orchestration/session-task-window.ts";
+import { RecallBudget } from "../../src/scheduler/orchestration/recall-budget.ts";
 import {
   readWakeConfig,
   loadWakeState,

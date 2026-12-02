@@ -1,4 +1,4 @@
-import type { MemorySearchResult } from "../core/types.ts";
+import type { MemorySearchResult } from "../../core/types.ts";
 import {
   isSubstantiveTaskPrompt,
   isTaskContinuation,

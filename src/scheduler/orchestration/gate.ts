@@ -1,4 +1,4 @@
-import type { MemoryGateDecision } from "./types.ts";
+import type { MemoryGateDecision } from "../../core/types.ts";
 import { normalizeRecallPhrase, selectRecallTerm } from "./recall-matcher.ts";
 import { RECALL_VOCABULARY, type RecallTerm } from "./recall-vocabulary.ts";
 
