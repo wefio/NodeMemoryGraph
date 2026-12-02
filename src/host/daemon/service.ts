@@ -98,6 +98,7 @@ import {
 } from "../../surface/explicit-search-page.ts";
 import { ReasoningWorkspaces } from "../../surface/reasoning-workspaces.ts";
 import { RecallContextPolicy } from "../../scheduler/orchestration/recall-context-policy.ts";
+import { RecallScheduler } from "../../scheduler/orchestration/recall-scheduler.ts";
 import { STATE_AG_FIELDS, stateOperation } from "../../surface/state.ts";
 import {
   bindRunEntry,
@@ -200,6 +201,10 @@ export class NmgService {
   readonly #labAuthority = new LabActivationAuthority();
   readonly #sessionRecall = new SessionRecallTrial();
   readonly #recallContext = new RecallContextPolicy();
+  readonly #recallScheduler = new RecallScheduler({
+    sessionRecall: this.#sessionRecall,
+    contextPolicy: this.#recallContext,
+  });
   readonly #reasoningWorkspaces: ReasoningWorkspaces;
   #labShadowController: ControllerPolicyChannel | undefined;
   /** Daemon-owned online learner for the context-use feedback loop (shared
@@ -651,17 +656,21 @@ export class NmgService {
     if (usesExplicitSearchPage(params)) retrieval.limit ??= DEFAULT_EXPLICIT_SEARCH_LIMIT;
     retrieval.graphHops ??= configuredGraphHops(0, this.#environment, this.#dataDirectory);
     if (params.autoRecall && params.sessionId)
-      retrieval.query = this.#recallContext.automaticQuery(
-        params.sessionId,
-        resolve(params.projectDir ?? process.cwd()),
-        params.query,
-      );
+      retrieval.query = this.#recallScheduler.planRecall({
+        sessionId: params.sessionId,
+        projectDir: resolve(params.projectDir ?? process.cwd()),
+        query: params.query,
+        autoRecall: true,
+        budgetMs: params.autoRecallBudgetMs,
+        requestedLimit: params.limit,
+        requestedGraphHops: retrieval.graphHops,
+      }).effectiveQuery;
     return retrieval;
   }
 
   #rankPortableSessionResults(context: MemoryContext, params: NmgSearchParams): void {
     if (!params.sessionId || context.evidencePage?.ranked) return;
-    context.results = this.#recallContext.rank(
+    context.results = this.#recallScheduler.rankResults(
       params.sessionId,
       resolve(params.projectDir ?? process.cwd()),
       params.query,
@@ -1404,7 +1413,7 @@ export class NmgService {
   ): void {
     const prompt = params.prompt ?? params.recall?.prompt;
     if (prompt)
-      this.#recallContext.observe(
+      this.#recallScheduler.observeTurn(
         params.sessionId,
         prompt,
         resolve(params.projectDir ?? params.recall?.projectDir ?? process.cwd()),
@@ -1455,10 +1464,9 @@ export class NmgService {
       };
     }
     const released = this.#sessionActiveGraphs.release(params.sessionId);
-    this.#recallContext.clear(params.sessionId);
+    this.#recallScheduler.clearSession(params.sessionId);
     this.#labAuthority.disable("working_state", params.sessionId);
     this.#labAuthority.disable("recall_gate", params.sessionId);
-    this.#sessionRecall.clear(params.sessionId);
     return { action: "release", released };
   }
 

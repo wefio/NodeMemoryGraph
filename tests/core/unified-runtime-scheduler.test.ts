@@ -31,6 +31,7 @@ import {
   rerankCandidatesWithGraph,
 } from "../../src/engine/operators/piecewise-rerank.ts";
 import { resolveEffectiveNmgConfig } from "../../src/scheduler/config/runtime-config.ts";
+import { drainSummaryTasks } from "../../src/scheduler/orchestration/summary-drain.ts";
 
 function sleep(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms));
@@ -786,6 +787,94 @@ test("HostLoadGovernor hysteresis, anti-starvation, HEFT placement, and LocalWor
       },
     );
     assert.equal(schedOut, 8);
+  } finally {
+    await scheduler.close();
+  }
+});
+
+test("background watermark defers above threshold during active foreground and tracks completions", async () => {
+  const scheduler = new UnifiedRuntimeScheduler({
+    backgroundCpuBudgetMs: 40,
+    backgroundWatermark: 0.35,
+    backgroundAnyInterval: 2,
+    starvationMaxWaitMs: 5_000,
+  });
+  const fgEntered = latch();
+  const fgRelease = latch();
+  let fgTask: Promise<string> | undefined;
+  let bgDeferred: Promise<string> | undefined;
+  try {
+    // Burn just enough CPU to cross one OS thread-CPU tick (>=15ms) while staying below ceiling (40ms)
+    await scheduler.runTask(
+      () => {
+        const baseline = process.threadCpuUsage?.();
+        const start = performance.now();
+        while (performance.now() - start < 35) {
+          if (baseline && process.threadCpuUsage) {
+            const nowCpu = process.threadCpuUsage();
+            if (nowCpu.user - baseline.user + (nowCpu.system - baseline.system) >= 15_000) break;
+          }
+        }
+      },
+      { priority: "background", label: "bg-warm" },
+    );
+
+    fgTask = scheduler.runTask(
+      async () => {
+        fgEntered.resolve();
+        await fgRelease.promise;
+        return "fg-done";
+      },
+      { priority: "foreground", label: "fg-active" },
+    );
+    await fgEntered.promise;
+
+    let bgRanWhileFgActive = false;
+    bgDeferred = scheduler.runTask(
+      () => {
+        bgRanWhileFgActive = scheduler.activeCounts.foreground > 0;
+        return "bg-done";
+      },
+      { priority: "background", label: "bg-throttled" },
+    );
+
+    await sleep(5);
+    assert.equal(bgRanWhileFgActive, false);
+    fgRelease.resolve();
+    assert.equal(await fgTask, "fg-done");
+    assert.equal(await bgDeferred, "bg-done");
+    assert.equal(scheduler.activeCounts.foregroundCompletions, 1);
+  } finally {
+    fgRelease.resolve();
+    await Promise.allSettled([fgTask, bgDeferred].filter(Boolean));
+    await scheduler.close();
+  }
+});
+
+test("drainSummaryTasks dispatches slices through UnifiedRuntimeScheduler as background tasks", async () => {
+  const scheduler = new UnifiedRuntimeScheduler();
+  const items = ["a", "b", "c"];
+  const committed: string[] = [];
+  const priorities: string[] = [];
+  try {
+    const result = await drainSummaryTasks({
+      batch: 2,
+      concurrency: 2,
+      scheduler,
+      priority: "background",
+      pull: (limit) => items.splice(0, limit),
+      summarize: async (item) => {
+        priorities.push(scheduler.activeCounts.background > 0 ? "background" : "other");
+        return `sum:${item}`;
+      },
+      commit: (item, summary) => {
+        committed.push(`${item}->${summary}`);
+        return true;
+      },
+    });
+    assert.deepEqual(result, { summarized: 3, failed: 0, truncated: false });
+    assert.deepEqual(committed, ["a->sum:a", "b->sum:b", "c->sum:c"]);
+    assert.ok(priorities.every((p) => p === "background"));
   } finally {
     await scheduler.close();
   }

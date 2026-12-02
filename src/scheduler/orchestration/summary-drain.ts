@@ -1,7 +1,12 @@
+import type { TaskPriority, UnifiedRuntimeScheduler } from "../../compute/runtime/scheduler.ts";
+
 export interface SummaryDrainOptions<TTask> {
   batch?: number;
   concurrency?: number;
   maxCalls?: number;
+  scheduler?: UnifiedRuntimeScheduler;
+  priority?: TaskPriority;
+  signal?: AbortSignal;
   pull(limit: number): TTask[];
   summarize(task: TTask): Promise<string>;
   /** Optional request-level batching. Durable commits remain one task at a time. */
@@ -17,6 +22,34 @@ export interface SummaryDrainResult {
   truncated: boolean;
 }
 
+function runSummarySlice<TTask>(
+  options: SummaryDrainOptions<TTask>,
+  slice: readonly TTask[],
+): Promise<string[]> {
+  const execute = () =>
+    options.summarizeMany
+      ? options
+          .summarizeMany(slice)
+          .then((texts) =>
+            slice.map((_, index) => (typeof texts[index] === "string" ? texts[index]!.trim() : "")),
+          )
+          .catch(() => slice.map(() => ""))
+      : Promise.all(
+          slice.map((task) =>
+            options
+              .summarize(task)
+              .then((text) => text.trim())
+              .catch(() => ""),
+          ),
+        );
+  if (!options.scheduler) return execute();
+  return options.scheduler.runTask(() => execute(), {
+    priority: options.priority ?? "background",
+    signal: options.signal,
+    label: "summary-drain",
+  });
+}
+
 /** Shared bounded runner: model calls are concurrent, durable writes serial. */
 export async function drainSummaryTasks<TTask>(
   options: SummaryDrainOptions<TTask>,
@@ -29,6 +62,7 @@ export async function drainSummaryTasks<TTask>(
   let calls = 0;
   let truncated = false;
   for (;;) {
+    options.signal?.throwIfAborted();
     const remainingBudget = maxCalls - calls;
     if (remainingBudget <= 0) {
       truncated = true;
@@ -40,23 +74,7 @@ export async function drainSummaryTasks<TTask>(
     let roundSummarized = 0;
     for (let offset = 0; offset < tasks.length; offset += concurrency) {
       const slice = tasks.slice(offset, offset + concurrency);
-      const summaries = options.summarizeMany
-        ? await options
-            .summarizeMany(slice)
-            .then((texts) =>
-              slice.map((_, index) =>
-                typeof texts[index] === "string" ? texts[index]!.trim() : "",
-              ),
-            )
-            .catch(() => slice.map(() => ""))
-        : await Promise.all(
-            slice.map((task) =>
-              options
-                .summarize(task)
-                .then((text) => text.trim())
-                .catch(() => ""),
-            ),
-          );
+      const summaries = await runSummarySlice(options, slice);
       for (const [index, task] of slice.entries()) {
         const summary = summaries[index]!;
         if (!summary) {

@@ -1,0 +1,104 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { RecallScheduler } from "../../src/scheduler/orchestration/recall-scheduler.ts";
+import { SessionRecallFlow } from "../../src/scheduler/orchestration/session-recall-flow.ts";
+
+test("RecallScheduler plans skip, lexical_fast, hybrid_ann, and deep_graph tiers", () => {
+  const scheduler = new RecallScheduler();
+
+  const skipped = scheduler.planRecall({
+    projectDir: "/repo",
+    query: "hello",
+  });
+  assert.equal(skipped.tier, "skip");
+  assert.equal(skipped.limit, 0);
+  assert.equal(skipped.graphHops, 0);
+  assert.equal(skipped.retrievalMode, undefined);
+
+  const fastLexical = scheduler.planRecall({
+    projectDir: "/repo",
+    query: "remember our architecture decision",
+    budgetMs: 40,
+  });
+  assert.equal(fastLexical.tier, "lexical_fast");
+  assert.equal(fastLexical.retrievalMode, "fts5");
+  assert.equal(fastLexical.graphHops, 0);
+
+  const deepGraph = scheduler.planRecall({
+    projectDir: "/repo",
+    query: "remember our architecture decision",
+    budgetMs: 850,
+  });
+  assert.equal(deepGraph.tier, "deep_graph");
+  assert.equal(deepGraph.retrievalMode, "hybrid");
+  assert.equal(deepGraph.graphHops, 1);
+
+  const hybridCue = scheduler.planRecall({
+    projectDir: "/repo",
+    query: "which should i choose for auth middleware",
+    budgetMs: 850,
+  });
+  assert.equal(hybridCue.tier, "hybrid_ann");
+  assert.equal(hybridCue.retrievalMode, "hybrid");
+});
+
+test("RecallScheduler rewrites automatic continuation queries and cleans session state", () => {
+  const scheduler = new RecallScheduler();
+  scheduler.observeTurn(
+    "s1",
+    "Investigate the scheduler watermark bug in NodeMemoryGraph",
+    "/repo",
+  );
+  scheduler.observeTurn("s1", "继续", "/repo");
+
+  const planned = scheduler.planRecall({
+    sessionId: "s1",
+    projectDir: "/repo",
+    query: "继续",
+    autoRecall: true,
+    gateOverride: {
+      mode: "cue",
+      confidence: 0.75,
+      reason: "session_recall_hint",
+      maxTier: 3,
+      limit: 5,
+      graphHops: 0,
+    },
+  });
+  assert.match(planned.effectiveQuery, /scheduler watermark bug/);
+
+  scheduler.clearSession("s1");
+  const afterClear = scheduler.planRecall({
+    sessionId: "s1",
+    projectDir: "/repo",
+    query: "继续",
+    autoRecall: true,
+  });
+  assert.equal(afterClear.effectiveQuery, "继续");
+});
+
+test("RecallScheduler honors SessionRecallFlow when enforceFlow is enabled", () => {
+  const flow = new SessionRecallFlow(1, 2, 4, 2);
+  const scheduler = new RecallScheduler({ flow });
+  flow.beginTurn("s2", "turn-1");
+  assert.equal(flow.allowSearch("s2"), true);
+
+  // Without enforceFlow, blockReason is surfaced in the decision without mutating behavior
+  const advisory = scheduler.planRecall({
+    sessionId: "s2",
+    projectDir: "/repo",
+    query: "remember architecture",
+  });
+  assert.equal(advisory.flowBlockReason, "evidence_progression_required");
+  assert.notEqual(advisory.tier, "skip");
+
+  const enforced = scheduler.planRecall({
+    sessionId: "s2",
+    projectDir: "/repo",
+    query: "remember architecture",
+    enforceFlow: true,
+  });
+  assert.equal(enforced.tier, "skip");
+  assert.equal(enforced.reason, "evidence_progression_required");
+  assert.equal(enforced.limit, 0);
+});
