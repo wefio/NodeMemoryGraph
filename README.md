@@ -112,7 +112,7 @@ import {
   INPUT_NODE_ID,
   replaceGraphNode,
   runSyncGraphExperiments,
-} from "./src/core/compute-graph.ts";
+} from "./src/compute/compute-graph.ts";
 
 const registry = new ComputeRegistry()
   .register("candidates", () => [{ id: "m1", score: 0.72 }, { id: "m2", score: 0.85 }], {
