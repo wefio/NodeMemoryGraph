@@ -3,8 +3,8 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { dirname, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { NmgService } from "../../src/cli/service.ts";
-import type { NmgMethodResult } from "../../src/cli/protocol.ts";
+import { NmgService } from "../../src/host/daemon/service.ts";
+import type { NmgMethodResult } from "../../src/host/daemon/protocol.ts";
 import { benchmarkCredentialEnvironment } from "../local-env.ts";
 import type { AgentExtractedMemory, AgentExtractionRow } from "./agent-extract.ts";
 

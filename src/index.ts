@@ -1,5 +1,5 @@
-export { MemoryEngine } from "./core/memory/engine.ts";
-export { openMemoryBackend } from "./core/memory/open.ts";
+export { MemoryEngine } from "./engine/engine.ts";
+export { openMemoryBackend } from "./backends/open.ts";
 export type {
   CoordinationEvent,
   CoordinationEventChange,
@@ -111,14 +111,14 @@ export {
 export type { MemoryReferenceTarget } from "./surface/memory-reference.ts";
 export { UsearchAnnIndex } from "./compute/ann.ts";
 export { decideMemoryLoad } from "./scheduler/orchestration/gate.ts";
-export { SessionActiveGraphRuntime } from "./core/session-active-graph.ts";
+export { SessionActiveGraphRuntime } from "./engine/session-active-graph.ts";
 export type {
   SessionActiveGraphItem,
   SessionActiveGraphItemKind,
   SessionActiveGraphProjection,
   SessionActiveGraphSnapshot,
   WorkingStateBinding,
-} from "./core/session-active-graph.ts";
+} from "./engine/session-active-graph.ts";
 export { captureWorkingStateInvocation, renderLabOutput } from "./surface/lab-capabilities.ts";
 export {
   captureStateInvocation,
@@ -130,8 +130,8 @@ export {
   STATE_BOARD_WRITE_OPERATIONS,
   STATE_OPERATIONS,
 } from "./surface/state.ts";
-export type { NmgStateResult } from "./cli/protocol.ts";
-export { normalizeClaims } from "./core/claims.ts";
+export type { NmgStateResult } from "./host/daemon/protocol.ts";
+export { normalizeClaims } from "./engine/claims.ts";
 export {
   PolicyViolationError,
   L0_PARAMETER_SCHEMA,
@@ -224,4 +224,4 @@ export type {
   RecallCue,
   RecallIndex,
   VectorEmbedder,
-} from "./core/types.ts";
+} from "./engine/types.ts";

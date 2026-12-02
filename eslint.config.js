@@ -60,7 +60,7 @@ export default tseslint.config(
     },
   },
   {
-    files: ["src/cli/graph/assets/**/*.js"],
+    files: ["src/host/ops/graph/assets/**/*.js"],
     languageOptions: {
       globals: {
         document: "readonly",

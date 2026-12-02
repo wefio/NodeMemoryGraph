@@ -1,12 +1,12 @@
-import type { NmgMethod, NmgMethodResult, NmgSearchParams } from "../cli/protocol.ts";
+import type { NmgMethod, NmgMethodResult, NmgSearchParams } from "../host/daemon/protocol.ts";
 import type {
   ActiveGraphBudget,
   EvidenceCollectionOrigin,
   MemoryActor,
   MemoryContext,
-} from "../core/types.ts";
+} from "../engine/types.ts";
 import { loadPrompts } from "../surface/prompts/load.ts";
-import type { AgentAttributionFlow } from "../integration/agent-attribution.ts";
+import type { AgentAttributionFlow } from "../host/ops/agent-attribution.ts";
 import type { SelectedEvidence } from "../surface/evidence.ts";
 import { memoryDisclosureEntries } from "../surface/search-projection.ts";
 import type { SessionRecallFlow } from "../scheduler/orchestration/session-recall-flow.ts";

@@ -5,9 +5,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-import { readGraphData } from "../../src/cli/graph-data.ts";
-import { openInspectDb } from "../../src/cli/inspect-data.ts";
-import { NmgService } from "../../src/cli/service.ts";
+import { readGraphData } from "../../src/host/ops/graph-data.ts";
+import { openInspectDb } from "../../src/host/ops/inspect-data.ts";
+import { NmgService } from "../../src/host/daemon/service.ts";
 import { LegacySqliteFixture } from "../helpers/legacy-sqlite-fixture.ts";
 import { stripProviderEnv } from "../helpers/test-env.ts";
 

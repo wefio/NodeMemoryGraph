@@ -1,5 +1,5 @@
 import type { InformationPurpose, InformationView } from "../../surface/information-view.ts";
-import type { SessionActiveGraphSnapshot } from "../../core/session-active-graph.ts";
+import type { SessionActiveGraphSnapshot } from "../../engine/session-active-graph.ts";
 import type { ReasoningCheckpoint } from "../../lab/reasoning-workspace.ts";
 import { prepareSessionActiveGraphSurface } from "../../surface/renderers/index.ts";
 import { prepareWorkingStateInput } from "./working-state-input.ts";

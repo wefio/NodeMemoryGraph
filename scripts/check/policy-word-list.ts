@@ -9,7 +9,8 @@ export const POLICY_WORDS: readonly string[] = [
 
 /** The measured middle, plus the compiler model and the shared session mechanism. */
 export const MECHANISM_PATHS: readonly string[] = [
-  "src/core/store",
+  "src/backends/sqlite/legacy",
+  "src/host/ops/retrieval-diagnostics.ts",
   "src/coordination/tasks/ooo-board.ts",
   "src/coordination/tasks/ooo-dispatch.ts",
   "src/coordination/tasks/ooo-execution.ts",
@@ -284,7 +285,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
     reason: "Frozen-definition retries compare all normalized fields, including permission paths.",
   },
   {
-    path: "src/core/store/retrieval-diagnostics.ts",
+    path: "src/host/ops/retrieval-diagnostics.ts",
     scope: "withRetrievalDiagnostics.recordActiveGraphAttribution",
     word: "patch",
     count: 1,
@@ -292,7 +293,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
     reason: "SQLite json_patch merges diagnostic timing fields; not a work shape.",
   },
   {
-    path: "src/core/store/schema.ts",
+    path: "src/backends/sqlite/legacy/schema.ts",
     scope: "migrate",
     word: "files",
     count: 1,

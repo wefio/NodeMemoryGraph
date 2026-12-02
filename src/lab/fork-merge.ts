@@ -10,8 +10,11 @@
  */
 
 import { Tensor, gradientStep } from "../compute/autodiff.ts";
-import type { HierarchicalActivation } from "../core/hierarchical-activation.ts";
-import type { NodeActivationInput, GraphStateSnapshot } from "../core/hierarchical-activation.ts";
+import type { HierarchicalActivation } from "../engine/operators/hierarchical-activation.ts";
+import type {
+  NodeActivationInput,
+  GraphStateSnapshot,
+} from "../engine/operators/hierarchical-activation.ts";
 
 // ── types ──
 

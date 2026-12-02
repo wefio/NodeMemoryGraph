@@ -6,7 +6,7 @@ import {
   intersectScopes,
   scopesOverlap,
   validityIntervalsOverlap,
-} from "../../src/core/semantic-domain.ts";
+} from "../../src/engine/semantic-domain.ts";
 
 test("scope compatibility is conjunction intersection, not exact equality", () => {
   assert.deepEqual(intersectScopes({ project: "atlas" }, { project: "atlas", device: "laptop" }), {

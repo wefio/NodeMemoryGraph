@@ -3,8 +3,8 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { PortableMemoryService } from "../../src/cli/portable-memory.ts";
-import type { EvidenceRankingCandidate } from "../../src/core/memory/evidence-ranking.ts";
+import { PortableMemoryService } from "../../src/host/daemon/portable-memory.ts";
+import type { EvidenceRankingCandidate } from "../../src/engine/evidence-ranking.ts";
 import { removeTempDirectory } from "../helpers/temp-directory.ts";
 
 for (const kind of ["sqlite", "lancedb"] as const) {

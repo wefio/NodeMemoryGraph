@@ -23,16 +23,16 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
-import { httpCall } from "../../src/cli/http-client.ts";
-import { serveHttp } from "../../src/cli/http-server.ts";
+import { httpCall } from "../../src/host/daemon/http-client.ts";
+import { serveHttp } from "../../src/host/daemon/http-server.ts";
 import {
   acquireServerLease,
   readServerState,
   serverStatePath,
   type ServerState,
-} from "../../src/cli/lifecycle.ts";
-import { NmgService } from "../../src/cli/service.ts";
-import type { NmgMethod, NmgMethodResult } from "../../src/cli/protocol.ts";
+} from "../../src/host/daemon/lifecycle.ts";
+import { NmgService } from "../../src/host/daemon/service.ts";
+import type { NmgMethod, NmgMethodResult } from "../../src/host/daemon/protocol.ts";
 
 export interface RoundHost {
   databasePath: string;

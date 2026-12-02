@@ -3,9 +3,9 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { NmgService } from "../../src/cli/service.ts";
+import { NmgService } from "../../src/host/daemon/service.ts";
 import { runCli } from "../../src/cli/main.ts";
-import { procStatIsZombie } from "../../src/cli/lifecycle.ts";
+import { procStatIsZombie } from "../../src/host/daemon/lifecycle.ts";
 import { removeTempDirectory } from "../helpers/temp-directory.ts";
 import { stripProviderEnv } from "../helpers/test-env.ts";
 

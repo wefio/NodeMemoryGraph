@@ -1,11 +1,11 @@
-import type { VectorEmbedder } from "../../core/types.ts";
+import type { VectorEmbedder } from "../../engine/types.ts";
 import { cosineSimilarity } from "../../compute/vector.ts";
 import {
   HierarchicalActivation,
   type HierarchicalActivationState,
   type NodeActivationInput,
   type GraphStateSnapshot,
-} from "../../core/hierarchical-activation.ts";
+} from "../../engine/operators/hierarchical-activation.ts";
 
 export interface HierarchicalRouteOptions {
   sessionId?: string;

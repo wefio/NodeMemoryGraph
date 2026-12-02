@@ -4,7 +4,7 @@ import {
   MEMORY_EMBEDDING_REPRESENTATION,
   memoryEmbeddingModelId,
   memoryEmbeddingText,
-} from "../../src/core/store/search-ranking.ts";
+} from "../../src/engine/operators/search-ranking.ts";
 
 test("without context the representation is the plain statement", () => {
   // The node name is not embedded: measured on LoCoMo through the product path,

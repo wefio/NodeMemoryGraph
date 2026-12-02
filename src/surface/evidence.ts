@@ -1,4 +1,4 @@
-import { MAX_EVIDENCE_SOURCE_CHARACTERS, type MemoryActor } from "../core/types.ts";
+import { MAX_EVIDENCE_SOURCE_CHARACTERS, type MemoryActor } from "../engine/types.ts";
 
 export interface AgentHistoryMessage {
   id: string;

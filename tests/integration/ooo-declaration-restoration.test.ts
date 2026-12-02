@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-import { SqliteLocalDaemonState } from "../../src/core/store/local-daemon-state.ts";
+import { SqliteLocalDaemonState } from "../../src/backends/sqlite/legacy/local-daemon-state.ts";
 import { StoreRunBoard, type RunBoardOptions } from "../../src/coordination/tasks/ooo-runner.ts";
 import { workDigest } from "../../src/coordination/tasks/work-identity.ts";
 import {

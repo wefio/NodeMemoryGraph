@@ -6,23 +6,23 @@ import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import { performance } from "node:perf_hooks";
 import { replaceGraphNode, INPUT_NODE_ID } from "../../src/compute/compute-graph.ts";
-import { MemoryEngine } from "../../src/core/memory/engine.ts";
-import { isUnboundNode } from "../../src/core/memory/model.ts";
-import { openMemoryBackend } from "../../src/core/memory/open.ts";
+import { MemoryEngine } from "../../src/engine/engine.ts";
+import { isUnboundNode } from "../../src/engine/model.ts";
+import { openMemoryBackend } from "../../src/backends/open.ts";
 import {
   DEFAULT_PIECEWISE_RERANK_GRAPH,
   createPiecewiseRerankGraph,
   rerankCandidatesWithGraph,
   type RerankCandidate,
-} from "../../src/core/memory/piecewise-rerank.ts";
-import { eventDateIndexText } from "../../src/core/memory/sqlite-text-index.ts";
+} from "../../src/engine/operators/piecewise-rerank.ts";
+import { eventDateIndexText } from "../../src/backends/sqlite/sqlite-text-index.ts";
 import { planEmbeddingWindows, sentenceAlignedPreview } from "../../src/providers/text-chunking.ts";
-import { parseLocalMemoryHttpConfig } from "../../src/cli/local-memory-http-config.ts";
+import { parseLocalMemoryHttpConfig } from "../../src/host/http/local-memory-http-config.ts";
 import { renderSearchSurface } from "../../src/surface/renderers/index.ts";
 import { fitExplicitSearchPage } from "../../src/surface/explicit-search-page.ts";
-import { resolveHttpProfileHead } from "../../src/integration/http-profile-view.ts";
-import { sourceHttpMessageId } from "../../src/integration/memory-http-protocol.ts";
-import { HttpMemoryService } from "../../src/integration/memory-http-service.ts";
+import { resolveHttpProfileHead } from "../../src/host/http/http-profile-view.ts";
+import { sourceHttpMessageId } from "../../src/host/http/memory-http-protocol.ts";
+import { HttpMemoryService } from "../../src/host/http/memory-http-service.ts";
 import { removeTempDirectory } from "../helpers/temp-directory.ts";
 
 test("eventDateIndexText expands valid eventTime to English/Chinese search terms and ignores missing dates", () => {

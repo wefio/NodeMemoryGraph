@@ -13,8 +13,8 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
 
-import { SqliteLocalDaemonState } from "../../src/core/store/local-daemon-state.ts";
-import type { TransactionPort } from "../../src/core/store/store-ctor.ts";
+import { SqliteLocalDaemonState } from "../../src/backends/sqlite/legacy/local-daemon-state.ts";
+import type { TransactionPort } from "../../src/backends/sqlite/legacy/store-ctor.ts";
 
 function withStore(t: TestContext, run: (store: SqliteLocalDaemonState) => void): void {
   const dir = mkdtempSync(join(tmpdir(), "nmg-port-"));
@@ -177,7 +177,7 @@ test("the store runs its transaction boundary in exactly one place", () => {
   // store is what makes a second boundary possible, and no behavioural test notices a path that
   // still works by accident.
   const source = readFileSync(
-    new URL("../../src/core/store/local-sqlite-state-base.ts", import.meta.url),
+    new URL("../../src/backends/sqlite/legacy/local-sqlite-state-base.ts", import.meta.url),
     "utf8",
   );
   const count = (needle: string) => source.split(needle).length - 1;

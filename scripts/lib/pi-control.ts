@@ -7,7 +7,7 @@ import {
   connectDaemon,
   shutdownOwnedDaemon,
   type DaemonConnection,
-} from "../../src/cli/daemon-client.ts";
+} from "../../src/host/daemon/daemon-client.ts";
 import { resolvePiControlPaths } from "./pi-paths.ts";
 import { hardTimeout } from "./pi-timeout.ts";
 import { parsePiPromptTurns } from "./pi-turns.ts";

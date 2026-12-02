@@ -6,7 +6,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { CodexTurnTraces } from "../../plugins/codex/turn-traces.ts";
 import { codexHookBinding } from "../../plugins/codex/session.ts";
-import type { MemoryContext } from "../../src/core/types.ts";
+import type { MemoryContext } from "../../src/engine/types.ts";
 
 const nativeId = randomUUID();
 const binding = codexHookBinding({ session_id: nativeId, turn_id: randomUUID() });

@@ -4,13 +4,13 @@ import {
   associativeMetaMarker,
   buildAssociativeSubgraph,
   type AssociativeSubgraph,
-} from "../../src/core/memory/associative-activation.ts";
+} from "../../src/engine/operators/associative-activation.ts";
 import type {
   MemoryNode,
   MemoryRecord,
   MemoryRelationRecord,
   MemorySearchResult,
-} from "../../src/core/types.ts";
+} from "../../src/engine/types.ts";
 import {
   AssociativeGraphNetwork,
   type AssociativeTrainingSample,

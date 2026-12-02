@@ -1,6 +1,6 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { STATE_AG_WRITE_OPERATIONS } from "../../src/surface/state.ts";
-import type { SessionActiveGraphSnapshot } from "../../src/core/session-active-graph.ts";
+import type { SessionActiveGraphSnapshot } from "../../src/engine/session-active-graph.ts";
 import {
   prepareWorkingStateInput,
   type WorkingStateInput,

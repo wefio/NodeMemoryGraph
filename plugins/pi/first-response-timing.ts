@@ -11,7 +11,7 @@ import {
   retainSlowRecallEvents,
   type FirstResponseClock,
   type FirstResponseOutcome,
-} from "../../src/integration/first-response-timing.ts";
+} from "../../src/host/ops/first-response-timing.ts";
 
 /** Observe the existing preparation handler without adding a deadline or altering its result/error. */
 export function observeRecallPreparation(

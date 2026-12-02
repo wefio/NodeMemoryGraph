@@ -4,9 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
-import type { MemoryEntityQuery, MemoryReadView } from "../../src/core/memory/backend.ts";
-import { MemoryEngine } from "../../src/core/memory/engine.ts";
-import { SqliteMemoryBackend } from "../../src/core/memory/sqlite-backend.ts";
+import type { MemoryEntityQuery, MemoryReadView } from "../../src/backends/backend.ts";
+import { MemoryEngine } from "../../src/engine/engine.ts";
+import { SqliteMemoryBackend } from "../../src/backends/sqlite/sqlite-backend.ts";
 import { removeTempDirectory } from "../helpers/temp-directory.ts";
 
 function vector(first: number, second: number): number[] {

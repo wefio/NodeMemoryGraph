@@ -22,20 +22,20 @@ import {
   updateClickAttributionPlasticity,
   updateOutcomeVerifiedPlasticity,
   updateUngatedHebbianPlasticity,
-} from "../../src/core/memory/associative-activation.ts";
+} from "../../src/engine/operators/associative-activation.ts";
 import { renderSearchSurface } from "../../src/surface/renderers/index.ts";
 import { compactSearchContext } from "../../src/surface/search-projection.ts";
-import { MemoryEngine } from "../../src/core/memory/engine.ts";
-import { createSnapshotPort } from "../../src/core/memory/hydration.ts";
-import { openMemoryBackend } from "../../src/core/memory/open.ts";
-import { ENGINE_SEARCH_REGISTRY } from "../../src/core/memory/search-compute-graph.ts";
+import { MemoryEngine } from "../../src/engine/engine.ts";
+import { createSnapshotPort } from "../../src/engine/hydration.ts";
+import { openMemoryBackend } from "../../src/backends/open.ts";
+import { ENGINE_SEARCH_REGISTRY } from "../../src/engine/search-compute-graph.ts";
 import type {
   MemoryContext,
   MemoryNode,
   MemoryRecord,
   MemoryRelationRecord,
   MemorySearchResult,
-} from "../../src/core/types.ts";
+} from "../../src/engine/types.ts";
 import { removeTempDirectory } from "../helpers/temp-directory.ts";
 
 const NOW = "2026-11-27T10:00:00.000Z";

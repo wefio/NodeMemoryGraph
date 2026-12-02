@@ -8,7 +8,7 @@ import {
   cliUsage,
   NMG_CLI_COMMANDS,
 } from "../../src/cli/commands.ts";
-import { NMG_METHODS, type NmgMethod } from "../../src/cli/protocol.ts";
+import { NMG_METHODS, type NmgMethod } from "../../src/host/daemon/protocol.ts";
 
 test("every CLI spec binds a valid RPC method and unique words", () => {
   const methods = new Set<string>(NMG_METHODS);

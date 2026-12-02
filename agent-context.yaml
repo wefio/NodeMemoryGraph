@@ -4,7 +4,7 @@ capabilities:
   - id: memory-runtime
     aliases: [memory-daemon, durable-memory]
     summary: Run the local-first NMG daemon and its durable memory, session AG, and Task Board surfaces.
-    paths: [src/cli, src/core, src/integration, src/surface, src/adapters, src/scheduler]
+    paths: [src/cli, src/host, src/engine, src/backends, src/compute, src/providers, src/coordination, src/surface, src/adapters, src/scheduler]
     entrypoints: [nmg daemon start, nmg search, nmg remember]
     supports: [remember, search, get, session-active-graph, task-board]
 
@@ -13,9 +13,9 @@ capabilities:
     summary: Encode queries through the common provider client used by local HTTP and the daemon.
     paths:
       - src/providers/embedding-provider.ts
-      - src/cli/local-memory-http.ts
-      - src/cli/operator.ts
-      - src/cli/local-memory-embeddings.ts
+      - src/host/http/local-memory-http.ts
+      - src/host/ops/operator.ts
+      - src/host/http/local-memory-embeddings.ts
     entrypoints: [createEmbeddingClientFromEnv, EmbeddingClient.embedQueries]
     supports: [query encoding, provider and index identity]
 
@@ -23,10 +23,10 @@ capabilities:
     aliases: [associative-retrieval]
     summary: Compose candidate recall, expansion and disclosure using registered search operators and recipe bindings.
     paths:
-      - src/core/memory/search-compute-graph.ts
+      - src/engine/search-compute-graph.ts
       - src/scheduler/config/runtime-config.ts
-      - src/core/memory/associative-activation.ts
-      - src/core/memory/associative-attention.ts
+      - src/engine/operators/associative-activation.ts
+      - src/engine/operators/associative-attention.ts
     entrypoints: [resolveEffectiveNmgConfig, bindMemoryEngineConfig]
     supports: [memory.search, recipe selection, associative activation]
 
@@ -60,7 +60,7 @@ capabilities:
 
 routes:
   - id: core-store
-    paths: [src/core/store/**]
+    paths: [src/backends/**]
     owners:
       - docs/design/design.md
       - docs/design/store-cluster-split.md
@@ -95,7 +95,7 @@ routes:
       advisory: []
 
   - id: core-memory
-    paths: [src/core/**, src/compute/**, src/providers/**]
+    paths: [src/engine/**, src/compute/**, src/providers/**]
     owners:
       - docs/design/design.md
       - docs/design/memory-graphs.md
@@ -106,7 +106,7 @@ routes:
       advisory: []
 
   - id: daemon-cli
-    paths: [src/cli/**, bin/**, proto/**]
+    paths: [src/cli/**, src/host/**, bin/**, proto/**]
     owners:
       - docs/design/design.md
       - docs/design/daemon-lifecycle-design.md
@@ -296,7 +296,7 @@ routes:
       - src/scheduler/config/runtime-config.ts
       - src/scheduler/orchestration/controller-channel.ts
       - src/surface/evidence.ts
-      - src/integration/first-response-timing.ts
+      - src/host/ops/first-response-timing.ts
       - src/surface/information-output.ts
       - src/scheduler/orchestration/context-information.ts
       - src/scheduler/orchestration/working-state-input.ts
@@ -309,7 +309,6 @@ routes:
       - src/scheduler/orchestration/recall-budget.ts
       - src/surface/explicit-search-page.ts
       - src/surface/search-projection.ts
-      - src/integration/search.ts
       - src/surface/tool-contract.ts
     owners:
       - docs/design/design.md
@@ -345,14 +344,14 @@ routes:
   # adapter forwards the same rules instead of forking them.
   - id: session-flows
     paths:
-      - src/integration/agent-attribution.ts
+      - src/host/ops/agent-attribution.ts
       - src/adapters/agent-identity.ts
       - src/coordination/board/board-wake.ts
       - src/coordination/board/board-wake-batch.ts
       - src/scheduler/orchestration/session-recall-flow.ts
       - src/scheduler/orchestration/session-task-window.ts
       - src/scheduler/orchestration/recall-context-policy.ts
-      - src/integration/portable-recall.ts
+      - src/host/http/portable-recall.ts
       - src/scheduler/orchestration/tool-observation.ts
     owners:
       - docs/design/session-memory-lifecycle-hooks-2026-08-10.md
@@ -439,15 +438,15 @@ routes:
   - id: aml-cloud-service
     paths:
       - onlion/**
-      - src/cli/local-memory-http.ts
-      - src/cli/local-memory-http-config.ts
+      - src/host/http/local-memory-http.ts
+      - src/host/http/local-memory-http-config.ts
       - src/providers/extractive-summaries.ts
-      - src/integration/http-profile-view.ts
-      - src/integration/http-search-graph.ts
-      - src/integration/http-write-preprocess.ts
-      - src/integration/memory-http-protocol.ts
-      - src/integration/memory-http-ranking.ts
-      - src/integration/memory-http-service.ts
+      - src/host/http/http-profile-view.ts
+      - src/host/http/http-search-graph.ts
+      - src/host/http/http-write-preprocess.ts
+      - src/host/http/memory-http-protocol.ts
+      - src/host/http/memory-http-ranking.ts
+      - src/host/http/memory-http-service.ts
     owners:
       - docs/decisions/implemented/2026-10-22-onlion-aml-cloud-service.md
       - docs/design/online-embeddings.md
@@ -469,8 +468,6 @@ routes:
   # a route instead of borrowing either owner's documents.
   - id: retrieval-enrichment
     paths:
-      - src/integration/leaf-summarizer.ts
-      - src/integration/node-summarizer.ts
       - src/scheduler/orchestration/summary-drain.ts
       - src/providers/openai-completion.ts
     owners:

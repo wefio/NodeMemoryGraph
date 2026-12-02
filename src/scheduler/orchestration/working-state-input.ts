@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { SessionActiveGraphSnapshot } from "../../core/session-active-graph.ts";
+import type { SessionActiveGraphSnapshot } from "../../engine/session-active-graph.ts";
 import { prepareSessionActiveGraphSurface } from "../../surface/renderers/index.ts";
 
 /** Host metadata identifies one dedicated fragment, not arbitrary matching prose.

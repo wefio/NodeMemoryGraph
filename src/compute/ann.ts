@@ -1,7 +1,11 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { createRequire } from "node:module";
-import type { ExternalEmbedding } from "../core/types.ts";
+
+export interface AnnEmbeddingRow {
+  memoryId: string;
+  vector: readonly number[];
+}
 
 interface SearchMatches {
   keys: BigUint64Array;
@@ -40,11 +44,11 @@ export class UsearchAnnIndex {
     this.searchExpansion = Math.max(16, Math.min(searchExpansion, 2_048));
   }
 
-  build(model: string, rows: ExternalEmbedding[]): AnnBuildResult {
+  build(model: string, rows: AnnEmbeddingRow[]): AnnBuildResult {
     return this.buildBatches(model, [rows]);
   }
 
-  buildBatches(model: string, batches: Iterable<ExternalEmbedding[]>): AnnBuildResult {
+  buildBatches(model: string, batches: Iterable<AnnEmbeddingRow[]>): AnnBuildResult {
     const iterator = batches[Symbol.iterator]();
     let current = iterator.next();
     while (!current.done && current.value.length === 0) current = iterator.next();

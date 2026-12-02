@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
 
-import { NmgService } from "../../src/cli/service.ts";
+import { NmgService } from "../../src/host/daemon/service.ts";
 import { stripProviderEnv } from "../helpers/test-env.ts";
 
 // In-process NmgService inherits process.env; keep recall lexical (test-env.ts).

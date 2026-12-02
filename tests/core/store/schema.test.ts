@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 
-import { migrate } from "../../../src/core/store/schema.ts";
+import { migrate } from "../../../src/backends/sqlite/legacy/schema.ts";
 
 function withDatabase(run: (db: DatabaseSync) => void): void {
   const directory = mkdtempSync(join(tmpdir(), "nmg-schema-"));

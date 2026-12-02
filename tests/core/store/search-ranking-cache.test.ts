@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { lexicalScore, searchTerms } from "../../../src/core/store/search-ranking.ts";
+import { lexicalScore, searchTerms } from "../../../src/engine/operators/search-ranking.ts";
 
 const rows = [
   {

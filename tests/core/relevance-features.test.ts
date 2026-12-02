@@ -7,7 +7,7 @@ import {
   tokenize,
 } from "../../src/scheduler/orchestration/relevance-features.ts";
 import { applyLearnedGate } from "../../src/scheduler/orchestration/learned-gate.ts";
-import type { MemorySearchResult, RelevanceModelLike } from "../../src/core/types.ts";
+import type { MemorySearchResult, RelevanceModelLike } from "../../src/engine/types.ts";
 
 function result(
   statement: string,

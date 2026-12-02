@@ -1,5 +1,5 @@
-import { SqliteLocalDaemonState } from "../../../src/core/store/local-daemon-state.ts";
-import { openLocalMemory } from "../../../src/cli/local-memory-migration.ts";
+import { SqliteLocalDaemonState } from "../../../src/backends/sqlite/legacy/local-daemon-state.ts";
+import { openLocalMemory } from "../../../src/host/http/local-memory-migration.ts";
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -22,11 +22,15 @@ import nmgExtension, {
 } from "../../../plugins/pi/index.ts";
 import { loadPrompts } from "../../../src/surface/prompts/load.ts";
 import { SEARCH_TOOL_PARAMETERS } from "../../../src/surface/tool-contract.ts";
-import { isProcessAlive, readServerState, serverStatePath } from "../../../src/cli/lifecycle.ts";
+import {
+  isProcessAlive,
+  readServerState,
+  serverStatePath,
+} from "../../../src/host/daemon/lifecycle.ts";
 import { LegacySqliteFixture } from "../../helpers/legacy-sqlite-fixture.ts";
-import { connectDaemon, invokeDaemon } from "../../../src/cli/daemon-client.ts";
+import { connectDaemon, invokeDaemon } from "../../../src/host/daemon/daemon-client.ts";
 import { renameAgentIdentity } from "../../../src/adapters/agent-identity.ts";
-import type { MemoryContext } from "../../../src/core/types.ts";
+import type { MemoryContext } from "../../../src/engine/types.ts";
 import { assertGetToolContract } from "../../helpers/get-tool-contract.ts";
 import { assertAgentActivityContract } from "../../helpers/agent-activity-contract.ts";
 import { assertRememberToolContract } from "../../helpers/remember-tool-contract.ts";
@@ -1491,7 +1495,7 @@ test("Pi adapter connects, recalls through, and closes its owned HTTP daemon", a
     const remaining = readServerState(serverStatePath(join(directory, "nmg.sqlite")));
     assert.equal(remaining ? isProcessAlive(remaining.pid) : false, false);
     const store = new SqliteLocalDaemonState(join(directory, "nmg.sqlite"));
-    const { NmgService } = await import("../../../src/cli/service.ts");
+    const { NmgService } = await import("../../../src/host/daemon/service.ts");
     const unified = new NmgService({
       databasePath: join(directory, "nmg.sqlite"),
       environment: {},

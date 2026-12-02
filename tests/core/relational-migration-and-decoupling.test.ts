@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { openLocalMemory } from "../../src/cli/local-memory-migration.ts";
+import { openLocalMemory } from "../../src/host/http/local-memory-migration.ts";
 import {
   ComputeMemoCache,
   ComputeRegistry,
@@ -15,16 +15,16 @@ import {
   replaceGraphNode,
   type ComputeGraphSpec,
 } from "../../src/compute/compute-graph.ts";
-import type { MemoryEntity } from "../../src/core/memory/backend.ts";
-import { MemoryEngine } from "../../src/core/memory/engine.ts";
-import { ENTITY_COLUMNS, entityRow, receiptRow } from "../../src/core/memory/entity-rows.ts";
-import { openMemoryBackend } from "../../src/core/memory/open.ts";
+import type { MemoryEntity } from "../../src/backends/backend.ts";
+import { MemoryEngine } from "../../src/engine/engine.ts";
+import { ENTITY_COLUMNS, entityRow, receiptRow } from "../../src/backends/entity-rows.ts";
+import { openMemoryBackend } from "../../src/backends/open.ts";
 import {
   createRetrievalAndProjectionGraph,
   runDecoupledRetrievalGraph,
-} from "../../src/core/memory/retrieval-graph.ts";
-import { SqliteMemoryBackend } from "../../src/core/memory/sqlite-backend.ts";
-import type { MemoryRecord } from "../../src/core/types.ts";
+} from "../../src/engine/retrieval-graph.ts";
+import { SqliteMemoryBackend } from "../../src/backends/sqlite/sqlite-backend.ts";
+import type { MemoryRecord } from "../../src/engine/types.ts";
 import { removeTempDirectory } from "../helpers/temp-directory.ts";
 
 function sampleFullMemory(id: string, evA: string, evB: string, relatedId: string): MemoryRecord {
@@ -716,13 +716,14 @@ test("ComputeGraph prevents mutable memo corruption, isolates sideEffect nodes, 
 });
 
 test("storage SQLite modules and compute-graph/retrieval modules have zero cross-layer imports", async (t) => {
-  const root = fileURLToPath(new URL("../../src/core/", import.meta.url));
-  const memoryDir = join(root, "memory");
-  const files = readdirSync(memoryDir);
+  const sqliteDir = fileURLToPath(new URL("../../src/backends/sqlite/", import.meta.url));
+  const engineDir = fileURLToPath(new URL("../../src/engine/", import.meta.url));
+  const operatorsDir = join(engineDir, "operators");
+  const files = readdirSync(sqliteDir);
 
   for (const file of files) {
     if (!file.startsWith("sqlite-") || !file.endsWith(".ts")) continue;
-    const text = readFileSync(join(memoryDir, file), "utf8");
+    const text = readFileSync(join(sqliteDir, file), "utf8");
     for (const forbidden of [
       "compute-graph",
       "piecewise-rerank",
@@ -740,10 +741,10 @@ test("storage SQLite modules and compute-graph/retrieval modules have zero cross
 
   const algoFiles = [
     fileURLToPath(new URL("../../src/compute/compute-graph.ts", import.meta.url)),
-    join(memoryDir, "piecewise-rerank.ts"),
-    join(memoryDir, "bm25f-neighborhoods.ts"),
-    join(memoryDir, "graph-projection.ts"),
-    join(memoryDir, "retrieval-graph.ts"),
+    join(operatorsDir, "piecewise-rerank.ts"),
+    join(operatorsDir, "bm25f-neighborhoods.ts"),
+    join(engineDir, "graph-projection.ts"),
+    join(engineDir, "retrieval-graph.ts"),
   ];
   for (const filePath of algoFiles) {
     const text = readFileSync(filePath, "utf8");

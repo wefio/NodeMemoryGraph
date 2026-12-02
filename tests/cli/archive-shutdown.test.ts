@@ -38,13 +38,13 @@ function daemonProbe(
     probePath,
     [
       `import { connectDaemon, invokeDaemon, shutdownOwnedDaemon } from ${JSON.stringify(
-        pathToFileURL(resolve(root, "src/cli/daemon-client.ts")).href,
+        pathToFileURL(resolve(root, "src/host/daemon/daemon-client.ts")).href,
       )};`,
       `import { archiveOrStage, pendingArchives } from ${JSON.stringify(
-        pathToFileURL(resolve(root, "src/cli/archive-staging.ts")).href,
+        pathToFileURL(resolve(root, "src/host/ops/archive-staging.ts")).href,
       )};`,
       `import { isProcessAlive } from ${JSON.stringify(
-        pathToFileURL(resolve(root, "src/cli/lifecycle.ts")).href,
+        pathToFileURL(resolve(root, "src/host/daemon/lifecycle.ts")).href,
       )};`,
       body,
     ].join("\n"),

@@ -1,4 +1,4 @@
-import type { NmgMethod } from "../../src/cli/protocol.ts";
+import type { NmgMethod } from "../../src/host/daemon/protocol.ts";
 import type { AdapterCapability } from "../../src/adapters/adapter-capability-assembly.ts";
 import type { MagpieIdentity } from "./session.ts";
 import type { GatewayProtocol } from "./protocol.ts";

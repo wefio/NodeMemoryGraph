@@ -1,4 +1,4 @@
-import type { NmgStatusResult } from "../cli/protocol.ts";
+import type { NmgStatusResult } from "../host/daemon/protocol.ts";
 import type { AdapterToolSession } from "../adapters/adapter-tool-session.ts";
 
 interface DaemonHealth {

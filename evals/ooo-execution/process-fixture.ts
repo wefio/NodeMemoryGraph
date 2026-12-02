@@ -3,9 +3,9 @@ import { createServer, type IncomingMessage } from "node:http";
 import { dirname, resolve } from "node:path";
 import { readFileSync } from "node:fs";
 import { snapshotAnswer } from "../../src/coordination/tasks/ooo-execution.ts";
-import { httpCall } from "../../src/cli/http-client.ts";
-import type { ServerState } from "../../src/cli/lifecycle.ts";
-import type { TaskBoardEntry } from "../../src/core/types.ts";
+import { httpCall } from "../../src/host/daemon/http-client.ts";
+import type { ServerState } from "../../src/host/daemon/lifecycle.ts";
+import type { TaskBoardEntry } from "../../src/engine/types.ts";
 import type { BoardTicket, BoardAdmission } from "../../src/coordination/tasks/ooo-board.ts";
 
 type Command = { id: string; action: string; args: Record<string, unknown> };
@@ -50,8 +50,8 @@ async function readBody(request: IncomingMessage): Promise<Record<string, unknow
 
 const liveDaemon = process.argv[2] === "daemon-live";
 if (process.argv[2] === "daemon" || liveDaemon) {
-  const { NmgService } = await import("../../src/cli/service.ts");
-  const { httpHandler } = await import("../../src/cli/http-server.ts");
+  const { NmgService } = await import("../../src/host/daemon/service.ts");
+  const { httpHandler } = await import("../../src/host/daemon/http-server.ts");
   const { BoardAdmission } = await import("../../src/coordination/tasks/ooo-board.ts");
   const database = process.argv[3]!;
   const snapshot = (path: string) =>

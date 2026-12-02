@@ -4,15 +4,15 @@ import { join } from "node:path";
 import { createInterface } from "node:readline/promises";
 
 import { runCli } from "../../src/cli/main.ts";
-import { httpCall } from "../../src/cli/http-client.ts";
-import { serveHttp } from "../../src/cli/http-server.ts";
+import { httpCall } from "../../src/host/daemon/http-client.ts";
+import { serveHttp } from "../../src/host/daemon/http-server.ts";
 import {
   acquireServerLease,
   readServerState,
   serverStatePath,
   type ServerState,
-} from "../../src/cli/lifecycle.ts";
-import { NmgService } from "../../src/cli/service.ts";
+} from "../../src/host/daemon/lifecycle.ts";
+import { NmgService } from "../../src/host/daemon/service.ts";
 import type { CompactSearchContext } from "../../src/surface/search-projection.ts";
 
 const nonInteractive = process.argv.includes("--non-interactive") || !process.stdin.isTTY;

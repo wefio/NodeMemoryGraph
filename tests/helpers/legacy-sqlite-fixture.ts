@@ -3,10 +3,10 @@ import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { recallTriggerMarkers } from "../../src/scheduler/orchestration/recall-triggers.ts";
-import { serializeScope } from "../../src/core/scope.ts";
-import { migrate } from "../../src/core/store/schema.ts";
-import { encodeVector } from "../../src/core/store/vector-codec.ts";
-import type { RememberInput } from "../../src/core/types.ts";
+import { serializeScope } from "../../src/engine/scope.ts";
+import { migrate } from "../../src/backends/sqlite/legacy/schema.ts";
+import { encodeVector } from "../../src/backends/sqlite/legacy/vector-codec.ts";
+import type { RememberInput } from "../../src/engine/types.ts";
 
 type LegacyBookmark = NonNullable<RememberInput["tesserae"]>[number] & { id: string };
 const nullable = <T>(value: T | undefined): T | null => value ?? null;

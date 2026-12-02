@@ -18,23 +18,23 @@ import {
   type ComputeBackendAdapter,
   type ComputeGraphSpec,
 } from "../../src/compute/compute-graph.ts";
-import { MemoryEngine } from "../../src/core/memory/engine.ts";
-import { openMemoryBackend } from "../../src/core/memory/open.ts";
+import { MemoryEngine } from "../../src/engine/engine.ts";
+import { openMemoryBackend } from "../../src/backends/open.ts";
 import {
   DEFAULT_GET_CONTEXT_GRAPH,
   DEFAULT_PROJECT_GRAPH,
   DEFAULT_USER_PROFILE_GRAPH,
   ENGINE_VIEW_REGISTRY,
-} from "../../src/core/memory/view-compute-graphs.ts";
+} from "../../src/engine/view-compute-graphs.ts";
 import {
   DEFAULT_ENGINE_SEARCH_GRAPH,
   ENGINE_SEARCH_REGISTRY,
-} from "../../src/core/memory/search-compute-graph.ts";
+} from "../../src/engine/search-compute-graph.ts";
 import {
   resolveEffectiveNmgConfig,
   bindMemoryEngineConfig,
 } from "../../src/scheduler/config/runtime-config.ts";
-import { HttpMemoryService } from "../../src/integration/memory-http-service.ts";
+import { HttpMemoryService } from "../../src/host/http/memory-http-service.ts";
 import { removeTempDirectory } from "../helpers/temp-directory.ts";
 
 test("Calcite-style backend capabilities, convex region legality, and cost thresholds", () => {

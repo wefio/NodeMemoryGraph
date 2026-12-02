@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import test from "node:test";
 
-import { parseLocalMemoryHttpConfig } from "../../src/cli/local-memory-http-config.ts";
+import { parseLocalMemoryHttpConfig } from "../../src/host/http/local-memory-http-config.ts";
 
 const fixtureDir = resolve("local-http-config-fixture");
 const path = resolve(fixtureDir, "http.json");

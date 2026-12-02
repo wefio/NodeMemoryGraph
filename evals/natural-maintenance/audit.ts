@@ -4,8 +4,8 @@ import { pathToFileURL } from "node:url";
 import { DatabaseSync, type SQLOutputValue } from "node:sqlite";
 
 import { resolveNmgDataDir } from "../../src/cli/data-path.ts";
-import { canonicalNodeIdentity } from "../../src/core/store/rows.ts";
-import { parseStringArray } from "../../src/core/store/row-parse.ts";
+import { canonicalNodeIdentity } from "../../src/backends/sqlite/legacy/rows.ts";
+import { parseStringArray } from "../../src/backends/sqlite/legacy/row-parse.ts";
 import {
   configuredMaintenancePolicy,
   configuredStgConsolidationPolicy,

@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { NmgService } from "../../src/cli/service.ts";
+import { NmgService } from "../../src/host/daemon/service.ts";
 import { isBoardWakeCandidate } from "../../src/coordination/board/board-wake.ts";
 import { stripProviderEnv } from "../helpers/test-env.ts";
 stripProviderEnv();

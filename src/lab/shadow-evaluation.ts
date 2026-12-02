@@ -19,7 +19,7 @@ import type {
   ActiveGraphBudgetUsage,
   ActiveGraphSelection,
   QppTriggerDecision,
-} from "../core/types.ts";
+} from "../engine/types.ts";
 
 export type ShadowRetrievalOrigin = "automatic" | "tool";
 

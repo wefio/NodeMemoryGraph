@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { contentTokens, deriveAnswerOverlapMemoryIds } from "../../src/core/feedback.ts";
-import type { MemorySearchResult } from "../../src/core/types.ts";
+import { contentTokens, deriveAnswerOverlapMemoryIds } from "../../src/host/ops/feedback.ts";
+import type { MemorySearchResult } from "../../src/engine/types.ts";
 
 function mkResult(id: string, statement: string): MemorySearchResult {
   return {

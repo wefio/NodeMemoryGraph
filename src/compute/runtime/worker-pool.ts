@@ -6,14 +6,20 @@ import { Worker } from "node:worker_threads";
 import type { WorkerPlacementTarget } from "./cost-model.ts";
 
 const workerOperators = new Map<string, WorkerOperator>();
+const workerPreloadModules = new Set<string>();
 type WorkerOperator = (
   inputs: Readonly<Record<string, unknown>>,
   context: unknown,
   params: Readonly<Record<string, unknown>>,
 ) => unknown;
 
-export function defineLocalWorkerOperator(op: string, implementation: WorkerOperator): void {
+export function defineLocalWorkerOperator(
+  op: string,
+  implementation: WorkerOperator,
+  moduleUrl?: string,
+): void {
   workerOperators.set(op, implementation);
+  if (moduleUrl) workerPreloadModules.add(moduleUrl);
 }
 
 export function localWorkerOperator(op: string): WorkerOperator | undefined {
@@ -78,9 +84,12 @@ function makeWorker(): Worker {
   const js = join(dir, "worker-entry.js");
   const ts = join(dir, "worker-entry.ts");
   const source = import.meta.filename?.endsWith(".ts") || !existsSync(js);
+  const preloadModules = [...workerPreloadModules];
   return new Worker(
     source ? ts : js,
-    source ? { execArgv: ["--experimental-strip-types"] } : undefined,
+    source
+      ? { execArgv: ["--experimental-strip-types"], workerData: { preloadModules } }
+      : { workerData: { preloadModules } },
   );
 }
 

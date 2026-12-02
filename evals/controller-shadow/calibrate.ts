@@ -10,7 +10,7 @@ import {
   DifferentiableController,
   type ControllerTrainingExample,
 } from "../../src/lab/differentiable-controller.ts";
-import type { ActiveGraphSelection } from "../../src/core/types.ts";
+import type { ActiveGraphSelection } from "../../src/engine/types.ts";
 import { buildShadowDataset, summarizeShadowDataset, type ShadowDatasetRow } from "./dataset.ts";
 import { readShadowEvents, resolveShadowEventPath } from "./report.ts";
 import { mean } from "../../scripts/lib/stats.ts";

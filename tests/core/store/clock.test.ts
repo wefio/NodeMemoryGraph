@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import { currentlyValid, notExpired } from "../../../src/core/store/clock.ts";
+import { currentlyValid, notExpired } from "../../../src/backends/sqlite/legacy/clock.ts";
 
 test("the SQLite clock grace admits near-boundary rows without admitting distant rows", () => {
   const db = new DatabaseSync(":memory:");

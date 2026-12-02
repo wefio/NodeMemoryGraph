@@ -7,7 +7,7 @@ import {
   replaceGraphNode,
   runSyncGraphExperiments,
 } from "../../src/compute/compute-graph.ts";
-import { IncrementalBm25Index } from "../../src/core/memory/incremental-bm25.ts";
+import { IncrementalBm25Index } from "../../src/engine/operators/incremental-bm25.ts";
 import {
   DEFAULT_PIECEWISE_RERANK_GRAPH,
   HEAD_BM25F_R3_SUBGRAPH,
@@ -17,7 +17,7 @@ import {
   type RerankCandidate,
   type RerankContext,
   type ScoredCandidateId,
-} from "../../src/core/memory/piecewise-rerank.ts";
+} from "../../src/engine/operators/piecewise-rerank.ts";
 
 test("IncrementalBm25Index updates post/dl/total incrementally and recomputes N, avg, df at query time", () => {
   const index = new IncrementalBm25Index();

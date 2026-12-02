@@ -4,9 +4,9 @@ import test from "node:test";
 import {
   estimateResultTokens,
   selectWithinActiveGraphBudget,
-} from "../../src/core/store/active-graph.ts";
+} from "../../src/engine/active-graph.ts";
 import { prepareEvidenceSurface, SOURCE_EXCERPT_CHARS } from "../../src/surface/renderers/index.ts";
-import type { MemorySearchResult } from "../../src/core/types.ts";
+import type { MemorySearchResult } from "../../src/engine/types.ts";
 
 function result(
   overrides: {

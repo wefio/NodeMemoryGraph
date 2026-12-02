@@ -16,7 +16,7 @@ import {
   type NmgSyncStgParams,
   type NmgHelloResult,
   NMG_PROTOCOL_VERSION,
-} from "./protocol.ts";
+} from "../host/daemon/protocol.ts";
 import {
   assertSpecOptions,
   cliCommandGroup,
@@ -29,8 +29,8 @@ import {
   CLI_KNOWN_OPTIONS,
   type OptionValues,
 } from "./commands.ts";
-import { httpCall } from "./http-client.ts";
-import { serveHttp } from "./http-server.ts";
+import { httpCall } from "../host/daemon/http-client.ts";
+import { serveHttp } from "../host/daemon/http-server.ts";
 import {
   acquireServerLease,
   isProcessAlive,
@@ -38,14 +38,14 @@ import {
   serverStatePath,
   stopServer,
   waitForReload,
-} from "./lifecycle.ts";
-import { reloadDaemon } from "./daemon-reload.ts";
-import { NmgService } from "./service.ts";
-import { openLocalMemory } from "./local-memory-migration.ts";
-import { activatedLocalMemory, LOCAL_MEMORY_NAMESPACE } from "../core/memory/sqlite-backend.ts";
-import { stgStorePath } from "../core/stg-projection.ts";
-import { histogramQuantile } from "../core/perf.ts";
-import type { MemoryContext } from "../core/types.ts";
+} from "../host/daemon/lifecycle.ts";
+import { reloadDaemon } from "../host/daemon/daemon-reload.ts";
+import { NmgService } from "../host/daemon/service.ts";
+import { openLocalMemory } from "../host/http/local-memory-migration.ts";
+import { activatedLocalMemory, LOCAL_MEMORY_NAMESPACE } from "../backends/sqlite/sqlite-backend.ts";
+import { stgStorePath } from "../engine/stg-projection.ts";
+import { histogramQuantile } from "../host/ops/perf.ts";
+import type { MemoryContext } from "../engine/types.ts";
 import { renderSearchHeaders } from "../surface/search-tool.ts";
 import { renderEvidenceSurface, renderUserProfile } from "../surface/renderers/index.ts";
 import { compactSearchContext } from "../surface/search-projection.ts";
@@ -56,7 +56,7 @@ import {
   assertDaemonProtocol,
   DAEMON_READY_TIMEOUT_MS,
   parseDaemonHello,
-} from "./daemon-client.ts";
+} from "../host/daemon/daemon-client.ts";
 
 // The CLI surface (synopsis, option details, known options/flags) is
 // assembled from the command registry in commands.ts; only the daemon
@@ -91,7 +91,7 @@ export async function runCli(
 
   if (parsed.command === "http") {
     try {
-      const { serveLocalMemoryHttp } = await import("./local-memory-http.ts");
+      const { serveLocalMemoryHttp } = await import("../host/http/local-memory-http.ts");
       await serveLocalMemoryHttp(parsed.httpConfigPath!, io.stdout);
       return 0;
     } catch (error) {
@@ -126,12 +126,12 @@ async function runServiceCommand(
     return parsed.json ? `${JSON.stringify(result, null, 2)}\n` : humanDaemonResult(result);
   }
   if (command === "graph") {
-    const { exportGraphHtml } = await import("./graph-render.ts");
+    const { exportGraphHtml } = await import("../host/ops/graph-render.ts");
     const outputPath = exportGraphHtml(service.databasePath, parsed.outPath ?? "nmg-graph.html");
     return `Wrote memory graph to ${outputPath}\n`;
   }
   if (command === "inspect") {
-    const { runInspectTui } = await import("./inspect-tui.ts");
+    const { runInspectTui } = await import("../host/ops/inspect-tui.ts");
     await runInspectTui(service.databasePath);
     return;
   }
@@ -579,7 +579,7 @@ function sourceSectionLines(
 
 function renderCliHumanResult(value: unknown): string {
   if (value && typeof value === "object" && "space" in value)
-    return renderStateOutput(value as import("./protocol.ts").NmgStateResult);
+    return renderStateOutput(value as import("../host/daemon/protocol.ts").NmgStateResult);
   if (value && typeof value === "object" && "userProfile" in value) {
     const profile = (value as MemoryContext).userProfile;
     if (profile) return `${renderUserProfile(profile)}\n`;

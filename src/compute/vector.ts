@@ -1,4 +1,8 @@
-import type { VectorEmbedder } from "../core/types.ts";
+export interface VectorEmbedder {
+  readonly dimensions: number;
+  readonly model: string;
+  embed(text: string): readonly number[];
+}
 
 /**
  * Deterministic lexical feature hasher, not a semantic embedding model.

@@ -1,6 +1,6 @@
 import { join } from "node:path";
 
-import type { MemoryContext } from "../../src/core/types.ts";
+import type { MemoryContext } from "../../src/engine/types.ts";
 
 type ShadowOrigin = "automatic" | "tool";
 
@@ -110,9 +110,9 @@ export class ControllerShadowBridge {
    */
   async allocate(
     context: MemoryContext,
-    minimum: import("../../src/core/types.ts").ActiveGraphBudget,
-    normalMaximum: import("../../src/core/types.ts").ActiveGraphBudget,
-    expandedMaximum: import("../../src/core/types.ts").ActiveGraphBudget,
+    minimum: import("../../src/engine/types.ts").ActiveGraphBudget,
+    normalMaximum: import("../../src/engine/types.ts").ActiveGraphBudget,
+    expandedMaximum: import("../../src/engine/types.ts").ActiveGraphBudget,
   ): Promise<import("../../src/lab/controller-runtime.ts").ControllerBudgetDecision | null> {
     if (!this.enabled) return null;
     try {
@@ -592,8 +592,8 @@ function summarizeMessages(messages: readonly unknown[]): {
 }
 
 function sameBudget(
-  left: import("../../src/core/types.ts").ActiveGraphBudget,
-  right: import("../../src/core/types.ts").ActiveGraphBudget,
+  left: import("../../src/engine/types.ts").ActiveGraphBudget,
+  right: import("../../src/engine/types.ts").ActiveGraphBudget,
 ): boolean {
   return (
     left.maxNodes === right.maxNodes &&

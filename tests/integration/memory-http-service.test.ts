@@ -5,11 +5,11 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import type { EmbeddingClient } from "../../src/providers/embedding-provider.ts";
-import { MemoryEngine } from "../../src/core/memory/engine.ts";
-import { openMemoryBackend } from "../../src/core/memory/open.ts";
+import { MemoryEngine } from "../../src/engine/engine.ts";
+import { openMemoryBackend } from "../../src/backends/open.ts";
 import { OpenAIEmbeddingClient } from "../../src/providers/openai-embedding.ts";
-import { sourceHttpMessageId } from "../../src/integration/memory-http-protocol.ts";
-import { HttpMemoryService } from "../../src/integration/memory-http-service.ts";
+import { sourceHttpMessageId } from "../../src/host/http/memory-http-protocol.ts";
+import { HttpMemoryService } from "../../src/host/http/memory-http-service.ts";
 import { removeTempDirectory } from "../helpers/temp-directory.ts";
 
 function createStubEmbeddingClient(): EmbeddingClient {

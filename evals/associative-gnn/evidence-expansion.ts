@@ -8,8 +8,8 @@ import {
   buildAssociativeSubgraph,
   propagateWorldInfoRecursive,
   type AssociativeQueryLink,
-} from "../../src/core/memory/associative-activation.ts";
-import type { MemoryEngine } from "../../src/core/memory/engine.ts";
+} from "../../src/engine/operators/associative-activation.ts";
+import type { MemoryEngine } from "../../src/engine/engine.ts";
 import type {
   MemoryContext,
   MemoryRecord,
@@ -17,10 +17,10 @@ import type {
   MemoryScope,
   MemorySearchResult,
   NodeRelation,
-} from "../../src/core/types.ts";
+} from "../../src/engine/types.ts";
 import { renderEvidenceSurface } from "../../src/surface/renderers/index.ts";
 import { fitExplicitSearchPage } from "../../src/surface/explicit-search-page.ts";
-import { portableRecallGraph } from "../../src/integration/portable-recall.ts";
+import { portableRecallGraph } from "../../src/host/http/portable-recall.ts";
 import { renderSearchHeaders } from "../../src/surface/search-tool.ts";
 import { removeTempDirectory } from "../../tests/helpers/temp-directory.ts";
 import { writeJsonAtomic } from "../../scripts/lib/fs.ts";

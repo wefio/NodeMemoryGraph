@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { mergePendingHttpRows, rankHttpRows } from "../../src/integration/memory-http-ranking.ts";
+import { mergePendingHttpRows, rankHttpRows } from "../../src/host/http/memory-http-ranking.ts";
 
 test("HTTP page ranking sorts by score and breaks ties by record ID before truncating", () => {
   assert.deepEqual(

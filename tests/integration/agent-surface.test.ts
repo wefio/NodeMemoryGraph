@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { searchResultFixture } from "../helpers/search-result.ts";
-import type { MemoryContext } from "../../src/core/types.ts";
-import { SessionActiveGraphRuntime } from "../../src/core/session-active-graph.ts";
+import type { MemoryContext } from "../../src/engine/types.ts";
+import { SessionActiveGraphRuntime } from "../../src/engine/session-active-graph.ts";
 import {
   compactDisclosureEntries,
   compactSearchContext,

@@ -6,7 +6,7 @@ import {
   extractEventWindow,
   parseAdvancedQuery,
   queryEventWindow,
-} from "../../src/core/store/advanced-query.ts";
+} from "../../src/engine/advanced-query.ts";
 
 function fakeResult(overrides: {
   statement: string;

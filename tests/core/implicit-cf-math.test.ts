@@ -5,12 +5,12 @@ import {
   CF_MAX_NEIGHBORS_PER_ITEM,
   InMemoryImplicitCfStore,
   computeCfAssociationScore,
-} from "../../src/core/memory/implicit-cf-graph.ts";
+} from "../../src/engine/operators/implicit-cf-graph.ts";
 import {
   ensureSqliteImplicitCf,
   readSqliteImplicitCfNeighbors,
   recordSqliteImplicitCf,
-} from "../../src/core/memory/sqlite-implicit-cf.ts";
+} from "../../src/backends/sqlite/sqlite-implicit-cf.ts";
 
 const NS = "cf-math";
 

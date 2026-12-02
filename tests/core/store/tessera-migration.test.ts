@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 
-import { migrate } from "../../../src/core/store/schema.ts";
+import { migrate } from "../../../src/backends/sqlite/legacy/schema.ts";
 
 function fixture(): DatabaseSync {
   const db = new DatabaseSync(":memory:");

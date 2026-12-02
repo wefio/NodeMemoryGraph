@@ -1,4 +1,4 @@
-import type { MemoryTier } from "../../core/types.ts";
+import type { MemoryTier } from "../../engine/types.ts";
 import { resolveParameterConfig } from "./parameter-config.ts";
 
 export type QppActuationMode = "off" | "shadow" | "active";

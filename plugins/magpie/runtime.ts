@@ -3,13 +3,13 @@ import { createHash } from "node:crypto";
 import { Unsafe } from "typebox";
 import { Value } from "typebox/value";
 import { join } from "node:path";
-import type { MemoryContext } from "../../src/core/types.ts";
+import type { MemoryContext } from "../../src/engine/types.ts";
 import type { InformationView } from "../../src/surface/information-view.ts";
 import type {
   NmgStateResult,
   NmgSessionActiveGraphResult,
   NmgHelloResult,
-} from "../../src/cli/protocol.ts";
+} from "../../src/host/daemon/protocol.ts";
 import {
   assembleAdapterCapabilities,
   type CapabilityServices,
@@ -21,7 +21,7 @@ import { contextNotice } from "../../src/scheduler/orchestration/context-informa
 import {
   answerAttributionReferences,
   type AnswerAttributionReference,
-} from "../../src/core/feedback.ts";
+} from "../../src/host/ops/feedback.ts";
 import {
   configuredAutoRecallLimit,
   coordinationEnabled,

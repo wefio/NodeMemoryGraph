@@ -6,8 +6,8 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
-import { LocalBackendPool } from "../../src/cli/local-memory-http.ts";
-import { MemoryEngine } from "../../src/core/memory/engine.ts";
+import { LocalBackendPool } from "../../src/host/http/local-memory-http.ts";
+import { MemoryEngine } from "../../src/engine/engine.ts";
 import { removeTempDirectory } from "../helpers/temp-directory.ts";
 
 const cli = resolve(import.meta.dirname, "../../src/cli/main.ts");

@@ -85,7 +85,7 @@ test("a stale lock refuses a new sweep instead of being taken over", () => {
     const script = fileURLToPath(new URL("../../scripts/ci/mutation-teeth.ts", import.meta.url));
     const result = spawnSync(
       process.execPath,
-      ["--experimental-strip-types", script, "--targets", "src/core/store/clock.ts"],
+      ["--experimental-strip-types", script, "--targets", "src/backends/sqlite/legacy/clock.ts"],
       { encoding: "utf8", windowsHide: true, env: { ...process.env, MUTATION_LOCK_ROOT: root } },
     );
     assert.notEqual(result.status, 0, result.stdout);
@@ -108,7 +108,7 @@ test("a running sweep reports its mutant as live, not only its target", async ()
       "--experimental-strip-types",
       script,
       "--targets",
-      "src/core/store/clock.ts",
+      "src/backends/sqlite/legacy/clock.ts",
       "--json",
       join(root, "result.json"),
     ],
@@ -137,7 +137,7 @@ test("a running sweep reports its mutant as live, not only its target", async ()
       true,
       `a substituted mutant is reported as live while the suite runs; child stderr:\n${readFileSync(errPath, "utf8")}`,
     );
-    assert.equal(target, "src/core/store/clock.ts");
+    assert.equal(target, "src/backends/sqlite/legacy/clock.ts");
     // Let it finish rather than killing it: a sweep killed between substitution and restore leaves its mutant
     // in the tree under test, which is the hazard this whole file is about - and this test would be the one
     // causing it. Waiting also buys the assertion that the run cleaned up after itself.

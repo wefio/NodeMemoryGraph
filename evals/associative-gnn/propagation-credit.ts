@@ -3,14 +3,14 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { normalize } from "../../src/core/memory-normalization.ts";
+import { normalize } from "../../src/engine/memory-normalization.ts";
 import {
   associativeMetaMarker,
   propagateWorldInfoRecursive,
   type AssociativeQueryLink,
   type AssociativeSubgraph,
-} from "../../src/core/memory/associative-activation.ts";
-import type { MemoryRecord } from "../../src/core/types.ts";
+} from "../../src/engine/operators/associative-activation.ts";
+import type { MemoryRecord } from "../../src/engine/types.ts";
 import { renderSearchHeaders } from "../../src/surface/search-tool.ts";
 import {
   AssociativeGraphNetwork,

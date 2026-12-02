@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import type { Constructor, TransactionPort } from "../../core/store/store-ctor.ts";
-import { WORLD_BOARD_ID, type TaskBoardEntry, type TaskBoardKind } from "../../core/types.ts";
+import type { Constructor, TransactionPort } from "../../backends/sqlite/legacy/store-ctor.ts";
+import { WORLD_BOARD_ID, type TaskBoardEntry, type TaskBoardKind } from "../../engine/types.ts";
 import {
   applyCoordinationMutation,
   coordinationNames,

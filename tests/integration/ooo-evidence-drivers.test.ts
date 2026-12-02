@@ -22,13 +22,13 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
-import { httpCall } from "../../src/cli/http-client.ts";
+import { httpCall } from "../../src/host/daemon/http-client.ts";
 import test from "node:test";
 
 import { boardCall, roundDaemon, runCall } from "../../evals/ooo-execution/round-client.ts";
-import type { NmgMethodResult } from "../../src/cli/protocol.ts";
-import { readServerState, serverStatePath } from "../../src/cli/lifecycle.ts";
-import type { ServerState } from "../../src/cli/lifecycle.ts";
+import type { NmgMethodResult } from "../../src/host/daemon/protocol.ts";
+import { readServerState, serverStatePath } from "../../src/host/daemon/lifecycle.ts";
+import type { ServerState } from "../../src/host/daemon/lifecycle.ts";
 
 const REPOSITORY = resolve(import.meta.dirname, "..", "..");
 const DRIVER = (name: string) => join(REPOSITORY, "evals", "ooo-execution", name);

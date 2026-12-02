@@ -5,8 +5,8 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import test from "node:test";
-import { httpHandler } from "../../src/cli/http-server.ts";
-import { NmgService } from "../../src/cli/service.ts";
+import { httpHandler } from "../../src/host/daemon/http-server.ts";
+import { NmgService } from "../../src/host/daemon/service.ts";
 import { assertSnapshotJsonSafe } from "../helpers/json-value-safety.ts";
 import { stripProviderEnv } from "../helpers/test-env.ts";
 

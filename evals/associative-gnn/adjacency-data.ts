@@ -3,14 +3,14 @@ import {
   conceptPivotOperator,
   temporalPivotOperator,
   turnPivotOperator,
-} from "../../src/core/memory/bm25f-neighborhoods.ts";
+} from "../../src/engine/operators/bm25f-neighborhoods.ts";
 import type {
   RerankCandidate,
   RerankContext,
   ScoredCandidateId,
-} from "../../src/core/memory/rerank-types.ts";
-import { normalize } from "../../src/core/memory-normalization.ts";
-import { searchTerms } from "../../src/core/store/search-ranking.ts";
+} from "../../src/engine/operators/rerank-types.ts";
+import { normalize } from "../../src/engine/memory-normalization.ts";
+import { searchTerms } from "../../src/engine/operators/search-ranking.ts";
 import { cosineScorer } from "../../src/compute/vector.ts";
 import { loadLocomo } from "../benchmarks/loaders.ts";
 import type { BenchmarkCase } from "../benchmarks/types.ts";

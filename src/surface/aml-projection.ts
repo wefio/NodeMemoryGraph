@@ -1,4 +1,4 @@
-import type { MemoryRecord } from "../core/types.ts";
+import type { MemoryRecord } from "../engine/types.ts";
 import { searchPreview } from "./search-projection.ts";
 import { renderTemporalEvidence } from "./temporal-evidence.ts";
 import { contentText, type ContentPart } from "../providers/multimodal-content.ts";

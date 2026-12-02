@@ -3,10 +3,10 @@ import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 
-import { httpCall } from "../../src/cli/http-client.ts";
-import { serverStatePath } from "../../src/cli/lifecycle.ts";
-import type { NmgSessionActiveGraphResult } from "../../src/cli/protocol.ts";
-import { SessionActiveGraphRuntime } from "../../src/core/session-active-graph.ts";
+import { httpCall } from "../../src/host/daemon/http-client.ts";
+import { serverStatePath } from "../../src/host/daemon/lifecycle.ts";
+import type { NmgSessionActiveGraphResult } from "../../src/host/daemon/protocol.ts";
+import { SessionActiveGraphRuntime } from "../../src/engine/session-active-graph.ts";
 import { runRcpCli } from "../../src/rcp/cli/main.ts";
 import {
   testWorkspace,

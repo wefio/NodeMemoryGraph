@@ -1,4 +1,4 @@
-import type { MemorySearchResult } from "../../src/core/types.ts";
+import type { MemorySearchResult } from "../../src/engine/types.ts";
 
 /** Complete retrieval record for presentation tests; no database or unsafe fixture cast. */
 export function searchResultFixture(id: string, statement: string): MemorySearchResult {

@@ -4,8 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import { NmgService } from "../../src/cli/service.ts";
-import type { NmgMethod } from "../../src/cli/protocol.ts";
+import { NmgService } from "../../src/host/daemon/service.ts";
+import type { NmgMethod } from "../../src/host/daemon/protocol.ts";
 import { collectWakeCandidates } from "../../src/coordination/board/board-wake.ts";
 import {
   enqueueBoardWakeBatch,

@@ -170,7 +170,7 @@ const TARGETS: readonly Target[] = [
     ],
   },
   {
-    target: "src/core/store/local-sqlite-state-base.ts",
+    target: "src/backends/sqlite/legacy/local-sqlite-state-base.ts",
     suites: [
       "tests/core/task-board-retention.test.ts",
       "tests/core/task-board-deliverable.test.ts",
@@ -869,7 +869,7 @@ const TARGETS: readonly Target[] = [
     // A lease is the store's answer to "who serves this?" - a lease held by a process that is gone is
     // a store nothing can serve, which is the same class of failure as a blocked host: the writer is
     // absent and every client's answer depends on it coming back.
-    target: "src/cli/http-server.ts",
+    target: "src/host/daemon/http-server.ts",
     suites: ["tests/integration/ooo-evidence-drivers.test.ts"],
     mutants: [
       {
@@ -1116,7 +1116,7 @@ const TARGETS: readonly Target[] = [
     ],
   },
   {
-    target: "src/cli/service.ts",
+    target: "src/host/daemon/service.ts",
     suites: ["tests/integration/ooo-managed-write.test.ts", "tests/cli/task-run-surface.test.ts"],
     mutants: [
       {
@@ -1333,7 +1333,7 @@ const TARGETS: readonly Target[] = [
     // The current-value window's clock grace. Each mutant is one of the ways the window can stop doing
     // its job: dropping the grace on a boundary, making it zero, and writing a unit SQLite does not
     // know (which makes the whole expression NULL and excludes every row instead of failing loudly).
-    target: "src/core/store/clock.ts",
+    target: "src/backends/sqlite/legacy/clock.ts",
     suites: ["tests/core/store/clock.test.ts"],
     mutants: [
       {

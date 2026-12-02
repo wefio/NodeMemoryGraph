@@ -7,7 +7,7 @@ import {
   buildAssociativeSubgraph,
   type AssociativeQueryLink,
   type AssociativeSubgraph,
-} from "../../src/core/memory/associative-activation.ts";
+} from "../../src/engine/operators/associative-activation.ts";
 import {
   aggregateActiveAttentionState,
   candidateSupportToVector,
@@ -21,15 +21,15 @@ import {
   type AttentionDisclosureOptions,
   type AttentionPropagationConfig,
   type AttentionStepAction,
-} from "../../src/core/memory/associative-attention.ts";
-import { createSnapshotPort } from "../../src/core/memory/hydration.ts";
-import { InMemoryImplicitCfStore } from "../../src/core/memory/implicit-cf-graph.ts";
-import { expandTierThreeAssociativeCues } from "../../src/core/memory/tiered-associative-cues.ts";
+} from "../../src/engine/operators/associative-attention.ts";
+import { createSnapshotPort } from "../../src/engine/hydration.ts";
+import { InMemoryImplicitCfStore } from "../../src/engine/operators/implicit-cf-graph.ts";
+import { expandTierThreeAssociativeCues } from "../../src/engine/operators/tiered-associative-cues.ts";
 import type {
   AssociativeCueItem,
   MemoryRelationRecord,
   MemorySearchResult,
-} from "../../src/core/types.ts";
+} from "../../src/engine/types.ts";
 import { LearnedAttentionController } from "../../src/lab/associative-attention-policy.ts";
 import { writeJsonAtomic } from "../../scripts/lib/fs.ts";
 import { positiveIntegerOr } from "../../scripts/lib/numbers.ts";

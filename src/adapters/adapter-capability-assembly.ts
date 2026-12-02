@@ -2,7 +2,7 @@ import {
   prepareAutomaticRecallSurface,
   prepareEvidenceSurface,
 } from "../surface/renderers/index.ts";
-import type { NmgHelloResult, NmgMethod } from "../cli/protocol.ts";
+import type { NmgHelloResult, NmgMethod } from "../host/daemon/protocol.ts";
 import { contextStateViews } from "../scheduler/orchestration/context-information.ts";
 import { promptCompletionNudge } from "../scheduler/orchestration/completion-nudge.ts";
 import { createGetTool, type SharedGetTool } from "../surface/get-tool.ts";
@@ -30,7 +30,7 @@ import {
 import {
   AgentAttributionFlow,
   recordVersionedAnswerAttribution,
-} from "../integration/agent-attribution.ts";
+} from "../host/ops/agent-attribution.ts";
 import { collectWakeCandidates } from "../coordination/board/board-wake.ts";
 import {
   deliverBoardWakeBatch,

@@ -14,7 +14,7 @@ import {
   TRAIN_WORLD_PROFILES,
   verifyRemediationSubmission,
 } from "../../evals/associative-gnn/problem-solving-worlds.ts";
-import { createSnapshotPort } from "../../src/core/memory/hydration.ts";
+import { createSnapshotPort } from "../../src/engine/hydration.ts";
 import { EVAL_PROBLEM_NOW } from "../../evals/associative-gnn/problem-solving-worlds.ts";
 
 describe("associative agent problem-solving benchmark", () => {

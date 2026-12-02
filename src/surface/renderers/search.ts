@@ -3,7 +3,7 @@ import {
   type InformationView,
   type PreparedInformationOutput,
 } from "../information-view.ts";
-import type { MemoryContext, UserProfileEntry } from "../../core/types.ts";
+import type { MemoryContext, UserProfileEntry } from "../../engine/types.ts";
 import { projectTemporalChain } from "../chain-projection.ts";
 import { isDefaultMemoryType } from "../evidence-rendering.ts";
 import { prepareInformationOutput } from "../information-output.ts";

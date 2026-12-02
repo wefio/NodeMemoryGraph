@@ -41,7 +41,7 @@ import {
 } from "../../src/coordination/board/board-wake.ts";
 import { compactSearchContext } from "../../src/surface/search-projection.ts";
 import type { TaskBoardToolEntry } from "../../src/surface/tool-contract.ts";
-import type { MemoryContext } from "../../src/core/types.ts";
+import type { MemoryContext } from "../../src/engine/types.ts";
 
 interface HookPayload {
   prompt?: unknown;

@@ -1,5 +1,5 @@
-import type { NmgSearchParams } from "../cli/protocol.ts";
-import type { ActiveGraph, AssociativeCueItem, MemoryContext } from "../core/types.ts";
+import type { NmgSearchParams } from "../host/daemon/protocol.ts";
+import type { ActiveGraph, AssociativeCueItem, MemoryContext } from "../engine/types.ts";
 import { createMemoryReferences } from "./memory-reference.ts";
 import { renderSearchHeaders } from "./search-tool.ts";
 

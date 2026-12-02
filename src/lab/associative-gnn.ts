@@ -8,7 +8,7 @@ import {
   type AssociativeScorerResult,
   type AssociativeSessionState,
   type AssociativeSubgraph,
-} from "../core/memory/associative-activation.ts";
+} from "../engine/operators/associative-activation.ts";
 
 export const ASSOCIATIVE_NODE_INPUT_DIM = ASSOCIATIVE_NODE_FEAT_DIM + ASSOCIATIVE_HASH_DIM;
 

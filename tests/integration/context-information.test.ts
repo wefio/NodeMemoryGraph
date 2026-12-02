@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import type { InformationView } from "../../src/surface/information-view.ts";
-import { SessionActiveGraphRuntime } from "../../src/core/session-active-graph.ts";
+import { SessionActiveGraphRuntime } from "../../src/engine/session-active-graph.ts";
 import {
   prepareSessionActiveGraphSurface,
   searchInformationViews,
@@ -13,7 +13,7 @@ import {
   checkpointInformationViews,
   contextNotice,
 } from "../../src/scheduler/orchestration/context-information.ts";
-import type { MemoryContext } from "../../src/core/types.ts";
+import type { MemoryContext } from "../../src/engine/types.ts";
 import type { ReasoningCheckpoint } from "../../src/lab/reasoning-workspace.ts";
 import { searchResultFixture } from "../helpers/search-result.ts";
 import {

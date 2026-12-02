@@ -3,7 +3,7 @@ import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { performance } from "node:perf_hooks";
 import { DatabaseSync } from "node:sqlite";
-import type { AssociativeCueItem, MemorySearchResult } from "../../src/core/types.ts";
+import type { AssociativeCueItem, MemorySearchResult } from "../../src/engine/types.ts";
 import { benchmarkCredentialEnvironment } from "../local-env.ts";
 import type { ProblemSolvingTask, RemediationSubmission } from "./problem-solving-worlds.ts";
 

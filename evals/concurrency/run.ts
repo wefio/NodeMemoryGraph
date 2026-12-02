@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
 
-import { NmgService } from "../../src/cli/service.ts";
+import { NmgService } from "../../src/host/daemon/service.ts";
 import { percentileFloor } from "../../scripts/lib/stats.ts";
 
 const sessions = boundedInteger(process.env.NMG_CONCURRENCY_SESSIONS, 32, 1, 128);

@@ -1,4 +1,4 @@
-import { SqliteLocalDaemonState } from "../../src/core/store/local-daemon-state.ts";
+import { SqliteLocalDaemonState } from "../../src/backends/sqlite/legacy/local-daemon-state.ts";
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -7,11 +7,11 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
 
-import { NMG_PROTOCOL_VERSION, type NmgMethodResult } from "../../src/cli/protocol.ts";
-import { NmgService } from "../../src/cli/service.ts";
+import { NMG_PROTOCOL_VERSION, type NmgMethodResult } from "../../src/host/daemon/protocol.ts";
+import { NmgService } from "../../src/host/daemon/service.ts";
 import { columnsForBlocks } from "../../src/scheduler/orchestration/relevance-features.ts";
 import { RelevanceModel } from "../../src/lab/relevance-model.ts";
-import { stgStorePath } from "../../src/core/stg-projection.ts";
+import { stgStorePath } from "../../src/engine/stg-projection.ts";
 import { removeTempDirectory } from "../helpers/temp-directory.ts";
 import { stripProviderEnv } from "../helpers/test-env.ts";
 

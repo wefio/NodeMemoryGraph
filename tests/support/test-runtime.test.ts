@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import test from "node:test";
 
-import { httpCall } from "../../src/cli/http-client.ts";
+import { httpCall } from "../../src/host/daemon/http-client.ts";
 import {
   TestRuntime,
   testDaemon,

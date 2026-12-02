@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { AdapterCapability, AdapterEndpoint } from "./adapter-capability-assembly.ts";
-import type { NmgMethod } from "../cli/protocol.ts";
+import type { NmgMethod } from "../host/daemon/protocol.ts";
 
 export interface McpSessionBinding {
   sessionId: string;
@@ -30,7 +30,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { loadPrompts } from "../surface/prompts/load.ts";
 import { coordinationEnabled } from "../scheduler/config/config.ts";
-import type { MemoryContext } from "../core/types.ts";
+import type { MemoryContext } from "../engine/types.ts";
 
 const nmgPrompts = loadPrompts();
 

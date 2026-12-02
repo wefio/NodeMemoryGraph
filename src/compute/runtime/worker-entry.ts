@@ -1,7 +1,6 @@
 import { performance } from "node:perf_hooks";
 import { pathToFileURL } from "node:url";
-import { parentPort } from "node:worker_threads";
-import "../../core/memory/piecewise-rerank.ts";
+import { parentPort, workerData } from "node:worker_threads";
 import { localWorkerOperator } from "./worker-pool.ts";
 
 interface WorkerMessage {
@@ -37,27 +36,35 @@ async function loadModule(moduleUrl: string) {
 }
 
 if (parentPort) {
-  parentPort.on("message", async (msg: WorkerMessage) => {
-    try {
-      const fn = msg.moduleUrl ? await loadModule(msg.moduleUrl) : localWorkerOperator(msg.op);
-      if (!fn) throw new Error(`Unknown worker operator: ${msg.op}`);
-      const start = performance.now();
-      const cpuStart = process.threadCpuUsage();
-      const work = fn(msg.inputs, msg.context, msg.params);
-      const cpu = process.threadCpuUsage(cpuStart);
-      const value = await work;
-      parentPort!.postMessage({
-        ok: true,
-        value,
-        cpuMs: (cpu.user + cpu.system) / 1000,
-        executionMs: performance.now() - start,
-      });
-    } catch (error) {
-      parentPort!.postMessage({
-        ok: false,
-        error: error instanceof Error ? error.message : String(error),
-      });
-    }
-  });
-  parentPort.postMessage({ ready: true });
+  const port = parentPort;
+  const preload = (workerData as { preloadModules?: unknown } | undefined)?.preloadModules;
+  const preloadModules = Array.isArray(preload)
+    ? preload.filter((value): value is string => typeof value === "string")
+    : [];
+  void (async () => {
+    await Promise.all(preloadModules.map((url) => import(url)));
+    port.on("message", async (msg: WorkerMessage) => {
+      try {
+        const fn = msg.moduleUrl ? await loadModule(msg.moduleUrl) : localWorkerOperator(msg.op);
+        if (!fn) throw new Error(`Unknown worker operator: ${msg.op}`);
+        const start = performance.now();
+        const cpuStart = process.threadCpuUsage();
+        const work = fn(msg.inputs, msg.context, msg.params);
+        const cpu = process.threadCpuUsage(cpuStart);
+        const value = await work;
+        port.postMessage({
+          ok: true,
+          value,
+          cpuMs: (cpu.user + cpu.system) / 1000,
+          executionMs: performance.now() - start,
+        });
+      } catch (error) {
+        port.postMessage({
+          ok: false,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+    });
+    port.postMessage({ ready: true });
+  })();
 }

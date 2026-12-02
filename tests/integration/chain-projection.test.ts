@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import type { MemoryContext } from "../../src/core/types.ts";
+import type { MemoryContext } from "../../src/engine/types.ts";
 import { searchResultFixture } from "../helpers/search-result.ts";
 import { projectLogicalChains, projectTemporalChain } from "../../src/surface/chain-projection.ts";
 
