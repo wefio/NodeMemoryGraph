@@ -1,3 +1,4 @@
+import { hasSecretSpan } from "./secret-vault.ts";
 import type { MemoryType, MemoryWriteSource } from "./types.ts";
 
 export interface MemoryWriteAssessment {
@@ -17,17 +18,9 @@ export class MemoryWriteRejected extends Error {
   }
 }
 
-const SECRET_PATTERNS = [
-  /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/i,
-  /\b(?:api[_ -]?key|access[_ -]?token|auth(?:orization)?[_ -]?token|password|passwd|secret)\b\s*[:=]\s*\S+/i,
-  /\bBearer\s+[A-Za-z0-9._~+/=-]{12,}/i,
-  /\b(?:sk|pk)-(?:live|test|prod)-[A-Za-z0-9_-]{8,}\b/i,
-  /\bsk-[A-Za-z0-9_-]{12,}\b/i,
-];
-
 /** Shared secret boundary; temporary state does not use persistent-intent filters. */
 export function containsSecret(text: string): boolean {
-  return SECRET_PATTERNS.some((pattern) => pattern.test(text));
+  return hasSecretSpan(text);
 }
 
 const DO_NOT_RETAIN_PATTERNS = [

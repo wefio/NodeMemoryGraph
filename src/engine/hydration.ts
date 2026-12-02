@@ -56,6 +56,8 @@ export interface MemoryQueryOptions {
   expandSourceContext?: boolean;
   /** Collect independent candidates for an injected evidence ranker before reading sources. */
   evidenceShortlist?: boolean;
+  /** Restore vaulted secrets to plaintext when reading records explicitly via get(). */
+  revealSecrets?: boolean;
   /** Optional composable rerank ComputeGraphSpec; pass false to bypass zero-model reranking. */
   rerankGraph?: ComputeGraphSpec | false;
   /** Optional composable search ComputeGraphSpec overriding the engine default search graph. */

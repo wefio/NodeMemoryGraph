@@ -11,6 +11,7 @@ import { assertTemporalValidity } from "./semantic-domain.ts";
 import { normalizeMarkers } from "./memory-normalization.ts";
 import { defaultResidence } from "./memory-residence.ts";
 import { validateEvidenceSource } from "./memory-evidence.ts";
+import type { SecretPolicy } from "./secret-vault.ts";
 import { assessMemoryWrite, MemoryWriteRejected } from "./write-policy.ts";
 import type {
   HistoryRecord,
@@ -72,7 +73,10 @@ export function hasValidNodeName(nodeName: string | undefined): boolean {
   return nodeName === undefined || Boolean(nodeName.trim());
 }
 
-export function validateMemoryInput(input: MemoryInput): void {
+export function validateMemoryInput(
+  input: MemoryInput,
+  options?: { secretPolicy?: SecretPolicy },
+): void {
   if (!input.statement.trim() || !hasValidNodeName(input.nodeName))
     throw new Error("Statement and node name are required");
   if (input.judgeDuplicates)
@@ -81,7 +85,12 @@ export function validateMemoryInput(input: MemoryInput): void {
     ...input,
     bypass: input.unsafe,
   });
-  if (!assessment.allowed) throw new MemoryWriteRejected(assessment.reason);
+  if (!assessment.allowed) {
+    const policy = options?.secretPolicy ?? "vault";
+    if (!(assessment.reason === "secret" && policy === "vault")) {
+      throw new MemoryWriteRejected(assessment.reason);
+    }
+  }
   validateMemoryStructure(input);
   validateEvidenceSource(input, memoryResidence(input));
   // Resolve date phrases before the timestamp guard, so "上周三" and "2026年11月6日"

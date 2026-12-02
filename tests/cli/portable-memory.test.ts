@@ -1062,14 +1062,19 @@ for (const kind of ["sqlite", "lancedb"] as const) {
         nodeName: "Atlas",
         operationId: "stable-write",
       };
-      await assert.rejects(
-        service.invoke("remember", {
-          ...input,
-          evidenceSource: { actor: "user", content: "api_key=fake-example", sourceMessageId: "m1" },
-          unsafe: true,
-        }),
-        { code: "WRITE_REJECTED", message: /secret/u },
-      );
+      const vaulted = await service.invoke("remember", {
+        statement: "Gateway integration uses api_key=fake-example",
+        nodeName: "Gateway",
+        evidenceSource: { actor: "user", content: "api_key=fake-example", sourceMessageId: "m1" },
+        unsafe: true,
+        operationId: "vaulted-secret-write",
+      });
+      assert.doesNotMatch(vaulted.memory.statement, /fake-example/);
+      assert.doesNotMatch(vaulted.history.content, /fake-example/);
+      const pointerMatch = /NMG_REF:[a-f0-9]{12}/.exec(vaulted.memory.statement);
+      assert.ok(pointerMatch);
+      const revealed = await service.invoke("get", { memoryIds: [pointerMatch[0]] });
+      assert.match(revealed.results[0]?.memory.statement ?? "", /fake-example/);
       const first = await service.invoke("remember", input);
       assert.equal((await service.invoke("remember", input)).memory.id, first.memory.id);
       assert.equal((await service.invoke("search", { query: "Atlas" })).results.length, 1);

@@ -10,6 +10,8 @@ import type {
   MemoryEntity,
   MemoryEntityQuery,
   MemoryReadView,
+  MemorySecretRecord,
+  MemorySecretVault,
 } from "../backend.ts";
 import {
   commitRows,
@@ -29,18 +31,66 @@ interface PublishedHead {
 /** Native Lance objects and indexes; no SQLite database or query executor. */
 export class LanceMemoryBackend implements MemoryBackend {
   readonly kind = "lancedb" as const;
+  readonly secretVault: MemorySecretVault;
   private readonly readers = new Map<MemoryReadView, Table>();
   private closed = false;
   readonly namespace: string;
   private readonly connection: Connection;
   private readonly head: Table;
   private readonly data: Table;
+  private readonly secrets: Table;
 
-  private constructor(namespace: string, connection: Connection, head: Table, data: Table) {
+  private constructor(
+    namespace: string,
+    connection: Connection,
+    head: Table,
+    data: Table,
+    secrets: Table,
+  ) {
     this.namespace = namespace;
     this.connection = connection;
     this.head = head;
     this.data = data;
+    this.secrets = secrets;
+    this.secretVault = {
+      save: async (records: readonly MemorySecretRecord[]) => {
+        this.assertOpen();
+        if (!records.length) return;
+        const rows = records.map((record) => ({
+          id: record.id,
+          memory_id: record.memoryId,
+          kind: record.kind,
+          value: record.value,
+          created_at: record.createdAt,
+        }));
+        await this.secrets
+          .mergeInsert("id")
+          .whenMatchedUpdateAll()
+          .whenNotMatchedInsertAll()
+          .execute(rows);
+      },
+      get: async (ids: readonly string[]) => {
+        this.assertOpen();
+        const out = new Map<string, string>();
+        const unique = [...new Set(ids.filter(Boolean))];
+        if (!unique.length) return out;
+        const rows = await this.secrets
+          .query()
+          .where(`id IN (${unique.map(sqlLiteral).join(",")})`)
+          .select(["id", "value"])
+          .toArray();
+        for (const row of rows) {
+          out.set(String(row.id), String(row.value));
+        }
+        return out;
+      },
+      deleteByMemoryIds: async (memoryIds: readonly string[]) => {
+        this.assertOpen();
+        const unique = [...new Set(memoryIds.filter(Boolean))];
+        if (!unique.length) return;
+        await this.secrets.delete(`memory_id IN (${unique.map(sqlLiteral).join(",")})`);
+      },
+    };
   }
 
   static async open(
@@ -65,7 +115,12 @@ export class LanceMemoryBackend implements MemoryBackend {
         [{ revision: 0, branch: "main", version: await data.version() }],
         { existOk: true },
       );
-      return new LanceMemoryBackend(namespace, connection, head, data);
+      const secrets = await connection.createTable(
+        `nmg_${key}_secrets`,
+        [{ id: "", memory_id: "", kind: "seed", value: "", created_at: "" }],
+        { existOk: true },
+      );
+      return new LanceMemoryBackend(namespace, connection, head, data, secrets);
     } catch (error) {
       connection.close();
       throw error;
@@ -184,6 +239,7 @@ export class LanceMemoryBackend implements MemoryBackend {
     for (const view of this.readers.keys()) await this.closeRead(view);
     this.head.close();
     this.data.close();
+    this.secrets.close();
     this.connection.close();
     this.closed = true;
   }

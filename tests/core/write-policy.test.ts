@@ -286,3 +286,38 @@ test("imported history skips model-intent filters while still blocking secrets",
     { allowed: false, reason: "secret" },
   );
 });
+
+test("permits natural-language prose with bare secret: while blocking secret assignments", () => {
+  const allowedProse = [
+    "...you mentioned Alex's ribs, I'll share a secret: **dry brining**. A dry brine is a mixture of...",
+    "Here's my secret: slow-cooked ribs and patience.",
+    "The secret: 100% organic garlic.",
+  ];
+  for (const statement of allowedProse) {
+    assert.deepEqual(
+      assessMemoryWrite({ statement, memoryType: "fact" }),
+      { allowed: true, reason: "allowed" },
+      statement,
+    );
+    assert.deepEqual(
+      assessMemoryWrite({ statement, memoryType: "event", writeSource: "import" }),
+      { allowed: true, reason: "allowed" },
+      `import: ${statement}`,
+    );
+  }
+
+  const blockedSecrets = [
+    "client_secret: my-prod-value",
+    "secret_key: my-prod-value",
+    "secret=my-prod-value",
+    "secret: s3cr3t_val_99",
+    '{"secret": "AbCdEf123456"}',
+  ];
+  for (const statement of blockedSecrets) {
+    assert.deepEqual(
+      assessMemoryWrite({ statement, memoryType: "fact" }),
+      { allowed: false, reason: "secret" },
+      statement,
+    );
+  }
+});

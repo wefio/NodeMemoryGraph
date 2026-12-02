@@ -147,27 +147,28 @@ test(
             { role: "user", content: [{ type: "text", text: "password=fixture-blocked-second" }] },
           ],
         };
-        const refused = await post(active.endpoint, "/add", mixed);
-        assert.equal(refused.status, 422);
-        const error = (await refused.json()).error;
-        assert.equal(error.code, "memory_write_rejected");
-        assert.deepEqual(error.rejected_indices, [1, 3]);
-        assert.doesNotMatch(JSON.stringify(error), /fixture-blocked/u);
+        const vaulted = await post(active.endpoint, "/add", mixed);
+        assert.equal(vaulted.status, 200);
+        const vaultReceipt = await vaulted.json();
+        assert.equal(vaultReceipt.added, 4);
+        assert.deepEqual(await (await post(active.endpoint, "/add", mixed)).json(), vaultReceipt);
         const saffron = { user_id: mixed.user_id, query: "saffron", top_k: 10 };
-        assert.deepEqual((await (await post(active.endpoint, "/search", saffron)).json()).data, []);
-        const retry = {
-          ...mixed,
-          request_id: "mixed:retry",
-          messages: mixed.messages.filter((_, i) => !error.rejected_indices.includes(i)),
-        };
-        const retried = await post(active.endpoint, "/add", retry);
-        assert.equal(retried.status, 200);
-        const retryReceipt = await retried.json();
-        assert.equal(retryReceipt.added, 2);
-        assert.deepEqual(await (await post(active.endpoint, "/add", retry)).json(), retryReceipt);
-        const found = (await (await post(active.endpoint, "/search", saffron)).json()).data;
-        assert.equal(found.length, 2);
+        const found = (await (await post(active.endpoint, "/search", saffron)).json())
+          .data as Array<{
+          content: string;
+        }>;
+        assert.equal(found.filter((row) => /saffron/iu.test(row.content)).length, 2);
         assert.doesNotMatch(JSON.stringify(found), /fixture-blocked/u);
+        const secretSearch = await (
+          await post(active.endpoint, "/search", {
+            user_id: mixed.user_id,
+            query: "api_key",
+            top_k: 10,
+          })
+        ).json();
+        assert.ok(secretSearch.data.length >= 1);
+        assert.match(JSON.stringify(secretSearch), /NMG_REF:[a-f0-9]{12}/);
+        assert.doesNotMatch(JSON.stringify(secretSearch), /fixture-blocked/u);
         const [added, repeated] = await Promise.all([
           post(active.endpoint, "/add", input),
           post(active.endpoint, "/add", input),

@@ -217,10 +217,25 @@ export interface RelationalMemoryNeighbor {
   reason: "memory_relation" | "same_state" | "same_event_day";
 }
 
+export interface MemorySecretRecord {
+  readonly id: string;
+  readonly memoryId: string;
+  readonly kind: string;
+  readonly value: string;
+  readonly createdAt: string;
+}
+
+export interface MemorySecretVault {
+  save(records: readonly MemorySecretRecord[]): Promise<void> | void;
+  get(ids: readonly string[]): Promise<Map<string, string>> | Map<string, string>;
+  deleteByMemoryIds(memoryIds: readonly string[]): Promise<void> | void;
+}
+
 export interface MemoryBackend {
   readonly namespace: string;
   readonly kind: "sqlite" | "lancedb";
   readonly vectorIndex?: MemoryVectorIndex;
+  readonly secretVault?: MemorySecretVault;
   adjacentSources?(
     view: MemoryReadView,
     source: HistoryRecord,

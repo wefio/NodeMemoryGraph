@@ -294,6 +294,19 @@ export const SCHEMA_DDL_SQL = `
     created_at TEXT NOT NULL,
     PRIMARY KEY(namespace, id)
   );
+
+  CREATE TABLE IF NOT EXISTS nmg_memory_secrets (
+    namespace TEXT NOT NULL,
+    id TEXT NOT NULL,
+    memory_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    value TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY(namespace, id)
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_nmg_memory_secrets_memory
+    ON nmg_memory_secrets (namespace, memory_id);
 `;
 
 function tableColumns(db: DatabaseSync, table: string): Set<string> {

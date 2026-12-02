@@ -43,6 +43,7 @@ import {
   readSqliteLeafPeers,
 } from "./sqlite-leaves.ts";
 import { SqliteMemoryVectors } from "./sqlite-vectors.ts";
+import { SqliteSecretVault } from "./sqlite-secrets.ts";
 import type { ImplicitCfRecordInput } from "../../engine/operators/implicit-cf-graph.ts";
 import {
   ensureSqliteImplicitCf,
@@ -114,6 +115,7 @@ export class SqliteMemoryBackend implements MemoryBackend {
   private readonly path: string;
   readonly namespace: string;
   readonly vectorIndex: SqliteMemoryVectors;
+  readonly secretVault: SqliteSecretVault;
   private readonly requestScoped: boolean;
 
   constructor(path: string, namespace: string, requestScoped = false) {
@@ -130,6 +132,7 @@ export class SqliteMemoryBackend implements MemoryBackend {
       this.vectorIndex = new SqliteMemoryVectors(this.writer, namespace, (view) =>
         this.reader(view),
       );
+      this.secretVault = new SqliteSecretVault(this.writer, namespace);
     } catch (error) {
       this.writer.close();
       throw error;

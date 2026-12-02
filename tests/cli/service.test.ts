@@ -1416,23 +1416,31 @@ test("CLI writes pass through the governed memory admission policy", async () =>
   const directory = mkdtempSync(join(tmpdir(), "nmg-cli-write-policy-"));
   const service = new NmgService({ databasePath: join(directory, "nmg.sqlite"), environment: {} });
   try {
-    await assert.rejects(
-      service.invoke("remember", {
-        statement: "The API key is sk-secret-value-that-must-not-be-stored.",
-        nodeName: "Credentials",
-        memoryType: "fact",
-      }),
-      { code: "WRITE_REJECTED" },
+    const vaultedHard = await service.invoke("remember", {
+      statement: "The API key is sk-secret-value-that-must-not-be-stored.",
+      nodeName: "Credentials",
+      memoryType: "fact",
+    });
+    assert.doesNotMatch(vaultedHard.memory.statement, /sk-secret-value-that-must-not-be-stored/);
+    const hardRef = /NMG_REF:[a-f0-9]{12}/.exec(vaultedHard.memory.statement);
+    assert.ok(hardRef);
+    const resolvedHard = await service.invoke("get", { memoryIds: [hardRef[0]] });
+    assert.match(
+      resolvedHard.results[0]?.memory.statement ?? "",
+      /sk-secret-value-that-must-not-be-stored/,
     );
-    await assert.rejects(
-      service.invoke("remember", {
-        statement: "Atlas requires authentication",
-        nodeName: "Atlas",
-        evidenceSource: { actor: "user", content: "api_key=fake-example", sourceMessageId: "m1" },
-        unsafe: true,
-      }),
-      { code: "WRITE_REJECTED", message: /secret/u },
-    );
+
+    const vaultedEvidence = await service.invoke("remember", {
+      statement: "Atlas requires authentication",
+      nodeName: "Atlas",
+      evidenceSource: { actor: "user", content: "api_key=fake-example", sourceMessageId: "m1" },
+      unsafe: true,
+    });
+    assert.doesNotMatch(vaultedEvidence.history.content, /fake-example/);
+    const evRef = /NMG_REF:[a-f0-9]{12}/.exec(vaultedEvidence.history.content);
+    assert.ok(evRef);
+    const resolvedEv = await service.invoke("get", { memoryIds: [evRef[0]] });
+    assert.match(resolvedEv.results[0]?.evidence.content ?? "", /fake-example/);
     // Transient-word false positive is rejected by default...
     await assert.rejects(
       service.invoke("remember", {
@@ -1489,16 +1497,15 @@ test("CLI writes pass through the governed memory admission policy", async () =>
       admitted.memory.markers.some((marker: { kind: string }) => marker.kind === "write_bypass"),
       true,
     );
-    // The unsafe flag must never override secrets or an explicit user refusal.
-    await assert.rejects(
-      service.invoke("remember", {
-        statement: "The API key is sk-secret-value-that-must-not-be-stored.",
-        nodeName: "Credentials",
-        memoryType: "fact",
-        unsafe: true,
-      }),
-      { code: "WRITE_REJECTED" },
-    );
+    // Secrets still vault even under unsafe:true, while explicit user refusal stays rejected.
+    const unsafeSecret = await service.invoke("remember", {
+      statement: "The fallback API key is sk-secret-unsafe-bypass-check-1234.",
+      nodeName: "Credentials",
+      memoryType: "fact",
+      unsafe: true,
+    });
+    assert.doesNotMatch(unsafeSecret.memory.statement, /sk-secret-unsafe-bypass-check-1234/);
+    assert.match(unsafeSecret.memory.statement, /NMG_REF:[a-f0-9]{12}/);
     await assert.rejects(
       service.invoke("remember", {
         statement: "do not retain this conversation detail",

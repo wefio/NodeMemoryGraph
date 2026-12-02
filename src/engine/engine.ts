@@ -54,6 +54,16 @@ import {
 } from "./lifecycle.ts";
 import { memoryIdentity, requestHash, validateMemoryInput, visibleMemory } from "./model.ts";
 import type { MemoryInput } from "./model.ts";
+import {
+  collectContextSecretIds,
+  EphemeralSecretPointerRegistry,
+  type ExtractedSecret,
+  projectRememberResultWithPointers,
+  rewriteContextWithSecrets,
+  sanitizeSecretWriteInput,
+  type SecretPolicy,
+  toMemorySecretRecords,
+} from "./secret-vault.ts";
 import { MemoryPlan } from "./plan.ts";
 import {
   DEFAULT_ENGINE_SEARCH_GRAPH,
@@ -100,6 +110,8 @@ export interface MemoryEngineGraphOptions {
   readonly rememberPlanGraph?: ComputeGraphSpec;
   readonly lifecyclePlanGraph?: ComputeGraphSpec;
   readonly writeRegistry?: ComputeRegistry<MemoryPlan>;
+  /** Secret handling at write time: `"vault"` (default) isolates secrets in backend secretVault; `"reject"` throws MemoryWriteRejected. */
+  readonly secretPolicy?: SecretPolicy;
 }
 
 interface PlannedResult<T> {
@@ -151,6 +163,7 @@ export class MemoryEngine {
   }
 
   private readonly fallbackCf = new InMemoryImplicitCfStore();
+  private readonly secretPointers = new EphemeralSecretPointerRegistry();
 
   /** Record a behavioral co-use signal; best-effort and never part of factual truth. */
   recordCoActivation(input: Omit<ImplicitCfRecordInput, "namespace">): void {
@@ -184,6 +197,79 @@ export class MemoryEngine {
     return withRuntimePolicy(runtime, run, scheduler);
   }
 
+  private effectiveSecretPolicy(): SecretPolicy {
+    return this.effectiveGraphs().secretPolicy ?? "vault";
+  }
+
+  private prepareInputsForWrite(
+    inputs: readonly MemoryInput[],
+    operationId: string,
+    secretPolicy: SecretPolicy,
+  ): { sanitizedInputs: MemoryInput[]; extractedBySlot: ExtractedSecret[][] } {
+    if (secretPolicy !== "vault") {
+      return { sanitizedInputs: [...inputs], extractedBySlot: inputs.map(() => []) };
+    }
+    const sanitizedInputs: MemoryInput[] = [];
+    const extractedBySlot: ExtractedSecret[][] = [];
+    inputs.forEach((input, slot) => {
+      const prepared = sanitizeSecretWriteInput(input, operationId, slot);
+      sanitizedInputs.push(prepared.input);
+      extractedBySlot.push(prepared.secrets);
+    });
+    return { sanitizedInputs, extractedBySlot };
+  }
+
+  private async saveExtractedSecrets(
+    extractedBySlot: readonly ExtractedSecret[][],
+    results: readonly RememberResult[],
+    timestamp: string,
+  ): Promise<void> {
+    if (!this.backend.secretVault) return;
+    const records = extractedBySlot.flatMap((secrets, slot) => {
+      const result = results[slot];
+      return result && secrets.length ? toMemorySecretRecords(secrets, result, timestamp) : [];
+    });
+    if (records.length) await this.backend.secretVault.save(records);
+  }
+
+  private async applySecretProjection(
+    context: MemoryContext,
+    reveal?: ReadonlySet<string> | "all",
+  ): Promise<MemoryContext> {
+    const secretIds = collectContextSecretIds(context, reveal);
+    const values =
+      secretIds.length && this.backend.secretVault
+        ? await this.backend.secretVault.get(secretIds)
+        : new Map<string, string>();
+    return rewriteContextWithSecrets(context, this.secretPointers, values, reveal);
+  }
+
+  private resolveGetInputs(rawIds: readonly string[]): {
+    memoryIds: string[];
+    revealSecretIds: Set<string>;
+  } {
+    const memoryIds: string[] = [];
+    const seen = new Set<string>();
+    const revealSecretIds = new Set<string>();
+    for (const rawId of rawIds) {
+      const target = this.secretPointers.resolvePointer(rawId);
+      if (target) {
+        revealSecretIds.add(target.secretId);
+        if (!seen.has(target.memoryId)) {
+          seen.add(target.memoryId);
+          memoryIds.push(target.memoryId);
+        }
+        continue;
+      }
+      if (/^\[?NMG_REF:/i.test(rawId.trim())) continue;
+      if (!seen.has(rawId)) {
+        seen.add(rawId);
+        memoryIds.push(rawId);
+      }
+    }
+    return { memoryIds, revealSecretIds };
+  }
+
   async remember(input: MemoryInput, operationId: string = randomUUID()): Promise<RememberResult> {
     return (await this.rememberMany([input], operationId))[0]!;
   }
@@ -196,13 +282,19 @@ export class MemoryEngine {
       throw new Error("A memory batch needs 1..128 inputs");
     }
     const timestamp = this.now();
-    await this.validateWrites(inputs, operationId, timestamp);
+    const secretPolicy = this.effectiveSecretPolicy();
+    const { sanitizedInputs, extractedBySlot } = this.prepareInputsForWrite(
+      inputs,
+      operationId,
+      secretPolicy,
+    );
+    await this.validateWrites(sanitizedInputs, operationId, timestamp, secretPolicy);
     const results = await this.mutate(
       operationId,
-      { action: "remember", inputs: inputs.map(rememberRequest) },
+      { action: "remember", inputs: sanitizedInputs.map(rememberRequest) },
       (plan, graphs) =>
         executeRememberPlanGraph(
-          { inputs, operationId, timestamp },
+          { inputs: sanitizedInputs, operationId, timestamp },
           plan,
           graphs.rememberPlanGraph ?? DEFAULT_REMEMBER_PLAN_GRAPH,
           graphs.writeRegistry ?? ENGINE_WRITE_REGISTRY,
@@ -213,15 +305,18 @@ export class MemoryEngine {
         return result;
       },
     );
-    this.recordWriteClosures(inputs, results);
-    return results;
+    await this.saveExtractedSecrets(extractedBySlot, results, timestamp);
+    this.recordWriteClosures(sanitizedInputs, results);
+    return results.map((result) => projectRememberResultWithPointers(result, this.secretPointers));
   }
 
   async get(ids: readonly string[], options: MemoryQueryOptions = {}): Promise<MemoryContext> {
     boundedGraphHops(options.graphHops);
-    return this.withSnapshot((port, _view, graphs) =>
+    const { memoryIds, revealSecretIds } = this.resolveGetInputs(ids);
+    if (!memoryIds.length) return { results: [], relations: [] };
+    const context = await this.withSnapshot((port, _view, graphs) =>
       executeGetContextGraph(
-        { ids, options },
+        { ids: memoryIds, options },
         port,
         graphs.getGraph ?? DEFAULT_GET_CONTEXT_GRAPH,
         graphs.viewRegistry ?? ENGINE_VIEW_REGISTRY,
@@ -229,6 +324,9 @@ export class MemoryEngine {
         resolveEnginePlanOptions(port, graphs),
       ),
     );
+    const reveal =
+      options.revealSecrets === true ? "all" : revealSecretIds.size ? revealSecretIds : undefined;
+    return this.applySecretProjection(context, reveal);
   }
 
   /** Browse readable neighbors of a known record on a single backend snapshot. */
@@ -236,7 +334,7 @@ export class MemoryEngine {
     id: string,
     options: MemoryQueryOptions,
   ): Promise<MemoryContext | undefined> {
-    return this.withSnapshot((port, _view, graphs) =>
+    const context = await this.withSnapshot((port, _view, graphs) =>
       executeNeighborhoodGraph(
         { id, options },
         port,
@@ -246,6 +344,7 @@ export class MemoryEngine {
         resolveEnginePlanOptions(port, graphs),
       ),
     );
+    return context ? this.applySecretProjection(context) : undefined;
   }
 
   search(
@@ -279,7 +378,7 @@ export class MemoryEngine {
 
   async userProfile(text: string, options: MemoryQueryOptions = {}): Promise<MemoryContext> {
     searchLimit(options.limit);
-    return this.withSnapshot((port, _view, graphs) =>
+    const context = await this.withSnapshot((port, _view, graphs) =>
       executeUserProfileGraph(
         { text, options },
         port,
@@ -289,6 +388,7 @@ export class MemoryEngine {
         resolveEnginePlanOptions(port, graphs),
       ),
     );
+    return this.applySecretProjection(context);
   }
 
   /** Read profile/constraint records over a single engine snapshot port (pushdown or scan fallback). */
@@ -298,7 +398,7 @@ export class MemoryEngine {
     readonly limit?: number;
     readonly now?: string;
   }): Promise<MemoryRecord[]> {
-    return this.withSnapshot(async (port, _view, graphs) => {
+    const records = await this.withSnapshot(async (port, _view, graphs) => {
       const effectiveNow = options.now ?? port.now;
       if (port.projectMemories && graphs.optimization?.backend !== "portable") {
         const limit = options.limit ?? 200;
@@ -331,6 +431,10 @@ export class MemoryEngine {
             (b.eventTime || b.createdAt).localeCompare(a.eventTime || a.createdAt) ||
             a.id.localeCompare(b.id),
         );
+    });
+    return records.map((record) => {
+      const statement = this.secretPointers.rewriteToPointers(record.statement, record.id);
+      return statement === record.statement ? record : { ...record, statement };
     });
   }
 
@@ -442,13 +546,16 @@ export class MemoryEngine {
     operationId: string = randomUUID(),
     sessionId?: string,
   ): Promise<{ memoryId: string; memory: MemoryRecord }> {
-    return this.mutate(
+    const result = await this.mutate<{ memoryId: string; memory: MemoryRecord }>(
       operationId,
       { action: "withdraw", memoryId, sessionId },
       (plan, graphs) =>
         this.runLifecyclePlan(plan, graphs, { action: "withdraw", memoryId, sessionId }),
       async (_view, receipt) => receipt.result as { memoryId: string; memory: MemoryRecord },
     );
+    await this.backend.secretVault?.deleteByMemoryIds([memoryId]);
+    this.secretPointers.forgetMemory(memoryId);
+    return result;
   }
 
   async record(id: string, sessionId?: string): Promise<MemoryRecord | null> {
@@ -581,7 +688,7 @@ export class MemoryEngine {
     });
   }
 
-  private searchContext(
+  private async searchContext(
     text: string,
     options: MemoryQueryOptions,
     semantic?: MemoryVectorQuery,
@@ -590,7 +697,22 @@ export class MemoryEngine {
     if (!text.trim()) throw new Error("Search query is required");
     searchLimit(options.limit);
     boundedGraphHops(options.graphHops);
-    return this.withSnapshot((port, _view, graphs) => {
+    const pointerTargets = this.secretPointers.findPointersInText(text);
+    if (pointerTargets.length) {
+      const ids = [...new Set(pointerTargets.map((target) => target.memoryId))];
+      const context = await this.withSnapshot((port, _view, graphs) =>
+        executeGetContextGraph(
+          { ids, options },
+          port,
+          graphs.getGraph ?? DEFAULT_GET_CONTEXT_GRAPH,
+          graphs.viewRegistry ?? ENGINE_VIEW_REGISTRY,
+          undefined,
+          resolveEnginePlanOptions(port, graphs),
+        ),
+      );
+      return this.applySecretProjection(context);
+    }
+    const context = await this.withSnapshot((port, _view, graphs) => {
       const searchGraph = options.searchGraph ?? graphs.searchGraph ?? DEFAULT_ENGINE_SEARCH_GRAPH;
       const effectiveOptions =
         options.rerankGraph === undefined && graphs.rerankGraph !== undefined
@@ -606,6 +728,7 @@ export class MemoryEngine {
         planOptions,
       );
     });
+    return this.applySecretProjection(context);
   }
 
   private withCfFallback(port: MemorySnapshotPort): MemorySnapshotPort {
@@ -663,12 +786,17 @@ export class MemoryEngine {
     );
   }
 
-  private async validateWrites(inputs: readonly MemoryInput[], operationId: string, now: string) {
+  private async validateWrites(
+    inputs: readonly MemoryInput[],
+    operationId: string,
+    now: string,
+    secretPolicy: SecretPolicy,
+  ) {
     const rejectedIndices: number[] = [];
     let firstRejection: MemoryWriteRejected | undefined;
     for (const [slot, input] of inputs.entries()) {
       try {
-        validateMemoryInput(input);
+        validateMemoryInput(input, { secretPolicy });
       } catch (error) {
         if (!(error instanceof MemoryWriteRejected)) {
           if (firstRejection) continue;
