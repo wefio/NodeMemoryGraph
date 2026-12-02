@@ -520,7 +520,9 @@ export class NmgService {
     const closingMemory = pendingBuild
       ? pendingBuild.then(() => this.#portableMemory.close())
       : this.#portableMemory.close();
-    return closingMemory.finally(() => operator?.close());
+    return Promise.resolve(closingMemory)
+      .then(() => this.#recallScheduler.drainMaintenance())
+      .finally(() => operator?.close());
   }
 
   async #invokeMemory(method: NmgMethod, value: unknown, signal?: AbortSignal): Promise<unknown> {

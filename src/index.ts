@@ -111,6 +111,13 @@ export {
 export type { MemoryReferenceTarget } from "./surface/memory-reference.ts";
 export { UsearchAnnIndex } from "./compute/ann.ts";
 export { decideMemoryLoad } from "./scheduler/orchestration/gate.ts";
+export {
+  RecallScheduler,
+  type RecallScheduleDecision,
+  type RecallScheduleInput,
+  type RecallTier,
+} from "./scheduler/orchestration/recall-scheduler.ts";
+export { DeferredReleaseQueue } from "./scheduler/orchestration/deferred-release.ts";
 export { SessionActiveGraphRuntime } from "./engine/session-active-graph.ts";
 export type {
   SessionActiveGraphItem,
