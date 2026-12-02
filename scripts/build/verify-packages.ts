@@ -4,7 +4,7 @@
  * Rationale: build outputs (dist/, lib/, generated sources) are excluded from
  * version control, so the only integrity check left is "a clean clone can
  * regenerate every artifact". Each subpackage carries its own package.json and
- * lockfile (e.g. dsh/dsh-nmg uses pnpm); this tool installs with the frozen
+ * lockfile (e.g. plugins/dsh/dsh-nmg uses pnpm); this tool installs with the frozen
  * lockfile (which also fails when package.json drifted from the lock) and runs
  * its build script.
  *
@@ -33,7 +33,7 @@ interface Subpackage {
 }
 
 // Explicit list of subpackages with their own lockfile + build lifecycle.
-const SUBPACKAGES: Subpackage[] = [{ dir: "dsh/dsh-nmg", manager: "pnpm" }];
+const SUBPACKAGES: Subpackage[] = [{ dir: "plugins/dsh/dsh-nmg", manager: "pnpm" }];
 
 /** A build that cannot resolve its own tooling is an environment failure, not a code
  *  failure. Nothing else in this tool classifies a failure, so this one pattern is

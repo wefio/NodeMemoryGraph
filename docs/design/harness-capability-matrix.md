@@ -34,10 +34,10 @@ Adapters compared:
 | WorkBuddy hook | `plugins/workbuddy/nmg-hook.ts` | installable hook in `plugins/workbuddy/README.md` |
 | Claude code (MCP stdio) | `plugins/claude/agents/memory-copilot.ts` | [MCP plugin card](../../plugins/claude/CLAUDE.md) |
 | Kimi Code hook | `plugins/kimi/nmg-hook.mjs` | [Hook setup](../../plugins/kimi/README.md); tools connect separately through MCP |
-| DeepSeek Harness | `dsh/dsh-nmg/src/plugin/index.ts` | Current [host package](../../dsh/dsh-nmg/README.md) and [installation recipe](../../skills/nmg-memory/references/harness-adapters.md#deepseek-harness-repository-package) |
+| DeepSeek Harness | `plugins/dsh/dsh-nmg/src/plugin/index.ts` | Current [host package](../../plugins/dsh/dsh-nmg/README.md) and [installation recipe](../../skills/nmg-memory/references/harness-adapters.md#deepseek-harness-repository-package) |
 
 DSH has one current integration target here: the host package. The older
-`dsh/nmg-plugin.mjs` preset is historical integration code, not a second current
+`plugins/dsh/nmg-plugin.mjs` preset is historical integration code, not a second current
 adapter target. It is excluded from the comparison and Magpie parity plan.
 
 The [Codex package](../../plugins/codex/README.md) combines native hooks and MCP

@@ -73,7 +73,7 @@ AG 替换或清除必须携带该租约所捕获的 binding，且该元数据不
 
 ## DeepSeek Harness（仓库内的包）
 
-当前 DSH 目标是双面宿主包 [`dsh/dsh-nmg/`](../../../dsh/dsh-nmg/README.md)。
+当前 DSH 目标是双面宿主包 [`plugins/dsh/dsh-nmg/`](../../../plugins/dsh/dsh-nmg/README.md)。
 构建、profile 安装、原生上下文行为和激活检查见
 [DSH 使用指南](adapter-usage.zh-CN.md#deepseek-harness)。历史 preset 不是第二个集成目标或回退路径。
 

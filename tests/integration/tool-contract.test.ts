@@ -49,7 +49,7 @@ test("Pi, MCP, DSH, and OpenCode register and call shared definitions", () => {
   const sources = [
     "../../plugins/pi/index.ts",
     "../../src/adapters/mcp-tools.ts",
-    "../../dsh/dsh-nmg/src/plugin/index.ts",
+    "../../plugins/dsh/dsh-nmg/src/plugin/index.ts",
     "../../plugins/opencode/index.ts",
   ];
   for (const path of sources) {

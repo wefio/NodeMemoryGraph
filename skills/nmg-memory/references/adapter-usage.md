@@ -19,7 +19,7 @@ carriage depend on the adapter connected to the current conversation.
 | [Codex](#codex) | Install the generated Codex plugin | Native session-bound tools, automatic recall, state carriage and prompt-time board delivery |
 | [WorkBuddy](#workbuddy) | MCP tools plus optional event hook and Skill | Hook adds automatic recall and prompt-time board polling; hook and MCP have different AG sessions |
 | [Kimi Code CLI](#kimi-code-cli) | MCP tools plus optional Kimi hook and Skill | Hook adds reminders, presence and prompt-time board polling; it does not search memory or carry maintained state |
-| [DeepSeek Harness](#deepseek-harness) | Build and install `dsh/dsh-nmg/` into the selected profile | Native tools, automatic recall, state carriage and session-directed coordination |
+| [DeepSeek Harness](#deepseek-harness) | Build and install `plugins/dsh/dsh-nmg/` into the selected profile | Native tools, automatic recall, state carriage and session-directed coordination |
 | [OpenCode v2](#opencode-v2) | Load `plugins/opencode/` in a fresh service | Native tools, automatic recall and state carriage; some lifecycle boundaries remain unverified |
 | [Other shell-capable Agents](#cli-and-skill) | Skill plus the NMG CLI | Explicit memory/state/board operations; installing a Skill does not add host hooks |
 
@@ -208,7 +208,7 @@ notification controls and hook-only verification examples.
 
 ## DeepSeek Harness
 
-Use the dual-face host package `dsh/dsh-nmg/`. From that directory:
+Use the dual-face host package `plugins/dsh/dsh-nmg/`. From that directory:
 
 ```text
 pnpm install --frozen-lockfile
@@ -218,13 +218,13 @@ pnpm run build
 For initial web-profile installation:
 
 ```text
-dsh plugin --profile web add "link:<checkout>/dsh/dsh-nmg"
+dsh plugin --profile web add "link:<checkout>/plugins/dsh/dsh-nmg"
 ```
 
 Load the build at a coordinated restart or supported safe loading boundary.
 `lib/index.js` and `lib/client.js` must exist; building does not update an already
-running host. The [package README](../../../dsh/dsh-nmg/README.md) owns profile
-settings. The historical `dsh/nmg-plugin.mjs` preset is not another current target.
+running host. The [package README](../../../plugins/dsh/dsh-nmg/README.md) owns profile
+settings. The historical `plugins/dsh/nmg-plugin.mjs` preset is not another current target.
 
 Native tools include memory, state, optional Lab and health access. Recall starts
 at inbox arrival; request admission prepares complete state and awaits bounded

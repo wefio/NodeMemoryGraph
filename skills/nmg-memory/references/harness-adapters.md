@@ -163,7 +163,7 @@ Never let a slow or unavailable memory layer block the user turn.
 ## DeepSeek Harness (repository package)
 
 The current DSH target is the dual-face host package at
-[`dsh/dsh-nmg/`](../../../dsh/dsh-nmg/README.md). Use the
+[`plugins/dsh/dsh-nmg/`](../../../plugins/dsh/dsh-nmg/README.md). Use the
 [DSH operating guide](adapter-usage.md#deepseek-harness) for build, profile
 installation, native context behavior and activation checks. The historical
 preset is not a second integration target or fallback.

@@ -16,7 +16,7 @@
 | [Codex](#codex) | 安装生成的 Codex 插件包 | 原生会话绑定工具、自动召回、状态承载及 prompt 时黑板投递 |
 | [WorkBuddy](#workbuddy) | MCP 工具，加可选事件 hook 与 Skill | Hook 增加自动召回和 prompt 时黑板轮询；hook 与 MCP 的 AG 会话不同 |
 | [Kimi Code CLI](#kimi-code-cli) | MCP 工具，加可选 Kimi hook 与 Skill | Hook 增加提醒、在场登记和 prompt 时黑板轮询，不搜索记忆或承载工作状态 |
-| [DeepSeek Harness](#deepseek-harness) | 构建并安装 `dsh/dsh-nmg/` 到指定 profile | 原生工具、自动召回、状态承载和面向实际会话的协作 |
+| [DeepSeek Harness](#deepseek-harness) | 构建并安装 `plugins/dsh/dsh-nmg/` 到指定 profile | 原生工具、自动召回、状态承载和面向实际会话的协作 |
 | [OpenCode v2](#opencode-v2) | 在新服务中加载 `plugins/opencode/` | 原生工具、自动召回与状态承载；部分生命周期边界仍待验证 |
 | [其他可使用 shell 的 Agent](#cli-与-skill) | Skill 加 NMG CLI | 显式记忆／状态／黑板操作；安装 Skill 不会增加宿主 hook |
 
@@ -164,7 +164,7 @@ Daemon 不可用时 hook 被动跳过。黑板通知在下一条用户 prompt �
 
 ## DeepSeek Harness
 
-使用 `dsh/dsh-nmg/` 双面宿主包，在该目录中执行：
+使用 `plugins/dsh/dsh-nmg/` 双面宿主包，在该目录中执行：
 
 ```text
 pnpm install --frozen-lockfile
@@ -174,12 +174,12 @@ pnpm run build
 首次安装到 web profile：
 
 ```text
-dsh plugin --profile web add "link:<checkout>/dsh/dsh-nmg"
+dsh plugin --profile web add "link:<checkout>/plugins/dsh/dsh-nmg"
 ```
 
 在协调后的重启或受支持安全加载边界加载构建。`lib/index.js` 和 `lib/client.js` 必须存在，
-只构建不会更新运行中的宿主。Profile 配置见[包 README](../../../dsh/dsh-nmg/README.md)。
-历史 `dsh/nmg-plugin.mjs` preset 不是另一个当前目标。
+只构建不会更新运行中的宿主。Profile 配置见[包 README](../../../plugins/dsh/dsh-nmg/README.md)。
+历史 `plugins/dsh/nmg-plugin.mjs` preset 不是另一个当前目标。
 
 原生工具包括记忆、状态、可选 Lab 和健康检查。召回在 inbox 到达时启动，请求准入准备完整状态
 并等待有界召回，原生循环随后刷新 `systemPrompt.context`。新 inbox 代次排除旧自动片段。

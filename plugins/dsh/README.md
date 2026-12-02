@@ -84,10 +84,10 @@ longer needed for persistent use.
 Build and install:
 
 ```powershell
-cd dsh/dsh-nmg
+cd plugins/dsh/dsh-nmg
 pnpm install
 pnpm build                 # lib/index.js (node half) + lib/client.js (browser bundle)
-dsh plugin --profile web add "link:C:/.../dsh-nmg"   # adds bundle to the web profile
+dsh plugin --profile web add "link:C:/.../plugins/dsh/dsh-nmg"   # adds bundle to the web profile
 # then restart the web host so the recomposed profile (id: nmg, name: @nmg/dsh-nmg) loads
 ```
 

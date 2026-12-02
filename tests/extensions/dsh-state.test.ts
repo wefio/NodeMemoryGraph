@@ -390,7 +390,7 @@ async function withHost(
     );
     // The real host contribution is loaded; only the consumed Cordis services are simulated.
     const path = pathToFileURL(
-      resolve(import.meta.dirname, "../../dsh/dsh-nmg/src/plugin/index.ts"),
+      resolve(import.meta.dirname, "../../plugins/dsh/dsh-nmg/src/plugin/index.ts"),
     ).href;
     const plugin = (await import(path)) as {
       apply(context: unknown): (() => Promise<void>) & { ready: Promise<void> };

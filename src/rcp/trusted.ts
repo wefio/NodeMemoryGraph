@@ -169,7 +169,7 @@ const ALLOWED_CANDIDATE_ROOTS = [
   "plugins/pi",
   "plugins/claude",
   "plugins/workbuddy",
-  "dsh/dsh-nmg/src",
+  "plugins/dsh/dsh-nmg/src",
 ];
 
 function parsePolicy(files: Snapshot): Policy {

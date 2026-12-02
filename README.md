@@ -175,7 +175,7 @@ NMG tracks correctness, runtime efficiency, and retrieval quality across reprodu
 | [Pi](skills/nmg-memory/references/adapter-usage.md) | Save/search memory, `nmg_get`, automatic recall, working state, Task Board, optional Lab | Build + `pi install ./` from checkout root |
 | [OpenCode v2](plugins/opencode/README.md) | Memory tools, automatic recall, working state, and Task Board | Plugin integration with first-turn native scope lookup |
 | [Claude Code / MCP](plugins/claude/CLAUDE.md#adding-to-any-mcp-client) | Memory tools, working state, Task Board, and optional Lab | Local `.mcp.json` server for explicit tool calls |
-| [DeepSeek Harness](dsh/dsh-nmg/README.md) | Memory tools, automatic recall, working state, and Task Board | Uses current host plugin package |
+| [DeepSeek Harness](plugins/dsh/dsh-nmg/README.md) | Memory tools, automatic recall, working state, and Task Board | Uses current host plugin package |
 | [Codex](plugins/codex/README.md) | Self-contained plugin with multi-session mapping, five tools, and shared hooks | Build/install generated package and trust hooks |
 | [Magpie](plugins/magpie/README.md) | Gateway recall, shared tools, memory stats, and embedding index management | Build/install in Magpie connected to daemon |
 | [WorkBuddy](plugins/workbuddy/README.md) | Hook-based automatic recall; combinable with MCP tools and Skill | Pairs recall hook with MCP memory tools |

@@ -388,8 +388,8 @@ const result = {
     await Promise.all(
       [
         "opencode-plugin/index.ts",
-        "dsh/dsh-nmg/src/plugin/index.ts",
-        "dsh/dsh-nmg/src/plugin/native-events.ts",
+        "plugins/dsh/dsh-nmg/src/plugin/index.ts",
+        "plugins/dsh/dsh-nmg/src/plugin/native-events.ts",
         "src/integration/adapter-capability-assembly.ts",
         "src/integration/adapter-capability-catalog.ts",
         "src/integration/completion-nudge.ts",

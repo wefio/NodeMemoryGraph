@@ -33,7 +33,7 @@ capabilities:
   - id: harness-adapters
     aliases: [agent-integration]
     summary: Connect the shared Agent Surface to Pi, Claude MCP, WorkBuddy, DSH, or OpenCode without moving product policy into an adapter.
-    paths: [extensions, plugins/claude, plugins/workbuddy, dsh, plugins/opencode]
+    paths: [extensions, plugins/claude, plugins/workbuddy, plugins/dsh, plugins/opencode]
     entrypoints: [npm install node-memory-graph]
     supports: [pi, claude-mcp, workbuddy, dsh, opencode]
 
@@ -127,9 +127,9 @@ routes:
       advisory: []
 
   - id: dsh-adapter
-    paths: [dsh/**]
+    paths: [plugins/dsh/**]
     owners:
-      - dsh/README.md
+      - plugins/dsh/README.md
       - skills/nmg-memory/references/harness-adapters.md
     tests:
       - tests/integration/tool-schema-json-safety.test.ts

@@ -15,7 +15,7 @@ import type { MemoryContext, MemorySearchResult } from "../engine/types.ts";
  * Shared layer home for the context-use feedback loop (RSCB-style): a decision
  * (features + the action auto-recall actually took) is staged per retrieval
  * graph, then its later natural feedback maps to one observed-action regression
- * and the weights persist. Both host packages (pi extension, dsh/dsh-nmg) call
+ * and the weights persist. Both host packages (pi extension, plugins/dsh/dsh-nmg) call
  * this same module — the learner never lives in one host.
  */
 

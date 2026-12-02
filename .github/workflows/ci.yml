@@ -71,7 +71,7 @@ jobs:
           node-version: "26"
           cache: npm
       - run: npm ci --prefer-offline --no-audit --no-fund
-      # Subpackage builds (verify:packages) use pnpm via the dsh/dsh-nmg
+      # Subpackage builds (verify:packages) use pnpm via the plugins/dsh/dsh-nmg
       # pnpm-lock.yaml. Provision pnpm independently of the Node distribution.
       - name: Install pnpm
         run: |

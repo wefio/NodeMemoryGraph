@@ -255,8 +255,8 @@ test("public plugin entry points participate in the executable capability catalo
       "Pi public entry must resolve its implementation",
     );
   }
-  for (const dir of readdirSync(resolve(root, "dsh"))) {
-    const path = `dsh/${dir}/src/plugin/index.ts`;
+  for (const dir of readdirSync(resolve(root, "plugins/dsh"))) {
+    const path = `plugins/dsh/${dir}/src/plugin/index.ts`;
     if (existsSync(resolve(root, path))) discovered.push(path);
   }
   assert.ok(discovered.length > 0);

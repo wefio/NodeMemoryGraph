@@ -170,7 +170,7 @@ NMG 从正确性、运行效率与检索质量三个维度维护可复现基准�
 | [Pi](skills/nmg-memory/references/adapter-usage.zh-CN.md) | 记忆读写、`nmg_get`、自动召回、工作状态、Task Board 与可选 Lab | 构建后在仓库根目录 `pi install ./` |
 | [OpenCode v2](plugins/opencode/README.md) | 记忆工具、自动召回、工作状态与 Task Board | 插件集成，支持首回合原生作用域查找 |
 | [Claude Code / MCP](plugins/claude/CLAUDE.zh-CN.md#接入任意-mcp-客户端) | 记忆工具、工作状态、Task Board 与可选 Lab | 通过本地 `.mcp.json` 提供显式 MCP 工具调用 |
-| [DeepSeek Harness](dsh/dsh-nmg/README.md) | 记忆工具、自动召回、工作状态承载与 Task Board | 使用当前宿主包集成 |
+| [DeepSeek Harness](plugins/dsh/dsh-nmg/README.md) | 记忆工具、自动召回、工作状态承载与 Task Board | 使用当前宿主包集成 |
 | [Codex](plugins/codex/README.zh-CN.md) | 自包含插件包，支持多会话映射、五类工具与共享 hooks | 构建并安装生成包，启用并信任 hook |
 | [Magpie](plugins/magpie/README.zh-CN.md) | 网关召回、共享工具、记忆统计与向量索引管理 | 构建后装入 Magpie 并连接 daemon |
 | [WorkBuddy](plugins/workbuddy/README.zh-CN.md) | 基于 Hook 的自动召回；可与 MCP 工具及 Skill 组合 | 自动召回 Hook 配合 MCP 记忆工具使用 |

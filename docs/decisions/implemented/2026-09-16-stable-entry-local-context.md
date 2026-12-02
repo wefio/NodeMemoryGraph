@@ -28,7 +28,7 @@ owns section scope, conditional links, and source-reference maintenance.
 
 Operational instructions remain discoverable at their owners: formatting and
 generated builds in the development workflow, and linked-profile startup in the
-[DSH package README](../../../dsh/dsh-nmg/README.md#启动前构建). The hidden-feature
+[DSH package README](../../../plugins/dsh/dsh-nmg/README.md#启动前构建). The hidden-feature
 registration trigger lives in the development workflow; its rule remains in the
 existing decision and its facts in the registry.
 
