@@ -1,5 +1,7 @@
 export {
   ComputeCostModel,
+  ResidualSlopeEstimator,
+  SlidingMedianEstimator,
   computeUpwardRanks,
   evaluatePlacementCost,
   type NodeCostEstimate,

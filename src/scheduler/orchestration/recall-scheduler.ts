@@ -45,25 +45,72 @@ export interface RecallSchedulerOptions {
   readonly costModel?: ComputeCostModel;
 }
 
-const DEFAULT_STAGE_ESTIMATE_MS: Readonly<Record<RecallTier, number>> = {
-  skip: 0,
-  lexical_fast: 15,
-  hybrid_ann: 140,
-  deep_graph: 240,
-};
+const STAGE_BASELINES_MS = {
+  lexical: 15,
+  embedding: 125,
+  graphExpand: 100,
+} as const;
 
-function selectInitialTier(
+interface TierEvaluation {
+  readonly tier: Exclude<RecallTier, "skip">;
+  readonly estimatedMs: number;
+  readonly expectedGain: number;
+  readonly utility: number;
+}
+
+function clamp01(value: number): number {
+  return Math.max(0, Math.min(1, value));
+}
+
+function estimateTierLatencies(costModel?: ComputeCostModel): Record<RecallTier, number> {
+  const lexical = costModel
+    ? costModel.estimateStageMs("recall.lexical", STAGE_BASELINES_MS.lexical)
+    : STAGE_BASELINES_MS.lexical;
+  const embedding = costModel
+    ? costModel.estimateStageMs("recall.embedding", STAGE_BASELINES_MS.embedding)
+    : STAGE_BASELINES_MS.embedding;
+  const graphExpand = costModel
+    ? costModel.estimateStageMs("recall.graph_expand", STAGE_BASELINES_MS.graphExpand)
+    : STAGE_BASELINES_MS.graphExpand;
+  return {
+    skip: 0,
+    lexical_fast: lexical,
+    hybrid_ann: lexical + embedding,
+    deep_graph: lexical + embedding + graphExpand,
+  };
+}
+
+function evaluateTiers(
   gate: MemoryGateDecision,
   budgetMs: number,
-  requestedGraphHops?: number,
-): RecallTier {
-  if (gate.mode === "none") return "skip";
-  if (budgetMs < 60) return "lexical_fast";
+  qppScore: number | undefined,
+  requestedGraphHops: number | undefined,
+  latencies: Record<RecallTier, number>,
+): { selected: TierEvaluation; degraded: boolean } {
+  const uncertainty = 1 - clamp01(qppScore ?? 0.5);
   const hops = requestedGraphHops ?? gate.graphHops;
-  if (gate.mode === "retrieve" && hops > 0 && budgetMs >= DEFAULT_STAGE_ESTIMATE_MS.deep_graph) {
-    return "deep_graph";
+  const hopNeed = gate.mode === "retrieve" || hops > 0 ? 1 : 0;
+  const candidates: Array<{ tier: Exclude<RecallTier, "skip">; baseGain: number }> = [
+    { tier: "lexical_fast", baseGain: 0.42 + 0.1 * clamp01(qppScore ?? 0.5) },
+    { tier: "hybrid_ann", baseGain: 0.78 + 0.18 * uncertainty },
+    { tier: "deep_graph", baseGain: hopNeed > 0 ? 0.96 + 0.25 * uncertainty : 0.74 },
+  ];
+  const budgetScale = Math.max(50, budgetMs);
+  const scored: TierEvaluation[] = candidates.map(({ tier, baseGain }) => {
+    const estimatedMs = latencies[tier];
+    const expectedGain = gate.confidence * baseGain;
+    const utility = expectedGain / (1 + 0.6 * (estimatedMs / budgetScale));
+    return { tier, estimatedMs, expectedGain, utility };
+  });
+  const feasible = scored.filter((entry) => entry.estimatedMs <= budgetMs);
+  if (feasible.length === 0) {
+    return { selected: scored[0]!, degraded: true };
   }
-  return "hybrid_ann";
+  feasible.sort((a, b) => b.utility - a.utility || a.estimatedMs - b.estimatedMs);
+  const selected = feasible[0]!;
+  const degraded =
+    selected.tier === "lexical_fast" && scored.some((entry) => entry.estimatedMs > budgetMs);
+  return { selected, degraded };
 }
 
 function tierToRetrievalMode(tier: RecallTier): "fts5" | "hybrid" | undefined {
@@ -124,8 +171,31 @@ export class RecallScheduler {
       };
     }
 
-    const tier = selectInitialTier(gate, budgetMs, input.requestedGraphHops);
-    const limit = tier === "skip" ? 0 : (input.requestedLimit ?? gate.limit);
+    if (gate.mode === "none") {
+      return {
+        tier: "skip",
+        gate,
+        effectiveQuery,
+        limit: 0,
+        graphHops: 0,
+        budgetMs,
+        estimatedMs: 0,
+        expectedGain: 0,
+        reason: gate.reason,
+        flowBlockReason,
+      };
+    }
+
+    const latencies = estimateTierLatencies(this.costModel);
+    const { selected, degraded } = evaluateTiers(
+      gate,
+      budgetMs,
+      input.qppScore,
+      input.requestedGraphHops,
+      latencies,
+    );
+    const tier = selected.tier;
+    const limit = input.requestedLimit ?? gate.limit;
     const graphHops = resolveTierGraphHops(tier, gate, input.requestedGraphHops);
     return {
       tier,
@@ -135,9 +205,9 @@ export class RecallScheduler {
       limit,
       graphHops,
       budgetMs,
-      estimatedMs: DEFAULT_STAGE_ESTIMATE_MS[tier],
-      expectedGain: tier === "skip" ? 0 : gate.confidence,
-      reason: gate.reason,
+      estimatedMs: selected.estimatedMs,
+      expectedGain: selected.expectedGain,
+      reason: degraded ? "budget_degraded_to_lexical" : gate.reason,
       flowBlockReason,
     };
   }

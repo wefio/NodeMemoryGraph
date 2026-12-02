@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { ComputeCostModel } from "../../src/compute/runtime/cost-model.ts";
 import { RecallScheduler } from "../../src/scheduler/orchestration/recall-scheduler.ts";
 import { SessionRecallFlow } from "../../src/scheduler/orchestration/session-recall-flow.ts";
 
@@ -101,4 +102,35 @@ test("RecallScheduler honors SessionRecallFlow when enforceFlow is enabled", () 
   assert.equal(enforced.tier, "skip");
   assert.equal(enforced.reason, "evidence_progression_required");
   assert.equal(enforced.limit, 0);
+});
+
+test("RecallScheduler degrades to lexical_fast when observed embedding latency exceeds budget", () => {
+  const costModel = new ComputeCostModel();
+  for (const ms of [12, 14, 13]) costModel.observe("recall.lexical", { cpuMs: ms });
+  for (const ms of [300, 320, 310]) costModel.observeWait("recall.embedding", ms);
+
+  const scheduler = new RecallScheduler({ costModel });
+  const degraded = scheduler.planRecall({
+    projectDir: "/repo",
+    query: "remember our architecture decision",
+    budgetMs: 200,
+  });
+  assert.equal(degraded.tier, "lexical_fast");
+  assert.equal(degraded.retrievalMode, "fts5");
+  assert.equal(degraded.reason, "budget_degraded_to_lexical");
+
+  // With healthy embedding latency and sufficient budget, deep tiers remain selected
+  const healthyModel = new ComputeCostModel();
+  for (const ms of [10, 12, 11]) healthyModel.observe("recall.lexical", { cpuMs: ms });
+  for (const ms of [40, 45, 42]) healthyModel.observeWait("recall.embedding", ms);
+  for (const ms of [50, 55, 52]) healthyModel.observe("recall.graph_expand", { cpuMs: ms });
+  const healthyScheduler = new RecallScheduler({ costModel: healthyModel });
+  const upgraded = healthyScheduler.planRecall({
+    projectDir: "/repo",
+    query: "remember our architecture decision",
+    budgetMs: 850,
+  });
+  assert.equal(upgraded.tier, "deep_graph");
+  assert.equal(upgraded.retrievalMode, "hybrid");
+  assert.ok(upgraded.expectedGain > degraded.expectedGain);
 });

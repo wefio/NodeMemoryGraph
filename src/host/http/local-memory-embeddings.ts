@@ -1,3 +1,4 @@
+import { performance } from "node:perf_hooks";
 import { setImmediate } from "node:timers/promises";
 import type { EmbeddingClient } from "../../providers/embedding-provider.ts";
 import { getRuntimeScheduler, withRuntimePolicy } from "../../compute/runtime/scheduler.ts";
@@ -95,10 +96,15 @@ export class LocalMemoryEmbeddings {
     signal?: AbortSignal,
     budget?: RecallBudget,
   ): Promise<QueryEmbedding[]> {
+    const startedAt = performance.now();
     try {
       const load = (requestSignal?: AbortSignal) =>
         client.embedQueries(texts, { signal: requestSignal, probeEncoding: !params.autoRecall });
       const vectors = budget ? await budget.run("embedding", load) : await load(signal);
+      getRuntimeScheduler().costModel.observeWait(
+        "recall.embedding",
+        performance.now() - startedAt,
+      );
       if (vectors.length !== texts.length) throw new Error("Invalid query vector batch");
       return vectors.map((vector) => {
         if (!vector?.length || !vector.every(Number.isFinite))
@@ -115,6 +121,10 @@ export class LocalMemoryEmbeddings {
       });
     } catch {
       signal?.throwIfAborted();
+      getRuntimeScheduler().costModel.observeWait(
+        "recall.embedding",
+        performance.now() - startedAt,
+      );
       if (!budget?.expired) this.failures.set(client.indexId, Date.now() + 30_000);
       return emptyQueries(
         texts,
