@@ -46,6 +46,7 @@ export interface RecallSchedulerOptions {
   readonly flow?: SessionRecallFlow;
   readonly costModel?: ComputeCostModel;
   readonly deferredRelease?: DeferredReleaseQueue;
+  readonly probeInterval?: number;
 }
 
 const STAGE_BASELINES_MS = {
@@ -142,6 +143,8 @@ export class RecallScheduler {
   readonly flow: SessionRecallFlow;
   readonly costModel?: ComputeCostModel;
   readonly deferredRelease: DeferredReleaseQueue;
+  private readonly probeInterval: number;
+  private degradedStreak = 0;
 
   constructor(options: RecallSchedulerOptions = {}) {
     this.sessionRecall = options.sessionRecall ?? new SessionRecallTrial();
@@ -149,6 +152,7 @@ export class RecallScheduler {
     this.flow = options.flow ?? new SessionRecallFlow();
     this.costModel = options.costModel;
     this.deferredRelease = options.deferredRelease ?? new DeferredReleaseQueue();
+    this.probeInterval = Math.max(1, Math.floor(options.probeInterval ?? 16));
   }
 
   planRecall(input: RecallScheduleInput): RecallScheduleDecision {
@@ -199,7 +203,8 @@ export class RecallScheduler {
       input.requestedGraphHops,
       latencies,
     );
-    const tier = selected.tier;
+    const resolved = this.applyRecoveryProbe(selected, degraded, gate.reason);
+    const tier = resolved.tier;
     const limit = input.requestedLimit ?? gate.limit;
     const graphHops = resolveTierGraphHops(tier, gate, input.requestedGraphHops);
     return {
@@ -210,10 +215,35 @@ export class RecallScheduler {
       limit,
       graphHops,
       budgetMs,
-      estimatedMs: selected.estimatedMs,
+      estimatedMs: resolved.estimatedMs,
       expectedGain: selected.expectedGain,
-      reason: degraded ? "budget_degraded_to_lexical" : gate.reason,
+      reason: resolved.reason,
       flowBlockReason,
+    };
+  }
+
+  private applyRecoveryProbe(
+    selected: TierEvaluation,
+    degraded: boolean,
+    defaultReason: string,
+  ): { readonly tier: RecallTier; readonly estimatedMs: number; readonly reason: string } {
+    if (!degraded) {
+      this.degradedStreak = 0;
+      return { tier: selected.tier, estimatedMs: selected.estimatedMs, reason: defaultReason };
+    }
+    this.degradedStreak += 1;
+    if (this.degradedStreak >= this.probeInterval) {
+      this.degradedStreak = 0;
+      return {
+        tier: "hybrid_ann",
+        estimatedMs: selected.estimatedMs,
+        reason: "embedding_recovery_probe",
+      };
+    }
+    return {
+      tier: selected.tier,
+      estimatedMs: selected.estimatedMs,
+      reason: "budget_degraded_to_lexical",
     };
   }
 

@@ -3,7 +3,7 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { deriveAnswerOverlapMemoryIds, statementFingerprint } from "../ops/feedback.ts";
 import type { PerfSnapshot } from "../ops/perf.ts";
-import { ZeroPollLatch } from "../../compute/runtime/scheduler.ts";
+import { getRuntimeScheduler, ZeroPollLatch } from "../../compute/runtime/scheduler.ts";
 import { resolveEffectiveNmgConfig } from "../../scheduler/config/runtime-config.ts";
 import { localEmbeddingFormatStore } from "../http/embedding-format-store.ts";
 
@@ -204,7 +204,9 @@ export class NmgService {
   readonly #recallScheduler = new RecallScheduler({
     sessionRecall: this.#sessionRecall,
     contextPolicy: this.#recallContext,
+    costModel: getRuntimeScheduler().costModel,
   });
+  #activitySeq = 0;
   readonly #reasoningWorkspaces: ReasoningWorkspaces;
   #labShadowController: ControllerPolicyChannel | undefined;
   /** Daemon-owned online learner for the context-use feedback loop (shared
@@ -406,6 +408,7 @@ export class NmgService {
         case "status":
           return this.#status() as NmgMethodResult[M];
         case "operator":
+          this.#recallScheduler.deferredRelease.flushSync();
           return (await this.#getOperator().invoke(params)) as NmgMethodResult[M];
         case "shutdown":
           this.#shutdownRequested = true;
@@ -511,6 +514,7 @@ export class NmgService {
       );
     }
     this.#closing = true;
+    this.#recallScheduler.deferredRelease.flushSync();
     this.#store?.close();
     this.#store = undefined;
     this.#sessionActiveGraphs.clear();
@@ -539,11 +543,15 @@ export class NmgService {
   }
 
   #recordSearchActivity(value: unknown, result?: unknown, failed = false): void {
-    try {
-      this.#getOperator().record(value, result, failed);
-    } catch {
-      /* Optional diagnostics preserve the memory operation's result. */
-    }
+    this.#recallScheduler.deferMaintenance(`operator-activity:${++this.#activitySeq}`, () => {
+      if (this.#closing) return;
+      try {
+        this.#getOperator().record(value, result, failed);
+      } catch {
+        /* Optional diagnostics preserve the memory operation's result. */
+      }
+    });
+    this.#recallScheduler.flushMaintenance();
   }
 
   async #invokePortable(method: NmgMethod, value: unknown, signal?: AbortSignal): Promise<unknown> {
@@ -657,16 +665,22 @@ export class NmgService {
     delete retrieval.recallSource;
     if (usesExplicitSearchPage(params)) retrieval.limit ??= DEFAULT_EXPLICIT_SEARCH_LIMIT;
     retrieval.graphHops ??= configuredGraphHops(0, this.#environment, this.#dataDirectory);
-    if (params.autoRecall && params.sessionId)
-      retrieval.query = this.#recallScheduler.planRecall({
+    if (params.autoRecall) {
+      const decision = this.#recallScheduler.planRecall({
         sessionId: params.sessionId,
         projectDir: resolve(params.projectDir ?? process.cwd()),
         query: params.query,
         autoRecall: true,
-        budgetMs: params.autoRecallBudgetMs,
+        budgetMs: params.autoRecallBudgetMs ?? 850,
         requestedLimit: params.limit,
         requestedGraphHops: retrieval.graphHops,
-      }).effectiveQuery;
+      });
+      if (params.sessionId) retrieval.query = decision.effectiveQuery;
+      if (params.retrievalMode === undefined && decision.reason === "budget_degraded_to_lexical") {
+        retrieval.retrievalMode = "fts5";
+        retrieval.graphHops = 0;
+      }
+    }
     return retrieval;
   }
 

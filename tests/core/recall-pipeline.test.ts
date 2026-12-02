@@ -96,3 +96,25 @@ test("executeOverlappedRecall runs hybridSearch when embedding returns semantic 
   assert.equal(lexicalRan, true);
   assert.deepEqual(hybridRanWith, [0.1, 0.2, 0.3]);
 });
+
+test("executeOverlappedRecall yields invariant results and fallback metadata vs sequential execution", async () => {
+  const payload = { semantic: [0.25, 0.75] };
+  const makeHarness = (overlapLexical: boolean, hasVec: boolean) =>
+    executeOverlappedRecall<
+      { semantic?: number[]; reason?: string },
+      { items: string[]; mode: string; reason?: string }
+    >({
+      overlapLexical,
+      embed: async () => (hasVec ? payload : { reason: "embedding_unavailable" }),
+      hasSemantic: (emb) => Boolean(emb.semantic),
+      lexicalSearch: async () => ({ items: ["lex-1", "lex-2"], mode: "lexical" }),
+      hybridSearch: async (emb) => ({
+        items: [`hyb:${emb.semantic!.length}`, "lex-1"],
+        mode: "hybrid",
+      }),
+      onFallback: (res, emb) => (emb.reason ? { ...res, reason: emb.reason } : res),
+    });
+
+  assert.deepEqual(await makeHarness(true, true), await makeHarness(false, true));
+  assert.deepEqual(await makeHarness(true, false), await makeHarness(false, false));
+});

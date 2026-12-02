@@ -134,3 +134,31 @@ test("RecallScheduler degrades to lexical_fast when observed embedding latency e
   assert.equal(upgraded.retrievalMode, "hybrid");
   assert.ok(upgraded.expectedGain > degraded.expectedGain);
 });
+
+test("RecallScheduler emits periodic recovery probes while degraded and restores hybrid when healthy", () => {
+  const costModel = new ComputeCostModel();
+  for (const ms of [12, 13, 14]) costModel.observe("recall.lexical", { cpuMs: ms });
+  for (const ms of [300, 310, 305]) costModel.observeWait("recall.embedding", ms);
+
+  const scheduler = new RecallScheduler({ costModel, probeInterval: 3 });
+  const input = {
+    projectDir: "/repo",
+    query: "remember our architecture decision",
+    budgetMs: 200,
+  };
+
+  assert.equal(scheduler.planRecall(input).reason, "budget_degraded_to_lexical");
+  assert.equal(scheduler.planRecall(input).reason, "budget_degraded_to_lexical");
+
+  // Third consecutive degraded turn triggers an embedding_recovery_probe
+  const probe = scheduler.planRecall(input);
+  assert.equal(probe.tier, "hybrid_ann");
+  assert.equal(probe.retrievalMode, "hybrid");
+  assert.equal(probe.reason, "embedding_recovery_probe");
+
+  // Once healthy samples pull the median back below budget, normal hybrid/deep tiers resume
+  for (let i = 0; i < 6; i += 1) costModel.observeWait("recall.embedding", 20);
+  const restored = scheduler.planRecall({ ...input, budgetMs: 300 });
+  assert.notEqual(restored.reason, "budget_degraded_to_lexical");
+  assert.equal(restored.retrievalMode, "hybrid");
+});
