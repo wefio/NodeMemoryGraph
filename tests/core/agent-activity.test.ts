@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { SqliteLocalDaemonState } from "../../src/core/store/local-daemon-state.ts";
+import { SqliteLocalDaemonState } from "../../src/backends/sqlite/legacy/local-daemon-state.ts";
 import { parseAgentActivity } from "../../src/coordination/board/agent-activity.ts";
 import {
   executeCoordinationState,

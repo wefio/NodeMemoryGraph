@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import { SqliteLocalDaemonState } from "../../src/core/store/local-daemon-state.ts";
+import { SqliteLocalDaemonState } from "../../src/backends/sqlite/legacy/local-daemon-state.ts";
 import { ensureCoordinationSchema } from "../../src/coordination/board/coordination-schema.ts";
 
 function fixture(run: (store: SqliteLocalDaemonState) => void) {

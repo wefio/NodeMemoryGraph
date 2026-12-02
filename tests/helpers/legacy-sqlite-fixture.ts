@@ -4,8 +4,8 @@ import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { recallTriggerMarkers } from "../../src/scheduler/orchestration/recall-triggers.ts";
 import { serializeScope } from "../../src/core/scope.ts";
-import { migrate } from "../../src/core/store/schema.ts";
-import { encodeVector } from "../../src/core/store/vector-codec.ts";
+import { migrate } from "../../src/backends/sqlite/legacy/schema.ts";
+import { encodeVector } from "../../src/backends/sqlite/legacy/vector-codec.ts";
 import type { RememberInput } from "../../src/core/types.ts";
 
 type LegacyBookmark = NonNullable<RememberInput["tesserae"]>[number] & { id: string };

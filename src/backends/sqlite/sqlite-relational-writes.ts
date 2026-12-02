@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
-import { normalizeStatement } from "../memory-normalization.ts";
-import { serializeScope } from "../scope.ts";
+import { normalizeStatement } from "../../core/memory-normalization.ts";
+import { serializeScope } from "../../core/scope.ts";
 import type {
   ClaimOutcomeEvent,
   ClaimPosterior,
@@ -13,13 +13,13 @@ import type {
   NodeRelation,
   TesseraRecord,
   TopologyProposal,
-} from "../types.ts";
+} from "../../core/types.ts";
 import type {
   MemoryCommitReceipt,
   MemoryCommitRequest,
   MemoryEntity,
   MemoryStateAlias,
-} from "./backend.ts";
+} from "../backend.ts";
 
 type PreparedStmt = ReturnType<DatabaseSync["prepare"]>;
 

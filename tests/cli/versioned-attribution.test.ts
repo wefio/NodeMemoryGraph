@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import test from "node:test";
 import { NmgService } from "../../src/cli/service.ts";
-import { SqliteLocalDaemonState } from "../../src/core/store/local-daemon-state.ts";
+import { SqliteLocalDaemonState } from "../../src/backends/sqlite/legacy/local-daemon-state.ts";
 import { answerAttributionReferences } from "../../src/core/feedback.ts";
 import { removeTempDirectory } from "../helpers/temp-directory.ts";
 

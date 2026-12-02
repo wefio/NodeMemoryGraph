@@ -7,11 +7,11 @@ export type MemoryBackendOptions =
 /** Lazy imports keep native Lance and node:sqlite out of the other backend's runtime. */
 export async function openMemoryBackend(options: MemoryBackendOptions): Promise<MemoryBackend> {
   if (options.kind === "sqlite") {
-    const { SqliteMemoryBackend } = await import("./sqlite-backend.ts");
+    const { SqliteMemoryBackend } = await import("./sqlite/sqlite-backend.ts");
     return new SqliteMemoryBackend(options.path, options.namespace);
   }
   if (options.kind === "lancedb") {
-    const { LanceMemoryBackend } = await import("./lance-backend.ts");
+    const { LanceMemoryBackend } = await import("./lance/lance-backend.ts");
     return LanceMemoryBackend.open(options.uri, options.namespace, options.storageOptions);
   }
   throw new Error("Unsupported memory backend");

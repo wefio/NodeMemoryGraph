@@ -28,7 +28,7 @@ import {
 } from "../../src/compute/compute-graph.ts";
 import { MemoryEngine } from "../../src/core/memory/engine.ts";
 import type { MemorySnapshotPort } from "../../src/core/memory/hydration.ts";
-import { openMemoryBackend } from "../../src/core/memory/open.ts";
+import { openMemoryBackend } from "../../src/backends/open.ts";
 import { RERANK_COMPUTE_REGISTRY } from "../../src/core/memory/piecewise-rerank.ts";
 import { RETRIEVAL_COMPUTE_REGISTRY } from "../../src/core/memory/retrieval-graph.ts";
 import {

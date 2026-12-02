@@ -23,7 +23,7 @@ import {
   type GraphProjectionOptions,
   type MemoryGraphProjection,
 } from "./graph-projection.ts";
-import type { MemoryEntity, MemoryEntityQuery } from "./backend.ts";
+import type { MemoryEntity, MemoryEntityQuery } from "../../backends/backend.ts";
 import {
   appendLeafPeers,
   attachedTesserae,

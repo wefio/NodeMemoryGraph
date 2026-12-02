@@ -12,7 +12,7 @@ import {
   normalizeEventTime,
   parseEventTime,
 } from "../../src/core/event-time.ts";
-import { migrate } from "../../src/core/store/schema.ts";
+import { migrate } from "../../src/backends/sqlite/legacy/schema.ts";
 
 const NOW = new Date("2026-11-07T10:30:00+08:00");
 

@@ -31,7 +31,7 @@ import type {
   MemoryVectorQuery,
   RelationalMemoryNeighbor,
   SourceNeighbor,
-} from "./backend.ts";
+} from "../../backends/backend.ts";
 import { searchableMemory, unboundMemoryNode } from "./model.ts";
 import type { ImplicitCfNeighbor } from "./implicit-cf-graph.ts";
 

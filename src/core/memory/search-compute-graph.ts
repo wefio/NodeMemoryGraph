@@ -18,7 +18,7 @@ import type {
   MemoryHybridPage,
   MemoryVectorQuery,
   SourceNeighbor,
-} from "./backend.ts";
+} from "../../backends/backend.ts";
 import { evidenceShortlist } from "./evidence-ranking.ts";
 import {
   MAX_LEAF_CONTEXT_RESULTS,

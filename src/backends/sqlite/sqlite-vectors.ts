@@ -4,9 +4,9 @@ import {
   memoryEmbeddingModelId,
   memoryEmbeddingText,
   type StoreRow,
-} from "../store/search-ranking.ts";
+} from "../../core/store/search-ranking.ts";
 import { planEmbeddingWindows, resolveEmbedChunkChars } from "../../providers/text-chunking.ts";
-import { encodeVector, scoringVector } from "../store/vector-codec.ts";
+import { encodeVector, scoringVector } from "./legacy/vector-codec.ts";
 import type {
   MemoryEntityQuery,
   MemoryReadView,
@@ -15,8 +15,8 @@ import type {
   MemoryVectorDocument,
   MemoryVectorIndex,
   MemoryVectorQuery,
-} from "./backend.ts";
-import { queryBounds } from "./entity-rows.ts";
+} from "../backend.ts";
+import { queryBounds } from "../entity-rows.ts";
 import { clearVectorMatrix, rankVectorMatrix, readVectorMatrix } from "./sqlite-vector-matrix.ts";
 import {
   MEMORY_SELECT_COLUMNS,

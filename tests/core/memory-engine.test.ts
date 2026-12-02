@@ -3,7 +3,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { openMemoryBackend } from "../../src/core/memory/open.ts";
+import { openMemoryBackend } from "../../src/backends/open.ts";
 import { MemoryEngine } from "../../src/core/memory/engine.ts";
 import { removeTempDirectory } from "../helpers/temp-directory.ts";
 

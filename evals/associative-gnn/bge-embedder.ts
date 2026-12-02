@@ -2,7 +2,7 @@ import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
-import type { MemoryBackend, MemoryVectorQuery } from "../../src/core/memory/backend.ts";
+import type { MemoryBackend, MemoryVectorQuery } from "../../src/backends/backend.ts";
 import { CachedOmniEmbeddingClient } from "../omnimemeval/embedding-cache.ts";
 
 export const BGE_SMALL_INDEX_ID = "bge-small-en-v1.5@1e9807091681";

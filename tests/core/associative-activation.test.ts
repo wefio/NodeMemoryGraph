@@ -27,7 +27,7 @@ import { renderSearchSurface } from "../../src/surface/renderers/index.ts";
 import { compactSearchContext } from "../../src/surface/search-projection.ts";
 import { MemoryEngine } from "../../src/core/memory/engine.ts";
 import { createSnapshotPort } from "../../src/core/memory/hydration.ts";
-import { openMemoryBackend } from "../../src/core/memory/open.ts";
+import { openMemoryBackend } from "../../src/backends/open.ts";
 import { ENGINE_SEARCH_REGISTRY } from "../../src/core/memory/search-compute-graph.ts";
 import type {
   MemoryContext,

@@ -15,15 +15,15 @@ import {
   replaceGraphNode,
   type ComputeGraphSpec,
 } from "../../src/compute/compute-graph.ts";
-import type { MemoryEntity } from "../../src/core/memory/backend.ts";
+import type { MemoryEntity } from "../../src/backends/backend.ts";
 import { MemoryEngine } from "../../src/core/memory/engine.ts";
-import { ENTITY_COLUMNS, entityRow, receiptRow } from "../../src/core/memory/entity-rows.ts";
-import { openMemoryBackend } from "../../src/core/memory/open.ts";
+import { ENTITY_COLUMNS, entityRow, receiptRow } from "../../src/backends/entity-rows.ts";
+import { openMemoryBackend } from "../../src/backends/open.ts";
 import {
   createRetrievalAndProjectionGraph,
   runDecoupledRetrievalGraph,
 } from "../../src/core/memory/retrieval-graph.ts";
-import { SqliteMemoryBackend } from "../../src/core/memory/sqlite-backend.ts";
+import { SqliteMemoryBackend } from "../../src/backends/sqlite/sqlite-backend.ts";
 import type { MemoryRecord } from "../../src/core/types.ts";
 import { removeTempDirectory } from "../helpers/temp-directory.ts";
 

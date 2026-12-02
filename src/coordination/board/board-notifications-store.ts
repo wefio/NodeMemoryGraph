@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import type { TransactionPort } from "../../core/store/store-ctor.ts";
+import type { TransactionPort } from "../../backends/sqlite/legacy/store-ctor.ts";
 import type { TaskBoardEntry } from "../../core/types.ts";
 import { WORLD_BOARD_ID } from "../../core/types.ts";
 import { EVENT_NOTICE_CHANNEL, coordinationText } from "./coordination-events.ts";

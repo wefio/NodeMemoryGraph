@@ -1,5 +1,5 @@
 export { MemoryEngine } from "./core/memory/engine.ts";
-export { openMemoryBackend } from "./core/memory/open.ts";
+export { openMemoryBackend } from "./backends/open.ts";
 export type {
   CoordinationEvent,
   CoordinationEventChange,

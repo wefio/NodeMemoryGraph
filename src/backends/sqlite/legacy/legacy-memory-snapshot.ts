@@ -1,5 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
-import { MAX_MEMORY_COMMIT_ENTITIES, type MemoryEntity } from "../memory/backend.ts";
+import { MAX_MEMORY_COMMIT_ENTITIES, type MemoryEntity } from "../../backend.ts";
 import {
   mapHistory,
   mapMemoryRow,
@@ -8,11 +8,11 @@ import {
   mapRelation,
   parseScope,
 } from "./rows.ts";
-import type { StoreRow } from "./search-ranking.ts";
-import { stateAliasId } from "../memory/model.ts";
-import { claimOutcomeId, claimPosteriorId } from "../memory/claim-outcomes.ts";
-import { claimPosterior } from "../claims.ts";
-import type { ClaimOutcomeEvent, TesseraRecord } from "../types.ts";
+import type { StoreRow } from "../../../core/store/search-ranking.ts";
+import { stateAliasId } from "../../../core/memory/model.ts";
+import { claimOutcomeId, claimPosteriorId } from "../../../core/memory/claim-outcomes.ts";
+import { claimPosterior } from "../../../core/claims.ts";
+import type { ClaimOutcomeEvent, TesseraRecord } from "../../../core/types.ts";
 
 /** Read a consistent graph from a current legacy schema without changing the source. */
 export function readLegacyMemorySnapshot(

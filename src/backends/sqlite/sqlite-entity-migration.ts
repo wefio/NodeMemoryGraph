@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import type { MemoryEntity } from "./backend.ts";
+import type { MemoryEntity } from "../backend.ts";
 import {
   RELATIONAL_SCHEMA_VERSION,
   ensureRelationalTables,

@@ -12,7 +12,7 @@ import {
 } from "../../src/core/memory/associative-activation.ts";
 import { MemoryEngine } from "../../src/core/memory/engine.ts";
 import { createSnapshotPort } from "../../src/core/memory/hydration.ts";
-import { openMemoryBackend } from "../../src/core/memory/open.ts";
+import { openMemoryBackend } from "../../src/backends/open.ts";
 import {
   DEFAULT_ENGINE_SEARCH_GRAPH,
   ENGINE_SEARCH_REGISTRY,

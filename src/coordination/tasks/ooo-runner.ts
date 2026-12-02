@@ -16,8 +16,8 @@
  */
 import { workDigest } from "./work-identity.ts";
 import { recordPatchInputs, restorePatchInputs } from "./ooo-declaration-store.ts";
-import type { SqliteLocalDaemonState } from "../../core/store/local-daemon-state.ts";
-import { taskBoardClaimIsLive } from "../../core/store/local-sqlite-state-base.ts";
+import type { SqliteLocalDaemonState } from "../../backends/sqlite/legacy/local-daemon-state.ts";
+import { taskBoardClaimIsLive } from "../../backends/sqlite/legacy/local-sqlite-state-base.ts";
 import { TASK_BOARD_VERDICTS } from "../../core/types.ts";
 import type { DispatchBoard, DispatchEntry, DispatchTicket } from "./ooo-dispatch.ts";
 import type { PatchTaskSpec, ProbeOperation, ProbePlan } from "./ooo-board.ts";

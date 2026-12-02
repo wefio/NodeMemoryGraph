@@ -34,8 +34,8 @@ import type {
   MemoryCommitReceipt,
   MemoryReadView,
   MemoryVectorQuery,
-} from "./backend.ts";
-import { MemoryOperationConflict } from "./backend.ts";
+} from "../../backends/backend.ts";
+import { MemoryOperationConflict } from "../../backends/backend.ts";
 import { InMemoryImplicitCfStore, type ImplicitCfRecordInput } from "./implicit-cf-graph.ts";
 import type { GraphProjectionOptions, MemoryGraphProjection } from "./graph-projection.ts";
 import {

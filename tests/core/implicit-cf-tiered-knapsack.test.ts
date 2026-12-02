@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { MemoryEngine } from "../../src/core/memory/engine.ts";
-import { openMemoryBackend } from "../../src/core/memory/open.ts";
+import { openMemoryBackend } from "../../src/backends/open.ts";
 import type { AssociativeCueItem } from "../../src/core/types.ts";
 import { portableRecallGraph } from "../../src/integration/portable-recall.ts";
 import { fitExplicitSearchPage } from "../../src/surface/explicit-search-page.ts";

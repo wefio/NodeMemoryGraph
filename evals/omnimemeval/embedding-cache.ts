@@ -3,7 +3,7 @@ import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
-import { encodeVector, parseVector } from "../../src/core/store/vector-codec.ts";
+import { encodeVector, parseVector } from "../../src/backends/sqlite/legacy/vector-codec.ts";
 
 function sleep(ms: number): void {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);

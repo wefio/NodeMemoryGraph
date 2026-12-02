@@ -12,7 +12,7 @@ import type {
   EmbeddingFormatRecord,
   EmbeddingFormatStore,
 } from "../../src/providers/embedding-providers/formats.ts";
-import { activatedLocalMemory } from "../../src/core/memory/sqlite-backend.ts";
+import { activatedLocalMemory } from "../../src/backends/sqlite/sqlite-backend.ts";
 import { OpenAIEmbeddingClient } from "../../src/providers/openai-embedding.ts";
 import { removeTempDirectory } from "../helpers/temp-directory.ts";
 import { stripProviderEnv } from "../helpers/test-env.ts";

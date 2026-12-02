@@ -15,7 +15,7 @@ import {
   createAssociativeExperimentRegistry,
   createAssociativeSessionState,
 } from "../../src/core/memory/associative-activation.ts";
-import type { MemoryVectorQuery } from "../../src/core/memory/backend.ts";
+import type { MemoryVectorQuery } from "../../src/backends/backend.ts";
 import { MemoryEngine } from "../../src/core/memory/engine.ts";
 import { searchLimit, type MemoryQueryOptions } from "../../src/core/memory/hydration.ts";
 import {
@@ -25,7 +25,7 @@ import {
 import {
   LOCAL_MEMORY_NAMESPACE,
   SqliteMemoryBackend,
-} from "../../src/core/memory/sqlite-backend.ts";
+} from "../../src/backends/sqlite/sqlite-backend.ts";
 import { activeGraphBudget } from "../../src/core/store/active-graph.ts";
 import { displayExcerpt, SOURCE_EXCERPT_CHARS } from "../../src/surface/evidence-rendering.ts";
 import { fitExplicitSearchPage } from "../../src/surface/explicit-search-page.ts";

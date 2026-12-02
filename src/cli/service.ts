@@ -13,8 +13,8 @@ import {
 } from "../coordination/board/board-notifications.ts";
 import { configuredProvider, type EmbeddingClient } from "../providers/embedding-provider.ts";
 import { eventWindowEnd, eventWindowStart, resolveWriteEventTime } from "../core/event-time.ts";
-import type { MemoryBackendOptions } from "../core/memory/open.ts";
-import { LOCAL_MEMORY_NAMESPACE, activatedLocalMemory } from "../core/memory/sqlite-backend.ts";
+import type { MemoryBackendOptions } from "../backends/open.ts";
+import { LOCAL_MEMORY_NAMESPACE, activatedLocalMemory } from "../backends/sqlite/sqlite-backend.ts";
 import { normalizeRecallTriggers } from "../scheduler/orchestration/recall-triggers.ts";
 import {
   SessionActiveGraphRuntime,
@@ -26,7 +26,7 @@ import {
   type SessionRecallPreparation,
 } from "../scheduler/orchestration/session-recall.ts";
 import { hammingDistance, simhash64, simhashFromHex, simhashToHex } from "../compute/simhash.ts";
-import { SqliteLocalDaemonState } from "../core/store/local-daemon-state.ts";
+import { SqliteLocalDaemonState } from "../backends/sqlite/legacy/local-daemon-state.ts";
 import type { RelevanceModelLike, TesseraHit, TesseraInput } from "../core/types.ts";
 import {
   CLAIM_OUTCOMES,

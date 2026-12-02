@@ -5,10 +5,10 @@ import { join } from "node:path";
 import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import type { FunctionOptions, SQLInputValue, SQLOutputValue } from "node:sqlite";
-import { openMemoryBackend } from "../../src/core/memory/open.ts";
-import type { MemoryCommitRequest, MemoryEntity } from "../../src/core/memory/backend.ts";
+import { openMemoryBackend } from "../../src/backends/open.ts";
+import type { MemoryCommitRequest, MemoryEntity } from "../../src/backends/backend.ts";
 import { MemoryEngine } from "../../src/core/memory/engine.ts";
-import { buildMemoryQueryFilter } from "../../src/core/memory/sqlite-relational.ts";
+import { buildMemoryQueryFilter } from "../../src/backends/sqlite/sqlite-relational.ts";
 import { removeTempDirectory } from "../helpers/temp-directory.ts";
 
 const node = (id: string, name: string): MemoryEntity => ({

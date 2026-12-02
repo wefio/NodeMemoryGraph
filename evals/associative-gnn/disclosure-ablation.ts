@@ -10,7 +10,7 @@ import {
 } from "../../src/core/memory/associative-activation.ts";
 import type { ComputeGraphSpec } from "../../src/compute/compute-graph.ts";
 import { MemoryEngine } from "../../src/core/memory/engine.ts";
-import { openMemoryBackend } from "../../src/core/memory/open.ts";
+import { openMemoryBackend } from "../../src/backends/open.ts";
 import { DEFAULT_ENGINE_SEARCH_GRAPH } from "../../src/core/memory/search-compute-graph.ts";
 import type { AssociativeCueItem, MemoryContext } from "../../src/core/types.ts";
 import { renderSearchSurface } from "../../src/surface/renderers/index.ts";

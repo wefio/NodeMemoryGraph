@@ -8,9 +8,9 @@ import type {
 } from "../types.ts";
 import { nowMs } from "../perf.ts";
 import { activeGraphBudget, stableTaskId } from "./active-graph.ts";
-import { parseNumberArray, parseStringArray } from "./row-parse.ts";
-import { clamp, parseQppDecision, parseStoredJson } from "./rows.ts";
-import type { Constructor } from "./store-ctor.ts";
+import { parseNumberArray, parseStringArray } from "../../backends/sqlite/legacy/row-parse.ts";
+import { clamp, parseQppDecision, parseStoredJson } from "../../backends/sqlite/legacy/rows.ts";
+import type { Constructor } from "../../backends/sqlite/legacy/store-ctor.ts";
 
 type Row = Record<string, string | number | Uint8Array | null>;
 

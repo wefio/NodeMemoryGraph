@@ -16,7 +16,7 @@ import type {
   MemoryRelationRecord,
   MemorySearchResult,
 } from "../types.ts";
-import type { MemoryEntity } from "./backend.ts";
+import type { MemoryEntity } from "../../backends/backend.ts";
 import { cosineSimilarity } from "../../compute/vector.ts";
 import {
   buildAssociativeSubgraph,

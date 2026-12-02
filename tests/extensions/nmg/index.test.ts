@@ -1,4 +1,4 @@
-import { SqliteLocalDaemonState } from "../../../src/core/store/local-daemon-state.ts";
+import { SqliteLocalDaemonState } from "../../../src/backends/sqlite/legacy/local-daemon-state.ts";
 import { openLocalMemory } from "../../../src/cli/local-memory-migration.ts";
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";

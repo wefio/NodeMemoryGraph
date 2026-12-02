@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { encodeVector, parseVector, storedVector } from "../../../src/core/store/vector-codec.ts";
+import {
+  encodeVector,
+  parseVector,
+  storedVector,
+} from "../../../src/backends/sqlite/legacy/vector-codec.ts";
 
 test("encodeVector and parseVector round-trip through float32", () => {
   const original = [0.5, -0.25, 1, 0, -0];

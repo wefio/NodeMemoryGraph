@@ -17,9 +17,12 @@ import type {
   NodeRelationType,
   TesseraRecord,
   TopologyProposal,
-} from "../types.ts";
+} from "../core/types.ts";
 
-import type { ImplicitCfNeighbor, ImplicitCfRecordInput } from "./implicit-cf-graph.ts";
+import type {
+  ImplicitCfNeighbor,
+  ImplicitCfRecordInput,
+} from "../core/memory/implicit-cf-graph.ts";
 
 export const MAX_MEMORY_COMMIT_ENTITIES = 512;
 

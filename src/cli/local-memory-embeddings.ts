@@ -6,10 +6,10 @@ import type {
   MemoryVectorCursor,
   MemoryVectorIndex,
   MemoryVectorQuery,
-} from "../core/memory/backend.ts";
+} from "../backends/backend.ts";
 import { HashingVectorEmbedder } from "../compute/vector.ts";
 import { memoryEmbeddingModelId } from "../core/store/search-ranking.ts";
-import { saveEmbeddedDocuments } from "../core/memory/vector-backfill.ts";
+import { saveEmbeddedDocuments } from "../backends/vector-backfill.ts";
 import {
   DAEMON_AUTOMATIC_RECALL_MAX_MS,
   RecallBudget,

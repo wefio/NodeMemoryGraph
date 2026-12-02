@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { MemoryOperationConflict } from "./backend.ts";
+import { MemoryOperationConflict } from "../backend.ts";
 import type {
   MemoryBackend,
   MemoryCommitOutcome,
@@ -22,14 +22,14 @@ import type {
   MemoryVectorQuery,
   RelationalMemoryNeighbor,
   SourceNeighbor,
-} from "./backend.ts";
-import type { HistoryRecord, MemoryRecord, MemorySearchResult } from "../types.ts";
-import { validateCommit } from "./entity-rows.ts";
-import { graphImportRequest } from "./graph-import.ts";
-import { readLegacyClaimRows, readLegacyMemoryRows } from "../store/legacy-memory-snapshot.ts";
-import { requestHash } from "./model.ts";
-import { ensureLocalDaemonSchema, migrate } from "../store/schema.ts";
-import { ftsExpression, surfaceTrigramExpression } from "../store/search-ranking.ts";
+} from "../backend.ts";
+import type { HistoryRecord, MemoryRecord, MemorySearchResult } from "../../core/types.ts";
+import { validateCommit } from "../entity-rows.ts";
+import { graphImportRequest } from "../../core/memory/graph-import.ts";
+import { readLegacyClaimRows, readLegacyMemoryRows } from "./legacy/legacy-memory-snapshot.ts";
+import { requestHash } from "../../core/memory/model.ts";
+import { ensureLocalDaemonSchema, migrate } from "./legacy/schema.ts";
+import { ftsExpression, surfaceTrigramExpression } from "../../core/store/search-ranking.ts";
 import {
   ensureSqliteTextIndexes,
   rebuildSqliteTextIndexes,
@@ -43,7 +43,7 @@ import {
   readSqliteLeafPeers,
 } from "./sqlite-leaves.ts";
 import { SqliteMemoryVectors } from "./sqlite-vectors.ts";
-import type { ImplicitCfRecordInput } from "./implicit-cf-graph.ts";
+import type { ImplicitCfRecordInput } from "../../core/memory/implicit-cf-graph.ts";
 import {
   ensureSqliteImplicitCf,
   readSqliteImplicitCfNeighbors,

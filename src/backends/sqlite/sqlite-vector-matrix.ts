@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import { normalizedDot } from "../../compute/vector.ts";
-import { scoringVector } from "../store/vector-codec.ts";
+import { scoringVector } from "./legacy/vector-codec.ts";
 import type { SqlFilter } from "./sqlite-relational.ts";
 
 const MAX_MATRIX_BYTES = 32 * 1024 * 1024;

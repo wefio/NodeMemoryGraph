@@ -33,7 +33,7 @@ import {
   serializeClaims,
   serializeMarkers,
   stableLeafBlockId,
-} from "../../../src/core/store/rows.ts";
+} from "../../../src/backends/sqlite/legacy/rows.ts";
 
 /**
  * Behavior pins for the row-mapper module (src/core/store/rows.ts).

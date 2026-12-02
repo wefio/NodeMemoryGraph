@@ -9,6 +9,7 @@ export const POLICY_WORDS: readonly string[] = [
 
 /** The measured middle, plus the compiler model and the shared session mechanism. */
 export const MECHANISM_PATHS: readonly string[] = [
+  "src/backends/sqlite/legacy",
   "src/core/store",
   "src/coordination/tasks/ooo-board.ts",
   "src/coordination/tasks/ooo-dispatch.ts",
@@ -292,7 +293,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
     reason: "SQLite json_patch merges diagnostic timing fields; not a work shape.",
   },
   {
-    path: "src/core/store/schema.ts",
+    path: "src/backends/sqlite/legacy/schema.ts",
     scope: "migrate",
     word: "files",
     count: 1,

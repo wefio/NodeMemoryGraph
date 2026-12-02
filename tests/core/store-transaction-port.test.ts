@@ -13,8 +13,8 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
 
-import { SqliteLocalDaemonState } from "../../src/core/store/local-daemon-state.ts";
-import type { TransactionPort } from "../../src/core/store/store-ctor.ts";
+import { SqliteLocalDaemonState } from "../../src/backends/sqlite/legacy/local-daemon-state.ts";
+import type { TransactionPort } from "../../src/backends/sqlite/legacy/store-ctor.ts";
 
 function withStore(t: TestContext, run: (store: SqliteLocalDaemonState) => void): void {
   const dir = mkdtempSync(join(tmpdir(), "nmg-port-"));

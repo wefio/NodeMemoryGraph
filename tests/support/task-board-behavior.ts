@@ -1,4 +1,4 @@
-import type { SqliteLocalDaemonState } from "../../src/core/store/local-daemon-state.ts";
+import type { SqliteLocalDaemonState } from "../../src/backends/sqlite/legacy/local-daemon-state.ts";
 import type { TaskBoardEntry } from "../../src/core/types.ts";
 
 interface ClaimAndDeliverInput {

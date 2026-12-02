@@ -6,11 +6,11 @@ import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { MemoryEngine } from "../../src/core/memory/engine.ts";
 import { importMemoryGraph } from "../../src/core/memory/graph-import.ts";
-import { LanceMemoryBackend } from "../../src/core/memory/lance-backend.ts";
-import { SqliteMemoryBackend } from "../../src/core/memory/sqlite-backend.ts";
-import { SqliteLocalDaemonState } from "../../src/core/store/local-daemon-state.ts";
+import { LanceMemoryBackend } from "../../src/backends/lance/lance-backend.ts";
+import { SqliteMemoryBackend } from "../../src/backends/sqlite/sqlite-backend.ts";
+import { SqliteLocalDaemonState } from "../../src/backends/sqlite/legacy/local-daemon-state.ts";
 import { LegacySqliteFixture } from "../helpers/legacy-sqlite-fixture.ts";
-import { readLegacyMemorySnapshot } from "../../src/core/store/legacy-memory-snapshot.ts";
+import { readLegacyMemorySnapshot } from "../../src/backends/sqlite/legacy/legacy-memory-snapshot.ts";
 import { removeTempDirectory } from "../helpers/temp-directory.ts";
 
 const liveSince = "2025-01-01T00:00:00.000Z";

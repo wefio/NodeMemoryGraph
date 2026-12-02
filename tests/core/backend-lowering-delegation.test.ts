@@ -19,7 +19,7 @@ import {
   type ComputeGraphSpec,
 } from "../../src/compute/compute-graph.ts";
 import { MemoryEngine } from "../../src/core/memory/engine.ts";
-import { openMemoryBackend } from "../../src/core/memory/open.ts";
+import { openMemoryBackend } from "../../src/backends/open.ts";
 import {
   DEFAULT_GET_CONTEXT_GRAPH,
   DEFAULT_PROJECT_GRAPH,

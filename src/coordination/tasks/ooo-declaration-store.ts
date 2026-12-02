@@ -1,5 +1,5 @@
-import type { SqliteLocalDaemonState } from "../../core/store/local-daemon-state.ts";
-import type { TransactionPort } from "../../core/store/store-ctor.ts";
+import type { SqliteLocalDaemonState } from "../../backends/sqlite/legacy/local-daemon-state.ts";
+import type { TransactionPort } from "../../backends/sqlite/legacy/store-ctor.ts";
 import type { TaskUnitDeclaration } from "../board/task-unit-declaration-store.ts";
 import { preparePatchWork, type FrozenPatchWork, type FrozenPatchTask } from "./ooo-patch.ts";
 

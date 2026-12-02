@@ -25,7 +25,7 @@ import type {
   NodeRelationType,
 } from "../types.ts";
 import { cosineSimilarity, HashingVectorEmbedder } from "../../compute/vector.ts";
-import type { MemoryEntity, MemoryEntityQuery } from "./backend.ts";
+import type { MemoryEntity, MemoryEntityQuery } from "../../backends/backend.ts";
 import {
   attachEvidenceToCandidates,
   hydrateCandidates,

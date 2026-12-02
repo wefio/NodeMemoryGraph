@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { MemoryEngine } from "../../src/core/memory/engine.ts";
-import { openMemoryBackend } from "../../src/core/memory/open.ts";
+import { openMemoryBackend } from "../../src/backends/open.ts";
 import { parseLocalMemoryHttpConfig } from "../../src/cli/local-memory-http-config.ts";
 import { NmgService } from "../../src/cli/service.ts";
 import { configuredAutoRecallLimit } from "../../src/scheduler/config/config.ts";

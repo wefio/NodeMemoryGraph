@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { connect, Index } from "@lancedb/lancedb";
 import type { Connection, Table } from "@lancedb/lancedb";
-import { MemoryOperationConflict } from "./backend.ts";
+import { MemoryOperationConflict } from "../backend.ts";
 import type {
   MemoryBackend,
   MemoryCommitOutcome,
@@ -10,7 +10,7 @@ import type {
   MemoryEntity,
   MemoryEntityQuery,
   MemoryReadView,
-} from "./backend.ts";
+} from "../backend.ts";
 import {
   commitRows,
   queryBounds,
@@ -18,7 +18,7 @@ import {
   receiptRow,
   sqlLiteral,
   validateCommit,
-} from "./entity-rows.ts";
+} from "../entity-rows.ts";
 
 interface PublishedHead {
   revision: number;

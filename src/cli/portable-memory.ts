@@ -14,10 +14,10 @@ import {
 } from "../core/memory/evidence-ranking.ts";
 import { exactLookupAnchor } from "../core/store/search-ranking.ts";
 import { MemoryLifecycleError } from "../core/memory/lifecycle.ts";
-import type { MemoryBackend } from "../core/memory/backend.ts";
-import { openMemoryBackend } from "../core/memory/open.ts";
-import type { MemoryBackendOptions } from "../core/memory/open.ts";
-import { activatedLocalMemory } from "../core/memory/sqlite-backend.ts";
+import type { MemoryBackend } from "../backends/backend.ts";
+import { openMemoryBackend } from "../backends/open.ts";
+import type { MemoryBackendOptions } from "../backends/open.ts";
+import { activatedLocalMemory } from "../backends/sqlite/sqlite-backend.ts";
 import type {
   NmgGetParams,
   NmgExportMemoriesParams,

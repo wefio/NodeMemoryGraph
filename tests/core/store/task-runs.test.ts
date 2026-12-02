@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-import { SqliteLocalDaemonState } from "../../../src/core/store/local-daemon-state.ts";
+import { SqliteLocalDaemonState } from "../../../src/backends/sqlite/legacy/local-daemon-state.ts";
 
 /** Windows can still hold a handle to a just-closed store for a few milliseconds, so a plain
  *  recursive remove intermittently fails with EPERM on an otherwise green run. */

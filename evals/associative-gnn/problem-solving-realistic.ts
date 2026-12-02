@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { associativeMetaMarker } from "../../src/core/memory/associative-activation.ts";
 import { MemoryEngine } from "../../src/core/memory/engine.ts";
-import { openMemoryBackend } from "../../src/core/memory/open.ts";
+import { openMemoryBackend } from "../../src/backends/open.ts";
 import type { AssociativeInfoClass } from "../../src/core/types.ts";
 import {
   EVAL_PROBLEM_NOW,

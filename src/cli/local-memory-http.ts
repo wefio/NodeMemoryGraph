@@ -3,9 +3,9 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { dirname } from "node:path";
 
 import { createEmbeddingClientFromEnv } from "../providers/embedding-provider.ts";
-import { MemoryOperationConflict, type MemoryBackend } from "../core/memory/backend.ts";
+import { MemoryOperationConflict, type MemoryBackend } from "../backends/backend.ts";
 import { MemoryEngine } from "../core/memory/engine.ts";
-import { openMemoryBackend } from "../core/memory/open.ts";
+import { openMemoryBackend } from "../backends/open.ts";
 import { MemoryWriteRejected } from "../core/write-policy.ts";
 import { renderSearchSurface } from "../surface/renderers/index.ts";
 import {

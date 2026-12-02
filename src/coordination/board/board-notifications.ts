@@ -62,7 +62,7 @@ export type BoardMessageWriter = {
   get(taskId: string, entryId: string): TaskBoardEntry | null;
   put(
     input: BoardMessageInput,
-    port: import("../../core/store/store-ctor.ts").TransactionPort,
+    port: import("../../backends/sqlite/legacy/store-ctor.ts").TransactionPort,
   ): TaskBoardEntry;
   resolve(input: {
     taskId: string;

@@ -3,7 +3,7 @@ import type { ComputeGraphSpec } from "../compute/compute-graph.ts";
 import { getRuntimeScheduler } from "../compute/runtime/scheduler.ts";
 import type { MemoryEngine } from "../core/memory/engine.ts";
 import type { MemoryInput } from "../core/memory/model.ts";
-import { saveEmbeddedDocuments } from "../core/memory/vector-backfill.ts";
+import { saveEmbeddedDocuments } from "../backends/vector-backfill.ts";
 import { sortResultsChronologically } from "../core/memory/page-stitch-operators.ts";
 import { normalize } from "../core/memory-normalization.ts";
 import { searchTerms } from "../core/store/search-ranking.ts";

@@ -29,6 +29,7 @@
     "scripts/lib/tutorial-first-recall.ts",
     "skills/",
     "src/adapters/",
+    "src/backends/",
     "src/cli/",
     "src/compute/",
     "src/coordination/",

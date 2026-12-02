@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { SqliteLocalDaemonState } from "../../src/core/store/local-daemon-state.ts";
-import { taskBoardClaimIsLive } from "../../src/core/store/local-sqlite-state-base.ts";
+import { SqliteLocalDaemonState } from "../../src/backends/sqlite/legacy/local-daemon-state.ts";
+import { taskBoardClaimIsLive } from "../../src/backends/sqlite/legacy/local-sqlite-state-base.ts";
 import { claimAndDeliver } from "../support/task-board-behavior.ts";
 
 const START = "2026-01-01T00:00:00.000Z";

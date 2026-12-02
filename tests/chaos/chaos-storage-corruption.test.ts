@@ -14,7 +14,7 @@ import { mkdtempSync, rmSync, statSync, truncateSync, writeFileSync } from "node
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
-import { SqliteLocalDaemonState } from "../../src/core/store/local-daemon-state.ts";
+import { SqliteLocalDaemonState } from "../../src/backends/sqlite/legacy/local-daemon-state.ts";
 
 function freshDir(): { directory: string; db: string } {
   const directory = mkdtempSync(resolve(tmpdir(), "nmg-chaos4-"));

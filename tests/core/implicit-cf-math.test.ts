@@ -10,7 +10,7 @@ import {
   ensureSqliteImplicitCf,
   readSqliteImplicitCfNeighbors,
   recordSqliteImplicitCf,
-} from "../../src/core/memory/sqlite-implicit-cf.ts";
+} from "../../src/backends/sqlite/sqlite-implicit-cf.ts";
 
 const NS = "cf-math";
 

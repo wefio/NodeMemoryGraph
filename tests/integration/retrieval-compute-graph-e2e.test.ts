@@ -14,7 +14,7 @@ import {
 } from "../../src/compute/compute-graph.ts";
 import type { EmbeddingClient } from "../../src/providers/embedding-provider.ts";
 import { MemoryEngine } from "../../src/core/memory/engine.ts";
-import { openMemoryBackend } from "../../src/core/memory/open.ts";
+import { openMemoryBackend } from "../../src/backends/open.ts";
 import {
   DEFAULT_PIECEWISE_RERANK_GRAPH,
   RERANK_COMPUTE_REGISTRY,

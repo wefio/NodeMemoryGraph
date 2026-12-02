@@ -1,5 +1,5 @@
 import { openLocalMemory } from "../../src/cli/local-memory-migration.ts";
-import { hasLegacyMemoryTables } from "../../src/core/memory/sqlite-legacy-retirement.ts";
+import { hasLegacyMemoryTables } from "../../src/backends/sqlite/sqlite-legacy-retirement.ts";
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readdirSync, truncateSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -18,8 +18,8 @@ import { stgStorePath } from "../../src/core/stg-projection.ts";
 import { createEmbeddingClientFromEnv } from "../../src/providers/embedding-provider.ts";
 import { PortableMemoryService } from "../../src/cli/portable-memory.ts";
 import { MemoryEngine } from "../../src/core/memory/engine.ts";
-import { SqliteMemoryBackend } from "../../src/core/memory/sqlite-backend.ts";
-import { activatedLocalMemory } from "../../src/core/memory/sqlite-backend.ts";
+import { SqliteMemoryBackend } from "../../src/backends/sqlite/sqlite-backend.ts";
+import { activatedLocalMemory } from "../../src/backends/sqlite/sqlite-backend.ts";
 import { removeTempDirectory } from "../helpers/temp-directory.ts";
 import { stripProviderEnv } from "../helpers/test-env.ts";
 
