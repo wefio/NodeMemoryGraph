@@ -288,7 +288,10 @@ export class ComputeRegistry<TContext = unknown> implements ComputeOperatorLooku
 interface CacheEntry {
   readonly value: unknown;
   readonly deeplyFrozen: boolean;
+  pinCount: number;
 }
+
+const NOOP_UNPIN = () => {};
 
 /** Bounded LRU structural prefix cache with clone isolation for mutable values. */
 export class ComputeMemoCache {
@@ -307,6 +310,33 @@ export class ComputeMemoCache {
     return this.values.size;
   }
 
+  get pinnedCount(): number {
+    let count = 0;
+    for (const entry of this.values.values()) {
+      if (entry.pinCount > 0) count += 1;
+    }
+    return count;
+  }
+
+  pin(key: string): boolean {
+    const entry = this.values.get(key);
+    if (!entry) return false;
+    entry.pinCount += 1;
+    return true;
+  }
+
+  unpin(key: string): boolean {
+    const entry = this.values.get(key);
+    if (!entry) return false;
+    if (entry.pinCount > 0) entry.pinCount -= 1;
+    this.evictUnpinnedOverflow();
+    return true;
+  }
+
+  pinCount(key: string): number {
+    return this.values.get(key)?.pinCount ?? 0;
+  }
+
   get(key: string): { found: boolean; value: unknown } {
     const entry = this.values.get(key);
     if (!entry) return { found: false, value: undefined };
@@ -322,28 +352,43 @@ export class ComputeMemoCache {
     return { found: true, value: cloned.value };
   }
 
+  getPinned(key: string): {
+    readonly found: boolean;
+    readonly value: unknown;
+    readonly unpin: () => void;
+  } {
+    const res = this.get(key);
+    if (!res.found || !this.pin(key)) {
+      return { found: false, value: undefined, unpin: NOOP_UNPIN };
+    }
+    let released = false;
+    return {
+      found: true,
+      value: res.value,
+      unpin: () => {
+        if (released) return;
+        released = true;
+        this.unpin(key);
+      },
+    };
+  }
+
   set(key: string, value: unknown): boolean {
     this.executions += 1;
-    const deeplyFrozen = isDeeplyFrozen(value);
-    let storedValue = value;
-    if (!deeplyFrozen && value !== null && typeof value === "object") {
-      const cloned = safeCloneForCache(value);
-      if (!cloned.ok) {
-        this.skippedUncacheable += 1;
-        return false;
-      }
-      storedValue = cloned.value;
-    }
-    if (this.values.has(key)) {
+    const prepared = this.prepareStoredValue(value);
+    if (!prepared.ok) return false;
+    const existing = this.values.get(key);
+    const pinCount = existing ? existing.pinCount : 0;
+    if (existing) {
       this.values.delete(key);
     } else if (this.values.size >= this.maxEntries) {
-      const oldestKey = this.values.keys().next().value;
-      if (oldestKey !== undefined) {
-        this.values.delete(oldestKey);
-        this.evictions += 1;
-      }
+      this.evictOneUnpinned();
     }
-    this.values.set(key, { value: storedValue, deeplyFrozen });
+    this.values.set(key, {
+      value: prepared.value,
+      deeplyFrozen: prepared.deeplyFrozen,
+      pinCount,
+    });
     return true;
   }
 
@@ -353,6 +398,40 @@ export class ComputeMemoCache {
     this.executions = 0;
     this.evictions = 0;
     this.skippedUncacheable = 0;
+  }
+
+  private prepareStoredValue(
+    value: unknown,
+  ):
+    | { readonly ok: true; readonly value: unknown; readonly deeplyFrozen: boolean }
+    | { readonly ok: false } {
+    const deeplyFrozen = isDeeplyFrozen(value);
+    if (deeplyFrozen || value === null || typeof value !== "object") {
+      return { ok: true, value, deeplyFrozen };
+    }
+    const cloned = safeCloneForCache(value);
+    if (!cloned.ok) {
+      this.skippedUncacheable += 1;
+      return { ok: false };
+    }
+    return { ok: true, value: cloned.value, deeplyFrozen };
+  }
+
+  private evictOneUnpinned(): boolean {
+    for (const [key, entry] of this.values) {
+      if (entry.pinCount === 0) {
+        this.values.delete(key);
+        this.evictions += 1;
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private evictUnpinnedOverflow(): void {
+    while (this.values.size > this.maxEntries) {
+      if (!this.evictOneUnpinned()) break;
+    }
   }
 }
 
