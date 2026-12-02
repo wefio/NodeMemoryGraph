@@ -1918,7 +1918,7 @@ test("formatters keep search headers compact and exact evidence separate", () =>
   assert.doesNotMatch(headers, /works offline/);
   assert.match(headers, /NMG candidates/u);
   assert.deepEqual(searchCandidateKeys(headers), ["memory-1"]);
-  assert.match(headers, /ranked by retrieval score with rel=0\.\.1/u);
+  assert.match(headers, /rel=0\.\.1 is batch-normalized retrieval strength/u);
   assert.match(headers, /More ranked records are folded/);
   assert.match(headers, /memory-2/);
   assert.match(headers, /do not repeat nmg_search/);
