@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import test from "node:test";
-import { ADAPTER_CAPABILITY_CATALOG } from "../../src/integration/adapter-capability-catalog.ts";
+import { ADAPTER_CAPABILITY_CATALOG } from "../../src/adapters/adapter-capability-catalog.ts";
 import { createLabTool } from "../../src/surface/lab-tool.ts";
 
 test("DSH adapter exposes the unified daemon Lab capability tool", () => {

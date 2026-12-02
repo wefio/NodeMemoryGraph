@@ -6,7 +6,7 @@ import {
   renderFoldedDisclosure,
   type AdapterToolSession,
   type EvidenceLookup,
-} from "../integration/adapter-tool-session.ts";
+} from "../adapters/adapter-tool-session.ts";
 
 type ExactContext = NmgMethodResult["get"];
 const prompts = loadPrompts();

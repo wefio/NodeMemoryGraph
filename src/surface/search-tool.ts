@@ -6,7 +6,7 @@ import {
   renderFoldedDisclosure,
   type AdapterSearchBinding,
   type AdapterToolSession,
-} from "../integration/adapter-tool-session.ts";
+} from "../adapters/adapter-tool-session.ts";
 import { renderSearchSurface, renderUserProfile } from "./renderers/index.ts";
 import { isUserProfileCatalog } from "../core/user-profile.ts";
 import { isNeighborhoodQuery, shortActiveGraphId } from "./memory-reference.ts";

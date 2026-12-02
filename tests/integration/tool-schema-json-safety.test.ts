@@ -3,8 +3,8 @@ import test from "node:test";
 import {
   assembleAdapterCapabilities,
   type SharedAdapterTool,
-} from "../../src/integration/adapter-capability-assembly.ts";
-import { ADAPTER_CAPABILITY_CATALOG } from "../../src/integration/adapter-capability-catalog.ts";
+} from "../../src/adapters/adapter-capability-assembly.ts";
+import { ADAPTER_CAPABILITY_CATALOG } from "../../src/adapters/adapter-capability-catalog.ts";
 import { createDaemonHealthTool } from "../../src/surface/daemon-health-tool.ts";
 import { createGetTool } from "../../src/surface/get-tool.ts";
 import { createLabTool, createReasonTool } from "../../src/surface/lab-tool.ts";

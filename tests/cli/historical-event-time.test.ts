@@ -7,7 +7,7 @@ import { NMG_CLI_COMMANDS } from "../../src/cli/commands.ts";
 import { invokeDaemon } from "../../src/cli/daemon-client.ts";
 import { NMG_CAPABILITIES } from "../../src/cli/protocol.ts";
 import { NmgService } from "../../src/cli/service.ts";
-import { rpcCall } from "../../src/integration/lease-transport.ts";
+import { rpcCall } from "../../src/adapters/lease-transport.ts";
 import { removeTempDirectory } from "../helpers/temp-directory.ts";
 import { stripProviderEnv } from "../helpers/test-env.ts";
 

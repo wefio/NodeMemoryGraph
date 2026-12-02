@@ -1,11 +1,11 @@
 import { fileURLToPath } from "node:url";
 import { resolveNmgDataDir } from "../../src/cli/data-path.ts";
-import { ADAPTER_CAPABILITY_CATALOG } from "../../src/integration/adapter-capability-catalog.ts";
+import { ADAPTER_CAPABILITY_CATALOG } from "../../src/adapters/adapter-capability-catalog.ts";
 import {
   compatibleLease,
   dropCompatibleLease,
   rpcCall,
-} from "../../src/integration/lease-transport.ts";
+} from "../../src/adapters/lease-transport.ts";
 import { MagpieRuntime } from "./runtime.ts";
 import { MagpiePageService } from "./service.ts";
 import { readMagpieOptions } from "./options.ts";

@@ -182,7 +182,7 @@ routes:
       advisory: []
 
   - id: opencode-adapter
-    paths: [plugins/opencode/**, src/integration/lease-transport.ts]
+    paths: [plugins/opencode/**, src/adapters/lease-transport.ts]
     owners:
       - plugins/opencode/README.md
       - skills/nmg-memory/references/harness-adapters.md
@@ -283,7 +283,7 @@ routes:
   # paths match - `src/integration/ooo-*.ts` would match nothing and stay silently unrouted.
   - id: agent-surface
     paths:
-      - src/integration/mcp-tools.ts
+      - src/adapters/mcp-tools.ts
       - src/integration/renderers/**
       - src/surface/evidence-rendering.ts
       - src/surface/aml-projection.ts
@@ -346,7 +346,7 @@ routes:
   - id: session-flows
     paths:
       - src/integration/agent-attribution.ts
-      - src/integration/agent-identity.ts
+      - src/adapters/agent-identity.ts
       - src/coordination/board/board-wake.ts
       - src/coordination/board/board-wake-batch.ts
       - src/integration/session-recall-flow.ts
@@ -367,10 +367,10 @@ routes:
 
   - id: adapter-capability-assembly
     paths:
-      - src/integration/adapter-capability-assembly.ts
-      - src/integration/adapter-capability-catalog.ts
-      - src/integration/adapter-tool-session.ts
-      - src/integration/adapter-manifests/**
+      - src/adapters/adapter-capability-assembly.ts
+      - src/adapters/adapter-capability-catalog.ts
+      - src/adapters/adapter-tool-session.ts
+      - src/adapters/manifests/**
       - src/surface/state-tool.ts
       - src/surface/lab-tool.ts
       - src/surface/get-tool.ts
@@ -388,7 +388,7 @@ routes:
 
   - id: harness-connection
     paths:
-      - src/integration/harness-connection.ts
+      - src/adapters/harness-connection.ts
     owners:
       - docs/design/unified-architecture/native-backends.md
       - docs/design/unified-architecture/harness-integration.md

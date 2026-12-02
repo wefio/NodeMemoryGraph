@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { createNmgMcpServer } from "../../src/integration/mcp-tools.ts";
+import { createNmgMcpServer } from "../../src/adapters/mcp-tools.ts";
 
 test("shared MCP feedback forwards explicit false labels and session scope without saving memory", async () => {
   const calls: Array<{ method: string; params: Record<string, unknown> }> = [];

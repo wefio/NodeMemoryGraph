@@ -5,7 +5,7 @@ import type {
   AdapterRememberBinding,
   AdapterToolSession,
   RememberFeedbackLabels,
-} from "../integration/adapter-tool-session.ts";
+} from "../adapters/adapter-tool-session.ts";
 import { renderRememberSurface } from "./renderers/index.ts";
 import { supportedRememberActions } from "./tool-contract.ts";
 

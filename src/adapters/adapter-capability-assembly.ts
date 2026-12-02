@@ -3,8 +3,8 @@ import {
   prepareEvidenceSurface,
 } from "../surface/renderers/index.ts";
 import type { NmgHelloResult, NmgMethod } from "../cli/protocol.ts";
-import { contextStateViews } from "./context-information.ts";
-import { promptCompletionNudge } from "./completion-nudge.ts";
+import { contextStateViews } from "../integration/context-information.ts";
+import { promptCompletionNudge } from "../integration/completion-nudge.ts";
 import { createGetTool, type SharedGetTool } from "../surface/get-tool.ts";
 import {
   createDaemonHealthTool,
@@ -27,7 +27,10 @@ import {
   type SharedStateTool,
   type StateToolSpace,
 } from "../surface/state-tool.ts";
-import { AgentAttributionFlow, recordVersionedAnswerAttribution } from "./agent-attribution.ts";
+import {
+  AgentAttributionFlow,
+  recordVersionedAnswerAttribution,
+} from "../integration/agent-attribution.ts";
 import { collectWakeCandidates } from "../coordination/board/board-wake.ts";
 import {
   deliverBoardWakeBatch,
@@ -40,7 +43,7 @@ import {
   isMemorableToolResult,
   isSuccessfulCommit,
   summarizeToolResult,
-} from "./tool-observation.ts";
+} from "../integration/tool-observation.ts";
 
 export type CapabilityCleanup = () => void | Promise<void>;
 type Installation = void | CapabilityCleanup | Promise<void | CapabilityCleanup>;

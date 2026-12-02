@@ -4,7 +4,7 @@ import {
   assembleAdapterCapabilities,
   type CapabilityServices,
   type AdapterCapability,
-} from "../../src/integration/adapter-capability-assembly.ts";
+} from "../../src/adapters/adapter-capability-assembly.ts";
 import { contextNotice } from "../../src/integration/context-information.ts";
 import { prepareInformationOutput } from "../../src/surface/information-output.ts";
 import { compactSearchContext } from "../../src/surface/search-projection.ts";

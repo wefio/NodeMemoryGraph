@@ -13,7 +13,7 @@ import {
   renderEvidenceSurface,
 } from "../../src/surface/renderers/index.ts";
 import { createSearchTool } from "../../src/surface/search-tool.ts";
-import type { AdapterToolSession } from "../../src/integration/adapter-tool-session.ts";
+import type { AdapterToolSession } from "../../src/adapters/adapter-tool-session.ts";
 import { removeTempDirectory } from "../helpers/temp-directory.ts";
 import { stripProviderEnv } from "../helpers/test-env.ts";
 

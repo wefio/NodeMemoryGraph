@@ -23,7 +23,7 @@ import {
   compatibleLease,
   dropCompatibleLease,
   rpcCall,
-} from "../../src/integration/lease-transport.ts";
+} from "../../src/adapters/lease-transport.ts";
 
 /** Board and session-AG bookkeeping are lease-RPC-only surfaces: without a
  * live daemon they must fail loudly and actionably rather than silently drop

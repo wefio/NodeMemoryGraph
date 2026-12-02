@@ -1,5 +1,5 @@
-import { assembleAdapterCapabilities, disabledBoardCapability } from '../../../../src/integration/adapter-capability-assembly.ts'
-import { ADAPTER_CAPABILITY_CATALOG } from '../../../../src/integration/adapter-capability-catalog.ts'
+import { assembleAdapterCapabilities, disabledBoardCapability } from '../../../../src/adapters/adapter-capability-assembly.ts'
+import { ADAPTER_CAPABILITY_CATALOG } from '../../../../src/adapters/adapter-capability-catalog.ts'
 // NMG adapter for DeepSeek Harness — community-standard dual-face host package.
 //
 // HOST-ADAPTER BOUNDARY (shared layer rule): this package is a thin transport
@@ -36,7 +36,7 @@ import {
 import { resolveNmgDataDir } from '../../../../src/cli/data-path.ts'
 import { requiresEventTimeReference } from '../../../../src/cli/protocol.ts'
 import { maybeBroadcastToWorld as broadcastWakeEntry, readWakeConfig } from '../../../../src/coordination/board/board-wake.ts'
-import { loadOrCreateAgentIdentity, renameAgentIdentity } from '../../../../src/integration/agent-identity.ts'
+import { loadOrCreateAgentIdentity, renameAgentIdentity } from '../../../../src/adapters/agent-identity.ts'
 import { compactSearchContext } from '../../../../src/surface/search-projection.ts'
 import { loadPrompts, renderDisclosure } from '../../../../src/surface/prompts/load.ts'
 import { RecallBudget } from '../../../../src/integration/recall-budget.ts'

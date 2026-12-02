@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-import { assembleAdapterCapabilities } from "../../src/integration/adapter-capability-assembly.ts";
-import { ADAPTER_CAPABILITY_CATALOG } from "../../src/integration/adapter-capability-catalog.ts";
+import { assembleAdapterCapabilities } from "../../src/adapters/adapter-capability-assembly.ts";
+import { ADAPTER_CAPABILITY_CATALOG } from "../../src/adapters/adapter-capability-catalog.ts";
 /**
  * NMG hook for WorkBuddy (Claude Code-compatible hooks, Git Bash on Windows).
  *
@@ -31,7 +31,7 @@ import {
   configuredGraphHops,
   coordinationEnabled as configuredCoordinationEnabled,
 } from "../../src/integration/config.ts";
-import { compatibleLease, liveLease, rpcCall } from "../../src/integration/lease-transport.ts";
+import { compatibleLease, liveLease, rpcCall } from "../../src/adapters/lease-transport.ts";
 import { RecallBudget } from "../../src/integration/recall-budget.ts";
 import {
   isBoardWakeCandidate as sharedIsBoardWakeCandidate,

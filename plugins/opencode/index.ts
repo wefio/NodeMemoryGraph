@@ -2,8 +2,8 @@ import {
   assembleAdapterCapabilities,
   disabledBoardCapability,
   type AdapterCapabilityBindings,
-} from "../../src/integration/adapter-capability-assembly.ts";
-import { ADAPTER_CAPABILITY_CATALOG } from "../../src/integration/adapter-capability-catalog.ts";
+} from "../../src/adapters/adapter-capability-assembly.ts";
+import { ADAPTER_CAPABILITY_CATALOG } from "../../src/adapters/adapter-capability-catalog.ts";
 // NMG adapter for OpenCode (v2 plugin contract).
 //
 // HOST-ADAPTER BOUNDARY (shared layer rule): this plugin is a thin transport.
@@ -45,14 +45,14 @@ import {
 import {
   loadOrCreateAgentIdentity,
   renameAgentIdentity,
-} from "../../src/integration/agent-identity.ts";
+} from "../../src/adapters/agent-identity.ts";
 import { compactSearchContext } from "../../src/surface/search-projection.ts";
 import { SessionRecallFlow } from "../../src/integration/session-recall-flow.ts";
 import { RecallBudget } from "../../src/integration/recall-budget.ts";
 import { prepareInformationOutput } from "../../src/surface/information-output.ts";
 import type { PreparedInformationOutput } from "../../src/surface/information-view.ts";
 import { SessionTaskWindow } from "../../src/integration/session-task-window.ts";
-import { probeAdapterEndpoint } from "../../src/integration/lease-transport.ts";
+import { probeAdapterEndpoint } from "../../src/adapters/lease-transport.ts";
 import { messageText } from "../../src/integration/tool-observation.ts";
 import type { MemoryContext, MemoryTier } from "../../src/core/types.ts";
 import { deriveAnswerOverlapMemoryIds } from "../../src/core/feedback.ts";

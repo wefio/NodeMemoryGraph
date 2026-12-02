@@ -2,8 +2,8 @@ import {
   assembleAdapterCapabilities,
   disabledBoardCapability,
   type AdapterCapabilityBindings,
-} from "../../src/integration/adapter-capability-assembly.ts";
-import { ADAPTER_CAPABILITY_CATALOG } from "../../src/integration/adapter-capability-catalog.ts";
+} from "../../src/adapters/adapter-capability-assembly.ts";
+import { ADAPTER_CAPABILITY_CATALOG } from "../../src/adapters/adapter-capability-catalog.ts";
 // Pi host adapter for NMG.
 //
 // HOST-ADAPTER BOUNDARY (shared layer rule): this extension is a thin transport
@@ -57,7 +57,7 @@ import {
   stagingDirFor,
 } from "../../src/cli/archive-staging.ts";
 import { loadPrompts, renderDisclosure } from "../../src/surface/prompts/load.ts";
-import { advertisedAdapterEndpoint, liveLease } from "../../src/integration/lease-transport.ts";
+import { advertisedAdapterEndpoint, liveLease } from "../../src/adapters/lease-transport.ts";
 export { renderSearchHeaders as formatSearchHeaders } from "../../src/surface/search-tool.ts";
 import {
   type BoardWakeConfig,
@@ -70,7 +70,7 @@ import {
 import {
   loadOrCreateAgentIdentity,
   renameAgentIdentity,
-} from "../../src/integration/agent-identity.ts";
+} from "../../src/adapters/agent-identity.ts";
 import {
   type AgentAttributionFlow,
   extractAnswerText,

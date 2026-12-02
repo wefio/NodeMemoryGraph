@@ -7,7 +7,7 @@ import test from "node:test";
 import plugin from "../../plugins/opencode/index.ts";
 import { NmgService } from "../../src/cli/service.ts";
 import { httpHandler } from "../../src/cli/http-server.ts";
-import { dropCompatibleLease } from "../../src/integration/lease-transport.ts";
+import { dropCompatibleLease } from "../../src/adapters/lease-transport.ts";
 import { deliverBoardWake } from "../../src/coordination/board/board-wake.ts";
 import { requireBoardEventCapability } from "../../src/surface/state.ts";
 import { assertGetToolContract } from "../helpers/get-tool-contract.ts";

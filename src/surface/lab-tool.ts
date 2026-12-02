@@ -5,7 +5,7 @@ import {
   REASONING_STATUSES,
 } from "../lab/reasoning-workspace.ts";
 import { LAB_CAPABILITIES, renderLabOutput } from "./lab-capabilities.ts";
-import type { AdapterToolSession } from "../integration/adapter-tool-session.ts";
+import type { AdapterToolSession } from "../adapters/adapter-tool-session.ts";
 
 const actions = ["list", "status", "enable", "disable", "invoke"];
 const string = { type: "string" };

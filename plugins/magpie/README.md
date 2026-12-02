@@ -4,7 +4,7 @@
 
 This plugin provides shared NMG tools, gateway context and a management page.
 It targets Magpie 0.1.4338 with Bun and an already-running compatible NMG daemon.
-The capability declaration is `src/integration/adapter-manifests/magpie.json`.
+The capability declaration is `src/adapters/manifests/magpie.json`.
 Plugin options are validated by `options.schema.json`.
 
 ## Build and install

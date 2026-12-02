@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { AdapterToolSession } from "../../src/integration/adapter-tool-session.ts";
+import type { AdapterToolSession } from "../../src/adapters/adapter-tool-session.ts";
 import { createRememberTool } from "../../src/surface/remember-tool.ts";
 
 test("remember rejects incomplete actions before invoking the owner", async () => {

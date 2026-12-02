@@ -1,7 +1,7 @@
 import type { NmgStateResult } from "../cli/protocol.ts";
 import { TASK_BOARD_VERDICTS, WORLD_BOARD_ID } from "../core/types.ts";
 import { loadPrompts } from "./prompts/load.ts";
-import type { AdapterToolSession, StateToolIdentity } from "../integration/adapter-tool-session.ts";
+import type { AdapterToolSession, StateToolIdentity } from "../adapters/adapter-tool-session.ts";
 import { contextBoardEntries } from "../integration/context-information.ts";
 import {
   boardStateDirection,

@@ -15,7 +15,7 @@ import {
   type CapabilityServices,
   type SharedAdapterTool,
   type AdapterCapability,
-} from "../../src/integration/adapter-capability-assembly.ts";
+} from "../../src/adapters/adapter-capability-assembly.ts";
 import { prepareInformationOutput } from "../../src/surface/information-output.ts";
 import { contextNotice } from "../../src/integration/context-information.ts";
 import {

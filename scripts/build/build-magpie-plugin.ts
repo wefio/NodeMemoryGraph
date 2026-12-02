@@ -15,11 +15,11 @@ export async function buildMagpiePlugin(options: { output: string; pack?: boolea
     await cp(join(root, "plugins/magpie", name), join(directory, name), { recursive: true });
   await cp(join(root, "LICENSE"), join(directory, "LICENSE"));
   await cp(
-    join(root, "src/integration/adapter-manifests/magpie.json"),
+    join(root, "src/adapters/manifests/magpie.json"),
     join(directory, "adapter-manifest.json"),
   );
   await cp(
-    join(root, "src/integration/adapter-manifests/adapter-manifest.schema.json"),
+    join(root, "src/adapters/manifests/adapter-manifest.schema.json"),
     join(directory, "adapter-manifest.schema.json"),
   );
   const result = await build({

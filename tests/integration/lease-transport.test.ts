@@ -12,7 +12,7 @@ import {
   dropCompatibleLease,
   liveLease,
   rpcCall,
-} from "../../src/integration/lease-transport.ts";
+} from "../../src/adapters/lease-transport.ts";
 
 function writeLease(directory: string, overrides: Record<string, unknown> = {}): void {
   mkdirSync(directory, { recursive: true });
