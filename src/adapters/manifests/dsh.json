@@ -1,6 +1,6 @@
 {
   "$schema": "./adapter-manifest.schema.json",
-  "entry": "dsh/dsh-nmg/src/plugin/index.ts",
+  "entry": "plugins/dsh/dsh-nmg/src/plugin/index.ts",
   "capabilities": [
     "search",
     "get",

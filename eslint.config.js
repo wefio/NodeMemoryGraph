@@ -8,6 +8,9 @@ import tseslint from "typescript-eslint";
 // tests/scripts/eslint-config-coverage.test.ts holds both halves of that rule — each
 // block is inside the scanned roots, and each block still matches a real file.
 export default tseslint.config(
+  {
+    ignores: ["plugins/dsh/dsh-nmg/lib/**", "plugins/dsh/dsh-nmg/node_modules/**"],
+  },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
@@ -67,6 +70,26 @@ export default tseslint.config(
         requestAnimationFrame: "readonly",
         window: "readonly",
       },
+    },
+  },
+  {
+    files: ["plugins/dsh/nmg-plugin.client.js"],
+    languageOptions: {
+      globals: {
+        React: "readonly",
+        styles: "readonly",
+      },
+    },
+    rules: {
+      "@typescript-eslint/no-unused-vars": "warn",
+    },
+  },
+  {
+    files: ["plugins/dsh/dsh-nmg/src/**/*.ts", "plugins/dsh/dsh-nmg/src/**/*.tsx"],
+    rules: {
+      "@typescript-eslint/no-explicit-any": "off",
+      "@typescript-eslint/no-unused-vars": "warn",
+      "no-empty": "off",
     },
   },
 );

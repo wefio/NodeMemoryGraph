@@ -37,11 +37,11 @@
 ### Local quality checks
 
 - [ ] If dependencies or a lockfile changed: `npm run check:lock` passes, the root `package-lock.json` is synchronized, and `npm audit --omit=dev --audit-level=high` reports no vulnerabilities
-- [ ] If a subpackage changed (such as `dsh/dsh-nmg`): `npm run verify:packages` passes (frozen-lockfile install + build), and `pnpm-lock.yaml`/the lockfile matches `package.json`
+- [ ] If a subpackage changed (such as `plugins/dsh/dsh-nmg`): `npm run verify:packages` passes (frozen-lockfile install + build), and `pnpm-lock.yaml`/the lockfile matches `package.json`
 - [ ] For documentation changes, `npm run docs:check` was run; decision/design changes follow the doc-maintenance rules
 - [ ] List the affected document owners and paths, or explain why none apply.
 - [ ] `## Not verified` is filled in (write `None.` if nothing remains); non-trivial changes include a decision record
-- [ ] No reproducible build artifacts are committed: do not check in `dist/`, `dsh/dsh-nmg/lib/`, `src/prompts/nmg-prompts.generated.ts`, or `.nmg-search-scope` (see `docs/decisions/rejected/2026-09-02-track-build-artifacts-in-git.md`)
+- [ ] No reproducible build artifacts are committed: do not check in `dist/`, `plugins/dsh/dsh-nmg/lib/`, `src/prompts/nmg-prompts.generated.ts`, or `.nmg-search-scope` (see `docs/decisions/rejected/2026-09-02-track-build-artifacts-in-git.md`)
 
 ### RCP (Repository Control Plane)
 

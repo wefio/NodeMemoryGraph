@@ -28,9 +28,9 @@
 | WorkBuddy 钩子 | `plugins/workbuddy/nmg-hook.ts` | 可安装钩子，见 `plugins/workbuddy/README.md` |
 | Claude Code（MCP stdio） | `plugins/claude/agents/memory-copilot.ts` | [MCP 插件卡](../../plugins/claude/CLAUDE.md) |
 | Kimi Code hook | `plugins/kimi/nmg-hook.mjs` | [Hook 配置](../../plugins/kimi/README.zh-CN.md)，工具另经 MCP 连接 |
-| DeepSeek Harness | `dsh/dsh-nmg/src/plugin/index.ts` | 当前[宿主包](../../dsh/dsh-nmg/README.md)与[安装指南](../../skills/nmg-memory/references/harness-adapters.zh-CN.md#deepseek-harness仓库内的包) |
+| DeepSeek Harness | `plugins/dsh/dsh-nmg/src/plugin/index.ts` | 当前[宿主包](../../plugins/dsh/dsh-nmg/README.md)与[安装指南](../../skills/nmg-memory/references/harness-adapters.zh-CN.md#deepseek-harness仓库内的包) |
 
-这里 DSH 只有一个当前集成目标，即宿主包。较早的 `dsh/nmg-plugin.mjs` preset 是历史集成代码，不是第二个当前适配目标，不纳入对照与 Magpie 功能对齐计划。
+这里 DSH 只有一个当前集成目标，即宿主包。较早的 `plugins/dsh/nmg-plugin.mjs` preset 是历史集成代码，不是第二个当前适配目标，不纳入对照与 Magpie 功能对齐计划。
 
 [Codex 插件包](../../plugins/codex/README.zh-CN.md)将原生 hook 与 MCP 组成一个适配器。
 [原生联调](../experiments/runtime/codex-plugin-capabilities-2026-11-13.zh-CN.md)记录安装分发包与多会话证据。

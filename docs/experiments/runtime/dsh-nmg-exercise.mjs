@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { apply } from "../../../dsh/dsh-nmg/src/plugin/index.ts";
+import { apply } from "../../../plugins/dsh/dsh-nmg/src/plugin/index.ts";
 import { privateNmg } from "./native-nmg-fixture.mjs";
 
 /** Real installed Cordis/prompt/tools services, with a private NMG owner. */

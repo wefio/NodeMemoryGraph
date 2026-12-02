@@ -12,7 +12,7 @@ const ROUTES: RouteLike[] = [
   },
   {
     id: "dsh-adapter",
-    paths: ["dsh/**"],
+    paths: ["plugins/dsh/**"],
     tests: [],
     verify: { blocking: ["check"], advisory: [] },
   },
@@ -51,7 +51,10 @@ test("a change cleanly owned by one leaf route narrows to its own tests", () => 
 });
 
 test("a leaf route with no own tests narrows to shared checks only", () => {
-  const plan = planNarrowVerify([route("dsh-adapter")], ["dsh/dsh-nmg/src/plugin/index.ts"]);
+  const plan = planNarrowVerify(
+    [route("dsh-adapter")],
+    ["plugins/dsh/dsh-nmg/src/plugin/index.ts"],
+  );
   assert.equal(plan.narrow, true);
   assert.equal(plan.route!.id, "dsh-adapter");
   assert.deepEqual(plan.testGlobs, []);

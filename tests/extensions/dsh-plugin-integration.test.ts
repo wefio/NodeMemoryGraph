@@ -112,7 +112,7 @@ async function withDshHttpFixture(
     );
 
     const pluginUrl = pathToFileURL(
-      resolve(import.meta.dirname, "../../dsh/dsh-nmg/src/plugin/index.ts"),
+      resolve(import.meta.dirname, "../../plugins/dsh/dsh-nmg/src/plugin/index.ts"),
     ).href;
     const plugin = (await import(pluginUrl)) as {
       apply(ctx: unknown): (() => Promise<void>) & { ready: Promise<void> };
@@ -206,8 +206,10 @@ test("DSH plugin registers 6 JSON-snapshot-safe tools and executes them over dae
   });
 });
 
-test("Legacy DSH composition plugin (dsh/nmg-plugin.mjs) schemas are also JSON-snapshot-safe", async () => {
-  const pluginUrl = pathToFileURL(resolve(import.meta.dirname, "../../dsh/nmg-plugin.mjs")).href;
+test("Legacy DSH composition plugin (plugins/dsh/nmg-plugin.mjs) schemas are also JSON-snapshot-safe", async () => {
+  const pluginUrl = pathToFileURL(
+    resolve(import.meta.dirname, "../../plugins/dsh/nmg-plugin.mjs"),
+  ).href;
   const legacy = (await import(pluginUrl)) as {
     default: { apply(ctx: unknown): void };
   };

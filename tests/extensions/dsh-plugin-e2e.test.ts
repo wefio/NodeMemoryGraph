@@ -128,7 +128,7 @@ test("DSH plugin E2E: CLI-fallback remember -> search -> get works end-to-end ag
   let disposeBuilt: (() => Promise<void>) | undefined;
 
   try {
-    const sourcePlugin = resolve(process.cwd(), "dsh/dsh-nmg/src/plugin/index.ts");
+    const sourcePlugin = resolve(process.cwd(), "plugins/dsh/dsh-nmg/src/plugin/index.ts");
     const loaded = await loadPluginTools(sourcePlugin, dataDir);
     disposeSource = loaded.dispose;
 
@@ -172,7 +172,7 @@ test("DSH plugin E2E: CLI-fallback remember -> search -> get works end-to-end ag
     );
     assert.match(getText, /DshE2eMarker persists across CLI fallback processes/u);
 
-    const builtPlugin = resolve(process.cwd(), "dsh/dsh-nmg/lib/index.js");
+    const builtPlugin = resolve(process.cwd(), "plugins/dsh/dsh-nmg/lib/index.js");
     if (existsSync(builtPlugin)) {
       const built = await loadPluginTools(builtPlugin, dataDir);
       disposeBuilt = built.dispose;
