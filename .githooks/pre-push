@@ -1,0 +1,24 @@
+#!/bin/sh
+# Run TypeScript + prompt checks before pushing refs to a remote.
+#
+# Skips pure branch/tag deletions (all pushed local SHAs are 0{40}) so deleting
+# remote branches stays instant. Bypass intentionally with: git push --no-verify
+#
+# Configure once per clone:
+#   git config core.hooksPath .githooks
+set -eu
+
+zero="0000000000000000000000000000000000000000"
+has_update=0
+while read -r _local_ref local_sha _remote_ref _remote_sha; do
+  if [ "${local_sha:-$zero}" != "$zero" ]; then
+    has_update=1
+    break
+  fi
+done
+
+if [ "$has_update" -eq 0 ]; then
+  exit 0
+fi
+
+npm run check && npm run check:tests
