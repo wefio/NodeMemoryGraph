@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { createRequire } from "node:module";
-import type { ExternalEmbedding } from "./types.ts";
+import type { ExternalEmbedding } from "../core/types.ts";
 
 interface SearchMatches {
   keys: BigUint64Array;

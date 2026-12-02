@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import {
   DEFAULT_COMPUTE_CONTRACTS,
   adaptExternalAlgorithm,
-} from "../../src/core/compute-contracts.ts";
+} from "../../src/compute/compute-contracts.ts";
 import {
   ComputeMemoCache,
   ComputeRegistry,
@@ -25,7 +25,7 @@ import {
   withCacheToken,
   type ComputeExecutionDiagnostics,
   type ComputeGraphSpec,
-} from "../../src/core/compute-graph.ts";
+} from "../../src/compute/compute-graph.ts";
 import { MemoryEngine } from "../../src/core/memory/engine.ts";
 import type { MemorySnapshotPort } from "../../src/core/memory/hydration.ts";
 import { openMemoryBackend } from "../../src/core/memory/open.ts";
@@ -67,19 +67,20 @@ function checkRegistryOps(
 test("Static architecture guardrails: layer boundaries, declared operator contracts, and retired rank-fusion", () => {
   const repoRoot = fileURLToPath(new URL("../../", import.meta.url));
   const memoryDir = join(repoRoot, "src", "core", "memory");
+  const computeDir = join(repoRoot, "src", "compute");
   const computeFiles = [
-    join(repoRoot, "src", "core", "canonical-value.ts"),
+    join(computeDir, "canonical-value.ts"),
     join(repoRoot, "src", "core", "capability-config.ts"),
-    join(repoRoot, "src", "core", "compute-contracts.ts"),
-    join(repoRoot, "src", "core", "compute-lowering.ts"),
-    join(repoRoot, "src", "core", "compute-planner.ts"),
-    join(repoRoot, "src", "core", "compute-graph.ts"),
-    join(repoRoot, "src", "core", "resource-locks.ts"),
-    join(repoRoot, "src", "core", "runtime", "cost-model.ts"),
-    join(repoRoot, "src", "core", "runtime", "load-governor.ts"),
-    join(repoRoot, "src", "core", "runtime", "worker-pool.ts"),
-    join(repoRoot, "src", "core", "runtime", "worker-entry.ts"),
-    join(repoRoot, "src", "core", "runtime", "scheduler.ts"),
+    join(computeDir, "compute-contracts.ts"),
+    join(computeDir, "compute-lowering.ts"),
+    join(computeDir, "compute-planner.ts"),
+    join(computeDir, "compute-graph.ts"),
+    join(computeDir, "resource-locks.ts"),
+    join(computeDir, "runtime", "cost-model.ts"),
+    join(computeDir, "runtime", "load-governor.ts"),
+    join(computeDir, "runtime", "worker-pool.ts"),
+    join(computeDir, "runtime", "worker-entry.ts"),
+    join(computeDir, "runtime", "scheduler.ts"),
     join(memoryDir, "page-stitch-operators.ts"),
     join(memoryDir, "rerank-types.ts"),
     join(memoryDir, "piecewise-rerank.ts"),

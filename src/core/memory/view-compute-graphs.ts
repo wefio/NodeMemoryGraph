@@ -6,7 +6,7 @@ import {
   type ComputeMemoCache,
   type PhysicalPlanOptions,
   type RelationalQueryExpr,
-} from "../compute-graph.ts";
+} from "../../compute/compute-graph.ts";
 import { eventWindowEnd, eventWindowStart } from "../event-time.ts";
 import { normalizeStatement } from "../memory-normalization.ts";
 import { isUserProfileRecord, userProfileMatch, USER_PROFILE_SCOPE } from "../user-profile.ts";

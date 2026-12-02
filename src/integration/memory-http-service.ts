@@ -1,20 +1,20 @@
 import { createHash } from "node:crypto";
-import type { ComputeGraphSpec } from "../core/compute-graph.ts";
-import { getRuntimeScheduler } from "../core/runtime/scheduler.ts";
+import type { ComputeGraphSpec } from "../compute/compute-graph.ts";
+import { getRuntimeScheduler } from "../compute/runtime/scheduler.ts";
 import type { MemoryEngine } from "../core/memory/engine.ts";
 import type { MemoryInput } from "../core/memory/model.ts";
 import { saveEmbeddedDocuments } from "../core/memory/vector-backfill.ts";
 import { sortResultsChronologically } from "../core/memory/page-stitch-operators.ts";
 import { normalize } from "../core/memory-normalization.ts";
 import { searchTerms } from "../core/store/search-ranking.ts";
-import type { EmbeddingClient } from "../core/embedding-provider.ts";
+import type { EmbeddingClient } from "../providers/embedding-provider.ts";
 import type { MemoryContext, MemorySearchResult } from "../core/types.ts";
 import { projectAmlMemory, projectAmlMultimodalMemory } from "./aml-projection.ts";
 import { fitExplicitSearchPage, type ExplicitSearchPageBudget } from "./explicit-search-page.ts";
 import { renderHttpProfileSupplement } from "./http-profile-view.ts";
 import { executeHttpSearchGraph, type HttpClauseHitBatch } from "./http-search-graph.ts";
 import { preprocessHttpMessage } from "./http-write-preprocess.ts";
-import { normalizeContent } from "./multimodal-content.ts";
+import { normalizeContent } from "../providers/multimodal-content.ts";
 import type { HttpMemoryMessage } from "./memory-http-protocol.ts";
 import type { EffectiveNmgConfig } from "./runtime-config.ts";
 

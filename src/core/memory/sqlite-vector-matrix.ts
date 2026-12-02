@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import { normalizedDot } from "../vector.ts";
+import { normalizedDot } from "../../compute/vector.ts";
 import { scoringVector } from "../store/vector-codec.ts";
 import type { SqlFilter } from "./sqlite-relational.ts";
 

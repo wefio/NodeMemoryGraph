@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { Tensor } from "../../src/core/autodiff.ts";
-import { tryMatvecSimd } from "../../src/core/matvec-simd.ts";
+import { Tensor } from "../../src/compute/autodiff.ts";
+import { tryMatvecSimd } from "../../src/compute/matvec-simd.ts";
 
 function approximately(actual: number, expected: number, tolerance = 1e-5): void {
   assert.ok(Math.abs(actual - expected) <= tolerance, `${actual} differs from ${expected}`);

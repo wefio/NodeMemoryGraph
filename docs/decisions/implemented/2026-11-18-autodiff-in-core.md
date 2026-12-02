@@ -12,7 +12,7 @@ That path made a reusable dependency look like an experiment.
 
 ## Decision
 
-Put the implementation in [Core](../../../src/core/autodiff.ts), where both
+Put the implementation in [Core](../../../src/compute/autodiff.ts), where both
 hierarchical activation and Lab features can import it.
 
 ## Alternatives considered

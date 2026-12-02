@@ -6,7 +6,7 @@ import {
   simhash64,
   simhashFromHex,
   simhashToHex,
-} from "../../src/core/simhash.ts";
+} from "../../src/compute/simhash.ts";
 
 test("simhash: identical text produces identical fingerprint", () => {
   const content = "const x = 1;\n// a comment\nfunction alpha() { return x; }\n";

@@ -1,5 +1,5 @@
-import type { EmbeddingClient } from "../core/embedding-provider.ts";
-import { cosineSimilarity } from "../core/vector.ts";
+import type { EmbeddingClient } from "../providers/embedding-provider.ts";
+import { cosineSimilarity } from "../compute/vector.ts";
 
 interface HttpRankedRow {
   id: string;

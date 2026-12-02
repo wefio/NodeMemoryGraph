@@ -17,7 +17,7 @@ import {
   DEFAULT_ENGINE_SEARCH_GRAPH,
   ENGINE_SEARCH_REGISTRY,
 } from "../../src/core/memory/search-compute-graph.ts";
-import type { ComputeGraphSpec } from "../../src/core/compute-graph.ts";
+import type { ComputeGraphSpec } from "../../src/compute/compute-graph.ts";
 import { assessMemoryWrite, MemoryWriteRejected } from "../../src/core/write-policy.ts";
 import type { AssociativeTrainingSample } from "../../src/lab/associative-gnn.ts";
 import { removeTempDirectory } from "../../tests/helpers/temp-directory.ts";

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { NmgService } from "../../src/cli/service.ts";
-import { createEmbeddingClientFromEnv } from "../../src/core/embedding-provider.ts";
+import { createEmbeddingClientFromEnv } from "../../src/providers/embedding-provider.ts";
 import { MemoryEngine } from "../../src/core/memory/engine.ts";
 import { SqliteMemoryBackend } from "../../src/core/memory/sqlite-backend.ts";
 import { compactSearchContext } from "../../src/integration/search-projection.ts";

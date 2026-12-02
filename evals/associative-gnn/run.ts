@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { performance } from "node:perf_hooks";
 import { parseArgs } from "node:util";
-import { type ComputeGraphSpec, runGraphExperiments } from "../../src/core/compute-graph.ts";
+import { type ComputeGraphSpec, runGraphExperiments } from "../../src/compute/compute-graph.ts";
 import { HierarchicalActivation } from "../../src/core/hierarchical-activation.ts";
 import {
   ASSOCIATIVE_CMR_SEARCH_GRAPH,

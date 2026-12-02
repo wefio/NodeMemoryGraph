@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import os from "node:os";
 import { monitorEventLoopDelay, performance, type IntervalHistogram } from "node:perf_hooks";
-import type { RuntimePowerProfile } from "../capability-config.ts";
+import type { RuntimePowerProfile } from "../../core/capability-config.ts";
 
 export type HostLoadState = "idle" | "light" | "heavy";
 

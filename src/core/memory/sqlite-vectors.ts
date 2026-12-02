@@ -1,11 +1,11 @@
 import type { DatabaseSync } from "node:sqlite";
-import { cosineScorer } from "../vector.ts";
+import { cosineScorer } from "../../compute/vector.ts";
 import {
   memoryEmbeddingModelId,
   memoryEmbeddingText,
   type StoreRow,
 } from "../store/search-ranking.ts";
-import { planEmbeddingWindows, resolveEmbedChunkChars } from "../text-chunking.ts";
+import { planEmbeddingWindows, resolveEmbedChunkChars } from "../../providers/text-chunking.ts";
 import { encodeVector, scoringVector } from "../store/vector-codec.ts";
 import type {
   MemoryEntityQuery,

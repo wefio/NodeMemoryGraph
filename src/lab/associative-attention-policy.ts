@@ -1,4 +1,4 @@
-import { Tensor, gradientStep } from "../core/autodiff.ts";
+import { Tensor, gradientStep } from "../compute/autodiff.ts";
 import {
   ATTENTION_ACTION_TYPES,
   ATTENTION_CAND_FEAT_DIM,

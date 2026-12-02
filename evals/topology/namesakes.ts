@@ -3,7 +3,7 @@ import { createInterface } from "node:readline";
 import { dirname, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { cosineSimilarity, HashingVectorEmbedder } from "../../src/core/vector.ts";
+import { cosineSimilarity, HashingVectorEmbedder } from "../../src/compute/vector.ts";
 
 export interface NamesakesMention {
   text: string;

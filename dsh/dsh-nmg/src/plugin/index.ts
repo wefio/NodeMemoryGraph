@@ -35,7 +35,7 @@ import {
 } from '../../../../src/integration/config.ts'
 import { resolveNmgDataDir } from '../../../../src/cli/data-path.ts'
 import { requiresEventTimeReference } from '../../../../src/cli/protocol.ts'
-import { maybeBroadcastToWorld as broadcastWakeEntry, readWakeConfig } from '../../../../src/integration/board-wake.ts'
+import { maybeBroadcastToWorld as broadcastWakeEntry, readWakeConfig } from '../../../../src/coordination/board/board-wake.ts'
 import { loadOrCreateAgentIdentity, renameAgentIdentity } from '../../../../src/integration/agent-identity.ts'
 import { compactSearchContext } from '../../../../src/integration/search-projection.ts'
 import { loadPrompts, renderDisclosure } from '../../../../src/prompts/load.ts'
@@ -75,7 +75,7 @@ function estimateTokens(text) {
 }
 
 export function apply(ctx: Context): (() => Promise<void>) & { ready: Promise<void> } {
-  let prepareAutomaticRecallSurface: typeof import('../../../../src/integration/agent-surface.ts').prepareAutomaticRecallSurface
+  let prepareAutomaticRecallSurface: typeof import('../../../../src/integration/renderers/index.ts').prepareAutomaticRecallSurface
   let contextStateViews: typeof import('../../../../src/integration/context-information.ts').contextStateViews
   const tools = ctx.tools
   const subprocess = ctx.subprocess
@@ -338,9 +338,9 @@ export function apply(ctx: Context): (() => Promise<void>) & { ready: Promise<vo
   const openSearches = new Map() // sessionId -> Promise that resolves once the stash is written
   const maintainedState = new Map()
   let nativeEvents: DshNativeEvents
-  let collectWakeCandidates: typeof import('../../../../src/integration/board-wake.ts').collectWakeCandidates
-  let enqueueBoardWakeBatch: typeof import('../../../../src/integration/board-wake-batch.ts').enqueueBoardWakeBatch
-  let reportHarnessActivity: typeof import('../../../../src/integration/board-wake-batch.ts').reportHarnessActivity
+  let collectWakeCandidates: typeof import('../../../../src/coordination/board/board-wake.ts').collectWakeCandidates
+  let enqueueBoardWakeBatch: typeof import('../../../../src/coordination/board/board-wake-batch.ts').enqueueBoardWakeBatch
+  let reportHarnessActivity: typeof import('../../../../src/coordination/board/board-wake-batch.ts').reportHarnessActivity
 
   // Activity ledger for the right-pane tab: what the adapter did for a session —
   // automatic recalls, explicit searches, evidence reads. In-memory only; the

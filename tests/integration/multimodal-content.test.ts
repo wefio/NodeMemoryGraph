@@ -7,7 +7,7 @@ import {
   decodedImageBytes,
   describeContent,
   normalizeContent,
-} from "../../src/integration/multimodal-content.ts";
+} from "../../src/providers/multimodal-content.ts";
 
 const image = {
   type: "image_url" as const,

@@ -1,7 +1,7 @@
 import type { MemoryRecord } from "../core/types.ts";
 import { searchPreview } from "./search-projection.ts";
 import { renderTemporalEvidence } from "./temporal-evidence.ts";
-import { contentText, type ContentPart } from "./multimodal-content.ts";
+import { contentText, type ContentPart } from "../providers/multimodal-content.ts";
 
 export interface AmlMemoryRow {
   id: string;

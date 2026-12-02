@@ -1,4 +1,4 @@
-import { Tensor, gradientStep } from "../core/autodiff.ts";
+import { Tensor, gradientStep } from "../compute/autodiff.ts";
 import {
   ASSOCIATIVE_EDGE_FEAT_DIM,
   ASSOCIATIVE_HASH_DIM,

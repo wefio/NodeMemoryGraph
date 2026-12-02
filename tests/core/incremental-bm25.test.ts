@@ -6,7 +6,7 @@ import {
   findParetoOptimalGraphs,
   replaceGraphNode,
   runSyncGraphExperiments,
-} from "../../src/core/compute-graph.ts";
+} from "../../src/compute/compute-graph.ts";
 import { IncrementalBm25Index } from "../../src/core/memory/incremental-bm25.ts";
 import {
   DEFAULT_PIECEWISE_RERANK_GRAPH,

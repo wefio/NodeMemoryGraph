@@ -13,7 +13,7 @@ import {
   runGraphExperiments,
   runSyncGraphExperiments,
   type ComputeGraphSpec,
-} from "../../src/core/compute-graph.ts";
+} from "../../src/compute/compute-graph.ts";
 
 test("compute graph runs hierarchical subgraphs as operators and inline subgraph nodes", async () => {
   const counts = { scale: 0, offset: 0, merge: 0 };

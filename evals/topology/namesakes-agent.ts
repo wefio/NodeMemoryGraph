@@ -7,7 +7,7 @@ import { performance } from "node:perf_hooks";
 import { RpcClient } from "@earendil-works/pi-coding-agent";
 import type { JsonAgentSessionEvent } from "@earendil-works/pi-coding-agent";
 
-import { cosineSimilarity, HashingVectorEmbedder } from "../../src/core/vector.ts";
+import { cosineSimilarity, HashingVectorEmbedder } from "../../src/compute/vector.ts";
 import { benchmarkIsolationArgs, counterbalancedOrder } from "../benchmarks/matched.ts";
 import { benchmarkCredentialEnvironment } from "../local-env.ts";
 import { loadNamesakesEntities, type NamesakesEntity, type NamesakesMention } from "./namesakes.ts";

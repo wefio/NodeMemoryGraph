@@ -4,7 +4,7 @@ import {
   executeComputeGraph,
   type ComputeGraphSpec,
   type PhysicalPlanOptions,
-} from "../compute-graph.ts";
+} from "../../compute/compute-graph.ts";
 import type {
   LinkMemoriesInput,
   MemoryNode,

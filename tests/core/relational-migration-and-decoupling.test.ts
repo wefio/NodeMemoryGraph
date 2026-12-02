@@ -14,7 +14,7 @@ import {
   executeComputeGraph,
   replaceGraphNode,
   type ComputeGraphSpec,
-} from "../../src/core/compute-graph.ts";
+} from "../../src/compute/compute-graph.ts";
 import type { MemoryEntity } from "../../src/core/memory/backend.ts";
 import { MemoryEngine } from "../../src/core/memory/engine.ts";
 import { ENTITY_COLUMNS, entityRow, receiptRow } from "../../src/core/memory/entity-rows.ts";

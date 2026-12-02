@@ -3,7 +3,7 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { deriveAnswerOverlapMemoryIds, statementFingerprint } from "../core/feedback.ts";
 import type { PerfSnapshot } from "../core/perf.ts";
-import { ZeroPollLatch } from "../core/runtime/scheduler.ts";
+import { ZeroPollLatch } from "../compute/runtime/scheduler.ts";
 import { resolveEffectiveNmgConfig } from "../integration/runtime-config.ts";
 import { localEmbeddingFormatStore } from "./embedding-format-store.ts";
 
@@ -11,7 +11,7 @@ import {
   MAX_BOARD_DELIVERY_ENTRIES,
   parseBoardNotification,
 } from "../coordination/board/board-notifications.ts";
-import { configuredProvider, type EmbeddingClient } from "../core/embedding-provider.ts";
+import { configuredProvider, type EmbeddingClient } from "../providers/embedding-provider.ts";
 import { eventWindowEnd, eventWindowStart, resolveWriteEventTime } from "../core/event-time.ts";
 import type { MemoryBackendOptions } from "../core/memory/open.ts";
 import { LOCAL_MEMORY_NAMESPACE, activatedLocalMemory } from "../core/memory/sqlite-backend.ts";
@@ -22,7 +22,7 @@ import {
   type WorkingStateBinding,
 } from "../core/session-active-graph.ts";
 import { SessionRecallTrial, type SessionRecallPreparation } from "../core/session-recall.ts";
-import { hammingDistance, simhash64, simhashFromHex, simhashToHex } from "../core/simhash.ts";
+import { hammingDistance, simhash64, simhashFromHex, simhashToHex } from "../compute/simhash.ts";
 import { SqliteLocalDaemonState } from "../core/store/local-daemon-state.ts";
 import type { RelevanceModelLike, TesseraHit, TesseraInput } from "../core/types.ts";
 import {

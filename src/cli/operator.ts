@@ -3,9 +3,9 @@ import {
   createEmbeddingClientFromEnv,
   type EmbeddingClient,
   type EmbeddingProvider,
-} from "../core/embedding-provider.ts";
-import type { EmbeddingFormatStore } from "../core/embedding-providers/formats.ts";
-import type { EmbeddingAttempt } from "../core/embedding-providers/types.ts";
+} from "../providers/embedding-provider.ts";
+import type { EmbeddingFormatStore } from "../providers/embedding-providers/formats.ts";
+import type { EmbeddingAttempt } from "../providers/embedding-providers/types.ts";
 import {
   OperatorStore,
   managedEmbeddingEnvironment,

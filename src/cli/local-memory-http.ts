@@ -2,7 +2,7 @@ import { once } from "node:events";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { dirname } from "node:path";
 
-import { createEmbeddingClientFromEnv } from "../core/embedding-provider.ts";
+import { createEmbeddingClientFromEnv } from "../providers/embedding-provider.ts";
 import { MemoryOperationConflict, type MemoryBackend } from "../core/memory/backend.ts";
 import { MemoryEngine } from "../core/memory/engine.ts";
 import { openMemoryBackend } from "../core/memory/open.ts";
@@ -24,7 +24,7 @@ import {
   type JsonObject,
 } from "../integration/memory-http-protocol.ts";
 import { HttpMemoryService, projectHttpMemory } from "../integration/memory-http-service.ts";
-import { describeContent } from "../integration/multimodal-content.ts";
+import { describeContent } from "../providers/multimodal-content.ts";
 import {
   bindMemoryEngineConfig,
   resolveEffectiveNmgConfig,

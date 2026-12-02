@@ -1,4 +1,4 @@
-import { attachStateStamp, type ComputeGraphSpec } from "../compute-graph.ts";
+import { attachStateStamp, type ComputeGraphSpec } from "../../compute/compute-graph.ts";
 import { TESSERA_REF_MARKER } from "../types.ts";
 import type {
   ActiveGraphBudget,

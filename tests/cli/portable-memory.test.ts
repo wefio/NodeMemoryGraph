@@ -15,7 +15,7 @@ import { httpCall } from "../../src/cli/http-client.ts";
 import type { ServerState } from "../../src/cli/lifecycle.ts";
 import { LegacySqliteFixture } from "../helpers/legacy-sqlite-fixture.ts";
 import { stgStorePath } from "../../src/core/stg-projection.ts";
-import { createEmbeddingClientFromEnv } from "../../src/core/embedding-provider.ts";
+import { createEmbeddingClientFromEnv } from "../../src/providers/embedding-provider.ts";
 import { PortableMemoryService } from "../../src/cli/portable-memory.ts";
 import { MemoryEngine } from "../../src/core/memory/engine.ts";
 import { SqliteMemoryBackend } from "../../src/core/memory/sqlite-backend.ts";

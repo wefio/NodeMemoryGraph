@@ -12,7 +12,7 @@ capabilities:
     aliases: [embedding-provider]
     summary: Encode queries through the common provider client used by local HTTP and the daemon.
     paths:
-      - src/core/embedding-provider.ts
+      - src/providers/embedding-provider.ts
       - src/cli/local-memory-http.ts
       - src/cli/operator.ts
       - src/cli/local-memory-embeddings.ts
@@ -287,7 +287,7 @@ routes:
       - src/integration/renderers/**
       - src/integration/evidence-rendering.ts
       - src/integration/aml-projection.ts
-      - src/integration/multimodal-content.ts
+      - src/providers/multimodal-content.ts
       - src/integration/temporal-evidence.ts
       - src/integration/temporal-evidence-policy.json
       - src/integration/chain-projection.ts
@@ -441,7 +441,7 @@ routes:
       - onlion/**
       - src/cli/local-memory-http.ts
       - src/cli/local-memory-http-config.ts
-      - src/integration/extractive-summaries.ts
+      - src/providers/extractive-summaries.ts
       - src/integration/http-profile-view.ts
       - src/integration/http-search-graph.ts
       - src/integration/http-write-preprocess.ts
@@ -472,7 +472,7 @@ routes:
       - src/integration/leaf-summarizer.ts
       - src/integration/node-summarizer.ts
       - src/integration/summary-drain.ts
-      - src/integration/openai-completion.ts
+      - src/providers/openai-completion.ts
     owners:
       - docs/design/design.md
       - docs/design/tiered-disclosure-design.md

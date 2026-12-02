@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { resolveLayeredConfig } from "../../src/core/capability-config.ts";
-import { adaptExternalAlgorithm } from "../../src/core/compute-contracts.ts";
+import { adaptExternalAlgorithm } from "../../src/compute/compute-contracts.ts";
 import {
   ComputeBackendRegistry,
   ComputeMemoCache,
@@ -17,7 +17,7 @@ import {
   isLegalConvexRegion,
   type ComputeBackendAdapter,
   type ComputeGraphSpec,
-} from "../../src/core/compute-graph.ts";
+} from "../../src/compute/compute-graph.ts";
 import { MemoryEngine } from "../../src/core/memory/engine.ts";
 import { openMemoryBackend } from "../../src/core/memory/open.ts";
 import {

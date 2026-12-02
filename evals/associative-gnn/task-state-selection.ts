@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { cosineScorer } from "../../src/core/vector.ts";
+import { cosineScorer } from "../../src/compute/vector.ts";
 import {
   pairFeatures,
   pivotBoosts,
