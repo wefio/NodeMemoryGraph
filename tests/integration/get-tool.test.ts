@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createGetTool } from "../../src/integration/get-tool.ts";
+import { createGetTool } from "../../src/surface/get-tool.ts";
 import { searchResultFixture } from "../helpers/search-result.ts";
 
 test("shared exact lookup binds the native owner and renders a folded disclosure", async () => {

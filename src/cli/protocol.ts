@@ -58,8 +58,8 @@ import type {
   LabCapability,
   LabCapabilityDescriptor,
   LabScope,
-} from "../integration/lab-capabilities.ts";
-import type { PreparedInformationOutput } from "../core/information-view.ts";
+} from "../surface/lab-capabilities.ts";
+import type { PreparedInformationOutput } from "../surface/information-view.ts";
 import type { ContextFeedbackLabels } from "../lab/context-reward.ts";
 import type { RunPlanTask, RunStatus } from "../coordination/board/task-coordinator.ts";
 

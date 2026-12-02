@@ -18,7 +18,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { resolveNmgDataDir } from "../../src/cli/data-path.ts";
-import { appendRememberTimeContext } from "../../src/integration/tool-contract.ts";
+import { appendRememberTimeContext } from "../../src/surface/tool-contract.ts";
 import {
   compatibleLease,
   dropCompatibleLease,

@@ -14,7 +14,7 @@ import {
   ADAPTER_MANIFEST_SCHEMA,
   readAdapterManifest,
 } from "../../src/integration/adapter-capability-catalog.ts";
-import type { SharedStateTool } from "../../src/integration/state-tool.ts";
+import type { SharedStateTool } from "../../src/surface/state-tool.ts";
 
 test("declared subsets use a single native tool registration binding", async () => {
   const registered: string[] = [];

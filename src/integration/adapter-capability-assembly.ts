@@ -1,22 +1,32 @@
-import { prepareAutomaticRecallSurface, prepareEvidenceSurface } from "./renderers/index.ts";
+import {
+  prepareAutomaticRecallSurface,
+  prepareEvidenceSurface,
+} from "../surface/renderers/index.ts";
 import type { NmgHelloResult, NmgMethod } from "../cli/protocol.ts";
 import { contextStateViews } from "./context-information.ts";
 import { promptCompletionNudge } from "./completion-nudge.ts";
-import { createGetTool, type SharedGetTool } from "./get-tool.ts";
-import { createDaemonHealthTool, type SharedDaemonHealthTool } from "./daemon-health-tool.ts";
+import { createGetTool, type SharedGetTool } from "../surface/get-tool.ts";
+import {
+  createDaemonHealthTool,
+  type SharedDaemonHealthTool,
+} from "../surface/daemon-health-tool.ts";
 import {
   createLabTool,
   createReasonTool,
   type SharedLabTool,
   type SharedReasonTool,
-} from "./lab-tool.ts";
+} from "../surface/lab-tool.ts";
 import {
   createRememberTool,
   type RememberToolOptions,
   type SharedRememberTool,
-} from "./remember-tool.ts";
-import { createSearchTool, type SharedSearchTool } from "./search-tool.ts";
-import { createStateTool, type SharedStateTool, type StateToolSpace } from "./state-tool.ts";
+} from "../surface/remember-tool.ts";
+import { createSearchTool, type SharedSearchTool } from "../surface/search-tool.ts";
+import {
+  createStateTool,
+  type SharedStateTool,
+  type StateToolSpace,
+} from "../surface/state-tool.ts";
 import { AgentAttributionFlow, recordVersionedAnswerAttribution } from "./agent-attribution.ts";
 import { collectWakeCandidates } from "../coordination/board/board-wake.ts";
 import {

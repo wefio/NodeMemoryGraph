@@ -18,10 +18,10 @@ import type {
   MemorySearchResult,
   NodeRelation,
 } from "../../src/core/types.ts";
-import { renderEvidenceSurface } from "../../src/integration/renderers/index.ts";
-import { fitExplicitSearchPage } from "../../src/integration/explicit-search-page.ts";
+import { renderEvidenceSurface } from "../../src/surface/renderers/index.ts";
+import { fitExplicitSearchPage } from "../../src/surface/explicit-search-page.ts";
 import { portableRecallGraph } from "../../src/integration/portable-recall.ts";
-import { renderSearchHeaders } from "../../src/integration/search-tool.ts";
+import { renderSearchHeaders } from "../../src/surface/search-tool.ts";
 import { removeTempDirectory } from "../../tests/helpers/temp-directory.ts";
 import { writeJsonAtomic } from "../../scripts/lib/fs.ts";
 import { requirePositiveInteger } from "../../scripts/lib/numbers.ts";

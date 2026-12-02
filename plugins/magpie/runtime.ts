@@ -4,7 +4,7 @@ import { Unsafe } from "typebox";
 import { Value } from "typebox/value";
 import { join } from "node:path";
 import type { MemoryContext } from "../../src/core/types.ts";
-import type { InformationView } from "../../src/core/information-view.ts";
+import type { InformationView } from "../../src/surface/information-view.ts";
 import type {
   NmgStateResult,
   NmgSessionActiveGraphResult,
@@ -16,7 +16,7 @@ import {
   type SharedAdapterTool,
   type AdapterCapability,
 } from "../../src/integration/adapter-capability-assembly.ts";
-import { prepareInformationOutput } from "../../src/integration/information-output.ts";
+import { prepareInformationOutput } from "../../src/surface/information-output.ts";
 import { contextNotice } from "../../src/integration/context-information.ts";
 import {
   answerAttributionReferences,

@@ -1,11 +1,11 @@
-import { loadPrompts } from "../prompts/load.ts";
+import { loadPrompts } from "./prompts/load.ts";
 import {
   REASONING_EDGE_KINDS,
   REASONING_NODE_KINDS,
   REASONING_STATUSES,
 } from "../lab/reasoning-workspace.ts";
 import { LAB_CAPABILITIES, renderLabOutput } from "./lab-capabilities.ts";
-import type { AdapterToolSession } from "./adapter-tool-session.ts";
+import type { AdapterToolSession } from "../integration/adapter-tool-session.ts";
 
 const actions = ["list", "status", "enable", "disable", "invoke"];
 const string = { type: "string" };

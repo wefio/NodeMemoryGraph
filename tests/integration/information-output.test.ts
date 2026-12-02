@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import type { InformationView } from "../../src/core/information-view.ts";
+import type { InformationView } from "../../src/surface/information-view.ts";
 
 import {
   confirmInformationOutput,
   prepareInformationOutput,
-} from "../../src/integration/information-output.ts";
+} from "../../src/surface/information-output.ts";
 
 test("a short information body is emitted without an identity or reference wrapper", () => {
   const output = prepareInformationOutput([

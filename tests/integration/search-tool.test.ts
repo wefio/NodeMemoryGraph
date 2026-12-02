@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { NmgMethod } from "../../src/cli/protocol.ts";
 import type { MemoryContext } from "../../src/core/types.ts";
-import { fitExplicitSearchPage } from "../../src/integration/explicit-search-page.ts";
-import { createSearchTool, renderSearchHeaders } from "../../src/integration/search-tool.ts";
+import { fitExplicitSearchPage } from "../../src/surface/explicit-search-page.ts";
+import { createSearchTool, renderSearchHeaders } from "../../src/surface/search-tool.ts";
 import { searchResultFixture } from "../helpers/search-result.ts";
 
 test("explicit search fits primary hits before cues and renders a cue-only page", () => {

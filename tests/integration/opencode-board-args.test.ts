@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { assembleBoardStateParams, stateToolDirection } from "../../src/integration/state-tool.ts";
+import { assembleBoardStateParams, stateToolDirection } from "../../src/surface/state-tool.ts";
 
 const identity = { id: "sess_agent", agentName: "sess_agent" };
 

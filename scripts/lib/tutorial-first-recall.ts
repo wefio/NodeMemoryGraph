@@ -13,7 +13,7 @@ import {
   type ServerState,
 } from "../../src/cli/lifecycle.ts";
 import { NmgService } from "../../src/cli/service.ts";
-import type { CompactSearchContext } from "../../src/integration/search-projection.ts";
+import type { CompactSearchContext } from "../../src/surface/search-projection.ts";
 
 const nonInteractive = process.argv.includes("--non-interactive") || !process.stdin.isTTY;
 const dataDirectory = mkdtempSync(join(tmpdir(), "nmg-first-recall-"));

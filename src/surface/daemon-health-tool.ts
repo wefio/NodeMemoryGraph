@@ -1,5 +1,5 @@
 import type { NmgStatusResult } from "../cli/protocol.ts";
-import type { AdapterToolSession } from "./adapter-tool-session.ts";
+import type { AdapterToolSession } from "../integration/adapter-tool-session.ts";
 
 interface DaemonHealth {
   running: boolean;

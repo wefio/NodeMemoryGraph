@@ -3,10 +3,7 @@ import test from "node:test";
 
 import type { MemoryContext } from "../../src/core/types.ts";
 import { searchResultFixture } from "../helpers/search-result.ts";
-import {
-  projectLogicalChains,
-  projectTemporalChain,
-} from "../../src/integration/chain-projection.ts";
+import { projectLogicalChains, projectTemporalChain } from "../../src/surface/chain-projection.ts";
 
 function logicalChainContext(): MemoryContext {
   const chainId = "logical-merge";

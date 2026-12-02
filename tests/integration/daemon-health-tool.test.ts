@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createDaemonHealthTool } from "../../src/integration/daemon-health-tool.ts";
+import { createDaemonHealthTool } from "../../src/surface/daemon-health-tool.ts";
 
 test("daemon health projects the current daemon and an offline CLI response", async () => {
   const tool = createDaemonHealthTool();

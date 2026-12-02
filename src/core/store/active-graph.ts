@@ -11,7 +11,7 @@ import type {
   SearchOptions,
 } from "../types.ts";
 import { normalize } from "./search-ranking.ts";
-import { evidenceRecordParts } from "../../integration/evidence-rendering.ts";
+import { evidenceRecordParts } from "../../surface/evidence-rendering.ts";
 
 export const DEFAULT_ACTIVE_GRAPH_BUDGET: ActiveGraphBudget = {
   maxNodes: 8,

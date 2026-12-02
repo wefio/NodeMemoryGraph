@@ -7,7 +7,7 @@ import {
   TEMPORARY_INFORMATION_LABEL,
   type InformationView,
   type PreparedInformationOutput,
-} from "../../core/information-view.ts";
+} from "../information-view.ts";
 import type { SessionActiveGraphSnapshot } from "../../core/session-active-graph.ts";
 import {
   agentStatusViews,

@@ -6,8 +6,8 @@ import { format, resolveConfig } from "prettier";
 import { parse } from "yaml";
 
 const root = resolve(import.meta.dirname, "../..");
-const sourcePath = resolve(root, "src/prompts/nmg-prompts.yaml");
-const outputPath = resolve(root, "src/prompts/nmg-prompts.generated.ts");
+const sourcePath = resolve(root, "src/surface/prompts/nmg-prompts.yaml");
+const outputPath = resolve(root, "src/surface/prompts/nmg-prompts.generated.ts");
 const prompts = parse(readFileSync(sourcePath, "utf8")) as Record<string, string>;
 const prettierConfig = (await resolveConfig(outputPath)) ?? {};
 const generated = await format(
@@ -18,7 +18,9 @@ const generated = await format(
 if (process.argv.includes("--check")) {
   const current = readFileSync(outputPath, "utf8");
   if (current !== generated) {
-    console.error("src/prompts/nmg-prompts.generated.ts is stale; run npm run prompts:generate");
+    console.error(
+      "src/surface/prompts/nmg-prompts.generated.ts is stale; run npm run prompts:generate",
+    );
     process.exitCode = 1;
   }
 } else {

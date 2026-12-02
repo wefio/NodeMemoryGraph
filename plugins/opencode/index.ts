@@ -46,11 +46,11 @@ import {
   loadOrCreateAgentIdentity,
   renameAgentIdentity,
 } from "../../src/integration/agent-identity.ts";
-import { compactSearchContext } from "../../src/integration/search-projection.ts";
+import { compactSearchContext } from "../../src/surface/search-projection.ts";
 import { SessionRecallFlow } from "../../src/integration/session-recall-flow.ts";
 import { RecallBudget } from "../../src/integration/recall-budget.ts";
-import { prepareInformationOutput } from "../../src/integration/information-output.ts";
-import type { PreparedInformationOutput } from "../../src/core/information-view.ts";
+import { prepareInformationOutput } from "../../src/surface/information-output.ts";
+import type { PreparedInformationOutput } from "../../src/surface/information-view.ts";
 import { SessionTaskWindow } from "../../src/integration/session-task-window.ts";
 import { probeAdapterEndpoint } from "../../src/integration/lease-transport.ts";
 import { messageText } from "../../src/integration/tool-observation.ts";
@@ -59,7 +59,7 @@ import { deriveAnswerOverlapMemoryIds } from "../../src/core/feedback.ts";
 import type { NmgStateResult, NmgSessionActiveGraphResult } from "../../src/cli/protocol.ts";
 import { recallInput } from "../../src/core/recall-matcher.ts";
 import { resolveNmgDataDir } from "../../src/cli/data-path.ts";
-import { loadPrompts, renderDisclosure } from "../../src/prompts/load.ts";
+import { loadPrompts, renderDisclosure } from "../../src/surface/prompts/load.ts";
 import { invokeDaemon } from "./rpc.ts";
 
 const prompts = loadPrompts();
@@ -193,7 +193,7 @@ function normalizeToolName(tool: string): string {
 export default {
   id: "nmg",
   setup: async (ctx: PluginContext): Promise<(() => Promise<void>) | undefined> => {
-    let prepareAutomaticRecallSurface: typeof import("../../src/integration/renderers/index.ts").prepareAutomaticRecallSurface;
+    let prepareAutomaticRecallSurface: typeof import("../../src/surface/renderers/index.ts").prepareAutomaticRecallSurface;
     let contextStateViews: typeof import("../../src/integration/context-information.ts").contextStateViews;
     let collectWakeCandidates: typeof import("../../src/coordination/board/board-wake.ts").collectWakeCandidates;
     let deliverBoardWakeBatch: typeof import("../../src/coordination/board/board-wake-batch.ts").deliverBoardWakeBatch;

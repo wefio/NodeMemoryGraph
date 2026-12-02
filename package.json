@@ -45,7 +45,7 @@
     "src/lab/reasoning-workspace.ts",
     "src/lab/shadow-evaluation.ts",
     "src/lab/skillopt-policy.ts",
-    "src/prompts/",
+    "src/surface/",
     "src/rcp/",
     "plugins/workbuddy/",
     "plugins/opencode/"

@@ -56,9 +56,9 @@ import {
   flushArchives,
   stagingDirFor,
 } from "../../src/cli/archive-staging.ts";
-import { loadPrompts, renderDisclosure } from "../../src/prompts/load.ts";
+import { loadPrompts, renderDisclosure } from "../../src/surface/prompts/load.ts";
 import { advertisedAdapterEndpoint, liveLease } from "../../src/integration/lease-transport.ts";
-export { renderSearchHeaders as formatSearchHeaders } from "../../src/integration/search-tool.ts";
+export { renderSearchHeaders as formatSearchHeaders } from "../../src/surface/search-tool.ts";
 import {
   type BoardWakeConfig,
   type BoardWakeState,
@@ -101,17 +101,17 @@ import {
 import {
   renderEvidenceSurface,
   searchInformationViews,
-} from "../../src/integration/renderers/index.ts";
+} from "../../src/surface/renderers/index.ts";
 import {
   selectEvidence,
   type AgentHistoryMessage,
   type SelectedEvidence,
-} from "../../src/integration/evidence.ts";
+} from "../../src/surface/evidence.ts";
 import type {
   InformationView,
   PreparedInformationOutput,
-} from "../../src/core/information-view.ts";
-import { prepareInformationOutput } from "../../src/integration/information-output.ts";
+} from "../../src/surface/information-view.ts";
+import { prepareInformationOutput } from "../../src/surface/information-output.ts";
 import {
   checkpointInformationViews,
   contextNotice,

@@ -1,4 +1,4 @@
-import type { InformationView, PreparedInformationOutput } from "../../core/information-view.ts";
+import type { InformationView, PreparedInformationOutput } from "../information-view.ts";
 import { prepareInformationOutput } from "../information-output.ts";
 
 /** Explicit memory tools already have domain limits (retrieval, excerpts and

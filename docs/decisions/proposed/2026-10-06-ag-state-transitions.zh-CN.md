@@ -15,7 +15,7 @@ AG 的定位沿用 [design.md Definition](../../design/design.md#definition) 与
 
 相关实现边界：
 
-- [`renderSessionActiveGraphSurface()`](../../../src/integration/renderers/state.ts) 显示临时 item 的截断列表；列表不是持续维护的当前状态。
+- [`renderSessionActiveGraphSurface()`](../../../src/surface/renderers/state.ts) 显示临时 item 的截断列表；列表不是持续维护的当前状态。
 - 同文件的候选显示携带 ID、node、type、预览等信息；模板还会显示格式说明与下一步提示。需要按用途精简，不把所有字段视为每次必需。
 - [`composeNmgContextMessage()`](../../../plugins/pi/index.ts) 组合 recall、runtime AG、nudges 和 status；动态内容作为持久会话消息追加。缓存命中可降低重复计费，但不消除上下文占用。
 - [`observe()`](../../../src/core/session-active-graph.ts) 按内容哈希去重，变化后的 statement 仍是另一条 item。仅加入“持续维护”的提示，不能让该接口自动具有替换语义。
@@ -58,7 +58,7 @@ AG 的定位沿用 [design.md Definition](../../design/design.md#definition) 与
 
 ### 2.1 参考黑板：分层短读与显式维护，不复制共享状态机
 
-现有黑板的可复用部分由 [`TaskBoardEntry/TaskBoardPreview`](../../../src/core/types.ts)、[`readTaskBoardPreviews/readInboxTaskBoard`](https://github.com/wefio/NodeMemoryGraph/blob/3cf3bec2147925f49545775f2ff8aa25e00404f0/src/core/store/base.ts) 与 [`renderTaskBoardSurface`](../../../src/integration/renderers/state.ts) 承载。借鉴的是读取和维护语义，不要求 AG 使用同一 DTO 或调用黑板写入：
+现有黑板的可复用部分由 [`TaskBoardEntry/TaskBoardPreview`](../../../src/core/types.ts)、[`readTaskBoardPreviews/readInboxTaskBoard`](https://github.com/wefio/NodeMemoryGraph/blob/3cf3bec2147925f49545775f2ff8aa25e00404f0/src/core/store/base.ts) 与 [`renderTaskBoardSurface`](../../../src/surface/renderers/state.ts) 承载。借鉴的是读取和维护语义，不要求 AG 使用同一 DTO 或调用黑板写入：
 
 | 黑板做法 | AG 中的对应 | 不直接搬用的部分 |
 | --- | --- | --- |
@@ -220,7 +220,7 @@ clear(input={})
 | C：宿主可见性 | 实际输入接线、最新状态片段选择、压缩恢复与退化报告 | 旧 AG 状态片段是否真的退出输入；不扩大结论到工具历史 |
 | D：匹配评估 | §Acceptance criteria 的现有/瘦身/瘦身加维护三组 | 协议是否在同显示预算下改善连续性，成本是否值得 |
 
-共享类型与结果边界放既有 core/protocol owner，显示规则放 [`renderers/`](../../../src/integration/renderers/index.ts)、[prompt 源文件](../../../src/prompts/nmg-prompts.yaml) 与既有 AG owner；capability 在 [`lab-capabilities.ts`](../../../src/integration/lab-capabilities.ts) 和 daemon/协议目录声明。适配层只做身份、结果字段、实际输出确认与宿主生命周期映射；核心不导入 Pi/codemode API，不新增编排执行器。生成的 prompt 文件不直接编辑。完整上下文重建、领域 schema、结构化 patch 引擎、HA/MGR 学习不是本切片前置。
+共享类型与结果边界放既有 core/protocol owner，显示规则放 [`renderers/`](../../../src/surface/renderers/index.ts)、[prompt 源文件](../../../src/surface/prompts/nmg-prompts.yaml) 与既有 AG owner；capability 在 [`lab-capabilities.ts`](../../../src/surface/lab-capabilities.ts) 和 daemon/协议目录声明。适配层只做身份、结果字段、实际输出确认与宿主生命周期映射；核心不导入 Pi/codemode API，不新增编排执行器。生成的 prompt 文件不直接编辑。完整上下文重建、领域 schema、结构化 patch 引擎、HA/MGR 学习不是本切片前置。
 
 [共享信息输出基础](../implemented/2026-10-07-shared-information-output.zh-CN.md)已实施：获准来源绑定视图、单份文本的纯准备、精确渲染片段的确认候选、兼容 AG/黑板文本路径与 opt-in 长约定。[有边界的当前状态切片](../implemented/2026-10-08-ag-working-state.zh-CN.md)现已通过普通 Lab/RPC 客户端实现 AG 专用 replace/clear 与捕获代际 fencing，当前适配器明确采用 session 工作帧退化。两个切片都未把最终宿主可见性接到账本、建立统一动态输入预算、替换宿主历史或证明模型收益；Pi 的[专用输入选择切片](../implemented/2026-10-08-ag-working-state-input.zh-CN.md)已实现逐次状态选择／恢复和捕获的直接写入去重，不改受保护历史；最终发送确认明确不支持。A／C 的剩余部分、退化以外的语义任务绑定、其他宿主选择器和 D 仍是提案。现行基础边界已进入 `design.md §7.1`、`memory-graphs.md §5`、runtime/display owner 与 completion audit；任务契约、协作判定、长期知识与执行事实仍归原 owner。
 

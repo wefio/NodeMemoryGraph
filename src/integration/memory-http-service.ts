@@ -9,8 +9,11 @@ import { normalize } from "../core/memory-normalization.ts";
 import { searchTerms } from "../core/store/search-ranking.ts";
 import type { EmbeddingClient } from "../providers/embedding-provider.ts";
 import type { MemoryContext, MemorySearchResult } from "../core/types.ts";
-import { projectAmlMemory, projectAmlMultimodalMemory } from "./aml-projection.ts";
-import { fitExplicitSearchPage, type ExplicitSearchPageBudget } from "./explicit-search-page.ts";
+import { projectAmlMemory, projectAmlMultimodalMemory } from "../surface/aml-projection.ts";
+import {
+  fitExplicitSearchPage,
+  type ExplicitSearchPageBudget,
+} from "../surface/explicit-search-page.ts";
 import { renderHttpProfileSupplement } from "./http-profile-view.ts";
 import { executeHttpSearchGraph, type HttpClauseHitBatch } from "./http-search-graph.ts";
 import { preprocessHttpMessage } from "./http-write-preprocess.ts";

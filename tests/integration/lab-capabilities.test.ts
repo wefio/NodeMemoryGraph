@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { LabActivationAuthority } from "../../src/integration/lab-capabilities.ts";
+import { LabActivationAuthority } from "../../src/surface/lab-capabilities.ts";
 
 test("agents can lease bounded session Lab capabilities", () => {
   let now = 1_000;

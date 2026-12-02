@@ -7,7 +7,7 @@ import { normalize } from "../../src/core/memory-normalization.ts";
 import { extractAssociativeNodeMeta } from "../../src/core/memory/associative-activation.ts";
 import type { MemoryEngine } from "../../src/core/memory/engine.ts";
 import type { MemorySearchResult } from "../../src/core/types.ts";
-import { renderSearchHeaders } from "../../src/integration/search-tool.ts";
+import { renderSearchHeaders } from "../../src/surface/search-tool.ts";
 import { removeTempDirectory } from "../../tests/helpers/temp-directory.ts";
 import { writeJsonAtomic } from "../../scripts/lib/fs.ts";
 import { requirePositiveInteger } from "../../scripts/lib/numbers.ts";

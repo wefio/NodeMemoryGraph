@@ -37,10 +37,10 @@ import { resolveNmgDataDir } from '../../../../src/cli/data-path.ts'
 import { requiresEventTimeReference } from '../../../../src/cli/protocol.ts'
 import { maybeBroadcastToWorld as broadcastWakeEntry, readWakeConfig } from '../../../../src/coordination/board/board-wake.ts'
 import { loadOrCreateAgentIdentity, renameAgentIdentity } from '../../../../src/integration/agent-identity.ts'
-import { compactSearchContext } from '../../../../src/integration/search-projection.ts'
-import { loadPrompts, renderDisclosure } from '../../../../src/prompts/load.ts'
+import { compactSearchContext } from '../../../../src/surface/search-projection.ts'
+import { loadPrompts, renderDisclosure } from '../../../../src/surface/prompts/load.ts'
 import { RecallBudget } from '../../../../src/integration/recall-budget.ts'
-import { prepareInformationOutput } from '../../../../src/integration/information-output.ts'
+import { prepareInformationOutput } from '../../../../src/surface/information-output.ts'
 import { DshNativeEvents } from './native-events.ts'
 import { contextOnlineLearningEnabled } from '../../../../src/lab/context-router-online.ts'
 
@@ -75,7 +75,7 @@ function estimateTokens(text) {
 }
 
 export function apply(ctx: Context): (() => Promise<void>) & { ready: Promise<void> } {
-  let prepareAutomaticRecallSurface: typeof import('../../../../src/integration/renderers/index.ts').prepareAutomaticRecallSurface
+  let prepareAutomaticRecallSurface: typeof import('../../../../src/surface/renderers/index.ts').prepareAutomaticRecallSurface
   let contextStateViews: typeof import('../../../../src/integration/context-information.ts').contextStateViews
   const tools = ctx.tools
   const subprocess = ctx.subprocess

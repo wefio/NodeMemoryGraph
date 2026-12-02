@@ -28,7 +28,7 @@ import {
 import { ADAPTER_CAPABILITY_CATALOG } from "./adapter-capability-catalog.ts";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { loadPrompts } from "../prompts/load.ts";
+import { loadPrompts } from "../surface/prompts/load.ts";
 import { coordinationEnabled } from "./config.ts";
 import type { MemoryContext } from "../core/types.ts";
 

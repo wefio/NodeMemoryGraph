@@ -285,32 +285,32 @@ routes:
     paths:
       - src/integration/mcp-tools.ts
       - src/integration/renderers/**
-      - src/integration/evidence-rendering.ts
-      - src/integration/aml-projection.ts
+      - src/surface/evidence-rendering.ts
+      - src/surface/aml-projection.ts
       - src/providers/multimodal-content.ts
-      - src/integration/temporal-evidence.ts
-      - src/integration/temporal-evidence-policy.json
-      - src/integration/chain-projection.ts
+      - src/surface/temporal-evidence.ts
+      - src/surface/temporal-evidence-policy.json
+      - src/surface/chain-projection.ts
       - src/integration/config.ts
       - src/integration/parameter-config.ts
       - src/integration/runtime-config.ts
       - src/integration/controller-channel.ts
-      - src/integration/evidence.ts
+      - src/surface/evidence.ts
       - src/integration/first-response-timing.ts
-      - src/integration/information-output.ts
+      - src/surface/information-output.ts
       - src/integration/context-information.ts
       - src/integration/working-state-input.ts
-      - src/integration/lab-capabilities.ts
-      - src/integration/state.ts
+      - src/surface/lab-capabilities.ts
+      - src/surface/state.ts
       - src/coordination/board/coordination-state.ts
       - src/coordination/board/board-delivery.ts
-      - src/integration/memory-reference.ts
-      - src/integration/reasoning-workspaces.ts
+      - src/surface/memory-reference.ts
+      - src/surface/reasoning-workspaces.ts
       - src/integration/recall-budget.ts
-      - src/integration/explicit-search-page.ts
-      - src/integration/search-projection.ts
+      - src/surface/explicit-search-page.ts
+      - src/surface/search-projection.ts
       - src/integration/search.ts
-      - src/integration/tool-contract.ts
+      - src/surface/tool-contract.ts
     owners:
       - docs/design/design.md
     tests:
@@ -371,12 +371,12 @@ routes:
       - src/integration/adapter-capability-catalog.ts
       - src/integration/adapter-tool-session.ts
       - src/integration/adapter-manifests/**
-      - src/integration/state-tool.ts
-      - src/integration/lab-tool.ts
-      - src/integration/get-tool.ts
-      - src/integration/search-tool.ts
-      - src/integration/remember-tool.ts
-      - src/integration/daemon-health-tool.ts
+      - src/surface/state-tool.ts
+      - src/surface/lab-tool.ts
+      - src/surface/get-tool.ts
+      - src/surface/search-tool.ts
+      - src/surface/remember-tool.ts
+      - src/surface/daemon-health-tool.ts
       - src/integration/completion-nudge.ts
     owners:
       - docs/design/unified-architecture/adapter-capability-assembly.md

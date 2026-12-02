@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { boardEntryView } from "./board-entry-view.ts";
 import { WORLD_BOARD_ID } from "../../core/types.ts";
-import type { TaskBoardToolEntry, TaskBoardToolResult } from "../../integration/tool-contract.ts";
+import type { TaskBoardToolEntry, TaskBoardToolResult } from "../../surface/tool-contract.ts";
 import { isBoardDiscussionNotice, BROADCAST_PREFIX } from "./board-notifications.ts";
 export { BROADCAST_PREFIX } from "./board-notifications.ts";
 import { isCoordinationEventNotice } from "./coordination-events.ts";

@@ -5,10 +5,10 @@ import type {
   MemoryActor,
   MemoryContext,
 } from "../core/types.ts";
-import { loadPrompts } from "../prompts/load.ts";
+import { loadPrompts } from "../surface/prompts/load.ts";
 import type { AgentAttributionFlow } from "./agent-attribution.ts";
-import type { SelectedEvidence } from "./evidence.ts";
-import { memoryDisclosureEntries } from "./search-projection.ts";
+import type { SelectedEvidence } from "../surface/evidence.ts";
+import { memoryDisclosureEntries } from "../surface/search-projection.ts";
 import type { SessionRecallFlow } from "./session-recall-flow.ts";
 
 export interface StateToolIdentity {

@@ -18,8 +18,8 @@ import {
 import { eventDateIndexText } from "../../src/core/memory/sqlite-text-index.ts";
 import { planEmbeddingWindows, sentenceAlignedPreview } from "../../src/providers/text-chunking.ts";
 import { parseLocalMemoryHttpConfig } from "../../src/cli/local-memory-http-config.ts";
-import { renderSearchSurface } from "../../src/integration/renderers/index.ts";
-import { fitExplicitSearchPage } from "../../src/integration/explicit-search-page.ts";
+import { renderSearchSurface } from "../../src/surface/renderers/index.ts";
+import { fitExplicitSearchPage } from "../../src/surface/explicit-search-page.ts";
 import { resolveHttpProfileHead } from "../../src/integration/http-profile-view.ts";
 import { sourceHttpMessageId } from "../../src/integration/memory-http-protocol.ts";
 import { HttpMemoryService } from "../../src/integration/memory-http-service.ts";

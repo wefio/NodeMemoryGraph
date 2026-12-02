@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 
 import type { NmgLayerConfig } from "../core/capability-config.ts";
-import { DEFAULT_EXPLICIT_SEARCH_LIMIT } from "../integration/explicit-search-page.ts";
+import { DEFAULT_EXPLICIT_SEARCH_LIMIT } from "../surface/explicit-search-page.ts";
 import { isJsonObject, type JsonObject } from "../integration/memory-http-protocol.ts";
 import { resolveEffectiveNmgConfig } from "../integration/runtime-config.ts";
 

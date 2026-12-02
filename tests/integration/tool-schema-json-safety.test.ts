@@ -5,12 +5,12 @@ import {
   type SharedAdapterTool,
 } from "../../src/integration/adapter-capability-assembly.ts";
 import { ADAPTER_CAPABILITY_CATALOG } from "../../src/integration/adapter-capability-catalog.ts";
-import { createDaemonHealthTool } from "../../src/integration/daemon-health-tool.ts";
-import { createGetTool } from "../../src/integration/get-tool.ts";
-import { createLabTool, createReasonTool } from "../../src/integration/lab-tool.ts";
-import { createRememberTool } from "../../src/integration/remember-tool.ts";
-import { createSearchTool } from "../../src/integration/search-tool.ts";
-import { createStateTool } from "../../src/integration/state-tool.ts";
+import { createDaemonHealthTool } from "../../src/surface/daemon-health-tool.ts";
+import { createGetTool } from "../../src/surface/get-tool.ts";
+import { createLabTool, createReasonTool } from "../../src/surface/lab-tool.ts";
+import { createRememberTool } from "../../src/surface/remember-tool.ts";
+import { createSearchTool } from "../../src/surface/search-tool.ts";
+import { createStateTool } from "../../src/surface/state-tool.ts";
 import { assertSnapshotJsonSafe, findNonJsonValuePaths } from "../helpers/json-value-safety.ts";
 
 function toSnapshotPayload(tool: SharedAdapterTool) {

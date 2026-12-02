@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { renderSessionActiveGraphSurface } from "../../src/integration/renderers/index.ts";
+import { renderSessionActiveGraphSurface } from "../../src/surface/renderers/index.ts";
 import { SessionActiveGraphRuntime } from "../../src/core/session-active-graph.ts";
 import {
   PI_WORKING_STATE_INPUT_CAPABILITY,

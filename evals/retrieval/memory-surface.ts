@@ -11,8 +11,8 @@ import {
   renderCompactSearchSurface,
   renderEvidenceSurface,
   renderRememberSurface,
-} from "../../src/integration/renderers/index.ts";
-import { compactSearchContext } from "../../src/integration/search-projection.ts";
+} from "../../src/surface/renderers/index.ts";
+import { compactSearchContext } from "../../src/surface/search-projection.ts";
 import { searchResultFixture } from "../../tests/helpers/search-result.ts";
 import { writeJsonAtomic } from "../../scripts/lib/fs.ts";
 import { mean, percentileFloor } from "../../scripts/lib/stats.ts";

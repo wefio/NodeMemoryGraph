@@ -7,8 +7,8 @@ import { MemoryEngine } from "../../src/core/memory/engine.ts";
 import { openMemoryBackend } from "../../src/core/memory/open.ts";
 import type { AssociativeCueItem } from "../../src/core/types.ts";
 import { portableRecallGraph } from "../../src/integration/portable-recall.ts";
-import { fitExplicitSearchPage } from "../../src/integration/explicit-search-page.ts";
-import { renderSearchHeaders } from "../../src/integration/search-tool.ts";
+import { fitExplicitSearchPage } from "../../src/surface/explicit-search-page.ts";
+import { renderSearchHeaders } from "../../src/surface/search-tool.ts";
 import { removeTempDirectory } from "../helpers/temp-directory.ts";
 import { searchResultFixture } from "../helpers/search-result.ts";
 

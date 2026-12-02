@@ -39,8 +39,8 @@ import {
   wakeBudgetGate,
   type BoardWakeState,
 } from "../../src/coordination/board/board-wake.ts";
-import { compactSearchContext } from "../../src/integration/search-projection.ts";
-import type { TaskBoardToolEntry } from "../../src/integration/tool-contract.ts";
+import { compactSearchContext } from "../../src/surface/search-projection.ts";
+import type { TaskBoardToolEntry } from "../../src/surface/tool-contract.ts";
 import type { MemoryContext } from "../../src/core/types.ts";
 
 interface HookPayload {
@@ -73,7 +73,7 @@ interface WakeEntry {
   createdAt?: string | null;
 }
 
-let prepareAutomaticRecallSurface: typeof import("../../src/integration/renderers/index.ts").prepareAutomaticRecallSurface;
+let prepareAutomaticRecallSurface: typeof import("../../src/surface/renderers/index.ts").prepareAutomaticRecallSurface;
 let prepareNudge: typeof import("../../src/integration/completion-nudge.ts").promptCompletionNudge;
 let collectWakeCandidates: typeof import("../../src/coordination/board/board-wake.ts").collectWakeCandidates;
 let preparePendingBoardWake: typeof import("../../src/coordination/board/board-wake-batch.ts").preparePendingBoardWake;

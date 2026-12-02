@@ -6,7 +6,7 @@ import test from "node:test";
 
 import { SqliteLocalDaemonState } from "../../src/core/store/local-daemon-state.ts";
 import { boardEntryView } from "../../src/coordination/board/board-entry-view.ts";
-import { prepareTaskBoardSurface } from "../../src/integration/renderers/index.ts";
+import { prepareTaskBoardSurface } from "../../src/surface/renderers/index.ts";
 import { removeTempDirectory } from "../helpers/temp-directory.ts";
 
 function withStore(run: (store: SqliteLocalDaemonState) => void): void {

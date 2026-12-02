@@ -1,12 +1,12 @@
 import type { NmgMethodResult } from "../cli/protocol.ts";
-import { loadPrompts, renderDisclosure } from "../prompts/load.ts";
+import { loadPrompts, renderDisclosure } from "./prompts/load.ts";
 import { renderEvidenceSurface } from "./renderers/index.ts";
 import {
   discloseMemoryContext,
   renderFoldedDisclosure,
   type AdapterToolSession,
   type EvidenceLookup,
-} from "./adapter-tool-session.ts";
+} from "../integration/adapter-tool-session.ts";
 
 type ExactContext = NmgMethodResult["get"];
 const prompts = loadPrompts();

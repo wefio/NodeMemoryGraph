@@ -8,12 +8,12 @@ import type {
   InformationSource,
   InformationView,
   PreparedInformationOutput,
-} from "../core/information-view.ts";
+} from "./information-view.ts";
 
 import {
   DEFAULT_CONTEXT_OUTPUT_CHARACTERS,
   DEFAULT_INFORMATION_OUTPUT_CHARACTERS,
-} from "../core/information-view.ts";
+} from "./information-view.ts";
 
 export interface InformationOutputOptions {
   maxCharacters?: number;

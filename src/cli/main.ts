@@ -46,11 +46,11 @@ import { activatedLocalMemory, LOCAL_MEMORY_NAMESPACE } from "../core/memory/sql
 import { stgStorePath } from "../core/stg-projection.ts";
 import { histogramQuantile } from "../core/perf.ts";
 import type { MemoryContext } from "../core/types.ts";
-import { renderSearchHeaders } from "../integration/search-tool.ts";
-import { renderEvidenceSurface, renderUserProfile } from "../integration/renderers/index.ts";
-import { compactSearchContext } from "../integration/search-projection.ts";
-import { captureStateInvocation, renderStateOutput } from "../integration/state.ts";
-import { captureWorkingStateInvocation, renderLabOutput } from "../integration/lab-capabilities.ts";
+import { renderSearchHeaders } from "../surface/search-tool.ts";
+import { renderEvidenceSurface, renderUserProfile } from "../surface/renderers/index.ts";
+import { compactSearchContext } from "../surface/search-projection.ts";
+import { captureStateInvocation, renderStateOutput } from "../surface/state.ts";
+import { captureWorkingStateInvocation, renderLabOutput } from "../surface/lab-capabilities.ts";
 import {
   assertDaemonCapability,
   assertDaemonProtocol,

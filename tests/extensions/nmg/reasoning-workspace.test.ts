@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-import { ReasoningWorkspaces } from "../../../src/integration/reasoning-workspaces.ts";
+import { ReasoningWorkspaces } from "../../../src/surface/reasoning-workspaces.ts";
 
 test("daemon reasoning workspace persists typed scratch state across manager restart", () => {
   const directory = mkdtempSync(join(tmpdir(), "nmg-pi-reasoning-"));

@@ -1,12 +1,12 @@
 import type { NmgSearchParams } from "../cli/protocol.ts";
 import type { MemoryContext } from "../core/types.ts";
-import { loadPrompts, renderDisclosure } from "../prompts/load.ts";
+import { loadPrompts, renderDisclosure } from "./prompts/load.ts";
 import {
   discloseMemoryContext,
   renderFoldedDisclosure,
   type AdapterSearchBinding,
   type AdapterToolSession,
-} from "./adapter-tool-session.ts";
+} from "../integration/adapter-tool-session.ts";
 import { renderSearchSurface, renderUserProfile } from "./renderers/index.ts";
 import { isUserProfileCatalog } from "../core/user-profile.ts";
 import { isNeighborhoodQuery, shortActiveGraphId } from "./memory-reference.ts";

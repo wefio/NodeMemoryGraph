@@ -3,7 +3,7 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { loadPrompts } from "../../src/prompts/load.ts";
+import { loadPrompts } from "../../src/surface/prompts/load.ts";
 import { buildSkillOptPolicyDataset } from "./dataset.ts";
 import { readShadowEvents, resolveShadowEventPath } from "../controller-shadow/report.ts";
 

@@ -50,7 +50,7 @@ import { MemoryWriteRejected } from "../core/write-policy.ts";
 import {
   prepareSessionActiveGraphSurface,
   prepareTaskBoardSurface,
-} from "../integration/renderers/index.ts";
+} from "../surface/renderers/index.ts";
 import { configuredGraphHops, configuredStgConsolidationPolicy } from "../integration/config.ts";
 import { ControllerPolicyChannel } from "../integration/controller-channel.ts";
 import type { CoordinationPort, TaskBoardPort } from "../coordination/board/coordination-port.ts";
@@ -64,7 +64,7 @@ import {
   LAB_CAPABILITIES,
   LabActivationAuthority,
   type LabCapability,
-} from "../integration/lab-capabilities.ts";
+} from "../surface/lab-capabilities.ts";
 import {
   MemoryReferenceError,
   captureMemoryReferenceTargets,
@@ -73,16 +73,16 @@ import {
   isNeighborhoodQuery,
   resolveMemoryReferences,
   type MemoryReferenceTarget,
-} from "../integration/memory-reference.ts";
+} from "../surface/memory-reference.ts";
 import { portableRecallGraph } from "../integration/portable-recall.ts";
 import {
   DEFAULT_EXPLICIT_SEARCH_LIMIT,
   fitExplicitSearchPage,
   usesExplicitSearchPage,
-} from "../integration/explicit-search-page.ts";
-import { ReasoningWorkspaces } from "../integration/reasoning-workspaces.ts";
+} from "../surface/explicit-search-page.ts";
+import { ReasoningWorkspaces } from "../surface/reasoning-workspaces.ts";
 import { RecallContextPolicy } from "../integration/recall-context-policy.ts";
-import { STATE_AG_FIELDS, stateOperation } from "../integration/state.ts";
+import { STATE_AG_FIELDS, stateOperation } from "../surface/state.ts";
 import {
   bindRunEntry,
   cancelRun,

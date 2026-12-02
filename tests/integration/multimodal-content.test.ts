@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { projectAmlMultimodalMemory } from "../../src/integration/aml-projection.ts";
+import { projectAmlMultimodalMemory } from "../../src/surface/aml-projection.ts";
 import { searchResultFixture } from "../helpers/search-result.ts";
 import {
   ContentValidationError,

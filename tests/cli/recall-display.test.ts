@@ -7,12 +7,12 @@ import { NmgService } from "../../src/cli/service.ts";
 import { createEmbeddingClientFromEnv } from "../../src/providers/embedding-provider.ts";
 import { MemoryEngine } from "../../src/core/memory/engine.ts";
 import { SqliteMemoryBackend } from "../../src/core/memory/sqlite-backend.ts";
-import { compactSearchContext } from "../../src/integration/search-projection.ts";
+import { compactSearchContext } from "../../src/surface/search-projection.ts";
 import {
   prepareAutomaticRecallSurface,
   renderEvidenceSurface,
-} from "../../src/integration/renderers/index.ts";
-import { createSearchTool } from "../../src/integration/search-tool.ts";
+} from "../../src/surface/renderers/index.ts";
+import { createSearchTool } from "../../src/surface/search-tool.ts";
 import type { AdapterToolSession } from "../../src/integration/adapter-tool-session.ts";
 import { removeTempDirectory } from "../helpers/temp-directory.ts";
 import { stripProviderEnv } from "../helpers/test-env.ts";

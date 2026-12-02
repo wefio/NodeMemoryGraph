@@ -42,7 +42,7 @@ import { LocalMemoryEmbeddings, type QueryEmbedding } from "./local-memory-embed
 import {
   DEFAULT_EXPLICIT_SEARCH_LIMIT,
   usesExplicitSearchPage,
-} from "../integration/explicit-search-page.ts";
+} from "../surface/explicit-search-page.ts";
 import {
   bindMemoryEngineConfig,
   resolveEffectiveNmgConfig,

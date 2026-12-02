@@ -12,14 +12,14 @@ import { httpHandler } from "../../src/cli/http-server.ts";
 import type { ServerState } from "../../src/cli/lifecycle.ts";
 import type { NmgMethodResult } from "../../src/cli/protocol.ts";
 import { NmgService } from "../../src/cli/service.ts";
-import { renderSearchSurface } from "../../src/integration/renderers/index.ts";
-import { compactSearchContext } from "../../src/integration/search-projection.ts";
-import { renderSearchHeaders } from "../../src/integration/search-tool.ts";
+import { renderSearchSurface } from "../../src/surface/renderers/index.ts";
+import { compactSearchContext } from "../../src/surface/search-projection.ts";
+import { renderSearchHeaders } from "../../src/surface/search-tool.ts";
 import {
   captureMemoryReferenceTargets,
   createMemoryReferences,
   resolveMemoryReferences,
-} from "../../src/integration/memory-reference.ts";
+} from "../../src/surface/memory-reference.ts";
 import { searchCandidateKeys } from "../helpers/search-tool-contract.ts";
 import { removeTempDirectory } from "../helpers/temp-directory.ts";
 import { stripProviderEnv } from "../helpers/test-env.ts";

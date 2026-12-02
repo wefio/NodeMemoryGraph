@@ -1,11 +1,11 @@
 import type { NmgMethodResult, NmgRememberParams } from "../cli/protocol.ts";
 import type { MemoryMarker } from "../core/types.ts";
-import { loadPrompts } from "../prompts/load.ts";
+import { loadPrompts } from "./prompts/load.ts";
 import type {
   AdapterRememberBinding,
   AdapterToolSession,
   RememberFeedbackLabels,
-} from "./adapter-tool-session.ts";
+} from "../integration/adapter-tool-session.ts";
 import { renderRememberSurface } from "./renderers/index.ts";
 import { supportedRememberActions } from "./tool-contract.ts";
 

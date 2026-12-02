@@ -48,7 +48,7 @@ export {
   searchInformationViews,
   renderTaskBoardSurface,
   TASK_BOARD_CONVENTIONS,
-} from "./integration/renderers/index.ts";
+} from "./surface/renderers/index.ts";
 export type {
   EvidenceSurfaceOptions,
   RememberSurfaceOptions,
@@ -58,13 +58,13 @@ export type {
   TaskBoardSurfaceEntry,
   TaskBoardSurfaceOptions,
   TaskBoardSurfaceResult,
-} from "./integration/renderers/index.ts";
+} from "./surface/renderers/index.ts";
 export {
   prepareInformationOutput,
   confirmInformationOutput,
-} from "./integration/information-output.ts";
-export type { InformationOutputOptions } from "./integration/information-output.ts";
-export { DEFAULT_CONTEXT_OUTPUT_CHARACTERS } from "./core/information-view.ts";
+} from "./surface/information-output.ts";
+export type { InformationOutputOptions } from "./surface/information-output.ts";
+export { DEFAULT_CONTEXT_OUTPUT_CHARACTERS } from "./surface/information-view.ts";
 export {
   contextStateViews,
   contextNotice,
@@ -78,16 +78,16 @@ export type {
   InformationOutputEntry,
   InformationOutputReceipt,
   PreparedInformationOutput,
-} from "./core/information-view.ts";
+} from "./surface/information-view.ts";
 export {
   prepareWorkingStateInput,
   PI_WORKING_STATE_INPUT_CAPABILITY,
 } from "./integration/working-state-input.ts";
 export type { WorkingStateInput } from "./integration/working-state-input.ts";
-export type { AgentHistoryMessage, AgentHistorySnapshot } from "./integration/evidence.ts";
-export { renderTemporalEvidence } from "./integration/temporal-evidence.ts";
-export { projectAmlMemory, projectAmlMultimodalMemory } from "./integration/aml-projection.ts";
-export type { AmlMemoryRow, AmlMultimodalMemoryRow } from "./integration/aml-projection.ts";
+export type { AgentHistoryMessage, AgentHistorySnapshot } from "./surface/evidence.ts";
+export { renderTemporalEvidence } from "./surface/temporal-evidence.ts";
+export { projectAmlMemory, projectAmlMultimodalMemory } from "./surface/aml-projection.ts";
+export type { AmlMemoryRow, AmlMultimodalMemoryRow } from "./surface/aml-projection.ts";
 export {
   normalizeContent,
   describeContent,
@@ -107,8 +107,8 @@ export {
   isMemoryReference,
   MemoryReferenceError,
   resolveMemoryReferences,
-} from "./integration/memory-reference.ts";
-export type { MemoryReferenceTarget } from "./integration/memory-reference.ts";
+} from "./surface/memory-reference.ts";
+export type { MemoryReferenceTarget } from "./surface/memory-reference.ts";
 export { UsearchAnnIndex } from "./compute/ann.ts";
 export { decideMemoryLoad } from "./core/gate.ts";
 export { SessionActiveGraphRuntime } from "./core/session-active-graph.ts";
@@ -119,7 +119,7 @@ export type {
   SessionActiveGraphSnapshot,
   WorkingStateBinding,
 } from "./core/session-active-graph.ts";
-export { captureWorkingStateInvocation, renderLabOutput } from "./integration/lab-capabilities.ts";
+export { captureWorkingStateInvocation, renderLabOutput } from "./surface/lab-capabilities.ts";
 export {
   captureStateInvocation,
   renderStateOutput,
@@ -129,7 +129,7 @@ export {
   STATE_BOARD_READ_OPERATIONS,
   STATE_BOARD_WRITE_OPERATIONS,
   STATE_OPERATIONS,
-} from "./integration/state.ts";
+} from "./surface/state.ts";
 export type { NmgStateResult } from "./cli/protocol.ts";
 export { normalizeClaims } from "./core/claims.ts";
 export {

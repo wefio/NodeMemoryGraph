@@ -14,7 +14,7 @@ import { stgStorePath } from "../../src/core/stg-projection.ts";
 import type { NmgMethod } from "../../src/cli/protocol.ts";
 import { ADAPTER_CAPABILITY_CATALOG } from "../../src/integration/adapter-capability-catalog.ts";
 import { adapterToolCapability } from "../../src/integration/adapter-capability-assembly.ts";
-import { captureStateInvocation } from "../../src/integration/state.ts";
+import { captureStateInvocation } from "../../src/surface/state.ts";
 import { removeTempDirectory } from "../helpers/temp-directory.ts";
 
 stripProviderEnv();

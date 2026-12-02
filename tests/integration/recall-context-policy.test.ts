@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { RecallContextPolicy } from "../../src/integration/recall-context-policy.ts";
 import { searchResultFixture } from "../helpers/search-result.ts";
-import { compactSearchContext } from "../../src/integration/search-projection.ts";
-import { prepareAutomaticRecallSurface } from "../../src/integration/renderers/index.ts";
+import { compactSearchContext } from "../../src/surface/search-projection.ts";
+import { prepareAutomaticRecallSurface } from "../../src/surface/renderers/index.ts";
 import type { MemoryContext } from "../../src/core/types.ts";
 
 test("contextual ordering preserves recall@20 membership, follows continuations and releases old topics", () => {

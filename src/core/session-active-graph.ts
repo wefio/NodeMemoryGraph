@@ -4,7 +4,7 @@ import type { ActiveGraph, ActiveGraphEdge } from "./types.ts";
 import {
   DEFAULT_INFORMATION_OUTPUT_CHARACTERS,
   TEMPORARY_INFORMATION_LABEL,
-} from "./information-view.ts";
+} from "../surface/information-view.ts";
 import { containsSecret } from "./write-policy.ts";
 
 export type SessionActiveGraphItemKind =
