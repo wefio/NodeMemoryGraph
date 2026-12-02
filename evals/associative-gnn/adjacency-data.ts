@@ -11,7 +11,7 @@ import type {
 } from "../../src/core/memory/rerank-types.ts";
 import { normalize } from "../../src/core/memory-normalization.ts";
 import { searchTerms } from "../../src/core/store/search-ranking.ts";
-import { cosineScorer } from "../../src/core/vector.ts";
+import { cosineScorer } from "../../src/compute/vector.ts";
 import { loadLocomo } from "../benchmarks/loaders.ts";
 import type { BenchmarkCase } from "../benchmarks/types.ts";
 import { type LocalBgeHandle } from "./bge-embedder.ts";

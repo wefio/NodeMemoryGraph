@@ -4,7 +4,7 @@ import { join } from "node:path";
 import type {
   EmbeddingFormatRecord,
   EmbeddingFormatStore,
-} from "../core/embedding-providers/formats.ts";
+} from "../providers/embedding-providers/formats.ts";
 
 /** Each capability has its own atomically replaced file for concurrent local processes. */
 export function localEmbeddingFormatStore(dataDirectory: string): EmbeddingFormatStore {

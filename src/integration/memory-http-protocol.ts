@@ -6,7 +6,7 @@ import {
   describeContent,
   normalizeContent,
   type AmlContent,
-} from "./multimodal-content.ts";
+} from "../providers/multimodal-content.ts";
 
 export type JsonObject = Record<string, unknown>;
 

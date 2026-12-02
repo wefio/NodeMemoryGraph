@@ -48,7 +48,7 @@ import {
   resolveEffectiveNmgConfig,
 } from "../integration/runtime-config.ts";
 import { openLocalMemory } from "./local-memory-migration.ts";
-import type { EmbeddingClient } from "../core/embedding-provider.ts";
+import type { EmbeddingClient } from "../providers/embedding-provider.ts";
 import { isUserProfileScope, USER_PROFILE_SCOPE } from "../core/user-profile.ts";
 import { TASK_CONTEXT_SEPARATOR } from "../integration/session-task-window.ts";
 

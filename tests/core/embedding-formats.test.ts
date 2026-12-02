@@ -7,13 +7,13 @@ import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { localEmbeddingFormatStore } from "../../src/cli/embedding-format-store.ts";
 import { NmgService } from "../../src/cli/service.ts";
-import { createEmbeddingClientFromEnv } from "../../src/core/embedding-provider.ts";
+import { createEmbeddingClientFromEnv } from "../../src/providers/embedding-provider.ts";
 import type {
   EmbeddingFormatRecord,
   EmbeddingFormatStore,
-} from "../../src/core/embedding-providers/formats.ts";
+} from "../../src/providers/embedding-providers/formats.ts";
 import { activatedLocalMemory } from "../../src/core/memory/sqlite-backend.ts";
-import { OpenAIEmbeddingClient } from "../../src/core/openai-embedding.ts";
+import { OpenAIEmbeddingClient } from "../../src/providers/openai-embedding.ts";
 import { removeTempDirectory } from "../helpers/temp-directory.ts";
 import { stripProviderEnv } from "../helpers/test-env.ts";
 

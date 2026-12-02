@@ -58,7 +58,7 @@ the landed PR. The tool regression exercises navigation on the same paths.
 
 Source landmarks for replay include
 [the HTTP search service](../../../src/integration/memory-http-service.ts),
-[the provider factory](../../../src/core/embedding-provider.ts),
+[the provider factory](../../../src/providers/embedding-provider.ts),
 [the daemon query client](../../../src/cli/local-memory-embeddings.ts),
 [associative activation](../../../src/core/memory/associative-activation.ts),
 [external attention](../../../src/core/memory/associative-attention.ts),

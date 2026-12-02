@@ -27,7 +27,7 @@ import {
   coordinatedBoardWrite,
   managedTransitionKind,
   managedWriteRefusal,
-} from "../../src/integration/task-coordinator.ts";
+} from "../../src/coordination/board/task-coordinator.ts";
 import { removeTempDirectory } from "../helpers/temp-directory.ts";
 import { stripProviderEnv } from "../helpers/test-env.ts";
 

@@ -7,7 +7,7 @@ import {
   BoardAdmission,
   type PatchTaskSpec,
   type ProbePlan,
-} from "../../src/integration/ooo-board.ts";
+} from "../../src/coordination/tasks/ooo-board.ts";
 import { expectedRenameOf, RENAME_TARGET, renameSource } from "./rename-probe.ts";
 
 const TARGET = RENAME_TARGET;

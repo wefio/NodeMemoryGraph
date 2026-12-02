@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import type { Constructor, TransactionPort } from "./store-ctor.ts";
-import { WORLD_BOARD_ID, type TaskBoardEntry, type TaskBoardKind } from "../types.ts";
+import type { Constructor, TransactionPort } from "../../core/store/store-ctor.ts";
+import { WORLD_BOARD_ID, type TaskBoardEntry, type TaskBoardKind } from "../../core/types.ts";
 import {
   applyCoordinationMutation,
   coordinationNames,
@@ -14,23 +14,23 @@ import {
   type CoordinationEventChange,
   type CreateCoordinationEvent,
   type UpdateCoordinationEvent,
-} from "../coordination-events.ts";
+} from "./coordination-events.ts";
 
-import type { BoardMessageInput } from "../board-notifications.ts";
+import type { BoardMessageInput } from "./board-notifications.ts";
 import {
   projectAgentActivity,
   parseAgentActivity,
   type AgentActivityInput,
   type AgentActivityReport,
   type AgentSessionActivity,
-} from "../agent-activity.ts";
+} from "./agent-activity.ts";
 import {
   boardNoticeInactive,
   coalesceNotices,
   retireBoardNoticeScope,
   setChannelMembership,
   writeBoardMessage,
-} from "./board-notifications.ts";
+} from "./board-notifications-store.ts";
 
 type Row = Record<string, unknown>;
 export function withCoordination<TBase extends Constructor>(Base: TBase) {

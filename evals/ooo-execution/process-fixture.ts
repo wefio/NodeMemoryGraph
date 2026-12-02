@@ -2,11 +2,11 @@ import { randomUUID } from "node:crypto";
 import { createServer, type IncomingMessage } from "node:http";
 import { dirname, resolve } from "node:path";
 import { readFileSync } from "node:fs";
-import { snapshotAnswer } from "../../src/integration/ooo-execution.ts";
+import { snapshotAnswer } from "../../src/coordination/tasks/ooo-execution.ts";
 import { httpCall } from "../../src/cli/http-client.ts";
 import type { ServerState } from "../../src/cli/lifecycle.ts";
 import type { TaskBoardEntry } from "../../src/core/types.ts";
-import type { BoardTicket, BoardAdmission } from "../../src/integration/ooo-board.ts";
+import type { BoardTicket, BoardAdmission } from "../../src/coordination/tasks/ooo-board.ts";
 
 type Command = { id: string; action: string; args: Record<string, unknown> };
 /** One command handler per action. A table rather than a switch, so adding an action
@@ -52,7 +52,7 @@ const liveDaemon = process.argv[2] === "daemon-live";
 if (process.argv[2] === "daemon" || liveDaemon) {
   const { NmgService } = await import("../../src/cli/service.ts");
   const { httpHandler } = await import("../../src/cli/http-server.ts");
-  const { BoardAdmission } = await import("../../src/integration/ooo-board.ts");
+  const { BoardAdmission } = await import("../../src/coordination/tasks/ooo-board.ts");
   const database = process.argv[3]!;
   const snapshot = (path: string) =>
     readFileSync(resolve(import.meta.dirname, "../..", path), "utf8").slice(0, 16_000);

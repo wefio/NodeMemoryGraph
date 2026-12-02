@@ -5,7 +5,7 @@ import {
   type ComputeGraphSpec,
   type ComputeMemoCache,
   type PhysicalPlanOptions,
-} from "../compute-graph.ts";
+} from "../../compute/compute-graph.ts";
 import { calendarDay, eventWindowEnd, eventWindowStart, futureDueDays } from "../event-time.ts";
 import { normalize } from "../memory-normalization.ts";
 import { recallTriggersFromStoredMarkers } from "../recall-triggers.ts";

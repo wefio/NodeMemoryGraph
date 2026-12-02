@@ -24,8 +24,12 @@ import {
   BoardAdmission,
   type PatchTaskSpec,
   type ProbePlan,
-} from "../../src/integration/ooo-board.ts";
-import { nextTask, selectableTasks, unitLegality } from "../../src/integration/ooo-execution.ts";
+} from "../../src/coordination/tasks/ooo-board.ts";
+import {
+  nextTask,
+  selectableTasks,
+  unitLegality,
+} from "../../src/coordination/tasks/ooo-execution.ts";
 import {
   orderCandidates,
   revalidateSuggestion,
@@ -33,12 +37,12 @@ import {
   type Suggestion,
   type SuggestionProvenance,
   type SuggestionSource,
-} from "../../src/integration/task-advisers.ts";
+} from "../../src/coordination/tasks/task-advisers.ts";
 import {
   compileTaskUnits,
   dispatchTasks,
   type RecordedFacts,
-} from "../../src/integration/task-semantics.ts";
+} from "../../src/coordination/tasks/task-semantics.ts";
 
 const SCOPE = {
   sessionId: "session-1",

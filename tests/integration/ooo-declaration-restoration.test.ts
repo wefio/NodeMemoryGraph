@@ -5,18 +5,18 @@ import { join } from "node:path";
 import test from "node:test";
 
 import { SqliteLocalDaemonState } from "../../src/core/store/local-daemon-state.ts";
-import { StoreRunBoard, type RunBoardOptions } from "../../src/integration/ooo-runner.ts";
-import { workDigest } from "../../src/integration/work-identity.ts";
+import { StoreRunBoard, type RunBoardOptions } from "../../src/coordination/tasks/ooo-runner.ts";
+import { workDigest } from "../../src/coordination/tasks/work-identity.ts";
 import {
   PATCH_INPUTS_FROZEN_FACT,
   restorePatchInputs,
-} from "../../src/integration/ooo-declaration-store.ts";
+} from "../../src/coordination/tasks/ooo-declaration-store.ts";
 import {
   coordinatedBoardWrite,
   createBoundEntry,
   freezeRunPlan,
   registerRun,
-} from "../../src/integration/task-coordinator.ts";
+} from "../../src/coordination/board/task-coordinator.ts";
 
 const RUN = "restore-declaration";
 const CHANNEL = "restore-board";

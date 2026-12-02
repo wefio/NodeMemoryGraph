@@ -11,7 +11,7 @@ Core 的层级激活曾从 Lab 导入共用数值模块。这个路径把数值�
 
 ## Decision
 
-将实现放入 [Core](../../../src/core/autodiff.ts)，供层级激活和 Lab 功能调用。
+将实现放入 [Core](../../../src/compute/autodiff.ts)，供层级激活和 Lab 功能调用。
 
 ## Alternatives considered
 

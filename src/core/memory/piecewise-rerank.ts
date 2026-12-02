@@ -4,10 +4,10 @@ import {
   evaluateSyncComputeGraph,
   executeComputeGraph,
   type ComputeGraphSpec,
-} from "../compute-graph.ts";
+} from "../../compute/compute-graph.ts";
 import { normalize } from "../memory-normalization.ts";
-import { defineLocalWorkerOperator } from "../runtime/worker-pool.ts";
-import { getRuntimeScheduler } from "../runtime/scheduler.ts";
+import { defineLocalWorkerOperator } from "../../compute/runtime/worker-pool.ts";
+import { getRuntimeScheduler } from "../../compute/runtime/scheduler.ts";
 import {
   bm25fFieldScoreOperator,
   chronoSequencePivotOperator,

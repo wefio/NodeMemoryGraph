@@ -1,4 +1,8 @@
-import { ComputeRegistry, INPUT_NODE_ID, type ComputeGraphSpec } from "../compute-graph.ts";
+import {
+  ComputeRegistry,
+  INPUT_NODE_ID,
+  type ComputeGraphSpec,
+} from "../../compute/compute-graph.ts";
 import { normalize } from "../memory-normalization.ts";
 import { computeQppComponents, qppCandidates } from "../qpp.ts";
 import { searchTerms } from "../store/search-ranking.ts";
@@ -13,7 +17,7 @@ import type {
   MemorySearchResult,
 } from "../types.ts";
 import type { MemoryEntity } from "./backend.ts";
-import { cosineSimilarity } from "../vector.ts";
+import { cosineSimilarity } from "../../compute/vector.ts";
 import {
   buildAssociativeSubgraph,
   clamp01,

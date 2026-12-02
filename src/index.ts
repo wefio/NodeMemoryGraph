@@ -9,18 +9,21 @@ export type {
   CreateCoordinationEvent,
   UpdateCoordinationEvent,
   AgentWorkStatus,
-} from "./core/coordination-events.ts";
+} from "./coordination/board/coordination-events.ts";
 export type {
   BoardNotificationRequest,
   BoardNotificationScope,
   BoardMessageInput,
   BoardNoticeMetadata,
-} from "./core/board-notifications.ts";
-export { HashingVectorEmbedder } from "./core/vector.ts";
-export { OpenAIEmbeddingClient } from "./core/openai-embedding.ts";
-export { GeminiEmbeddingClient } from "./core/embedding-providers/gemini.ts";
-export { configuredProvider, createEmbeddingClientFromEnv } from "./core/embedding-provider.ts";
-export type { EmbeddingClient, EmbeddingProvider } from "./core/embedding-provider.ts";
+} from "./coordination/board/board-notifications.ts";
+export { HashingVectorEmbedder } from "./compute/vector.ts";
+export { OpenAIEmbeddingClient } from "./providers/openai-embedding.ts";
+export { GeminiEmbeddingClient } from "./providers/embedding-providers/gemini.ts";
+export {
+  configuredProvider,
+  createEmbeddingClientFromEnv,
+} from "./providers/embedding-provider.ts";
+export type { EmbeddingClient, EmbeddingProvider } from "./providers/embedding-provider.ts";
 export {
   configuredGraphHops,
   configuredQpp1Mode,
@@ -91,13 +94,13 @@ export {
   contentText,
   contentHasImages,
   ContentValidationError,
-} from "./integration/multimodal-content.ts";
+} from "./providers/multimodal-content.ts";
 export type {
   AmlContent,
   ContentPart,
   ContentLimits,
   ImageDescriber,
-} from "./integration/multimodal-content.ts";
+} from "./providers/multimodal-content.ts";
 export {
   captureMemoryReferenceTargets,
   createMemoryReferences,
@@ -106,7 +109,7 @@ export {
   resolveMemoryReferences,
 } from "./integration/memory-reference.ts";
 export type { MemoryReferenceTarget } from "./integration/memory-reference.ts";
-export { UsearchAnnIndex } from "./core/ann.ts";
+export { UsearchAnnIndex } from "./compute/ann.ts";
 export { decideMemoryLoad } from "./core/gate.ts";
 export { SessionActiveGraphRuntime } from "./core/session-active-graph.ts";
 export type {
@@ -150,7 +153,7 @@ export {
   type ComputeBackendCapabilities,
   type ComputeLoweringRule,
   type LoweredRegionCandidate,
-} from "./core/compute-graph.ts";
+} from "./compute/compute-graph.ts";
 export {
   loadSharedL1Config,
   resolveEffectiveNmgConfig,
@@ -172,7 +175,7 @@ export {
   evaluatePlacementCost,
   type RuntimeWorker,
   type TaskPriority,
-} from "./core/runtime/index.ts";
+} from "./compute/runtime/index.ts";
 export type {
   ActivationSignal,
   ActiveGraph,

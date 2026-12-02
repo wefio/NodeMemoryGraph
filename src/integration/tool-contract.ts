@@ -1,4 +1,4 @@
-import type { BoardNoticeMetadata } from "../core/board-notifications.ts";
+import type { BoardNoticeMetadata } from "../coordination/board/board-notifications.ts";
 import type { NmgMethod } from "../cli/protocol.ts";
 
 /** Host-neutral action contracts. Adapters keep their native schema library and

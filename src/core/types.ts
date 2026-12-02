@@ -1,5 +1,5 @@
 import type { PerfSnapshot } from "./perf.ts";
-import type { BoardNoticeMetadata } from "./board-notifications.ts";
+import type { BoardNoticeMetadata } from "../coordination/board/board-notifications.ts";
 
 export type AssociativeInfoClass =
   "knowledge" | "experience" | "procedure" | "skill" | "tool" | "constraint";

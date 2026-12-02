@@ -5,8 +5,8 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { SqliteLocalDaemonState } from "../../src/core/store/local-daemon-state.ts";
-import { EVENT_NOTICE_CHANNEL } from "../../src/core/coordination-events.ts";
-import type { BoardMessageInput } from "../../src/core/board-notifications.ts";
+import { EVENT_NOTICE_CHANNEL } from "../../src/coordination/board/coordination-events.ts";
+import type { BoardMessageInput } from "../../src/coordination/board/board-notifications.ts";
 
 function fixture(run: (store: SqliteLocalDaemonState, db: DatabaseSync) => void) {
   const dir = mkdtempSync(join(tmpdir(), "nmg-notification-atomic-"));

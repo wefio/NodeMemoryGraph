@@ -1,12 +1,12 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { boardEntryView } from "../core/board-entry-view.ts";
-import { WORLD_BOARD_ID } from "../core/types.ts";
-import type { TaskBoardToolEntry, TaskBoardToolResult } from "./tool-contract.ts";
-import { isBoardDiscussionNotice, BROADCAST_PREFIX } from "../core/board-notifications.ts";
-export { BROADCAST_PREFIX } from "../core/board-notifications.ts";
-import { isCoordinationEventNotice } from "../core/coordination-events.ts";
+import { boardEntryView } from "./board-entry-view.ts";
+import { WORLD_BOARD_ID } from "../../core/types.ts";
+import type { TaskBoardToolEntry, TaskBoardToolResult } from "../../integration/tool-contract.ts";
+import { isBoardDiscussionNotice, BROADCAST_PREFIX } from "./board-notifications.ts";
+export { BROADCAST_PREFIX } from "./board-notifications.ts";
+import { isCoordinationEventNotice } from "./coordination-events.ts";
 import { renderEventNotice, renderDiscussionNotice } from "./coordination-state.ts";
 import { canDeliverBoardEntry, type BoardDeliveryCheck } from "./board-delivery.ts";
 

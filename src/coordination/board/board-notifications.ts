@@ -1,4 +1,4 @@
-import type { TaskBoardEntry, TaskBoardKind } from "./types.ts";
+import type { TaskBoardEntry, TaskBoardKind } from "../../core/types.ts";
 import { coordinationNames, coordinationText } from "./coordination-events.ts";
 
 export type BoardNotificationScope = "direct" | "channel" | "event";
@@ -62,7 +62,7 @@ export type BoardMessageWriter = {
   get(taskId: string, entryId: string): TaskBoardEntry | null;
   put(
     input: BoardMessageInput,
-    port: import("./store/store-ctor.ts").TransactionPort,
+    port: import("../../core/store/store-ctor.ts").TransactionPort,
   ): TaskBoardEntry;
   resolve(input: {
     taskId: string;

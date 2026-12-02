@@ -4,7 +4,7 @@ import {
   INPUT_NODE_ID,
   type ComputeGraphSpec,
   type ComputeRegisterOptions,
-} from "../compute-graph.ts";
+} from "../../compute/compute-graph.ts";
 import { relationActivationDefaults } from "../edge-activation.ts";
 import { normalize } from "../memory-normalization.ts";
 import { recallTriggersFromStoredMarkers } from "../recall-triggers.ts";
@@ -24,7 +24,7 @@ import type {
   NodeRelation,
   NodeRelationType,
 } from "../types.ts";
-import { cosineSimilarity, HashingVectorEmbedder } from "../vector.ts";
+import { cosineSimilarity, HashingVectorEmbedder } from "../../compute/vector.ts";
 import type { MemoryEntity, MemoryEntityQuery } from "./backend.ts";
 import {
   attachEvidenceToCandidates,

@@ -66,7 +66,7 @@ import {
   readWakeConfig as readWakeConfigShared,
   wakeBudgetGate,
   writeWakeConfig as writeWakeConfigShared,
-} from "../../src/integration/board-wake.ts";
+} from "../../src/coordination/board/board-wake.ts";
 import {
   loadOrCreateAgentIdentity,
   renameAgentIdentity,
@@ -144,9 +144,9 @@ function projectDirectory(): string {
 
 export default function nmgExtension(pi: ExtensionAPI): void {
   let contextStateViews: typeof import("../../src/integration/context-information.ts").contextStateViews;
-  let collectWakeCandidates: typeof import("../../src/integration/board-wake.ts").collectWakeCandidates;
-  let deliverBoardWakeBatch: typeof import("../../src/integration/board-wake-batch.ts").deliverBoardWakeBatch;
-  let reportHarnessActivity: typeof import("../../src/integration/board-wake-batch.ts").reportHarnessActivity;
+  let collectWakeCandidates: typeof import("../../src/coordination/board/board-wake.ts").collectWakeCandidates;
+  let deliverBoardWakeBatch: typeof import("../../src/coordination/board/board-wake-batch.ts").deliverBoardWakeBatch;
+  let reportHarnessActivity: typeof import("../../src/coordination/board/board-wake-batch.ts").reportHarnessActivity;
   const capabilityBindings: AdapterCapabilityBindings = {
     rememberOptions: { allowUnsafe: true, claimOutcome: "native-evidence" },
     "answer-attribution": ({ create }) => {

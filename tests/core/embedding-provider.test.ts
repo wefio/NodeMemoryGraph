@@ -4,8 +4,8 @@ import test from "node:test";
 import {
   configuredProvider,
   createEmbeddingClientFromEnv,
-} from "../../src/core/embedding-provider.ts";
-import type { EmbeddingAttempt } from "../../src/core/embedding-providers/types.ts";
+} from "../../src/providers/embedding-provider.ts";
+import type { EmbeddingAttempt } from "../../src/providers/embedding-providers/types.ts";
 
 test("provider registry preserves legacy OpenAI-compatible configuration", () => {
   const environment = {

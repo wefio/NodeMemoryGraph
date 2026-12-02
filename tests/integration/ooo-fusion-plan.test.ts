@@ -16,13 +16,13 @@ import {
   listScheduleSessions,
   nextSessionMove,
   optimisticPlan,
-} from "../../src/integration/ooo-fusion-plan.ts";
+} from "../../src/coordination/tasks/ooo-fusion-plan.ts";
 import {
   sharedSessionLegal,
   type DispatchTask,
   type SessionDeclaration,
   type SessionPlan,
-} from "../../src/integration/ooo-execution.ts";
+} from "../../src/coordination/tasks/ooo-execution.ts";
 
 function task(id: string, over: Partial<DispatchTask> = {}): DispatchTask {
   return {

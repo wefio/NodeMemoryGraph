@@ -18,14 +18,14 @@ import {
 import { createSearchTool, type SharedSearchTool } from "./search-tool.ts";
 import { createStateTool, type SharedStateTool, type StateToolSpace } from "./state-tool.ts";
 import { AgentAttributionFlow, recordVersionedAnswerAttribution } from "./agent-attribution.ts";
-import { collectWakeCandidates } from "./board-wake.ts";
+import { collectWakeCandidates } from "../coordination/board/board-wake.ts";
 import {
   deliverBoardWakeBatch,
   enqueueBoardWakeBatch,
   preparePendingBoardWake,
   recordBoardWakeBatchDelivery,
   reportHarnessActivity,
-} from "./board-wake-batch.ts";
+} from "../coordination/board/board-wake-batch.ts";
 import {
   isMemorableToolResult,
   isSuccessfulCommit,

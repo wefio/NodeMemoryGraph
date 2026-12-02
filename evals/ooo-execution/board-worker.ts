@@ -24,7 +24,7 @@ import { spawnSync } from "node:child_process";
 import { parseArgs } from "node:util";
 
 import { boardCall, roundDaemon } from "./round-client.ts";
-import { workDigest } from "../../src/integration/work-identity.ts";
+import { workDigest } from "../../src/coordination/tasks/work-identity.ts";
 
 const DEFAULT_SUITES = [
   "tests/core/task-board-deliverable.test.ts",

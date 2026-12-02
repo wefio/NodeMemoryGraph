@@ -18,16 +18,16 @@ import {
   dispatchTasks,
   isAccepted,
   type CompileInput,
-} from "../../src/integration/task-semantics.ts";
-import type { PatchTaskSpec, ProbePlan } from "../../src/integration/ooo-board.ts";
-import { MAX_PATCH_BUDGET } from "../../src/integration/ooo-patch.ts";
+} from "../../src/coordination/tasks/task-semantics.ts";
+import type { PatchTaskSpec, ProbePlan } from "../../src/coordination/tasks/ooo-board.ts";
+import { MAX_PATCH_BUDGET } from "../../src/coordination/tasks/ooo-patch.ts";
 
 const verify = async () => "accept" as const;
 
 const spec = (overrides: Partial<PatchTaskSpec> = {}): PatchTaskSpec => ({
   instruction: "Rename byId to planIndex in nextTask only.",
-  files: { "src/integration/ooo-execution.ts": "export const planIndex = 1;\n" },
-  editable: ["src/integration/ooo-execution.ts"],
+  files: { "src/coordination/tasks/ooo-execution.ts": "export const planIndex = 1;\n" },
+  editable: ["src/coordination/tasks/ooo-execution.ts"],
   verify,
   ...overrides,
 });
@@ -58,9 +58,9 @@ test("compiles a plan into a read-only view and binds it with a digest", () => {
   );
   const patchUnit = first.units[0]!;
   assert.ok(patchUnit.patch, "a unit with a host spec carries the frozen envelope");
-  assert.equal(patchUnit.patch.files[0], "src/integration/ooo-execution.ts");
+  assert.equal(patchUnit.patch.files[0], "src/coordination/tasks/ooo-execution.ts");
   assert.equal(patchUnit.patch.visible.length, 1, "visible defaults to the readable set");
-  assert.deepEqual(patchUnit.patch.editable, ["src/integration/ooo-execution.ts"]);
+  assert.deepEqual(patchUnit.patch.editable, ["src/coordination/tasks/ooo-execution.ts"]);
   assert.equal(patchUnit.requires.length, 0);
   assert.equal(first.units[1]!.patch, null, "a unit without a spec stays an internal unit");
 });

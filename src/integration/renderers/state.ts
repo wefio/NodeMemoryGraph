@@ -1,7 +1,7 @@
 import type { NmgStateResult } from "../../cli/protocol.ts";
-import { boardEntryView as boardBodyView } from "../../core/board-entry-view.ts";
-import type { BoardNoticeMetadata } from "../../core/board-notifications.ts";
-import type { AgentWorkStatus } from "../../core/coordination-events.ts";
+import { boardEntryView as boardBodyView } from "../../coordination/board/board-entry-view.ts";
+import type { BoardNoticeMetadata } from "../../coordination/board/board-notifications.ts";
+import type { AgentWorkStatus } from "../../coordination/board/coordination-events.ts";
 import {
   DEFAULT_INFORMATION_OUTPUT_CHARACTERS,
   TEMPORARY_INFORMATION_LABEL,
@@ -13,7 +13,7 @@ import {
   agentStatusViews,
   coordinationDirectoryViews,
   type CoordinationEventSummary,
-} from "../coordination-state.ts";
+} from "../../coordination/board/coordination-state.ts";
 import { prepareInformationOutput } from "../information-output.ts";
 import type { LabCapabilityDescriptor } from "../lab-capabilities.ts";
 

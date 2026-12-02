@@ -1,18 +1,18 @@
 import type { CoordinationStatePort } from "./coordination-port.ts";
-import { parseAgentActivity, type AgentSessionActivity } from "../core/agent-activity.ts";
+import { parseAgentActivity, type AgentSessionActivity } from "./agent-activity.ts";
 import {
   coordinationNames,
   coordinationText,
   parseCoordinationMutation,
-} from "../core/coordination-events.ts";
+} from "./coordination-events.ts";
 import type {
   AgentWorkStatus,
   CoordinationEvent,
   CoordinationEventChange,
-} from "../core/coordination-events.ts";
-import type { InformationView, PreparedInformationOutput } from "../core/information-view.ts";
-import { prepareInformationOutput } from "./information-output.ts";
-import { loadPrompts, renderDisclosure } from "../prompts/load.ts";
+} from "./coordination-events.ts";
+import type { InformationView, PreparedInformationOutput } from "../../core/information-view.ts";
+import { prepareInformationOutput } from "../../integration/information-output.ts";
+import { loadPrompts, renderDisclosure } from "../../prompts/load.ts";
 
 export function renderDiscussionNotice(entry: {
   content: string;

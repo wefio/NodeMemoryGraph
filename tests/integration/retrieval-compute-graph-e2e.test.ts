@@ -11,8 +11,8 @@ import {
   replaceGraphNode,
   runGraphExperiments,
   type ComputeGraphSpec,
-} from "../../src/core/compute-graph.ts";
-import type { EmbeddingClient } from "../../src/core/embedding-provider.ts";
+} from "../../src/compute/compute-graph.ts";
+import type { EmbeddingClient } from "../../src/providers/embedding-provider.ts";
 import { MemoryEngine } from "../../src/core/memory/engine.ts";
 import { openMemoryBackend } from "../../src/core/memory/open.ts";
 import {

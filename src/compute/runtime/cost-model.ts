@@ -1,4 +1,4 @@
-import type { SchedulingObjective } from "../capability-config.ts";
+import type { SchedulingObjective } from "../../core/capability-config.ts";
 import type { ComputeCostHint } from "../compute-contracts.ts";
 import type { PhysicalExecutionPlan, PhysicalNodePlan } from "../compute-planner.ts";
 

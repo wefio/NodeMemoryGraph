@@ -9,7 +9,7 @@ import type {
 import type { SessionDisclosureLevel } from "../core/session-active-graph.ts";
 import { logicalChainCount, logicalChainNames } from "./chain-projection.ts";
 import { evidenceRecordParts } from "./evidence-rendering.ts";
-import { sentenceAlignedPreview } from "../core/text-chunking.ts";
+import { sentenceAlignedPreview } from "../providers/text-chunking.ts";
 import { isUserProfileRecord, USER_PROFILE_PREVIEW_CODE_POINTS } from "../core/user-profile.ts";
 
 export const SEARCH_PREVIEW_CHARS = 320;

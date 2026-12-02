@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import * as mechanism from "../../src/integration/ooo-session-mechanism.ts";
+import * as mechanism from "../../src/coordination/tasks/ooo-session-mechanism.ts";
 import type {
   SessionInput,
   SessionState,
   SessionRunner,
   PiRun,
-} from "../../src/integration/ooo-session-mechanism.ts";
-import { workDigest } from "../../src/integration/work-identity.ts";
+} from "../../src/coordination/tasks/ooo-session-mechanism.ts";
+import { workDigest } from "../../src/coordination/tasks/work-identity.ts";
 
 test("generic session input and state need no patch interpretation or tool policy", async () => {
   const input: SessionInput = {
@@ -88,7 +88,7 @@ test("generic completion enforces the caller's bounds, not an implicit snapshot-
 });
 
 test("the compatibility facade exposes the default adapter's actual functions, not a second implementation", async () => {
-  const patch = await import("../../src/integration/ooo-patch-session.ts");
+  const patch = await import("../../src/coordination/tasks/ooo-patch-session.ts");
   assert.equal(mechanism.patchSessionInput, patch.patchSessionInput);
   assert.equal(mechanism.artifactEnvelope, patch.artifactEnvelope);
   assert.equal(mechanism.artifactFromText, patch.artifactFromText);

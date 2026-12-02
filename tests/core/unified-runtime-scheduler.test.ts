@@ -8,8 +8,8 @@ import {
   compileComputeGraph,
   executeComputeGraph,
   evaluateSyncComputeGraph,
-} from "../../src/core/compute-graph.ts";
-import { localWorkerOperator } from "../../src/core/runtime/worker-pool.ts";
+} from "../../src/compute/compute-graph.ts";
+import { localWorkerOperator } from "../../src/compute/runtime/worker-pool.ts";
 import {
   ComputeCostModel,
   HostLoadGovernor,
@@ -22,7 +22,7 @@ import {
   computeUpwardRanks,
   evaluatePlacementCost,
   withRuntimePolicy,
-} from "../../src/core/runtime/index.ts";
+} from "../../src/compute/runtime/index.ts";
 import {
   rankCandidatesForSearch,
   rerankCandidatesWithGraph,

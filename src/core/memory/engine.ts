@@ -1,12 +1,15 @@
 import type { OptimizationPolicy, RuntimePolicy } from "../capability-config.ts";
-import { withRuntimePolicy, type UnifiedRuntimeScheduler } from "../runtime/scheduler.ts";
+import {
+  withRuntimePolicy,
+  type UnifiedRuntimeScheduler,
+} from "../../compute/runtime/scheduler.ts";
 import { randomUUID } from "node:crypto";
 import type {
   ComputeGraphSpec,
   ComputeMemoCache,
   ComputeRegistry,
   PhysicalPlanOptions,
-} from "../compute-graph.ts";
+} from "../../compute/compute-graph.ts";
 import type { ExactLookupAnchor } from "../store/search-ranking.ts";
 import { MemoryWriteRejected } from "../write-policy.ts";
 import type {

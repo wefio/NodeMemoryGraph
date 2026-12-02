@@ -98,7 +98,7 @@ small always-available discovery/control entry, while the capability-specific
 schemas and state stay unloaded until enabled. Pi's optional `nmg_reason` remains
 only a typed convenience wrapper over this shared boundary.
 
-[The autodiff substrate](../../src/core/autodiff.ts) belongs to Lite. Core
+[The autodiff substrate](../../src/compute/autodiff.ts) belongs to Lite. Core
 hierarchical activation and Lab features can call this numerical graph, which
 runs on the existing TypeScript runtime. Learned routing, hierarchical
 activation, fork/merge experiments, and the Memory-Graph Reasoner each have an

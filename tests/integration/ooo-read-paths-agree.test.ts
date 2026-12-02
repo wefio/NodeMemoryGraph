@@ -16,7 +16,7 @@ import {
   type BoardTicket,
   type PatchTaskSpec,
   type ProbePlan,
-} from "../../src/integration/ooo-board.ts";
+} from "../../src/coordination/tasks/ooo-board.ts";
 
 const plan: ProbePlan = [
   ["A", "", [], "isolated-artifact", null, null],

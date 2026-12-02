@@ -3,7 +3,7 @@ import {
   type ConfigLayer,
   type SubgraphOverrideSpec,
 } from "../core/capability-config.ts";
-import type { ComputeGraphSpec } from "../core/compute-graph.ts";
+import type { ComputeGraphSpec } from "../compute/compute-graph.ts";
 import type { MemoryEngineGraphOptions } from "../core/memory/engine.ts";
 import {
   DEFAULT_PIECEWISE_RERANK_GRAPH,

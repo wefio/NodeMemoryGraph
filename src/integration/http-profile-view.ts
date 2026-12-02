@@ -3,7 +3,7 @@ import {
   INPUT_NODE_ID,
   evaluateSyncComputeGraph,
   type ComputeGraphSpec,
-} from "../core/compute-graph.ts";
+} from "../compute/compute-graph.ts";
 import type { MemoryMarker, MemoryRecord } from "../core/types.ts";
 
 export interface ProfileHeadItem {

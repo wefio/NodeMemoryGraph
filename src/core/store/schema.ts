@@ -16,8 +16,8 @@ import type { DatabaseSync } from "node:sqlite";
 import { ensureMemoryFts, MEMORY_FTS_SCHEMA, MEMORY_SURFACE_FTS_SCHEMA } from "./fts-index.ts";
 import { CANONICAL_EVENT_TIME_GLOB, normalizeAbsoluteEventTime } from "../event-time.ts";
 import { encodeVector, parseVector } from "./vector-codec.ts";
-import { TASK_UNIT_DECLARATION_SCHEMA } from "../../integration/task-unit-declaration-store.ts";
-import { ensureCoordinationSchema } from "./coordination-schema.ts";
+import { TASK_UNIT_DECLARATION_SCHEMA } from "../../coordination/board/task-unit-declaration-store.ts";
+import { ensureCoordinationSchema } from "../../coordination/board/coordination-schema.ts";
 
 type Row = Record<string, string | number | Uint8Array | null>;
 

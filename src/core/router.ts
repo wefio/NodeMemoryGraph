@@ -1,5 +1,5 @@
 import type { VectorEmbedder } from "./types.ts";
-import { cosineSimilarity } from "./vector.ts";
+import { cosineSimilarity } from "../compute/vector.ts";
 import {
   HierarchicalActivation,
   type HierarchicalActivationState,

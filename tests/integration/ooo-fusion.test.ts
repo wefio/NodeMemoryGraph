@@ -2,7 +2,7 @@
  * F4: fusion legality - the five conditions the design puts on reusing one Agent session across
  * logical units, each refused by name, plus the candidate set a ranking policy may choose from.
  *
- * The rules live in `src/integration/ooo-execution.ts` beside the selection rules, because a fused
+ * The rules live in `src/coordination/tasks/ooo-execution.ts` beside the selection rules, because a fused
  * successor answers the same kind of question as a selectable task: what the host is allowed to hand
  * out. A pair is legal only when every condition holds, so each case below breaks exactly one.
  */
@@ -15,7 +15,7 @@ import {
   type DispatchTask,
   type SessionDeclaration,
   type SessionPlan,
-} from "../../src/integration/ooo-execution.ts";
+} from "../../src/coordination/tasks/ooo-execution.ts";
 
 function task(id: string, over: Partial<DispatchTask> = {}): DispatchTask {
   return {

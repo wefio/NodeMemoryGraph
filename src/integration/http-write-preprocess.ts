@@ -3,7 +3,7 @@ import {
   INPUT_NODE_ID,
   evaluateSyncComputeGraph,
   type ComputeGraphSpec,
-} from "../core/compute-graph.ts";
+} from "../compute/compute-graph.ts";
 import { MAX_RECALL_TRIGGER_CHARACTERS } from "../core/recall-triggers.ts";
 import type { MemoryMarker } from "../core/types.ts";
 

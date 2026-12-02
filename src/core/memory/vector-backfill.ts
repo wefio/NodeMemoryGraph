@@ -1,5 +1,5 @@
-import type { EmbeddingClient } from "../embedding-provider.ts";
-import { getRuntimeScheduler } from "../runtime/scheduler.ts";
+import type { EmbeddingClient } from "../../providers/embedding-provider.ts";
+import { getRuntimeScheduler } from "../../compute/runtime/scheduler.ts";
 import type { MemoryVectorDocument, MemoryVectorIndex } from "./backend.ts";
 
 /** Validate a complete vector batch before publishing it to the index. */

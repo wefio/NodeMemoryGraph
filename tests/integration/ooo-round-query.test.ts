@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import { BoardAdmission, openRoundQuery } from "../../src/integration/ooo-board.ts";
+import { BoardAdmission, openRoundQuery } from "../../src/coordination/tasks/ooo-board.ts";
 
 const hash = (path: string) => createHash("sha256").update(readFileSync(path)).digest("hex");
 const entries = (path: string): number => {

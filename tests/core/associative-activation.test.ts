@@ -3,7 +3,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { ComputeMemoCache, runGraphExperiments } from "../../src/core/compute-graph.ts";
+import { ComputeMemoCache, runGraphExperiments } from "../../src/compute/compute-graph.ts";
 import {
   ASSOCIATIVE_CMR_SEARCH_GRAPH,
   ASSOCIATIVE_GNN_SEARCH_GRAPH,

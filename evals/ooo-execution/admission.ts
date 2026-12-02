@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { workDigestOf } from "../../src/integration/work-identity.ts";
+import { workDigestOf } from "../../src/coordination/tasks/work-identity.ts";
 
 export interface Task {
   id: string;

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import { performance } from "node:perf_hooks";
-import { replaceGraphNode, INPUT_NODE_ID } from "../../src/core/compute-graph.ts";
+import { replaceGraphNode, INPUT_NODE_ID } from "../../src/compute/compute-graph.ts";
 import { MemoryEngine } from "../../src/core/memory/engine.ts";
 import { isUnboundNode } from "../../src/core/memory/model.ts";
 import { openMemoryBackend } from "../../src/core/memory/open.ts";
@@ -16,7 +16,7 @@ import {
   type RerankCandidate,
 } from "../../src/core/memory/piecewise-rerank.ts";
 import { eventDateIndexText } from "../../src/core/memory/sqlite-text-index.ts";
-import { planEmbeddingWindows, sentenceAlignedPreview } from "../../src/core/text-chunking.ts";
+import { planEmbeddingWindows, sentenceAlignedPreview } from "../../src/providers/text-chunking.ts";
 import { parseLocalMemoryHttpConfig } from "../../src/cli/local-memory-http-config.ts";
 import { renderSearchSurface } from "../../src/integration/renderers/index.ts";
 import { fitExplicitSearchPage } from "../../src/integration/explicit-search-page.ts";

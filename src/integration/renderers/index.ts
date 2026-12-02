@@ -5,4 +5,4 @@ export {
   prepareCoordinationSurface,
   renderDiscussionNotice,
   renderEventNotice,
-} from "../coordination-state.ts";
+} from "../../coordination/board/coordination-state.ts";

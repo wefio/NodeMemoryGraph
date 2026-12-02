@@ -29,7 +29,7 @@ PR #195 新增 23,254 行，其中 evals 下 11,364 行，src 中除 Lab 外 5,7
 | 联想检索的私有编排与配置 | core-memory 路由已指向计算契约。六个配方用同一个构造函数。external attention 再写了一遍其中大部分召回到组装的链路。选用的图走普通抽取，同模块还注册了带读取的抽取算子。HTTP 在自身布尔开关后又加了一套桥接检索和尾部选择。 | 检索编排能力把配方构造、注册算子和运行时解析接到一起。检查实际配方可区分公用接线、算法循环和自适应读取。下一步应比对两处配方接线能否复用，按调度或绑定需要决定读取阶段是否显式表达，并用 L0/L1/L2 契约说明或收敛 HTTP 独有开关。 |
 | 研究披露与局部内核       | 评测和 core 路由各自能定位测试。attention 披露函数有测试与评测调用方，产品配方使用另一打包算子。函数位于 core 不能证明它有产品调用方。                                                                                     | 研究出口检查找到了明确的收敛候选。先比对排序和预算不变量，在证据明确前保留独立策略和对照。单列 autodiff 内核仍走同一个 core-memory 路由，可用前向和梯度回归验证。                                                                |
 
-案例源代码包括 [HTTP 检索服务](../../../src/integration/memory-http-service.ts)、[公共 provider 工厂](../../../src/core/embedding-provider.ts)、[daemon 查询客户端](../../../src/cli/local-memory-embeddings.ts)、[联想激活](../../../src/core/memory/associative-activation.ts)、[外部注意力](../../../src/core/memory/associative-attention.ts)、[生效配置](../../../src/integration/runtime-config.ts)和 [Agent 实验](../../../evals/associative-gnn/agent-problem-solving.ts)。
+案例源代码包括 [HTTP 检索服务](../../../src/integration/memory-http-service.ts)、[公共 provider 工厂](../../../src/providers/embedding-provider.ts)、[daemon 查询客户端](../../../src/cli/local-memory-embeddings.ts)、[联想激活](../../../src/core/memory/associative-activation.ts)、[外部注意力](../../../src/core/memory/associative-attention.ts)、[生效配置](../../../src/integration/runtime-config.ts)和 [Agent 实验](../../../evals/associative-gnn/agent-problem-solving.ts)。
 
 ### 联想改动的正常开发与巩固判断
 

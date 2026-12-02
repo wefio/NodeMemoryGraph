@@ -3,12 +3,15 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { deriveAnswerOverlapMemoryIds, statementFingerprint } from "../core/feedback.ts";
 import type { PerfSnapshot } from "../core/perf.ts";
-import { ZeroPollLatch } from "../core/runtime/scheduler.ts";
+import { ZeroPollLatch } from "../compute/runtime/scheduler.ts";
 import { resolveEffectiveNmgConfig } from "../integration/runtime-config.ts";
 import { localEmbeddingFormatStore } from "./embedding-format-store.ts";
 
-import { MAX_BOARD_DELIVERY_ENTRIES, parseBoardNotification } from "../core/board-notifications.ts";
-import { configuredProvider, type EmbeddingClient } from "../core/embedding-provider.ts";
+import {
+  MAX_BOARD_DELIVERY_ENTRIES,
+  parseBoardNotification,
+} from "../coordination/board/board-notifications.ts";
+import { configuredProvider, type EmbeddingClient } from "../providers/embedding-provider.ts";
 import { eventWindowEnd, eventWindowStart, resolveWriteEventTime } from "../core/event-time.ts";
 import type { MemoryBackendOptions } from "../core/memory/open.ts";
 import { LOCAL_MEMORY_NAMESPACE, activatedLocalMemory } from "../core/memory/sqlite-backend.ts";
@@ -19,7 +22,7 @@ import {
   type WorkingStateBinding,
 } from "../core/session-active-graph.ts";
 import { SessionRecallTrial, type SessionRecallPreparation } from "../core/session-recall.ts";
-import { hammingDistance, simhash64, simhashFromHex, simhashToHex } from "../core/simhash.ts";
+import { hammingDistance, simhash64, simhashFromHex, simhashToHex } from "../compute/simhash.ts";
 import { SqliteLocalDaemonState } from "../core/store/local-daemon-state.ts";
 import type { RelevanceModelLike, TesseraHit, TesseraInput } from "../core/types.ts";
 import {
@@ -50,13 +53,13 @@ import {
 } from "../integration/renderers/index.ts";
 import { configuredGraphHops, configuredStgConsolidationPolicy } from "../integration/config.ts";
 import { ControllerPolicyChannel } from "../integration/controller-channel.ts";
-import type { CoordinationPort, TaskBoardPort } from "../integration/coordination-port.ts";
+import type { CoordinationPort, TaskBoardPort } from "../coordination/board/coordination-port.ts";
 import {
   COORDINATION_OPERATIONS,
   coordinationSummary,
   executeCoordinationState,
   prepareCoordinationSurface,
-} from "../integration/coordination-state.ts";
+} from "../coordination/board/coordination-state.ts";
 import {
   LAB_CAPABILITIES,
   LabActivationAuthority,
@@ -89,7 +92,7 @@ import {
   registerRun,
   taskRunStatus,
   type RunPlanTaskInput,
-} from "../integration/task-coordinator.ts";
+} from "../coordination/board/task-coordinator.ts";
 import {
   ContextRouterOnlineLearner,
   contextFeaturesFromMemory,

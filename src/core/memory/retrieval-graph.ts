@@ -4,7 +4,7 @@ import {
   executeComputeGraph,
   type ComputeGraphSpec,
   type ComputeMemoCache,
-} from "../compute-graph.ts";
+} from "../../compute/compute-graph.ts";
 import type { MemoryRecord } from "../types.ts";
 import {
   buildGraphProjection,

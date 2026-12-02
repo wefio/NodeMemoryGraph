@@ -3,8 +3,8 @@ import type { SessionRecallHints, SessionRecallPreparation } from "../core/sessi
 import type {
   CoordinationStateResult,
   CoordinationEventSummary,
-} from "../integration/coordination-state.ts";
-import type { AgentWorkStatus } from "../core/coordination-events.ts";
+} from "../coordination/board/coordination-state.ts";
+import type { AgentWorkStatus } from "../coordination/board/coordination-events.ts";
 
 import type {
   ActiveGraphBudget,
@@ -61,7 +61,7 @@ import type {
 } from "../integration/lab-capabilities.ts";
 import type { PreparedInformationOutput } from "../core/information-view.ts";
 import type { ContextFeedbackLabels } from "../lab/context-reward.ts";
-import type { RunPlanTask, RunStatus } from "../integration/task-coordinator.ts";
+import type { RunPlanTask, RunStatus } from "../coordination/board/task-coordinator.ts";
 
 // This is a compatibility epoch, not a feature revision. Additive RPCs,
 // optional fields, and capabilities remain within the same epoch and are
@@ -604,7 +604,7 @@ interface NmgTaskBoardBase {
 }
 
 export interface NmgTaskBoardPutParams extends NmgTaskBoardBase {
-  notification?: import("../core/board-notifications.ts").BoardNotificationRequest;
+  notification?: import("../coordination/board/board-notifications.ts").BoardNotificationRequest;
   eventId?: string;
   action: "put";
   content: string;

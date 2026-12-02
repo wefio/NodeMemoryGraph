@@ -1,15 +1,15 @@
 import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import type { TransactionPort } from "./store-ctor.ts";
-import type { TaskBoardEntry } from "../types.ts";
-import { WORLD_BOARD_ID } from "../types.ts";
-import { EVENT_NOTICE_CHANNEL, coordinationText } from "../coordination-events.ts";
+import type { TransactionPort } from "../../core/store/store-ctor.ts";
+import type { TaskBoardEntry } from "../../core/types.ts";
+import { WORLD_BOARD_ID } from "../../core/types.ts";
+import { EVENT_NOTICE_CHANNEL, coordinationText } from "./coordination-events.ts";
 import {
   parseBoardNotification,
   type BoardMessageInput,
   type BoardMessageWriter,
   type BoardNotificationScope,
-} from "../board-notifications.ts";
+} from "./board-notifications.ts";
 
 type Row = Record<string, unknown>;
 

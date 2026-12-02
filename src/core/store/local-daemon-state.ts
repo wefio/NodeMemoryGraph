@@ -1,4 +1,4 @@
-import { withCoordination } from "./coordination.ts";
+import { withCoordination } from "../../coordination/board/coordination.ts";
 import { LocalSqliteStateBase } from "./local-sqlite-state-base.ts";
 import { withRetrievalDiagnostics } from "./retrieval-diagnostics.ts";
 

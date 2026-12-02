@@ -4,8 +4,8 @@ import {
   COORDINATION_OPERATIONS,
   COORDINATION_READ_OPERATIONS,
   COORDINATION_WRITE_OPERATIONS,
-} from "./coordination-state.ts";
-export { COORDINATION_OPERATIONS } from "./coordination-state.ts";
+} from "../coordination/board/coordination-state.ts";
+export { COORDINATION_OPERATIONS } from "../coordination/board/coordination-state.ts";
 
 export function stateRequiresBoardEvents(params: Record<string, unknown>): boolean {
   return (
