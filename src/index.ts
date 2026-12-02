@@ -118,6 +118,12 @@ export {
   type RecallTier,
 } from "./scheduler/orchestration/recall-scheduler.ts";
 export { DeferredReleaseQueue } from "./scheduler/orchestration/deferred-release.ts";
+export {
+  StageTimer,
+  executeOverlappedRecall,
+  type OverlappedRecallOptions,
+  type StageTimerSnapshot,
+} from "./scheduler/orchestration/recall-pipeline.ts";
 export { SessionActiveGraphRuntime } from "./engine/session-active-graph.ts";
 export type {
   SessionActiveGraphItem,
