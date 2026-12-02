@@ -38,7 +38,9 @@ import {
 } from "../../engine/stg-projection.ts";
 import type { ClaimPosterior, MemoryContext, MemorySearchResult } from "../../engine/types.ts";
 import type { StgConsolidationPolicyConfig } from "../../scheduler/config/config.ts";
+import { getRuntimeScheduler } from "../../compute/runtime/scheduler.ts";
 import { LocalMemoryEmbeddings, type QueryEmbedding } from "../http/local-memory-embeddings.ts";
+import { executeOverlappedRecall } from "../../scheduler/orchestration/recall-pipeline.ts";
 import {
   DEFAULT_EXPLICIT_SEARCH_LIMIT,
   usesExplicitSearchPage,
@@ -353,18 +355,101 @@ export class PortableMemoryService {
     const project = await this.project(input.projectDir);
     const queries = [...new Set([input.query, ...(input.queries ?? [])])];
     const options = localSearchOptions(input, Boolean(ranker));
-    if (queries.length === 1 && input.retrievalMode === undefined && !input.autoRecall) {
-      const exact = await exactLocalLookup(shared, project, input.query, {
-        ...options,
-        limit: candidateLimit(input),
-      });
-      signal?.throwIfAborted();
-      if (exact) return exact;
+    const exact = await this.tryExactLocalLookup(shared, project, queries, input, options, signal);
+    if (exact) return exact;
+    const context = await this.runLocalQueryPlan(shared, project, queries, input, options, signal);
+    signal?.throwIfAborted();
+    return ranker ? rankEvidencePage(input.query, context, ranker, input.limit, signal) : context;
+  }
+
+  private async tryExactLocalLookup(
+    shared: MemoryEngine,
+    project: MemoryEngine | undefined,
+    queries: readonly string[],
+    input: NmgSearchParams,
+    options: MemoryQueryOptions & { limit: number },
+    signal: AbortSignal | undefined,
+  ): Promise<MemoryContext | undefined> {
+    if (queries.length !== 1 || input.retrievalMode !== undefined || input.autoRecall) {
+      return undefined;
     }
-    const indexes = [shared.backend.vectorIndex, project?.backend.vectorIndex].flatMap((index) =>
-      index ? [index] : [],
-    );
-    const embeddings = await this.embeddings.queries(queries, input, indexes, signal);
+    const exact = await exactLocalLookup(shared, project, input.query, {
+      ...options,
+      limit: candidateLimit(input),
+    });
+    signal?.throwIfAborted();
+    return exact;
+  }
+
+  private runLocalQueryPlan(
+    shared: MemoryEngine,
+    project: MemoryEngine | undefined,
+    queries: readonly string[],
+    input: NmgSearchParams,
+    options: MemoryQueryOptions & { limit: number },
+    signal: AbortSignal | undefined,
+  ): Promise<PortableSearchContext> {
+    const indexes = collectVectorIndexes(shared, project);
+    if (input.autoRecall && input.retrievalMode !== "fts5" && queries.length === 1) {
+      return this.searchAutoRecallOverlapped(
+        shared,
+        project,
+        queries[0]!,
+        input,
+        options,
+        indexes,
+        signal,
+      );
+    }
+    return this.searchSequentialLocal(shared, project, queries, input, options, indexes, signal);
+  }
+
+  private async searchAutoRecallOverlapped(
+    shared: MemoryEngine,
+    project: MemoryEngine | undefined,
+    query: string,
+    input: NmgSearchParams,
+    options: MemoryQueryOptions & { limit: number },
+    indexes: NonNullable<MemoryEngine["backend"]["vectorIndex"]>[],
+    signal: AbortSignal | undefined,
+  ): Promise<PortableSearchContext> {
+    const searchWith = async (embedding: QueryEmbedding): Promise<PortableSearchContext> => {
+      const main = await searchLocalStore(shared, query, options, embedding);
+      const merged = project
+        ? mergeLocalContexts(await searchLocalStore(project, query, options, embedding), main)
+        : main;
+      return {
+        ...merged,
+        results: limitSearchResults(merged.results, options.limit),
+      };
+    };
+    return executeOverlappedRecall({
+      overlapLexical: true,
+      embed: () => this.embeddings.queries([query], input, indexes, signal).then((res) => res[0]!),
+      hasSemantic: (embedding) => Boolean(embedding.semantic),
+      lexicalSearch: () => searchWith({}),
+      hybridSearch: (embedding) => searchWith(embedding),
+      onFallback: (lexicalResult, embedding) =>
+        embedding.reason
+          ? {
+              ...lexicalResult,
+              retrieval: { mode: "lexical", degraded: true, reason: embedding.reason },
+            }
+          : lexicalResult,
+      costModel: getRuntimeScheduler().costModel,
+    });
+  }
+
+  private async searchSequentialLocal(
+    shared: MemoryEngine,
+    project: MemoryEngine | undefined,
+    queries: readonly string[],
+    input: NmgSearchParams,
+    options: MemoryQueryOptions & { limit: number },
+    indexes: NonNullable<MemoryEngine["backend"]["vectorIndex"]>[],
+    signal: AbortSignal | undefined,
+  ): Promise<PortableSearchContext> {
+    const embeddings = await this.embeddings.queries([...queries], input, indexes, signal);
     signal?.throwIfAborted();
     const results = await Promise.all(
       queries.map(async (query, i) => {
@@ -376,15 +461,14 @@ export class PortableMemoryService {
       }),
     );
     const primary = results[0]!;
-    const context = {
+    return {
       ...primary,
       hybridRanked: results.some((result) => result.hybridRanked),
       results: limitSearchResults(
-        results.flatMap((context) => context.results),
+        results.flatMap((result) => result.results),
         options.limit,
       ),
     };
-    return ranker ? rankEvidencePage(input.query, context, ranker, input.limit, signal) : context;
   }
 
   async get(input: NmgGetParams, includeProfileEvidence = false) {
@@ -752,6 +836,15 @@ async function exactLocalLookup(
   if (!result.results.length) return;
   result.results = limitSearchResults(result.results, options.limit);
   return result;
+}
+
+function collectVectorIndexes(
+  shared: MemoryEngine,
+  project: MemoryEngine | undefined,
+): NonNullable<MemoryEngine["backend"]["vectorIndex"]>[] {
+  return [shared.backend.vectorIndex, project?.backend.vectorIndex].flatMap((index) =>
+    index ? [index] : [],
+  );
 }
 
 async function searchLocalStore(

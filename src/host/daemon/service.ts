@@ -3,7 +3,7 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { deriveAnswerOverlapMemoryIds, statementFingerprint } from "../ops/feedback.ts";
 import type { PerfSnapshot } from "../ops/perf.ts";
-import { ZeroPollLatch } from "../../compute/runtime/scheduler.ts";
+import { getRuntimeScheduler, ZeroPollLatch } from "../../compute/runtime/scheduler.ts";
 import { resolveEffectiveNmgConfig } from "../../scheduler/config/runtime-config.ts";
 import { localEmbeddingFormatStore } from "../http/embedding-format-store.ts";
 
@@ -98,6 +98,7 @@ import {
 } from "../../surface/explicit-search-page.ts";
 import { ReasoningWorkspaces } from "../../surface/reasoning-workspaces.ts";
 import { RecallContextPolicy } from "../../scheduler/orchestration/recall-context-policy.ts";
+import { RecallScheduler } from "../../scheduler/orchestration/recall-scheduler.ts";
 import { STATE_AG_FIELDS, stateOperation } from "../../surface/state.ts";
 import {
   bindRunEntry,
@@ -200,6 +201,12 @@ export class NmgService {
   readonly #labAuthority = new LabActivationAuthority();
   readonly #sessionRecall = new SessionRecallTrial();
   readonly #recallContext = new RecallContextPolicy();
+  readonly #recallScheduler = new RecallScheduler({
+    sessionRecall: this.#sessionRecall,
+    contextPolicy: this.#recallContext,
+    costModel: getRuntimeScheduler().costModel,
+  });
+  #activitySeq = 0;
   readonly #reasoningWorkspaces: ReasoningWorkspaces;
   #labShadowController: ControllerPolicyChannel | undefined;
   /** Daemon-owned online learner for the context-use feedback loop (shared
@@ -401,6 +408,7 @@ export class NmgService {
         case "status":
           return this.#status() as NmgMethodResult[M];
         case "operator":
+          this.#recallScheduler.deferredRelease.flushSync();
           return (await this.#getOperator().invoke(params)) as NmgMethodResult[M];
         case "shutdown":
           this.#shutdownRequested = true;
@@ -506,6 +514,7 @@ export class NmgService {
       );
     }
     this.#closing = true;
+    this.#recallScheduler.deferredRelease.flushSync();
     this.#store?.close();
     this.#store = undefined;
     this.#sessionActiveGraphs.clear();
@@ -515,7 +524,9 @@ export class NmgService {
     const closingMemory = pendingBuild
       ? pendingBuild.then(() => this.#portableMemory.close())
       : this.#portableMemory.close();
-    return closingMemory.finally(() => operator?.close());
+    return Promise.resolve(closingMemory)
+      .then(() => this.#recallScheduler.drainMaintenance())
+      .finally(() => operator?.close());
   }
 
   async #invokeMemory(method: NmgMethod, value: unknown, signal?: AbortSignal): Promise<unknown> {
@@ -532,11 +543,15 @@ export class NmgService {
   }
 
   #recordSearchActivity(value: unknown, result?: unknown, failed = false): void {
-    try {
-      this.#getOperator().record(value, result, failed);
-    } catch {
-      /* Optional diagnostics preserve the memory operation's result. */
-    }
+    this.#recallScheduler.deferMaintenance(`operator-activity:${++this.#activitySeq}`, () => {
+      if (this.#closing) return;
+      try {
+        this.#getOperator().record(value, result, failed);
+      } catch {
+        /* Optional diagnostics preserve the memory operation's result. */
+      }
+    });
+    this.#recallScheduler.flushMaintenance();
   }
 
   async #invokePortable(method: NmgMethod, value: unknown, signal?: AbortSignal): Promise<unknown> {
@@ -650,18 +665,32 @@ export class NmgService {
     delete retrieval.recallSource;
     if (usesExplicitSearchPage(params)) retrieval.limit ??= DEFAULT_EXPLICIT_SEARCH_LIMIT;
     retrieval.graphHops ??= configuredGraphHops(0, this.#environment, this.#dataDirectory);
-    if (params.autoRecall && params.sessionId)
-      retrieval.query = this.#recallContext.automaticQuery(
-        params.sessionId,
-        resolve(params.projectDir ?? process.cwd()),
-        params.query,
-      );
+    if (params.autoRecall) {
+      const budgetMs =
+        params.autoRecallBudgetMs ??
+        this.#configuredEmbeddingClient()?.defaultAutoRecallBudgetMs ??
+        850;
+      const decision = this.#recallScheduler.planRecall({
+        sessionId: params.sessionId,
+        projectDir: resolve(params.projectDir ?? process.cwd()),
+        query: params.query,
+        autoRecall: true,
+        budgetMs,
+        requestedLimit: params.limit,
+        requestedGraphHops: retrieval.graphHops,
+      });
+      if (params.sessionId) retrieval.query = decision.effectiveQuery;
+      if (params.retrievalMode === undefined && decision.reason === "budget_degraded_to_lexical") {
+        retrieval.retrievalMode = "fts5";
+        retrieval.graphHops = 0;
+      }
+    }
     return retrieval;
   }
 
   #rankPortableSessionResults(context: MemoryContext, params: NmgSearchParams): void {
     if (!params.sessionId || context.evidencePage?.ranked) return;
-    context.results = this.#recallContext.rank(
+    context.results = this.#recallScheduler.rankResults(
       params.sessionId,
       resolve(params.projectDir ?? process.cwd()),
       params.query,
@@ -1404,7 +1433,7 @@ export class NmgService {
   ): void {
     const prompt = params.prompt ?? params.recall?.prompt;
     if (prompt)
-      this.#recallContext.observe(
+      this.#recallScheduler.observeTurn(
         params.sessionId,
         prompt,
         resolve(params.projectDir ?? params.recall?.projectDir ?? process.cwd()),
@@ -1455,10 +1484,9 @@ export class NmgService {
       };
     }
     const released = this.#sessionActiveGraphs.release(params.sessionId);
-    this.#recallContext.clear(params.sessionId);
+    this.#recallScheduler.clearSession(params.sessionId);
     this.#labAuthority.disable("working_state", params.sessionId);
     this.#labAuthority.disable("recall_gate", params.sessionId);
-    this.#sessionRecall.clear(params.sessionId);
     return { action: "release", released };
   }
 

@@ -26,9 +26,19 @@ import {
   type ComputeMemoCache,
 } from "../compute-graph.ts";
 import type { PhysicalExecutionPlan, PhysicalNodePlan } from "../compute-planner.ts";
-import { hasNamedResources, ResourceLockManager } from "../resource-locks.ts";
+import {
+  hasNamedResources,
+  ResourceLockManager,
+  ResourceUnavailableError,
+  type ResourceAcquireResult,
+} from "../resource-locks.ts";
 import { ComputeCostModel, computeUpwardRanks, evaluatePlacementCost } from "./cost-model.ts";
-export { ResourceLockManager } from "../resource-locks.ts";
+export {
+  ResourceLockManager,
+  ResourceUnavailableError,
+  type ResourceAcquireResult,
+  type ResourceAllocStatus,
+} from "../resource-locks.ts";
 import {
   availableHostCores,
   HostLoadGovernor,
@@ -198,6 +208,10 @@ type SchedulerOptions = Partial<RuntimePolicy> & {
   readonly governor?: HostLoadGovernor;
   readonly domain?: SchedulingDomain;
   readonly locks?: ResourceLockManager;
+  /** Ratio of background CPU ceiling above which active foreground traffic throttles background admission (DeepInfer watermark). */
+  readonly backgroundWatermark?: number;
+  /** Maximum deferred background checks before an ANY fallback point admits one task to prevent starvation. */
+  readonly backgroundAnyInterval?: number;
 };
 
 interface GraphState<TContext> {
@@ -238,9 +252,15 @@ export class UnifiedRuntimeScheduler {
   private cpuWindowStart = performance.now();
   private backgroundCpuMs = 0;
   private backgroundReservedMs = 0;
+  private readonly backgroundWatermark: number;
+  private readonly backgroundAnyInterval: number;
+  private foregroundCompletions = 0;
+  private backgroundSkippedSteps = 0;
 
   constructor(options: SchedulerOptions = {}) {
     this.policy = { ...defaults, ...options };
+    this.backgroundWatermark = Math.max(0.1, Math.min(1, options.backgroundWatermark ?? 0.9));
+    this.backgroundAnyInterval = Math.max(1, options.backgroundAnyInterval ?? 8);
     this.locks = options.locks ?? sharedLocks;
     this.costModel = options.costModel ?? new ComputeCostModel();
     this.governor = options.governor ?? new HostLoadGovernor({ profile: this.policy.profile });
@@ -255,7 +275,12 @@ export class UnifiedRuntimeScheduler {
   }
 
   get activeCounts() {
-    return { ...this.active, queuedBackground: this.queues.background.length };
+    return {
+      ...this.active,
+      queuedBackground: this.queues.background.length,
+      foregroundCompletions: this.foregroundCompletions,
+      backgroundSkippedSteps: this.backgroundSkippedSteps,
+    };
   }
 
   /** An already admitted caller can run small, synchronous CPU work inline. */
@@ -367,26 +392,34 @@ export class UnifiedRuntimeScheduler {
         i += 1;
         continue;
       }
-      const release = this.acquire(entry);
-      if (!release) {
+      const acquisition = this.acquireWithStatus(entry);
+      if (acquisition.status === "NEVER") {
+        queue.splice(i, 1);
+        entry.reject(new ResourceUnavailableError(acquisition.reason));
+        entry.finish();
+        continue;
+      }
+      if (acquisition.status === "LATER") {
         i += 1;
         continue;
       }
       queue.splice(i, 1);
-      this.dispatchEntry(priority, entry, release);
+      this.dispatchEntry(priority, entry, acquisition.release);
       if (--starts === 0) return true;
     }
     return false;
   }
 
-  private acquire(entry: QueuedEntry): (() => void) | undefined {
-    if (!hasNamedResources(entry.options.resources)) return NO_RELEASE;
-    const release = this.locks.tryAcquire(entry.options.resources);
-    if (!release) {
+  private acquireWithStatus(entry: QueuedEntry): ResourceAcquireResult {
+    if (!hasNamedResources(entry.options.resources)) {
+      return { status: "OK", release: NO_RELEASE };
+    }
+    const result = this.locks.tryAcquireWithStatus(entry.options.resources);
+    if (result.status === "LATER") {
       entry.resourceWaitStarted ??= performance.now();
       this.stopWatchingLocks ??= this.locks.onRelease(() => this.requestPump());
     }
-    return release;
+    return result;
   }
 
   private canAdmitBackground(entry: QueuedEntry, now: number): boolean {
@@ -405,8 +438,39 @@ export class UnifiedRuntimeScheduler {
       entry.lifetime.policy.backgroundCpuBudgetMs ?? Infinity,
       budget.backgroundCpuBudgetMs,
     );
-    if (spent < ceiling) return true;
-    if ((nested || this.active.background === 0) && isAged(entry, now)) return true;
+    const ratio = Number.isFinite(ceiling) && ceiling > 0 ? spent / ceiling : 0;
+    if (spent < ceiling && this.withinBackgroundWatermark(entry, now, ratio, nested)) return true;
+    if ((nested || this.active.background === 0) && isAged(entry, now)) {
+      this.backgroundSkippedSteps = 0;
+      return true;
+    }
+    this.scheduleBudgetWake(now);
+    return false;
+  }
+
+  private withinBackgroundWatermark(
+    entry: QueuedEntry,
+    now: number,
+    ratio: number,
+    nested: boolean | undefined,
+  ): boolean {
+    if (this.active.foreground === 0 || ratio < this.backgroundWatermark) {
+      this.backgroundSkippedSteps = 0;
+      return true;
+    }
+    if ((nested || this.active.background === 0) && isAged(entry, now)) {
+      this.backgroundSkippedSteps = 0;
+      return true;
+    }
+    if (this.backgroundSkippedSteps >= this.backgroundAnyInterval) {
+      this.backgroundSkippedSteps = 0;
+      return true;
+    }
+    this.backgroundSkippedSteps += 1;
+    return false;
+  }
+
+  private scheduleBudgetWake(now: number): void {
     this.budgetWake ??= setTimeout(
       () => {
         this.budgetWake = undefined;
@@ -414,7 +478,6 @@ export class UnifiedRuntimeScheduler {
       },
       Math.max(1, this.cpuWindowStart + CPU_WINDOW_MS - now),
     );
-    return false;
   }
 
   private refreshCpuWindow(now: number): void {
@@ -438,7 +501,10 @@ export class UnifiedRuntimeScheduler {
       .finally(() => {
         admission.active = false;
         release();
-        if (!nested) this.active[priority] -= 1;
+        if (!nested) {
+          this.active[priority] -= 1;
+          if (priority === "foreground") this.foregroundCompletions += 1;
+        }
         entry.finish();
         this.requestPump();
       });

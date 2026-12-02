@@ -1,5 +1,7 @@
 export {
   ComputeCostModel,
+  ResidualSlopeEstimator,
+  SlidingMedianEstimator,
   computeUpwardRanks,
   evaluatePlacementCost,
   type NodeCostEstimate,
@@ -16,10 +18,13 @@ export {
 export {
   InFlightCoalescer,
   ResourceLockManager,
+  ResourceUnavailableError,
   UnifiedRuntimeScheduler,
   ZeroPollLatch,
   getSharedRuntimeScheduler,
   withRuntimePolicy,
+  type ResourceAcquireResult,
+  type ResourceAllocStatus,
   type RetryPolicy,
   type RuntimeGraphOptions,
   type ScheduledTaskOptions,

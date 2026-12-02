@@ -21,6 +21,33 @@ const PROVIDERS = {
 export type EmbeddingProvider = keyof typeof PROVIDERS;
 export type { EmbeddingClient } from "./embedding-providers/types.ts";
 
+export const DEFAULT_LOCAL_AUTO_RECALL_BUDGET_MS = 850;
+export const DEFAULT_REMOTE_AUTO_RECALL_BUDGET_MS = 2_500;
+const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]", "0.0.0.0"]);
+
+/**
+ * Resolves the provider's suggested automatic-recall deadline prior based on locality
+ * (loopback local server vs external remote API) or explicit NMG_EMBED_AUTO_RECALL_BUDGET_MS.
+ */
+export function resolveDefaultAutoRecallBudgetMs(
+  provider: EmbeddingProvider,
+  environment: NodeJS.ProcessEnv = process.env,
+): number {
+  const configured = Number.parseInt(environment.NMG_EMBED_AUTO_RECALL_BUDGET_MS?.trim() ?? "", 10);
+  if (Number.isFinite(configured) && configured >= 1) {
+    return Math.min(4_500, configured);
+  }
+  if (provider === "openai" && environment.NMG_EMBED_BASE_URL) {
+    try {
+      const host = new URL(environment.NMG_EMBED_BASE_URL.trim()).hostname.toLowerCase();
+      if (LOOPBACK_HOSTS.has(host)) return DEFAULT_LOCAL_AUTO_RECALL_BUDGET_MS;
+    } catch {
+      // Malformed base URLs fall back to remote default; client construction validates URLs.
+    }
+  }
+  return DEFAULT_REMOTE_AUTO_RECALL_BUDGET_MS;
+}
+
 /** Builds the configured local or hosted embedding client without exposing keys. */
 export function createEmbeddingClientFromEnv(
   environment: NodeJS.ProcessEnv = process.env,
@@ -47,6 +74,7 @@ export function createEmbeddingClientFromEnv(
       : createHash("sha256")
           .update(JSON.stringify([name, scope, client.providerIdentity]))
           .digest("hex"),
+    resolveDefaultAutoRecallBudgetMs(name, environment),
   );
 }
 

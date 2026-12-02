@@ -37,10 +37,109 @@ const DEFAULT_PER_ITEM_US = 2.0;
 const WORKER_SWITCH_OVERHEAD_MS = 0.35;
 const IPC_BYTES_PER_MS = 32_768;
 
-/** Calibrated per-operator cost model combining static ComputeCostHint with rolling EMA telemetry. */
+/**
+ * Rolling ring-buffer median estimator (inspired by DeepInfer SamplerRuntimeEstimator).
+ * Ignores isolated GC/I/O spikes once at least minSamples observations are recorded.
+ */
+export class SlidingMedianEstimator {
+  private readonly samples: number[];
+  private readonly windowSize: number;
+  private readonly minSamples: number;
+  private count = 0;
+  private next = 0;
+  private median: number | undefined;
+
+  constructor(windowSize = 15, minSamples = 3) {
+    this.windowSize = Math.max(1, windowSize);
+    this.minSamples = Math.max(1, Math.min(this.windowSize, minSamples));
+    this.samples = new Array<number>(this.windowSize).fill(0);
+  }
+
+  get sampleCount(): number {
+    return this.count;
+  }
+
+  update(value: number): void {
+    const clamped = Number.isFinite(value) ? Math.max(0, value) : 0;
+    this.samples[this.next] = clamped;
+    this.next = (this.next + 1) % this.windowSize;
+    this.count = Math.min(this.count + 1, this.windowSize);
+    if (this.count >= this.minSamples) {
+      this.median = computeMedian(this.samples.slice(0, this.count));
+    }
+  }
+
+  get(): number | undefined {
+    return this.count >= this.minSamples ? this.median : undefined;
+  }
+}
+
+/**
+ * Two-level robust residual-slope estimator (inspired by DeepInfer ForwardRuntimeEstimator).
+ * Computes a median per bucket size over a bounded history, then takes the median across
+ * qualified buckets so isolated anomalies cannot distort linear item-scaling estimates.
+ */
+export class ResidualSlopeEstimator {
+  private readonly maxSamples: number;
+  private readonly minBucketSamples: number;
+  private readonly window: Array<{ readonly bucket: number; readonly residual: number }> = [];
+  private readonly buckets = new Map<number, number[]>();
+  private cachedSlope = 0;
+
+  constructor(maxSamples = 64, minBucketSamples = 3) {
+    this.maxSamples = Math.max(4, maxSamples);
+    this.minBucketSamples = Math.max(1, minBucketSamples);
+  }
+
+  update(bucket: number, normalizedResidual: number): void {
+    if (!Number.isFinite(normalizedResidual)) return;
+    if (this.window.length >= this.maxSamples) {
+      const oldest = this.window.shift()!;
+      const entries = this.buckets.get(oldest.bucket);
+      if (entries) {
+        entries.shift();
+        if (entries.length === 0) this.buckets.delete(oldest.bucket);
+      }
+    }
+    this.window.push({ bucket, residual: normalizedResidual });
+    let entries = this.buckets.get(bucket);
+    if (!entries) {
+      entries = [];
+      this.buckets.set(bucket, entries);
+    }
+    entries.push(normalizedResidual);
+    this.recompute();
+  }
+
+  get(): number {
+    return this.cachedSlope;
+  }
+
+  private recompute(): void {
+    const bucketMedians: number[] = [];
+    for (const entries of this.buckets.values()) {
+      if (entries.length >= this.minBucketSamples) {
+        bucketMedians.push(computeMedian(entries));
+      }
+    }
+    this.cachedSlope = bucketMedians.length > 0 ? Math.max(0, computeMedian(bucketMedians)) : 0;
+  }
+}
+
+function computeMedian(values: readonly number[]): number {
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 0 ? (sorted[mid - 1]! + sorted[mid]!) * 0.5 : sorted[mid]!;
+}
+
+/** Calibrated per-operator cost model combining static ComputeCostHint with rolling EMA + robust median telemetry. */
 export class ComputeCostModel {
   private readonly stats = new Map<string, OpCostStats>();
   private readonly bySize = new Map<string, OpCostStats>();
+  private readonly cpuMedians = new Map<string, SlidingMedianEstimator>();
+  private readonly bySizeCpuMedians = new Map<string, SlidingMedianEstimator>();
+  private readonly waitMedians = new Map<string, SlidingMedianEstimator>();
+  private readonly slopeEstimators = new Map<string, ResidualSlopeEstimator>();
   /** Observed interruption/I/O wait per operator, kept out of the CPU samples. */
   private readonly waits = new Map<string, number>();
   private readonly alpha: number;
@@ -50,9 +149,21 @@ export class ComputeCostModel {
   }
 
   observe(op: string, sample: CostSample): void {
+    const cpu = Math.max(0, sample.cpuMs);
     this.update(this.stats, op, sample);
-    if (sample.itemCount !== undefined)
-      this.update(this.bySize, sizeKey(op, sample.itemCount), sample);
+    this.recordMedian(this.cpuMedians, op, cpu);
+    if (sample.itemCount !== undefined) {
+      const bucketKey = sizeKey(op, sample.itemCount);
+      this.update(this.bySize, bucketKey, sample);
+      this.recordMedian(this.bySizeCpuMedians, bucketKey, cpu);
+      const bucket = Math.max(1, sample.itemCount);
+      let slopes = this.slopeEstimators.get(op);
+      if (!slopes) {
+        slopes = new ResidualSlopeEstimator();
+        this.slopeEstimators.set(op, slopes);
+      }
+      slopes.update(Math.floor(Math.log2(bucket)), (cpu - DEFAULT_BASE_MS) / bucket);
+    }
   }
 
   /**
@@ -64,6 +175,28 @@ export class ComputeCostModel {
     const previous = this.waits.get(op);
     const a = this.alpha;
     this.waits.set(op, previous === undefined ? wait : (1 - a) * previous + a * wait);
+    this.recordMedian(this.waitMedians, op, wait);
+  }
+
+  /** Clears stale timeout spikes after a successful recovery probe so healthy latency takes effect immediately. */
+  resetWaitHistory(op: string, observedMs: number): void {
+    const wait = Math.max(0, observedMs);
+    this.waitMedians.delete(op);
+    this.waits.set(op, wait);
+    this.recordMedian(this.waitMedians, op, wait);
+  }
+
+  private recordMedian(
+    store: Map<string, SlidingMedianEstimator>,
+    key: string,
+    value: number,
+  ): void {
+    let estimator = store.get(key);
+    if (!estimator) {
+      estimator = new SlidingMedianEstimator();
+      store.set(key, estimator);
+    }
+    estimator.update(value);
   }
 
   private update(stats: Map<string, OpCostStats>, key: string, sample: CostSample): void {
@@ -92,16 +225,61 @@ export class ComputeCostModel {
     return found ? { ...found } : undefined;
   }
 
+  estimateStageMs(op: string, fallbackMs: number, itemCount = 16): number {
+    const sizeBucketMedian = this.bySizeCpuMedians.get(sizeKey(op, itemCount))?.get();
+    const cpu = sizeBucketMedian ?? this.cpuMedians.get(op)?.get() ?? this.stats.get(op)?.emaCpuMs;
+    const wait = this.waitMedians.get(op)?.get() ?? this.waits.get(op);
+    if (cpu === undefined && wait === undefined) return Math.max(0, fallbackMs);
+    return Math.max(0, (cpu ?? 0) + (wait ?? 0));
+  }
+
   estimate(op: string, hint: ComputeCostHint | undefined, itemCount = 16): NodeCostEstimate {
-    const measured =
-      this.bySize.get(sizeKey(op, itemCount)) ?? (hint ? undefined : this.stats.get(op));
-    const hintCpu =
-      (hint?.baseMs ?? DEFAULT_BASE_MS) +
-      ((hint?.perItemUs ?? DEFAULT_PER_ITEM_US) * itemCount) / 1000;
-    const cpuMs = measured ? measured.emaCpuMs : hintCpu;
-    const waitMs = this.waits.get(op) ?? 0;
+    const bucketKey = sizeKey(op, itemCount);
+    const measured = this.resolveMeasuredStats(op, bucketKey, hint);
+    const cpuMs =
+      this.resolveRobustCpu(op, bucketKey, hint) ??
+      (measured ? measured.emaCpuMs : this.estimateHintCpu(op, hint, itemCount));
+    const waitMs = this.resolveWaitMs(op);
     const transferMs = measured ? measured.emaSerializedBytes / IPC_BYTES_PER_MS : 0;
     return { cpuMs, waitMs, transferMs, totalMs: cpuMs + waitMs };
+  }
+
+  private resolveMeasuredStats(
+    op: string,
+    bucketKey: string,
+    hint: ComputeCostHint | undefined,
+  ): OpCostStats | undefined {
+    const sized = this.bySize.get(bucketKey);
+    if (sized) return sized;
+    return hint ? undefined : this.stats.get(op);
+  }
+
+  private resolveRobustCpu(
+    op: string,
+    bucketKey: string,
+    hint: ComputeCostHint | undefined,
+  ): number | undefined {
+    const sized = this.bySizeCpuMedians.get(bucketKey)?.get();
+    if (sized !== undefined) return sized;
+    if (hint) return undefined;
+    return this.cpuMedians.get(op)?.get();
+  }
+
+  private estimateHintCpu(
+    op: string,
+    hint: ComputeCostHint | undefined,
+    itemCount: number,
+  ): number {
+    const baseMs = hint?.baseMs ?? DEFAULT_BASE_MS;
+    const perItemUs = hint?.perItemUs ?? DEFAULT_PER_ITEM_US;
+    const linearMs = (perItemUs * itemCount) / 1000;
+    if (hint?.perItemUs !== undefined) return baseMs + linearMs;
+    const slope = this.slopeEstimators.get(op)?.get() ?? 0;
+    return baseMs + Math.max(linearMs, slope * Math.max(1, itemCount));
+  }
+
+  private resolveWaitMs(op: string): number {
+    return this.waitMedians.get(op)?.get() ?? this.waits.get(op) ?? 0;
   }
 }
 
