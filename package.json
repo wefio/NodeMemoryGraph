@@ -166,7 +166,7 @@
   },
   "dependencies": {
     "@earendil-works/pi-tui": "^1.7.0",
-    "@lancedb/lancedb": "0.41.0",
+    "@lancedb/lancedb": "0.42.1",
     "@modelcontextprotocol/sdk": "^1.30.0",
     "node-domexception": "^1.0.0",
     "search-query-parser": "^1.6.0",
@@ -180,7 +180,6 @@
   },
   "overrides": {
     "sharp": "0.35.5",
-    "cross-spawn": "^7.1.2",
-    "tar": "^8.0.2"
+    "cross-spawn": "^7.1.2"
   }
 }
