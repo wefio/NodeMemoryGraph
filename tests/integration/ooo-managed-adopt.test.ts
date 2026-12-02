@@ -27,7 +27,7 @@ import {
   RUN_CANCELLED_FACT,
   bindRunEntry,
   coordinatedEntryWrite,
-} from "../../src/integration/task-coordinator.ts";
+} from "../../src/coordination/board/task-coordinator.ts";
 
 /** Windows can hold a handle to a just-closed store for a few milliseconds. */
 const REMOVE_TEMP_TREE = { recursive: true, force: true, maxRetries: 5, retryDelay: 100 };

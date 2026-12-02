@@ -27,7 +27,7 @@ import {
   createBoundEntry,
   freezeRunPlan,
   registerRun,
-} from "../../src/integration/task-coordinator.ts";
+} from "../../src/coordination/board/task-coordinator.ts";
 
 const RUN = "run-1";
 const CHANNEL = "run-1-board";

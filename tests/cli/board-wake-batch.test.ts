@@ -6,11 +6,11 @@ import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { NmgService } from "../../src/cli/service.ts";
 import type { NmgMethod } from "../../src/cli/protocol.ts";
-import { collectWakeCandidates } from "../../src/integration/board-wake.ts";
+import { collectWakeCandidates } from "../../src/coordination/board/board-wake.ts";
 import {
   enqueueBoardWakeBatch,
   recordBoardWakeBatchDelivery,
-} from "../../src/integration/board-wake-batch.ts";
+} from "../../src/coordination/board/board-wake-batch.ts";
 import { stripProviderEnv } from "../helpers/test-env.ts";
 
 stripProviderEnv();

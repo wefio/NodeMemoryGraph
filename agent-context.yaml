@@ -72,11 +72,11 @@ routes:
 
   - id: board-coordination
     paths:
-      - src/core/coordination-events.ts
-      - src/core/board-notifications.ts
-      - src/core/store/coordination.ts
-      - src/core/store/coordination-schema.ts
-      - src/core/store/board-notifications.ts
+      - src/coordination/board/coordination-events.ts
+      - src/coordination/board/board-notifications.ts
+      - src/coordination/board/coordination.ts
+      - src/coordination/board/coordination-schema.ts
+      - src/coordination/board/board-notifications-store.ts
     owners:
       - docs/design/design.md
       - docs/design/board-event-records.md
@@ -302,8 +302,8 @@ routes:
       - src/integration/working-state-input.ts
       - src/integration/lab-capabilities.ts
       - src/integration/state.ts
-      - src/integration/coordination-state.ts
-      - src/integration/board-delivery.ts
+      - src/coordination/board/coordination-state.ts
+      - src/coordination/board/board-delivery.ts
       - src/integration/memory-reference.ts
       - src/integration/reasoning-workspaces.ts
       - src/integration/recall-budget.ts
@@ -347,8 +347,8 @@ routes:
     paths:
       - src/integration/agent-attribution.ts
       - src/integration/agent-identity.ts
-      - src/integration/board-wake.ts
-      - src/integration/board-wake-batch.ts
+      - src/coordination/board/board-wake.ts
+      - src/coordination/board/board-wake-batch.ts
       - src/integration/session-recall-flow.ts
       - src/integration/session-task-window.ts
       - src/integration/recall-context-policy.ts
@@ -414,9 +414,9 @@ routes:
       - src/coordination/tasks/ooo-session-mechanism.ts
       - src/coordination/tasks/ooo-patch-session.ts
       - src/coordination/tasks/task-advisers.ts
-      - src/integration/task-coordinator.ts
-      - src/integration/coordination-port.ts
-      - src/integration/task-unit-declaration-store.ts
+      - src/coordination/board/task-coordinator.ts
+      - src/coordination/board/coordination-port.ts
+      - src/coordination/board/task-unit-declaration-store.ts
       - src/coordination/tasks/task-semantics-interleavings.ts
       - src/coordination/tasks/task-semantics-model.ts
       - src/coordination/tasks/task-semantics.ts

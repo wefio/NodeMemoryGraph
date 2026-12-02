@@ -9,13 +9,13 @@ export type {
   CreateCoordinationEvent,
   UpdateCoordinationEvent,
   AgentWorkStatus,
-} from "./core/coordination-events.ts";
+} from "./coordination/board/coordination-events.ts";
 export type {
   BoardNotificationRequest,
   BoardNotificationScope,
   BoardMessageInput,
   BoardNoticeMetadata,
-} from "./core/board-notifications.ts";
+} from "./coordination/board/board-notifications.ts";
 export { HashingVectorEmbedder } from "./core/vector.ts";
 export { OpenAIEmbeddingClient } from "./core/openai-embedding.ts";
 export { GeminiEmbeddingClient } from "./core/embedding-providers/gemini.ts";

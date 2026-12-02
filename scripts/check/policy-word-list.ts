@@ -18,7 +18,7 @@ export const MECHANISM_PATHS: readonly string[] = [
   "src/coordination/tasks/ooo-session-mechanism.ts",
   "src/coordination/tasks/ooo-patch-session.ts",
   "src/coordination/tasks/ooo-declaration-store.ts",
-  "src/integration/task-unit-declaration-store.ts",
+  "src/coordination/board/task-unit-declaration-store.ts",
   "src/coordination/tasks/task-semantics.ts",
   "src/coordination/tasks/task-semantics-model.ts",
   "src/coordination/tasks/task-semantics-interleavings.ts",
@@ -125,7 +125,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
     reason: "Restoration reads permission paths from their authoritative Task-Unit row.",
   },
   {
-    path: "src/integration/task-unit-declaration-store.ts",
+    path: "src/coordination/board/task-unit-declaration-store.ts",
     scope: "<module>",
     word: "patch",
     count: 2,
@@ -134,7 +134,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
       "The default protocol owns its typed declaration schema and codec, not the board header.",
   },
   {
-    path: "src/integration/task-unit-declaration-store.ts",
+    path: "src/coordination/board/task-unit-declaration-store.ts",
     scope: "<module>",
     word: "editable",
     count: 1,
@@ -143,7 +143,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
       "The default protocol owns its typed declaration schema and codec, not the board header.",
   },
   {
-    path: "src/integration/task-unit-declaration-store.ts",
+    path: "src/coordination/board/task-unit-declaration-store.ts",
     scope: "<module>",
     word: "files",
     count: 1,
@@ -152,7 +152,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
       "The default protocol owns its typed declaration schema and codec, not the board header.",
   },
   {
-    path: "src/integration/task-unit-declaration-store.ts",
+    path: "src/coordination/board/task-unit-declaration-store.ts",
     scope: "TaskUnitDeclaration",
     word: "patch",
     count: 2,
@@ -161,7 +161,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
       "The default protocol owns its typed declaration schema and codec, not the board header.",
   },
   {
-    path: "src/integration/task-unit-declaration-store.ts",
+    path: "src/coordination/board/task-unit-declaration-store.ts",
     scope: "TaskUnitDeclaration",
     word: "files",
     count: 1,
@@ -170,7 +170,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
       "The default protocol owns its typed declaration schema and codec, not the board header.",
   },
   {
-    path: "src/integration/task-unit-declaration-store.ts",
+    path: "src/coordination/board/task-unit-declaration-store.ts",
     scope: "TaskUnitDeclaration",
     word: "editable",
     count: 1,
@@ -179,7 +179,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
       "The default protocol owns its typed declaration schema and codec, not the board header.",
   },
   {
-    path: "src/integration/task-unit-declaration-store.ts",
+    path: "src/coordination/board/task-unit-declaration-store.ts",
     scope: "TaskUnitDeclarationInput",
     word: "patch",
     count: 2,
@@ -188,7 +188,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
       "The default protocol owns its typed declaration schema and codec, not the board header.",
   },
   {
-    path: "src/integration/task-unit-declaration-store.ts",
+    path: "src/coordination/board/task-unit-declaration-store.ts",
     scope: "TaskUnitDeclarationInput",
     word: "files",
     count: 1,
@@ -197,7 +197,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
       "The default protocol owns its typed declaration schema and codec, not the board header.",
   },
   {
-    path: "src/integration/task-unit-declaration-store.ts",
+    path: "src/coordination/board/task-unit-declaration-store.ts",
     scope: "TaskUnitDeclarationInput",
     word: "editable",
     count: 1,
@@ -206,7 +206,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
       "The default protocol owns its typed declaration schema and codec, not the board header.",
   },
   {
-    path: "src/integration/task-unit-declaration-store.ts",
+    path: "src/coordination/board/task-unit-declaration-store.ts",
     scope: "declarationOf",
     word: "patch",
     count: 6,
@@ -215,7 +215,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
       "The default protocol owns its typed declaration schema and codec, not the board header.",
   },
   {
-    path: "src/integration/task-unit-declaration-store.ts",
+    path: "src/coordination/board/task-unit-declaration-store.ts",
     scope: "declarationOf",
     word: "files",
     count: 3,
@@ -224,7 +224,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
       "The default protocol owns its typed declaration schema and codec, not the board header.",
   },
   {
-    path: "src/integration/task-unit-declaration-store.ts",
+    path: "src/coordination/board/task-unit-declaration-store.ts",
     scope: "declarationOf",
     word: "editable",
     count: 3,
@@ -233,7 +233,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
       "The default protocol owns its typed declaration schema and codec, not the board header.",
   },
   {
-    path: "src/integration/task-unit-declaration-store.ts",
+    path: "src/coordination/board/task-unit-declaration-store.ts",
     scope: "declarationFromRow",
     word: "patch",
     count: 4,
@@ -242,7 +242,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
       "The default protocol owns its typed declaration schema and codec, not the board header.",
   },
   {
-    path: "src/integration/task-unit-declaration-store.ts",
+    path: "src/coordination/board/task-unit-declaration-store.ts",
     scope: "declarationFromRow",
     word: "files",
     count: 2,
@@ -251,7 +251,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
       "The default protocol owns its typed declaration schema and codec, not the board header.",
   },
   {
-    path: "src/integration/task-unit-declaration-store.ts",
+    path: "src/coordination/board/task-unit-declaration-store.ts",
     scope: "declarationFromRow",
     word: "editable",
     count: 2,
@@ -260,7 +260,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
       "The default protocol owns its typed declaration schema and codec, not the board header.",
   },
   {
-    path: "src/integration/task-unit-declaration-store.ts",
+    path: "src/coordination/board/task-unit-declaration-store.ts",
     scope: "freezeTaskUnitDeclaration",
     word: "patch",
     count: 6,
@@ -268,7 +268,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
     reason: "Frozen-definition retries compare all normalized fields, including permission paths.",
   },
   {
-    path: "src/integration/task-unit-declaration-store.ts",
+    path: "src/coordination/board/task-unit-declaration-store.ts",
     scope: "freezeTaskUnitDeclaration",
     word: "editable",
     count: 3,
@@ -276,7 +276,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
     reason: "Frozen-definition retries compare all normalized fields, including permission paths.",
   },
   {
-    path: "src/integration/task-unit-declaration-store.ts",
+    path: "src/coordination/board/task-unit-declaration-store.ts",
     scope: "freezeTaskUnitDeclaration",
     word: "files",
     count: 3,

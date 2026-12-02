@@ -4,11 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { SqliteLocalDaemonState } from "../../src/core/store/local-daemon-state.ts";
-import { parseAgentActivity } from "../../src/core/agent-activity.ts";
+import { parseAgentActivity } from "../../src/coordination/board/agent-activity.ts";
 import {
   executeCoordinationState,
   prepareCoordinationSurface,
-} from "../../src/integration/coordination-state.ts";
+} from "../../src/coordination/board/coordination-state.ts";
 
 test("board activity combines independent reports and capabilities with lease and session isolation", () => {
   const dir = mkdtempSync(join(tmpdir(), "nmg-activity-"));

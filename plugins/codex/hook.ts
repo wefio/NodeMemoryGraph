@@ -17,7 +17,7 @@ import {
   saveWakeState,
   wakeBudgetGate,
   type WakeCandidate,
-} from "../../src/integration/board-wake.ts";
+} from "../../src/coordination/board/board-wake.ts";
 import type { InformationView } from "../../src/core/information-view.ts";
 import type { MemoryContext } from "../../src/core/types.ts";
 import type { NmgStateResult, NmgSessionActiveGraphResult } from "../../src/cli/protocol.ts";

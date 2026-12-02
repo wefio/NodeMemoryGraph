@@ -16,7 +16,7 @@ import {
   createBoundEntry,
   freezeRunPlan,
   registerRun,
-} from "../../src/integration/task-coordinator.ts";
+} from "../../src/coordination/board/task-coordinator.ts";
 
 const RUN = "restore-declaration";
 const CHANNEL = "restore-board";

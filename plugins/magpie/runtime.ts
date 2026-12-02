@@ -31,7 +31,7 @@ import {
   saveWakeState,
   wakeBudgetGate,
   type WakeCandidate,
-} from "../../src/integration/board-wake.ts";
+} from "../../src/coordination/board/board-wake.ts";
 import { MagpieSessions, type MagpieBinding } from "./session.ts";
 import { completedAnswer, containsContext, injectContext } from "./protocol.ts";
 import type { MagpieHookContext, MagpieInvoke, MagpieOptions, MagpieTool } from "./types.ts";

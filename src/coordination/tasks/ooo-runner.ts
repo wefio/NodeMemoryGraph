@@ -34,7 +34,7 @@ import {
   coordinatedBoardWrite,
   taskCancellation,
   taskRunStatus,
-} from "../../integration/task-coordinator.ts";
+} from "../board/task-coordinator.ts";
 
 /** The words a board verdict may use, as the store defines them. */
 export type RunVerdict = (typeof TASK_BOARD_VERDICTS)[number];

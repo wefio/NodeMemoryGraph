@@ -7,7 +7,7 @@ import { SqliteLocalDaemonState } from "../../src/core/store/local-daemon-state.
 import {
   executeCoordinationState,
   prepareCoordinationSurface,
-} from "../../src/integration/coordination-state.ts";
+} from "../../src/coordination/board/coordination-state.ts";
 
 test("phase transitions bind confirmations to a proposal and persist independently of notes", () => {
   const dir = mkdtempSync(join(tmpdir(), "nmg-phases-"));

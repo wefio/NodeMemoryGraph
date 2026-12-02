@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { isBoardWakeCandidate } from "../../src/integration/board-wake.ts";
-import { canDeliverBoardEntry } from "../../src/integration/board-delivery.ts";
+import { isBoardWakeCandidate } from "../../src/coordination/board/board-wake.ts";
+import { canDeliverBoardEntry } from "../../src/coordination/board/board-delivery.ts";
 import { prepareInformationOutput } from "../../src/integration/information-output.ts";
-import { isBoardDiscussionNotice } from "../../src/core/board-notifications.ts";
+import { isBoardDiscussionNotice } from "../../src/coordination/board/board-notifications.ts";
 import {
   renderEventNotice,
   renderDiscussionNotice,
-} from "../../src/integration/coordination-state.ts";
+} from "../../src/coordination/board/coordination-state.ts";
 
 const notice = {
   id: "n2",

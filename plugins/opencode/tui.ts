@@ -19,7 +19,7 @@ import {
   readWakeConfig,
   writeWakeConfig,
   type BoardWakeConfig,
-} from "../../src/integration/board-wake.ts";
+} from "../../src/coordination/board/board-wake.ts";
 import { resolveNmgDataDir } from "../../src/cli/data-path.ts";
 
 interface ConsoleContext {

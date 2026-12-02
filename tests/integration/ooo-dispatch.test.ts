@@ -26,7 +26,7 @@ import {
   SESSION_MOVE_FACT,
   recordedSessionMoves,
 } from "../../src/coordination/tasks/ooo-session-facts.ts";
-import { registerRun } from "../../src/integration/task-coordinator.ts";
+import { registerRun } from "../../src/coordination/board/task-coordinator.ts";
 import {
   unitLegality,
   type DispatchTask,

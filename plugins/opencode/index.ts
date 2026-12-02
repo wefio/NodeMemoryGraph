@@ -32,7 +32,11 @@ import {
   extractAnswerText,
   extractPromptText,
 } from "../../src/integration/agent-attribution.ts";
-import { loadWakeState, readWakeConfig, wakeBudgetGate } from "../../src/integration/board-wake.ts";
+import {
+  loadWakeState,
+  readWakeConfig,
+  wakeBudgetGate,
+} from "../../src/coordination/board/board-wake.ts";
 import {
   configuredAutoRecallLimit,
   configuredAutoRecallTier,
@@ -191,9 +195,9 @@ export default {
   setup: async (ctx: PluginContext): Promise<(() => Promise<void>) | undefined> => {
     let prepareAutomaticRecallSurface: typeof import("../../src/integration/renderers/index.ts").prepareAutomaticRecallSurface;
     let contextStateViews: typeof import("../../src/integration/context-information.ts").contextStateViews;
-    let collectWakeCandidates: typeof import("../../src/integration/board-wake.ts").collectWakeCandidates;
-    let deliverBoardWakeBatch: typeof import("../../src/integration/board-wake-batch.ts").deliverBoardWakeBatch;
-    let reportHarnessActivity: typeof import("../../src/integration/board-wake-batch.ts").reportHarnessActivity;
+    let collectWakeCandidates: typeof import("../../src/coordination/board/board-wake.ts").collectWakeCandidates;
+    let deliverBoardWakeBatch: typeof import("../../src/coordination/board/board-wake-batch.ts").deliverBoardWakeBatch;
+    let reportHarnessActivity: typeof import("../../src/coordination/board/board-wake-batch.ts").reportHarnessActivity;
     const capabilityBindings: AdapterCapabilityBindings = {
       "answer-attribution": ({ create }) => {
         attribution = create(32);

@@ -8,8 +8,8 @@ import {
   prepareBoardWakeBatch,
   deliverBoardWakeBatch,
   enqueueBoardWakeBatch,
-} from "../../src/integration/board-wake-batch.ts";
-import type { WakeCandidate } from "../../src/integration/board-wake.ts";
+} from "../../src/coordination/board/board-wake-batch.ts";
+import type { WakeCandidate } from "../../src/coordination/board/board-wake.ts";
 
 const candidates = (count: number): WakeCandidate[] =>
   Array.from({ length: count }, (_, i) => ({

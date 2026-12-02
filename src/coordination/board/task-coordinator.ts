@@ -14,9 +14,9 @@
  * current state: this records the *transitions* the board's current state cannot keep.
  */
 import type { CoordinationPort } from "./coordination-port.ts";
-import type { TransactionPort } from "../core/store/store-ctor.ts";
+import type { TransactionPort } from "../../core/store/store-ctor.ts";
 import type { TaskUnitDeclarationInput } from "./task-unit-declaration-store.ts";
-import type { TaskBoardEntry } from "../core/types.ts";
+import type { TaskBoardEntry } from "../../core/types.ts";
 
 /** The fact kind that says a run was cancelled. One home for the vocabulary: the write that appends
  *  it and the fence that reads it must agree, and neither may guess at the string. */

@@ -38,7 +38,7 @@ import {
   readWakeConfig,
   wakeBudgetGate,
   type BoardWakeState,
-} from "../../src/integration/board-wake.ts";
+} from "../../src/coordination/board/board-wake.ts";
 import { compactSearchContext } from "../../src/integration/search-projection.ts";
 import type { TaskBoardToolEntry } from "../../src/integration/tool-contract.ts";
 import type { MemoryContext } from "../../src/core/types.ts";
@@ -75,10 +75,10 @@ interface WakeEntry {
 
 let prepareAutomaticRecallSurface: typeof import("../../src/integration/renderers/index.ts").prepareAutomaticRecallSurface;
 let prepareNudge: typeof import("../../src/integration/completion-nudge.ts").promptCompletionNudge;
-let collectWakeCandidates: typeof import("../../src/integration/board-wake.ts").collectWakeCandidates;
-let preparePendingBoardWake: typeof import("../../src/integration/board-wake-batch.ts").preparePendingBoardWake;
-let recordBoardWakeBatchDelivery: typeof import("../../src/integration/board-wake-batch.ts").recordBoardWakeBatchDelivery;
-let reportHarnessActivity: typeof import("../../src/integration/board-wake-batch.ts").reportHarnessActivity;
+let collectWakeCandidates: typeof import("../../src/coordination/board/board-wake.ts").collectWakeCandidates;
+let preparePendingBoardWake: typeof import("../../src/coordination/board/board-wake-batch.ts").preparePendingBoardWake;
+let recordBoardWakeBatchDelivery: typeof import("../../src/coordination/board/board-wake-batch.ts").recordBoardWakeBatchDelivery;
+let reportHarnessActivity: typeof import("../../src/coordination/board/board-wake-batch.ts").reportHarnessActivity;
 const capabilityAssembly = assembleAdapterCapabilities(
   ADAPTER_CAPABILITY_CATALOG.workbuddy.capabilities,
   {

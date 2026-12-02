@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { isBoardWakeCandidate, maybeBroadcastToWorld } from "../../src/integration/board-wake.ts";
+import {
+  isBoardWakeCandidate,
+  maybeBroadcastToWorld,
+} from "../../src/coordination/board/board-wake.ts";
 import { SessionRecallFlow } from "../../src/integration/session-recall-flow.ts";
 import { SessionTaskWindow } from "../../src/integration/session-task-window.ts";
 import {

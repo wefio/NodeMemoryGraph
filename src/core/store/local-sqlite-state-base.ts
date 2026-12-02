@@ -6,15 +6,15 @@ import { DatabaseSync } from "node:sqlite";
 
 import type { PerfSnapshot, TaskBoardEntry, TaskBoardKind, TaskBoardPreview } from "../types.ts";
 import { TASK_BOARD_VERDICTS, WORLD_BOARD_ID } from "../types.ts";
-import { boardEntryView } from "../board-entry-view.ts";
-import { BROADCAST_PREFIX } from "../board-notifications.ts";
+import { boardEntryView } from "../../coordination/board/board-entry-view.ts";
+import { BROADCAST_PREFIX } from "../../coordination/board/board-notifications.ts";
 import { histogramAdd } from "../perf.ts";
 import {
   freezeTaskUnitDeclaration,
   readTaskUnitDeclarations,
   type TaskUnitDeclaration,
   type TaskUnitDeclarationInput,
-} from "../../integration/task-unit-declaration-store.ts";
+} from "../../coordination/board/task-unit-declaration-store.ts";
 import { parseNumberArray } from "./row-parse.ts";
 import type { TransactionPort } from "./store-ctor.ts";
 import { type StoreRow as Row } from "./search-ranking.ts";
@@ -1626,7 +1626,7 @@ function mapTaskBoardEntry(row: Row): TaskBoardEntry {
           notificationChannelId: String(row.notification_channel_id),
           notificationScopes: JSON.parse(
             String(row.notification_scopes_json),
-          ) as import("../board-notifications.ts").BoardNotificationScope[],
+          ) as import("../../coordination/board/board-notifications.ts").BoardNotificationScope[],
           invitation: row.notification_invitation === 1,
         }
       : {}),

@@ -4,7 +4,7 @@ import { SqliteLocalDaemonState } from "../../src/core/store/local-daemon-state.
 import {
   executeCoordinationState,
   prepareCoordinationSurface,
-} from "../../src/integration/coordination-state.ts";
+} from "../../src/coordination/board/coordination-state.ts";
 function fixture(run: (store: SqliteLocalDaemonState) => void) {
   const store = new SqliteLocalDaemonState(":memory:");
   try {

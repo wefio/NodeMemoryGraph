@@ -959,7 +959,7 @@ const TARGETS: readonly Target[] = [
     ],
   },
   {
-    target: "src/integration/task-coordinator.ts",
+    target: "src/coordination/board/task-coordinator.ts",
     suites: [
       "tests/integration/ooo-managed-write.test.ts",
       "tests/integration/ooo-managed-adopt.test.ts",

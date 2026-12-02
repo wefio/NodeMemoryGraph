@@ -1,4 +1,4 @@
-import type { SqliteLocalDaemonState } from "../core/store/local-daemon-state.ts";
+import type { SqliteLocalDaemonState } from "../../core/store/local-daemon-state.ts";
 
 /** Local run/board transaction boundary. It is never implemented by a memory backend. */
 export type CoordinationPort = Pick<
