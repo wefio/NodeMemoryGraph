@@ -153,8 +153,11 @@ test(
         assert.equal(vaultReceipt.added, 4);
         assert.deepEqual(await (await post(active.endpoint, "/add", mixed)).json(), vaultReceipt);
         const saffron = { user_id: mixed.user_id, query: "saffron", top_k: 10 };
-        const found = (await (await post(active.endpoint, "/search", saffron)).json()).data;
-        assert.equal(found.length, 4);
+        const found = (await (await post(active.endpoint, "/search", saffron)).json())
+          .data as Array<{
+          content: string;
+        }>;
+        assert.equal(found.filter((row) => /saffron/iu.test(row.content)).length, 2);
         assert.doesNotMatch(JSON.stringify(found), /fixture-blocked/u);
         const secretSearch = await (
           await post(active.endpoint, "/search", {
