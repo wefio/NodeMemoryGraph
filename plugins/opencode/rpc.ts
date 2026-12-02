@@ -18,12 +18,12 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { resolveNmgDataDir } from "../../src/cli/data-path.ts";
-import { appendRememberTimeContext } from "../../src/integration/tool-contract.ts";
+import { appendRememberTimeContext } from "../../src/surface/tool-contract.ts";
 import {
   compatibleLease,
   dropCompatibleLease,
   rpcCall,
-} from "../../src/integration/lease-transport.ts";
+} from "../../src/adapters/lease-transport.ts";
 
 /** Board and session-AG bookkeeping are lease-RPC-only surfaces: without a
  * live daemon they must fail loudly and actionably rather than silently drop

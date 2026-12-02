@@ -5,7 +5,7 @@ import {
   resolveLayeredConfig,
   type RuntimePolicy,
   type RuntimePowerProfile,
-} from "../../core/capability-config.ts";
+} from "../../scheduler/config/capability-config.ts";
 import {
   INPUT_NODE_ID,
   type ComputeEffectKind,

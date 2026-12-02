@@ -8,7 +8,7 @@ import {
 } from "../../compute/compute-graph.ts";
 import { calendarDay, eventWindowEnd, eventWindowStart, futureDueDays } from "../event-time.ts";
 import { normalize } from "../memory-normalization.ts";
-import { recallTriggersFromStoredMarkers } from "../recall-triggers.ts";
+import { recallTriggersFromStoredMarkers } from "../../scheduler/orchestration/recall-triggers.ts";
 import { hostTimeZone, queryEventWindow, referenceTimeZone } from "../store/advanced-query.ts";
 import { hybridScore, lexicalTextScore, searchTerms } from "../store/search-ranking.ts";
 import type { MemoryContext, MemorySearchResult, NodeRelation, TesseraHit } from "../types.ts";

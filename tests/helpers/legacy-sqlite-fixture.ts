@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { recallTriggerMarkers } from "../../src/core/recall-triggers.ts";
+import { recallTriggerMarkers } from "../../src/scheduler/orchestration/recall-triggers.ts";
 import { serializeScope } from "../../src/core/scope.ts";
 import { migrate } from "../../src/core/store/schema.ts";
 import { encodeVector } from "../../src/core/store/vector-codec.ts";

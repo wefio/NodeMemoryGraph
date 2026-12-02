@@ -4,7 +4,7 @@ import {
   evaluateSyncComputeGraph,
   type ComputeGraphSpec,
 } from "../compute/compute-graph.ts";
-import { MAX_RECALL_TRIGGER_CHARACTERS } from "../core/recall-triggers.ts";
+import { MAX_RECALL_TRIGGER_CHARACTERS } from "../scheduler/orchestration/recall-triggers.ts";
 import type { MemoryMarker } from "../core/types.ts";
 
 export interface PreprocessedHttpMessage {

@@ -4,9 +4,9 @@ import {
   captureStateInvocation,
   renderStateOutput,
   stateOperation,
-} from "../../src/integration/state.ts";
-import { prepareInformationOutput } from "../../src/integration/information-output.ts";
-import { createStateTool } from "../../src/integration/state-tool.ts";
+} from "../../src/surface/state.ts";
+import { prepareInformationOutput } from "../../src/surface/information-output.ts";
+import { createStateTool } from "../../src/surface/state-tool.ts";
 
 const binding = {
   sessionId: "owner",

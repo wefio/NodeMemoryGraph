@@ -8,12 +8,12 @@ import {
   compactDisclosureEntries,
   compactSearchContext,
   memoryDisclosureEntries,
-} from "../../src/integration/search-projection.ts";
-import { loadPrompts, renderDisclosure } from "../../src/prompts/load.ts";
+} from "../../src/surface/search-projection.ts";
+import { loadPrompts, renderDisclosure } from "../../src/surface/prompts/load.ts";
 import {
   confirmInformationOutput,
   prepareInformationOutput,
-} from "../../src/integration/information-output.ts";
+} from "../../src/surface/information-output.ts";
 import {
   prepareSearchSurface,
   prepareCompactSearchSurface,
@@ -27,7 +27,7 @@ import {
   renderSearchSurface,
   renderSessionActiveGraphSurface,
   renderTaskBoardSurface,
-} from "../../src/integration/renderers/index.ts";
+} from "../../src/surface/renderers/index.ts";
 
 test("session Active Graph surface renders only projected temporary items", () => {
   const rendered = renderSessionActiveGraphSurface({

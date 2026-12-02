@@ -9,14 +9,17 @@ import { normalize } from "../core/memory-normalization.ts";
 import { searchTerms } from "../core/store/search-ranking.ts";
 import type { EmbeddingClient } from "../providers/embedding-provider.ts";
 import type { MemoryContext, MemorySearchResult } from "../core/types.ts";
-import { projectAmlMemory, projectAmlMultimodalMemory } from "./aml-projection.ts";
-import { fitExplicitSearchPage, type ExplicitSearchPageBudget } from "./explicit-search-page.ts";
+import { projectAmlMemory, projectAmlMultimodalMemory } from "../surface/aml-projection.ts";
+import {
+  fitExplicitSearchPage,
+  type ExplicitSearchPageBudget,
+} from "../surface/explicit-search-page.ts";
 import { renderHttpProfileSupplement } from "./http-profile-view.ts";
 import { executeHttpSearchGraph, type HttpClauseHitBatch } from "./http-search-graph.ts";
 import { preprocessHttpMessage } from "./http-write-preprocess.ts";
 import { normalizeContent } from "../providers/multimodal-content.ts";
 import type { HttpMemoryMessage } from "./memory-http-protocol.ts";
-import type { EffectiveNmgConfig } from "./runtime-config.ts";
+import type { EffectiveNmgConfig } from "../scheduler/config/runtime-config.ts";
 
 // Fixed service profile, independent of agent sessions, online feedback and AG
 // disclosure. These are the same store/search primitives used by NmgService.

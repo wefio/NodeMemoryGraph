@@ -5,7 +5,7 @@ import schema from "./options.schema.json" with { type: "json" };
 import {
   ADAPTER_CAPABILITY_IDS,
   adapterToolCapability,
-} from "../../src/integration/adapter-capability-assembly.ts";
+} from "../../src/adapters/adapter-capability-assembly.ts";
 import type { MagpieOptions } from "./types.ts";
 
 export function readMagpieOptions(value: unknown = {}): MagpieOptions {

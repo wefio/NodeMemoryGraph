@@ -4,7 +4,7 @@ import { Unsafe } from "typebox";
 import { Value } from "typebox/value";
 import { join } from "node:path";
 import type { MemoryContext } from "../../src/core/types.ts";
-import type { InformationView } from "../../src/core/information-view.ts";
+import type { InformationView } from "../../src/surface/information-view.ts";
 import type {
   NmgStateResult,
   NmgSessionActiveGraphResult,
@@ -15,16 +15,19 @@ import {
   type CapabilityServices,
   type SharedAdapterTool,
   type AdapterCapability,
-} from "../../src/integration/adapter-capability-assembly.ts";
-import { prepareInformationOutput } from "../../src/integration/information-output.ts";
-import { contextNotice } from "../../src/integration/context-information.ts";
+} from "../../src/adapters/adapter-capability-assembly.ts";
+import { prepareInformationOutput } from "../../src/surface/information-output.ts";
+import { contextNotice } from "../../src/scheduler/orchestration/context-information.ts";
 import {
   answerAttributionReferences,
   type AnswerAttributionReference,
 } from "../../src/core/feedback.ts";
-import { configuredAutoRecallLimit, coordinationEnabled } from "../../src/integration/config.ts";
-import { SessionTaskWindow } from "../../src/integration/session-task-window.ts";
-import { RecallBudget } from "../../src/integration/recall-budget.ts";
+import {
+  configuredAutoRecallLimit,
+  coordinationEnabled,
+} from "../../src/scheduler/config/config.ts";
+import { SessionTaskWindow } from "../../src/scheduler/orchestration/session-task-window.ts";
+import { RecallBudget } from "../../src/scheduler/orchestration/recall-budget.ts";
 import {
   readWakeConfig,
   loadWakeState,

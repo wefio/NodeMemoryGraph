@@ -38,7 +38,7 @@ AG 显示预览会丢失末尾约束，黑板结果反复携带长约定，而�
 同时保留既有的逐来源哈希格式。整批签名不能提供这些逐来源身份；全局缓存还需处理
 内容版本与作用域失效，而请求内缓存无需这些机制。
 
-契约归 [`information-view.ts`](../../../src/core/information-view.ts)，纯准备/确认归 [`information-output.ts`](../../../src/integration/information-output.ts)，领域投影和兼容文本接口归 [`renderers/index.ts`](../../../src/integration/renderers/index.ts)，由 `src/index.ts` 导出。黑板预览仍由 `types.ts` 与 `store/base.ts` 投影；提示词仍由 `nmg-prompts.yaml` 和生成器维护。
+契约归 [`information-view.ts`](../../../src/surface/information-view.ts)，纯准备/确认归 [`information-output.ts`](../../../src/surface/information-output.ts)，领域投影和兼容文本接口归 [`renderers/index.ts`](../../../src/surface/renderers/index.ts)，由 `src/index.ts` 导出。黑板预览仍由 `types.ts` 与 `store/base.ts` 投影；提示词仍由 `nmg-prompts.yaml` 和生成器维护。
 
 确定性回归覆盖完整约束、必要标签预算与省略、规范来源去重、来源/状态/预览指纹变化、独立且不可变的准备快照、AG 的读取者隔离、输出改写、普通 JSON/库客户端、完整黑板交付身份、裁定更新后创建游标不变，以及预算省略时隐藏游标。既有 claim/deliver/judge 测试须继续通过；准备本身不写披露账本。
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-import { assembleAdapterCapabilities } from "../../src/integration/adapter-capability-assembly.ts";
-import { ADAPTER_CAPABILITY_CATALOG } from "../../src/integration/adapter-capability-catalog.ts";
+import { assembleAdapterCapabilities } from "../../src/adapters/adapter-capability-assembly.ts";
+import { ADAPTER_CAPABILITY_CATALOG } from "../../src/adapters/adapter-capability-catalog.ts";
 /**
  * NMG hook for WorkBuddy (Claude Code-compatible hooks, Git Bash on Windows).
  *
@@ -30,17 +30,17 @@ import {
   configuredAutoRecallTier,
   configuredGraphHops,
   coordinationEnabled as configuredCoordinationEnabled,
-} from "../../src/integration/config.ts";
-import { compatibleLease, liveLease, rpcCall } from "../../src/integration/lease-transport.ts";
-import { RecallBudget } from "../../src/integration/recall-budget.ts";
+} from "../../src/scheduler/config/config.ts";
+import { compatibleLease, liveLease, rpcCall } from "../../src/adapters/lease-transport.ts";
+import { RecallBudget } from "../../src/scheduler/orchestration/recall-budget.ts";
 import {
   isBoardWakeCandidate as sharedIsBoardWakeCandidate,
   readWakeConfig,
   wakeBudgetGate,
   type BoardWakeState,
 } from "../../src/coordination/board/board-wake.ts";
-import { compactSearchContext } from "../../src/integration/search-projection.ts";
-import type { TaskBoardToolEntry } from "../../src/integration/tool-contract.ts";
+import { compactSearchContext } from "../../src/surface/search-projection.ts";
+import type { TaskBoardToolEntry } from "../../src/surface/tool-contract.ts";
 import type { MemoryContext } from "../../src/core/types.ts";
 
 interface HookPayload {
@@ -73,8 +73,8 @@ interface WakeEntry {
   createdAt?: string | null;
 }
 
-let prepareAutomaticRecallSurface: typeof import("../../src/integration/renderers/index.ts").prepareAutomaticRecallSurface;
-let prepareNudge: typeof import("../../src/integration/completion-nudge.ts").promptCompletionNudge;
+let prepareAutomaticRecallSurface: typeof import("../../src/surface/renderers/index.ts").prepareAutomaticRecallSurface;
+let prepareNudge: typeof import("../../src/scheduler/orchestration/completion-nudge.ts").promptCompletionNudge;
 let collectWakeCandidates: typeof import("../../src/coordination/board/board-wake.ts").collectWakeCandidates;
 let preparePendingBoardWake: typeof import("../../src/coordination/board/board-wake-batch.ts").preparePendingBoardWake;
 let recordBoardWakeBatchDelivery: typeof import("../../src/coordination/board/board-wake-batch.ts").recordBoardWakeBatchDelivery;

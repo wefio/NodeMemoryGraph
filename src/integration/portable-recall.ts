@@ -23,11 +23,11 @@ import {
   shouldTriggerSecondPass,
   STRONG_HIT_INITIAL_TARGET,
   STRONG_HIT_TOP_GAP,
-} from "../core/qpp.ts";
+} from "../scheduler/orchestration/qpp.ts";
 import { MIN_WARM_DISCLOSURE_SIZE } from "../core/store/graph-policy.ts";
 import { hybridScore } from "../core/store/search-ranking.ts";
 import type { MemorySearchResult } from "../core/types.ts";
-import { searchPreview } from "./search-projection.ts";
+import { searchPreview } from "../surface/search-projection.ts";
 import { isUserProfileRecord, USER_PROFILE_PREVIEW_CODE_POINTS } from "../core/user-profile.ts";
 
 /** Apply the session graph budget to already-authorized engine results. */

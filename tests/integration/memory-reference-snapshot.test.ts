@@ -3,7 +3,7 @@ import test from "node:test";
 import {
   captureMemoryReferenceTargets,
   resolveMemoryReferences,
-} from "../../src/integration/memory-reference.ts";
+} from "../../src/surface/memory-reference.ts";
 import { searchResultFixture } from "../helpers/search-result.ts";
 
 const A = "11110000-1111-4111-8111-111111111111";

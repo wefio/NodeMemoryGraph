@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import plugin from "../../plugins/opencode/index.ts";
-import { dropCompatibleLease } from "../../src/integration/lease-transport.ts";
+import { dropCompatibleLease } from "../../src/adapters/lease-transport.ts";
 import { assertRememberToolContract } from "../helpers/remember-tool-contract.ts";
 import { assertSearchToolContract } from "../helpers/search-tool-contract.ts";
 import { searchResultFixture } from "../helpers/search-result.ts";

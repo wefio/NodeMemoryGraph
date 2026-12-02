@@ -27,9 +27,9 @@ import {
   SqliteMemoryBackend,
 } from "../../src/core/memory/sqlite-backend.ts";
 import { activeGraphBudget } from "../../src/core/store/active-graph.ts";
-import { displayExcerpt, SOURCE_EXCERPT_CHARS } from "../../src/integration/evidence-rendering.ts";
-import { fitExplicitSearchPage } from "../../src/integration/explicit-search-page.ts";
-import { renderSearchHeaders } from "../../src/integration/search-tool.ts";
+import { displayExcerpt, SOURCE_EXCERPT_CHARS } from "../../src/surface/evidence-rendering.ts";
+import { fitExplicitSearchPage } from "../../src/surface/explicit-search-page.ts";
+import { renderSearchHeaders } from "../../src/surface/search-tool.ts";
 import {
   AssociativeGraphNetwork,
   type AssociativeGnnState,

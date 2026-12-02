@@ -5,12 +5,12 @@ import type { MemoryContext } from "../../src/core/types.ts";
 type ShadowOrigin = "automatic" | "tool";
 
 interface ShadowDependencies {
-  channel: import("../../src/integration/controller-channel.ts").ControllerPolicyChannel;
+  channel: import("../../src/scheduler/orchestration/controller-channel.ts").ControllerPolicyChannel;
   log: import("../../src/lab/shadow-evaluation.ts").ShadowEvaluationLog;
 }
 
 export interface ControllerBridgeOptions {
-  mode?: import("../../src/integration/controller-channel.ts").ControllerRuntimeMode;
+  mode?: import("../../src/scheduler/orchestration/controller-channel.ts").ControllerRuntimeMode;
   statePath?: string;
   activationReceiptPath?: string;
 }
@@ -526,8 +526,8 @@ export class ControllerShadowBridge {
 
   async #dependencies(): Promise<ShadowDependencies> {
     return (this.#dependenciesPromise ??= Promise.all([
-      import("../../src/integration/controller-channel.ts"),
-      import("../../src/integration/config.ts"),
+      import("../../src/scheduler/orchestration/controller-channel.ts"),
+      import("../../src/scheduler/config/config.ts"),
       import("../../src/lab/shadow-evaluation.ts"),
     ]).then(([channelModule, configModule, logModule]) => ({
       channel: new channelModule.ControllerPolicyChannel({

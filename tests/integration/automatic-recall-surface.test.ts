@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { prepareAutomaticRecallSurface } from "../../src/integration/renderers/index.ts";
-import { compactSearchContext } from "../../src/integration/search-projection.ts";
+import { prepareAutomaticRecallSurface } from "../../src/surface/renderers/index.ts";
+import { compactSearchContext } from "../../src/surface/search-projection.ts";
 import {
   confirmInformationOutput,
   prepareInformationOutput,
-} from "../../src/integration/information-output.ts";
+} from "../../src/surface/information-output.ts";
 import { searchResultFixture } from "../helpers/search-result.ts";
 
 test("automatic recall budgets wrappers and admits only whole source-bound previews", () => {

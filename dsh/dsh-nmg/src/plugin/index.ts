@@ -1,5 +1,5 @@
-import { assembleAdapterCapabilities, disabledBoardCapability } from '../../../../src/integration/adapter-capability-assembly.ts'
-import { ADAPTER_CAPABILITY_CATALOG } from '../../../../src/integration/adapter-capability-catalog.ts'
+import { assembleAdapterCapabilities, disabledBoardCapability } from '../../../../src/adapters/adapter-capability-assembly.ts'
+import { ADAPTER_CAPABILITY_CATALOG } from '../../../../src/adapters/adapter-capability-catalog.ts'
 // NMG adapter for DeepSeek Harness — community-standard dual-face host package.
 //
 // HOST-ADAPTER BOUNDARY (shared layer rule): this package is a thin transport
@@ -32,15 +32,15 @@ import {
   configuredAutoRecallLimit,
   configuredAutoRecallTier,
   coordinationEnabled as configuredCoordinationEnabled,
-} from '../../../../src/integration/config.ts'
+} from '../../../../src/scheduler/config/config.ts'
 import { resolveNmgDataDir } from '../../../../src/cli/data-path.ts'
 import { requiresEventTimeReference } from '../../../../src/cli/protocol.ts'
 import { maybeBroadcastToWorld as broadcastWakeEntry, readWakeConfig } from '../../../../src/coordination/board/board-wake.ts'
-import { loadOrCreateAgentIdentity, renameAgentIdentity } from '../../../../src/integration/agent-identity.ts'
-import { compactSearchContext } from '../../../../src/integration/search-projection.ts'
-import { loadPrompts, renderDisclosure } from '../../../../src/prompts/load.ts'
-import { RecallBudget } from '../../../../src/integration/recall-budget.ts'
-import { prepareInformationOutput } from '../../../../src/integration/information-output.ts'
+import { loadOrCreateAgentIdentity, renameAgentIdentity } from '../../../../src/adapters/agent-identity.ts'
+import { compactSearchContext } from '../../../../src/surface/search-projection.ts'
+import { loadPrompts, renderDisclosure } from '../../../../src/surface/prompts/load.ts'
+import { RecallBudget } from '../../../../src/scheduler/orchestration/recall-budget.ts'
+import { prepareInformationOutput } from '../../../../src/surface/information-output.ts'
 import { DshNativeEvents } from './native-events.ts'
 import { contextOnlineLearningEnabled } from '../../../../src/lab/context-router-online.ts'
 
@@ -75,8 +75,8 @@ function estimateTokens(text) {
 }
 
 export function apply(ctx: Context): (() => Promise<void>) & { ready: Promise<void> } {
-  let prepareAutomaticRecallSurface: typeof import('../../../../src/integration/renderers/index.ts').prepareAutomaticRecallSurface
-  let contextStateViews: typeof import('../../../../src/integration/context-information.ts').contextStateViews
+  let prepareAutomaticRecallSurface: typeof import('../../../../src/surface/renderers/index.ts').prepareAutomaticRecallSurface
+  let contextStateViews: typeof import('../../../../src/scheduler/orchestration/context-information.ts').contextStateViews
   const tools = ctx.tools
   const subprocess = ctx.subprocess
   const sandboxPolicy = ctx.sandboxPolicy

@@ -2,8 +2,8 @@ import {
   assembleAdapterCapabilities,
   disabledBoardCapability,
   type AdapterCapabilityBindings,
-} from "../../src/integration/adapter-capability-assembly.ts";
-import { ADAPTER_CAPABILITY_CATALOG } from "../../src/integration/adapter-capability-catalog.ts";
+} from "../../src/adapters/adapter-capability-assembly.ts";
+import { ADAPTER_CAPABILITY_CATALOG } from "../../src/adapters/adapter-capability-catalog.ts";
 // Pi host adapter for NMG.
 //
 // HOST-ADAPTER BOUNDARY (shared layer rule): this extension is a thin transport
@@ -28,9 +28,9 @@ import type {
 import {
   canProposeSessionRecallCue,
   matchSessionRecallCue,
-} from "../../src/core/session-recall.ts";
-import { decideMemoryLoad } from "../../src/core/gate.ts";
-import { recallInput } from "../../src/core/recall-matcher.ts";
+} from "../../src/scheduler/orchestration/session-recall.ts";
+import { decideMemoryLoad } from "../../src/scheduler/orchestration/gate.ts";
+import { recallInput } from "../../src/scheduler/orchestration/recall-matcher.ts";
 import type {
   ExtensionAPI,
   ExtensionCommandContext,
@@ -48,7 +48,10 @@ import {
 } from "../../src/cli/daemon-client.ts";
 import { resolveNmgDataDir } from "../../src/cli/data-path.ts";
 import type { HttpCallOptions } from "../../src/cli/http-client.ts";
-import { RecallBudget, RecallDeadlineExceeded } from "../../src/integration/recall-budget.ts";
+import {
+  RecallBudget,
+  RecallDeadlineExceeded,
+} from "../../src/scheduler/orchestration/recall-budget.ts";
 import {
   archiveOrStage,
   archiveNodeName,
@@ -56,9 +59,9 @@ import {
   flushArchives,
   stagingDirFor,
 } from "../../src/cli/archive-staging.ts";
-import { loadPrompts, renderDisclosure } from "../../src/prompts/load.ts";
-import { advertisedAdapterEndpoint, liveLease } from "../../src/integration/lease-transport.ts";
-export { renderSearchHeaders as formatSearchHeaders } from "../../src/integration/search-tool.ts";
+import { loadPrompts, renderDisclosure } from "../../src/surface/prompts/load.ts";
+import { advertisedAdapterEndpoint, liveLease } from "../../src/adapters/lease-transport.ts";
+export { renderSearchHeaders as formatSearchHeaders } from "../../src/surface/search-tool.ts";
 import {
   type BoardWakeConfig,
   type BoardWakeState,
@@ -70,18 +73,18 @@ import {
 import {
   loadOrCreateAgentIdentity,
   renameAgentIdentity,
-} from "../../src/integration/agent-identity.ts";
+} from "../../src/adapters/agent-identity.ts";
 import {
   type AgentAttributionFlow,
   extractAnswerText,
   extractPromptText,
 } from "../../src/integration/agent-attribution.ts";
-import { SessionRecallFlow } from "../../src/integration/session-recall-flow.ts";
+import { SessionRecallFlow } from "../../src/scheduler/orchestration/session-recall-flow.ts";
 import {
   type SessionRecallRequest,
   SessionTaskWindow,
-} from "../../src/integration/session-task-window.ts";
-import { messageText } from "../../src/integration/tool-observation.ts";
+} from "../../src/scheduler/orchestration/session-task-window.ts";
+import { messageText } from "../../src/scheduler/orchestration/tool-observation.ts";
 import { resolveSkillOptPolicyChannels } from "../../src/lab/skillopt-policy.ts";
 import type { ActiveGraphBudget, MemoryContext, MemoryTier } from "../../src/core/types.ts";
 import {
@@ -97,25 +100,25 @@ import {
   configuredStrongHitTopGap,
   coordinationEnabled,
   type SearchRecommendationMode,
-} from "../../src/integration/config.ts";
+} from "../../src/scheduler/config/config.ts";
 import {
   renderEvidenceSurface,
   searchInformationViews,
-} from "../../src/integration/renderers/index.ts";
+} from "../../src/surface/renderers/index.ts";
 import {
   selectEvidence,
   type AgentHistoryMessage,
   type SelectedEvidence,
-} from "../../src/integration/evidence.ts";
+} from "../../src/surface/evidence.ts";
 import type {
   InformationView,
   PreparedInformationOutput,
-} from "../../src/core/information-view.ts";
-import { prepareInformationOutput } from "../../src/integration/information-output.ts";
+} from "../../src/surface/information-view.ts";
+import { prepareInformationOutput } from "../../src/surface/information-output.ts";
 import {
   checkpointInformationViews,
   contextNotice,
-} from "../../src/integration/context-information.ts";
+} from "../../src/scheduler/orchestration/context-information.ts";
 import { deriveAnswerOverlapMemoryIds } from "../../src/core/feedback.ts";
 import type { ReasoningCheckpoint } from "../../src/lab/reasoning-workspace.ts";
 import {
@@ -143,7 +146,7 @@ function projectDirectory(): string {
 }
 
 export default function nmgExtension(pi: ExtensionAPI): void {
-  let contextStateViews: typeof import("../../src/integration/context-information.ts").contextStateViews;
+  let contextStateViews: typeof import("../../src/scheduler/orchestration/context-information.ts").contextStateViews;
   let collectWakeCandidates: typeof import("../../src/coordination/board/board-wake.ts").collectWakeCandidates;
   let deliverBoardWakeBatch: typeof import("../../src/coordination/board/board-wake-batch.ts").deliverBoardWakeBatch;
   let reportHarnessActivity: typeof import("../../src/coordination/board/board-wake-batch.ts").reportHarnessActivity;

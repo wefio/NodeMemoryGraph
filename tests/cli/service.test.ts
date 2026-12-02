@@ -9,7 +9,7 @@ import test from "node:test";
 
 import { NMG_PROTOCOL_VERSION, type NmgMethodResult } from "../../src/cli/protocol.ts";
 import { NmgService } from "../../src/cli/service.ts";
-import { columnsForBlocks } from "../../src/core/relevance-features.ts";
+import { columnsForBlocks } from "../../src/scheduler/orchestration/relevance-features.ts";
 import { RelevanceModel } from "../../src/lab/relevance-model.ts";
 import { stgStorePath } from "../../src/core/stg-projection.ts";
 import { removeTempDirectory } from "../helpers/temp-directory.ts";

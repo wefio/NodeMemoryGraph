@@ -5,7 +5,7 @@ import { createInterface } from "node:readline";
 import { pathToFileURL } from "node:url";
 
 import { benchmarkCredentialEnvironment } from "../local-env.ts";
-import { loadPrompts } from "../../src/prompts/load.ts";
+import { loadPrompts } from "../../src/surface/prompts/load.ts";
 
 export type AgentExtractedMemory = {
   statement: string;

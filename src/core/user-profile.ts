@@ -1,5 +1,5 @@
 import { normalizeStatement } from "./memory-normalization.ts";
-import { recallTriggersFromStoredMarkers } from "./recall-triggers.ts";
+import { recallTriggersFromStoredMarkers } from "../scheduler/orchestration/recall-triggers.ts";
 import type { MemoryRecord, MemoryScope } from "./types.ts";
 
 export const USER_PROFILE_SCOPE = { profile: "user" } as const;

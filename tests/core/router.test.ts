@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { Router } from "../../src/core/router.ts";
+import { Router } from "../../src/scheduler/orchestration/router.ts";
 
 /** Embedder spy that counts embed() calls so we can prove the router does not
  *  pay the embedding cost for nodes with no learned weights yet. */

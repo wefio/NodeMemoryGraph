@@ -4,7 +4,7 @@
 
 插件提供共享 NMG 工具、网关上下文和管理页面，目标宿主为 Magpie 0.1.4338 与 Bun。
 使用前启动兼容的 NMG daemon。能力声明位于
-`src/integration/adapter-manifests/magpie.json`，选项由 `options.schema.json` 校验。
+`src/adapters/manifests/magpie.json`，选项由 `options.schema.json` 校验。
 
 ## 构建与安装
 

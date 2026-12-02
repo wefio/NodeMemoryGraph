@@ -4,7 +4,7 @@ import { dirname, join, relative, resolve } from "node:path";
 import { deriveAnswerOverlapMemoryIds, statementFingerprint } from "../core/feedback.ts";
 import type { PerfSnapshot } from "../core/perf.ts";
 import { ZeroPollLatch } from "../compute/runtime/scheduler.ts";
-import { resolveEffectiveNmgConfig } from "../integration/runtime-config.ts";
+import { resolveEffectiveNmgConfig } from "../scheduler/config/runtime-config.ts";
 import { localEmbeddingFormatStore } from "./embedding-format-store.ts";
 
 import {
@@ -15,13 +15,16 @@ import { configuredProvider, type EmbeddingClient } from "../providers/embedding
 import { eventWindowEnd, eventWindowStart, resolveWriteEventTime } from "../core/event-time.ts";
 import type { MemoryBackendOptions } from "../core/memory/open.ts";
 import { LOCAL_MEMORY_NAMESPACE, activatedLocalMemory } from "../core/memory/sqlite-backend.ts";
-import { normalizeRecallTriggers } from "../core/recall-triggers.ts";
+import { normalizeRecallTriggers } from "../scheduler/orchestration/recall-triggers.ts";
 import {
   SessionActiveGraphRuntime,
   type ActiveGraphProjectionPart,
   type WorkingStateBinding,
 } from "../core/session-active-graph.ts";
-import { SessionRecallTrial, type SessionRecallPreparation } from "../core/session-recall.ts";
+import {
+  SessionRecallTrial,
+  type SessionRecallPreparation,
+} from "../scheduler/orchestration/session-recall.ts";
 import { hammingDistance, simhash64, simhashFromHex, simhashToHex } from "../compute/simhash.ts";
 import { SqliteLocalDaemonState } from "../core/store/local-daemon-state.ts";
 import type { RelevanceModelLike, TesseraHit, TesseraInput } from "../core/types.ts";
@@ -50,9 +53,12 @@ import { MemoryWriteRejected } from "../core/write-policy.ts";
 import {
   prepareSessionActiveGraphSurface,
   prepareTaskBoardSurface,
-} from "../integration/renderers/index.ts";
-import { configuredGraphHops, configuredStgConsolidationPolicy } from "../integration/config.ts";
-import { ControllerPolicyChannel } from "../integration/controller-channel.ts";
+} from "../surface/renderers/index.ts";
+import {
+  configuredGraphHops,
+  configuredStgConsolidationPolicy,
+} from "../scheduler/config/config.ts";
+import { ControllerPolicyChannel } from "../scheduler/orchestration/controller-channel.ts";
 import type { CoordinationPort, TaskBoardPort } from "../coordination/board/coordination-port.ts";
 import {
   COORDINATION_OPERATIONS,
@@ -64,7 +70,7 @@ import {
   LAB_CAPABILITIES,
   LabActivationAuthority,
   type LabCapability,
-} from "../integration/lab-capabilities.ts";
+} from "../surface/lab-capabilities.ts";
 import {
   MemoryReferenceError,
   captureMemoryReferenceTargets,
@@ -73,16 +79,16 @@ import {
   isNeighborhoodQuery,
   resolveMemoryReferences,
   type MemoryReferenceTarget,
-} from "../integration/memory-reference.ts";
+} from "../surface/memory-reference.ts";
 import { portableRecallGraph } from "../integration/portable-recall.ts";
 import {
   DEFAULT_EXPLICIT_SEARCH_LIMIT,
   fitExplicitSearchPage,
   usesExplicitSearchPage,
-} from "../integration/explicit-search-page.ts";
-import { ReasoningWorkspaces } from "../integration/reasoning-workspaces.ts";
-import { RecallContextPolicy } from "../integration/recall-context-policy.ts";
-import { STATE_AG_FIELDS, stateOperation } from "../integration/state.ts";
+} from "../surface/explicit-search-page.ts";
+import { ReasoningWorkspaces } from "../surface/reasoning-workspaces.ts";
+import { RecallContextPolicy } from "../scheduler/orchestration/recall-context-policy.ts";
+import { STATE_AG_FIELDS, stateOperation } from "../surface/state.ts";
 import {
   bindRunEntry,
   cancelRun,

@@ -3,8 +3,8 @@ import { existsSync, readdirSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 import { resolveNmgDataDir } from "./data-path.ts";
-import { captureWorkingStateInvocation } from "../integration/lab-capabilities.ts";
-import { captureStateInvocation, stateRequiresBoardEvents } from "../integration/state.ts";
+import { captureWorkingStateInvocation } from "../surface/lab-capabilities.ts";
+import { captureStateInvocation, stateRequiresBoardEvents } from "../surface/state.ts";
 import { httpCall, type HttpCallOptions } from "./http-client.ts";
 import {
   isProcessAlive,

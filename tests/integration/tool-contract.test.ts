@@ -3,13 +3,13 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import test from "node:test";
 
-import { createRememberTool } from "../../src/integration/remember-tool.ts";
+import { createRememberTool } from "../../src/surface/remember-tool.ts";
 import {
   COMMON_BOARD_ACTIONS,
   COMMON_REMEMBER_ACTIONS,
   PI_BOARD_ACTIONS,
   PI_REMEMBER_ACTIONS,
-} from "../../src/integration/tool-contract.ts";
+} from "../../src/surface/tool-contract.ts";
 
 test("host-neutral action contracts are unique and Pi only adds host-owned actions", () => {
   for (const actions of [
@@ -48,7 +48,7 @@ test("shared remember schema exposes recall triggers and only supported actions"
 test("Pi, MCP, DSH, and OpenCode register and call shared definitions", () => {
   const sources = [
     "../../plugins/pi/index.ts",
-    "../../src/integration/mcp-tools.ts",
+    "../../src/adapters/mcp-tools.ts",
     "../../dsh/dsh-nmg/src/plugin/index.ts",
     "../../plugins/opencode/index.ts",
   ];

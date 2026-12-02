@@ -5,10 +5,7 @@ import {
   estimateResultTokens,
   selectWithinActiveGraphBudget,
 } from "../../src/core/store/active-graph.ts";
-import {
-  prepareEvidenceSurface,
-  SOURCE_EXCERPT_CHARS,
-} from "../../src/integration/renderers/index.ts";
+import { prepareEvidenceSurface, SOURCE_EXCERPT_CHARS } from "../../src/surface/renderers/index.ts";
 import type { MemorySearchResult } from "../../src/core/types.ts";
 
 function result(

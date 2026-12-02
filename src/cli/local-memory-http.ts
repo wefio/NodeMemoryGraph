@@ -7,7 +7,7 @@ import { MemoryOperationConflict, type MemoryBackend } from "../core/memory/back
 import { MemoryEngine } from "../core/memory/engine.ts";
 import { openMemoryBackend } from "../core/memory/open.ts";
 import { MemoryWriteRejected } from "../core/write-policy.ts";
-import { renderSearchSurface } from "../integration/renderers/index.ts";
+import { renderSearchSurface } from "../surface/renderers/index.ts";
 import {
   HttpError,
   httpAddReceipt,
@@ -28,7 +28,7 @@ import { describeContent } from "../providers/multimodal-content.ts";
 import {
   bindMemoryEngineConfig,
   resolveEffectiveNmgConfig,
-} from "../integration/runtime-config.ts";
+} from "../scheduler/config/runtime-config.ts";
 import {
   readLocalMemoryHttpConfig,
   type LocalMemoryHttpConfig,

@@ -1,25 +1,25 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import type { InformationView } from "../../src/core/information-view.ts";
+import type { InformationView } from "../../src/surface/information-view.ts";
 import { SessionActiveGraphRuntime } from "../../src/core/session-active-graph.ts";
 import {
   prepareSessionActiveGraphSurface,
   searchInformationViews,
-} from "../../src/integration/renderers/index.ts";
+} from "../../src/surface/renderers/index.ts";
 import {
   contextStateViews,
   contextBoardEntries,
   checkpointInformationViews,
   contextNotice,
-} from "../../src/integration/context-information.ts";
+} from "../../src/scheduler/orchestration/context-information.ts";
 import type { MemoryContext } from "../../src/core/types.ts";
 import type { ReasoningCheckpoint } from "../../src/lab/reasoning-workspace.ts";
 import { searchResultFixture } from "../helpers/search-result.ts";
 import {
   confirmInformationOutput,
   prepareInformationOutput,
-} from "../../src/integration/information-output.ts";
+} from "../../src/surface/information-output.ts";
 
 const state: InformationView = {
   purpose: "state",

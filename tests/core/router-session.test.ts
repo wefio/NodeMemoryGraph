@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { Router } from "../../src/core/router.ts";
+import { Router } from "../../src/scheduler/orchestration/router.ts";
 
 test("hierarchical activation keeps temporal state isolated per session", () => {
   const router = new Router({

@@ -5,7 +5,7 @@ import test from "node:test";
 
 import { parse } from "yaml";
 
-import { loadPrompts, renderDisclosure } from "../../src/prompts/load.ts";
+import { loadPrompts, renderDisclosure } from "../../src/surface/prompts/load.ts";
 
 const SECTIONS = [
   "search_description",
@@ -66,7 +66,10 @@ const SECTIONS = [
 test("loadPrompts reads every prompt section from the yaml source", () => {
   const prompts = loadPrompts();
   const source = parse(
-    readFileSync(resolve(import.meta.dirname, "../../src/prompts/nmg-prompts.yaml"), "utf8"),
+    readFileSync(
+      resolve(import.meta.dirname, "../../src/surface/prompts/nmg-prompts.yaml"),
+      "utf8",
+    ),
   );
   assert.deepEqual(prompts, source, "generated runtime prompts must match the YAML source");
   for (const key of SECTIONS) {

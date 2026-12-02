@@ -1,13 +1,13 @@
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { createNmgMcpServer } from "../../src/integration/mcp-tools.ts";
-import { ADAPTER_CAPABILITY_CATALOG } from "../../src/integration/adapter-capability-catalog.ts";
-import { adapterToolCapability } from "../../src/integration/adapter-capability-assembly.ts";
+import { createNmgMcpServer } from "../../src/adapters/mcp-tools.ts";
+import { ADAPTER_CAPABILITY_CATALOG } from "../../src/adapters/adapter-capability-catalog.ts";
+import { adapterToolCapability } from "../../src/adapters/adapter-capability-assembly.ts";
 import {
   compatibleLease,
   dropCompatibleLease,
   probeAdapterEndpoint,
   rpcCall,
-} from "../../src/integration/lease-transport.ts";
+} from "../../src/adapters/lease-transport.ts";
 import { resolveNmgDataDir } from "../../src/cli/data-path.ts";
 import { CodexSessionStore } from "./session-store.ts";
 import { codexMcpBinding, type CodexBinding } from "./session.ts";

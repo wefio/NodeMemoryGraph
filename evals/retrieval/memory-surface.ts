@@ -11,8 +11,8 @@ import {
   renderCompactSearchSurface,
   renderEvidenceSurface,
   renderRememberSurface,
-} from "../../src/integration/renderers/index.ts";
-import { compactSearchContext } from "../../src/integration/search-projection.ts";
+} from "../../src/surface/renderers/index.ts";
+import { compactSearchContext } from "../../src/surface/search-projection.ts";
 import { searchResultFixture } from "../../tests/helpers/search-result.ts";
 import { writeJsonAtomic } from "../../scripts/lib/fs.ts";
 import { mean, percentileFloor } from "../../scripts/lib/stats.ts";
@@ -119,10 +119,10 @@ const report = {
     [
       "evals/retrieval/memory-surface.ts",
       "tests/helpers/search-result.ts",
-      "src/integration/renderers/index.ts",
-      "src/integration/information-output.ts",
-      "src/integration/search-projection.ts",
-      "src/integration/chain-projection.ts",
+      "src/surface/renderers/index.ts",
+      "src/surface/information-output.ts",
+      "src/surface/search-projection.ts",
+      "src/surface/chain-projection.ts",
     ].map((path) => [path, digest(readFileSync(path, "utf8"))]),
   ),
   cases: cases().map(measure),

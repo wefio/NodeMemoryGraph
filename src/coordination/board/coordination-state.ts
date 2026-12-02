@@ -10,9 +10,9 @@ import type {
   CoordinationEvent,
   CoordinationEventChange,
 } from "./coordination-events.ts";
-import type { InformationView, PreparedInformationOutput } from "../../core/information-view.ts";
-import { prepareInformationOutput } from "../../integration/information-output.ts";
-import { loadPrompts, renderDisclosure } from "../../prompts/load.ts";
+import type { InformationView, PreparedInformationOutput } from "../../surface/information-view.ts";
+import { prepareInformationOutput } from "../../surface/information-output.ts";
+import { loadPrompts, renderDisclosure } from "../../surface/prompts/load.ts";
 
 export function renderDiscussionNotice(entry: {
   content: string;

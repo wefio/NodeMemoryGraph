@@ -4,8 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { NmgService } from "../../src/cli/service.ts";
-import { HarnessConnection } from "../../src/integration/harness-connection.ts";
-import type { HarnessEndpoint } from "../../src/integration/harness-connection.ts";
+import { HarnessConnection } from "../../src/adapters/harness-connection.ts";
+import type { HarnessEndpoint } from "../../src/adapters/harness-connection.ts";
 import { removeTempDirectory } from "../helpers/temp-directory.ts";
 import { stripProviderEnv } from "../helpers/test-env.ts";
 

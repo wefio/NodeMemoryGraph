@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { decideMemoryLoad } from "../../src/core/gate.ts";
-import { SessionRecallTrial } from "../../src/core/session-recall.ts";
+import { decideMemoryLoad } from "../../src/scheduler/orchestration/gate.ts";
+import { SessionRecallTrial } from "../../src/scheduler/orchestration/session-recall.ts";
 
 const learned = (trial: SessionRecallTrial, session = "a") =>
   trial.list(session).filter((cue) => cue.origin === "learned");

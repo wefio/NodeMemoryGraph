@@ -6,10 +6,10 @@ import {
   shutdownOwnedDaemon,
 } from "../../../src/cli/daemon-client.ts";
 import { resolveNmgDataDir } from "../../../src/cli/data-path.ts";
-import { coordinationEnabled } from "../../../src/integration/config.ts";
-import { createNmgMcpServer } from "../../../src/integration/mcp-tools.ts";
-import { ADAPTER_CAPABILITY_CATALOG } from "../../../src/integration/adapter-capability-catalog.ts";
-import { endpointSupports } from "../../../src/integration/adapter-capability-assembly.ts";
+import { coordinationEnabled } from "../../../src/scheduler/config/config.ts";
+import { createNmgMcpServer } from "../../../src/adapters/mcp-tools.ts";
+import { ADAPTER_CAPABILITY_CATALOG } from "../../../src/adapters/adapter-capability-catalog.ts";
+import { endpointSupports } from "../../../src/adapters/adapter-capability-assembly.ts";
 
 const sessionId = process.env.NMG_SESSION_ID?.trim() || `mcp:${process.pid}`;
 const binding = { sessionId, agentId: process.env.NMG_AGENT_ID?.trim() || sessionId };

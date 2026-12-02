@@ -6,7 +6,7 @@ import {
 } from "../event-time.ts";
 import { normalizeClaims } from "../claims.ts";
 import { serializeScope } from "../scope.ts";
-import { recallTriggerMarkers } from "../recall-triggers.ts";
+import { recallTriggerMarkers } from "../../scheduler/orchestration/recall-triggers.ts";
 import { assertTemporalValidity } from "../semantic-domain.ts";
 import { normalizeMarkers } from "../memory-normalization.ts";
 import { defaultResidence } from "../memory-residence.ts";

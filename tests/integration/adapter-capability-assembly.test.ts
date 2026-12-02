@@ -8,13 +8,13 @@ import {
   ADAPTER_CAPABILITY_IDS,
   assembleAdapterCapabilities,
   type SharedAdapterTool,
-} from "../../src/integration/adapter-capability-assembly.ts";
+} from "../../src/adapters/adapter-capability-assembly.ts";
 import {
   ADAPTER_CAPABILITY_CATALOG,
   ADAPTER_MANIFEST_SCHEMA,
   readAdapterManifest,
-} from "../../src/integration/adapter-capability-catalog.ts";
-import type { SharedStateTool } from "../../src/integration/state-tool.ts";
+} from "../../src/adapters/adapter-capability-catalog.ts";
+import type { SharedStateTool } from "../../src/surface/state-tool.ts";
 
 test("declared subsets use a single native tool registration binding", async () => {
   const registered: string[] = [];
@@ -191,11 +191,11 @@ test("the catalog loads through the Pi harness module loader", async () => {
     ) => {
       import: (
         path: string,
-      ) => Promise<typeof import("../../src/integration/adapter-capability-catalog.ts")>;
+      ) => Promise<typeof import("../../src/adapters/adapter-capability-catalog.ts")>;
     };
   };
   const loaded = await createJiti(import.meta.url, { moduleCache: false }).import(
-    fileURLToPath(new URL("../../src/integration/adapter-capability-catalog.ts", import.meta.url)),
+    fileURLToPath(new URL("../../src/adapters/adapter-capability-catalog.ts", import.meta.url)),
   );
   assert.deepEqual(loaded.ADAPTER_CAPABILITY_CATALOG, ADAPTER_CAPABILITY_CATALOG);
 });

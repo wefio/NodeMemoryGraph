@@ -2,13 +2,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
-import { renderTemporalEvidence } from "../../src/integration/temporal-evidence.ts";
-import { projectAmlMemory } from "../../src/integration/aml-projection.ts";
-import {
-  renderEvidenceSurface,
-  renderSearchSurface,
-} from "../../src/integration/renderers/index.ts";
-import { compactSearchContext } from "../../src/integration/search-projection.ts";
+import { renderTemporalEvidence } from "../../src/surface/temporal-evidence.ts";
+import { projectAmlMemory } from "../../src/surface/aml-projection.ts";
+import { renderEvidenceSurface, renderSearchSurface } from "../../src/surface/renderers/index.ts";
+import { compactSearchContext } from "../../src/surface/search-projection.ts";
 import { searchResultFixture } from "../helpers/search-result.ts";
 
 const fixtures = JSON.parse(

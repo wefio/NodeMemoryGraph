@@ -6,7 +6,7 @@ import {
   SEARCH_TOOL_PARAMETERS,
   searchParameterDescription,
   searchParameterProperties,
-} from "../../src/integration/tool-contract.ts";
+} from "../../src/surface/tool-contract.ts";
 
 /**
  * The table is the single description of what a search accepts. Host adapters

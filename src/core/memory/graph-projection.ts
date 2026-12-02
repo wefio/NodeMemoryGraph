@@ -1,4 +1,4 @@
-import { recallTriggersFromStoredMarkers } from "../recall-triggers.ts";
+import { recallTriggersFromStoredMarkers } from "../../scheduler/orchestration/recall-triggers.ts";
 import { serializeScope } from "../scope.ts";
 import type {
   MemoryActor,

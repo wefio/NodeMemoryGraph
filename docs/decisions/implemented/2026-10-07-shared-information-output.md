@@ -44,7 +44,7 @@ existing per-source hash format. A whole-batch signature would not supply those
 per-source identities; a global cache would need content-version and scope
 invalidation that this request-local cache does not require.
 
-Contracts live at [`information-view.ts`](../../../src/core/information-view.ts); pure preparation/confirmation at [`information-output.ts`](../../../src/integration/information-output.ts); domain projection and compatible text interfaces at [`renderers/index.ts`](../../../src/integration/renderers/index.ts). The package exports these interfaces through `src/index.ts`. Board preview projection remains owned by `types.ts` and `store/base.ts`; prompt wording remains owned by `nmg-prompts.yaml` and its generator.
+Contracts live at [`information-view.ts`](../../../src/surface/information-view.ts); pure preparation/confirmation at [`information-output.ts`](../../../src/surface/information-output.ts); domain projection and compatible text interfaces at [`renderers/index.ts`](../../../src/surface/renderers/index.ts). The package exports these interfaces through `src/index.ts`. Board preview projection remains owned by `types.ts` and `store/base.ts`; prompt wording remains owned by `nmg-prompts.yaml` and its generator.
 
 Deterministic regressions cover intact constraints, protected-label budgets and omissions, canonical deduplication, source/status/preview fingerprint changes, immutable prepared snapshots, reader-local AG confirmation, rewritten output, ordinary JSON/library consumption, complete board artifact identity, unchanged creation cursors after verdict updates, and cursor withholding after budget omission. Existing board claim/delivery/judgment tests must continue to pass; preparation itself performs no disclosure write.
 

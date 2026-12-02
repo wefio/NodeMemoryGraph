@@ -1,5 +1,5 @@
 import type { MemoryContext, MemorySearchResult } from "../core/types.ts";
-import { messageText } from "./tool-observation.ts";
+import { messageText } from "../scheduler/orchestration/tool-observation.ts";
 import type { AnswerAttributionReference } from "../core/feedback.ts";
 
 /** Short-lived adapters retain versioned IDs and submit the native completed answer. */

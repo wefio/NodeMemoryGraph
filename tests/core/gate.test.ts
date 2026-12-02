@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { decideMemoryLoad } from "../../src/core/gate.ts";
+import { decideMemoryLoad } from "../../src/scheduler/orchestration/gate.ts";
 
 // ── explicit recall (retrieve) ──
 

@@ -1,4 +1,4 @@
-import type { ToolObservationEvent } from "../../src/integration/tool-observation.ts";
+import type { ToolObservationEvent } from "../../src/scheduler/orchestration/tool-observation.ts";
 import type { GatewayProtocol } from "./protocol.ts";
 
 function object(value: unknown): Record<string, unknown> {

@@ -10,7 +10,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { connectDaemon, invokeDaemon, shutdownOwnedDaemon } from "../../src/cli/daemon-client.ts";
 import type { NmgMethodResult } from "../../src/cli/protocol.ts";
 import { LegacySqliteFixture } from "../helpers/legacy-sqlite-fixture.ts";
-import { SEARCH_TOOL_PARAMETERS } from "../../src/integration/tool-contract.ts";
+import { SEARCH_TOOL_PARAMETERS } from "../../src/surface/tool-contract.ts";
 import {
   assertAgentActivityContract,
   mcpToolContractText,

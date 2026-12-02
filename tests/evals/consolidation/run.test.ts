@@ -11,7 +11,7 @@ import {
   minimumPositiveVotes,
   posteriorAfterOutcomes,
 } from "../../../evals/consolidation/run.ts";
-import { DEFAULT_STG_CONSOLIDATION_POLICY } from "../../../src/integration/config.ts";
+import { DEFAULT_STG_CONSOLIDATION_POLICY } from "../../../src/scheduler/config/config.ts";
 
 test("default zero-annotation prior needs five independent positive outcomes", () => {
   assert.equal(minimumPositiveVotes(0.5, DEFAULT_STG_CONSOLIDATION_POLICY), 5);

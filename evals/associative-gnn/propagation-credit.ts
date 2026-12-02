@@ -11,7 +11,7 @@ import {
   type AssociativeSubgraph,
 } from "../../src/core/memory/associative-activation.ts";
 import type { MemoryRecord } from "../../src/core/types.ts";
-import { renderSearchHeaders } from "../../src/integration/search-tool.ts";
+import { renderSearchHeaders } from "../../src/surface/search-tool.ts";
 import {
   AssociativeGraphNetwork,
   type AssociativeTrainingSample,

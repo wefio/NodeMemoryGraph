@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { PolicyViolationError, resolveLayeredConfig } from "../../src/core/capability-config.ts";
+import {
+  PolicyViolationError,
+  resolveLayeredConfig,
+} from "../../src/scheduler/config/capability-config.ts";
 import {
   ComputeMemoCache,
   ComputeRegistry,
@@ -27,7 +30,7 @@ import {
   rankCandidatesForSearch,
   rerankCandidatesWithGraph,
 } from "../../src/core/memory/piecewise-rerank.ts";
-import { resolveEffectiveNmgConfig } from "../../src/integration/runtime-config.ts";
+import { resolveEffectiveNmgConfig } from "../../src/scheduler/config/runtime-config.ts";
 
 function sleep(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms));

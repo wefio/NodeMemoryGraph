@@ -1,4 +1,4 @@
-import type { McpSessionBinding } from "../../src/integration/mcp-tools.ts";
+import type { McpSessionBinding } from "../../src/adapters/mcp-tools.ts";
 
 export interface CodexBinding extends McpSessionBinding {
   nativeId: string;

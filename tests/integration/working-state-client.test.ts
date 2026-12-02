@@ -3,7 +3,7 @@ import test from "node:test";
 import {
   captureWorkingStateInvocation,
   renderLabOutput,
-} from "../../src/integration/lab-capabilities.ts";
+} from "../../src/surface/lab-capabilities.ts";
 
 const binding = {
   sessionId: "owner",

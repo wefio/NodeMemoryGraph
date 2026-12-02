@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-import { assembleAdapterCapabilities } from "../../src/integration/adapter-capability-assembly.ts";
-import { ADAPTER_CAPABILITY_CATALOG } from "../../src/integration/adapter-capability-catalog.ts";
+import { assembleAdapterCapabilities } from "../../src/adapters/adapter-capability-assembly.ts";
+import { ADAPTER_CAPABILITY_CATALOG } from "../../src/adapters/adapter-capability-catalog.ts";
 /**
  * NMG hook for Kimi Code CLI.
  *

@@ -20,12 +20,12 @@ import nmgExtension, {
   selectPiEvidenceSource,
   SKILLOPT_POLICY_CHANNELS,
 } from "../../../plugins/pi/index.ts";
-import { loadPrompts } from "../../../src/prompts/load.ts";
-import { SEARCH_TOOL_PARAMETERS } from "../../../src/integration/tool-contract.ts";
+import { loadPrompts } from "../../../src/surface/prompts/load.ts";
+import { SEARCH_TOOL_PARAMETERS } from "../../../src/surface/tool-contract.ts";
 import { isProcessAlive, readServerState, serverStatePath } from "../../../src/cli/lifecycle.ts";
 import { LegacySqliteFixture } from "../../helpers/legacy-sqlite-fixture.ts";
 import { connectDaemon, invokeDaemon } from "../../../src/cli/daemon-client.ts";
-import { renameAgentIdentity } from "../../../src/integration/agent-identity.ts";
+import { renameAgentIdentity } from "../../../src/adapters/agent-identity.ts";
 import type { MemoryContext } from "../../../src/core/types.ts";
 import { assertGetToolContract } from "../../helpers/get-tool-contract.ts";
 import { assertAgentActivityContract } from "../../helpers/agent-activity-contract.ts";

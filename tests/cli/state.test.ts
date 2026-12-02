@@ -5,7 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 
 import { NmgService } from "../../src/cli/service.ts";
-import { stateOperation } from "../../src/integration/state.ts";
+import { stateOperation } from "../../src/surface/state.ts";
 import { stripProviderEnv } from "../helpers/test-env.ts";
 
 stripProviderEnv();

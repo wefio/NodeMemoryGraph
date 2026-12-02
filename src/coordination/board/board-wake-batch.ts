@@ -1,10 +1,10 @@
-import type { InformationView, PreparedInformationOutput } from "../../core/information-view.ts";
+import type { InformationView, PreparedInformationOutput } from "../../surface/information-view.ts";
 import type { CoordinationEvent } from "./coordination-events.ts";
 import type { AgentProcessingState, AgentSessionActivity } from "./agent-activity.ts";
 import { isCoordinationEventNotice } from "./coordination-events.ts";
 import { isBoardDiscussionNotice, MAX_BOARD_DELIVERY_ENTRIES } from "./board-notifications.ts";
 import { renderDiscussionNotice, renderEventNotice } from "./coordination-state.ts";
-import { prepareInformationOutput } from "../../integration/information-output.ts";
+import { prepareInformationOutput } from "../../surface/information-output.ts";
 import {
   filterUndelivered,
   maybeBroadcastToWorld,

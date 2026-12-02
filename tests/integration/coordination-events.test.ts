@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { isBoardWakeCandidate } from "../../src/coordination/board/board-wake.ts";
 import { canDeliverBoardEntry } from "../../src/coordination/board/board-delivery.ts";
-import { prepareInformationOutput } from "../../src/integration/information-output.ts";
+import { prepareInformationOutput } from "../../src/surface/information-output.ts";
 import { isBoardDiscussionNotice } from "../../src/coordination/board/board-notifications.ts";
 import {
   renderEventNotice,
