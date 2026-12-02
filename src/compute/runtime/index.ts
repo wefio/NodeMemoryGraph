@@ -18,10 +18,13 @@ export {
 export {
   InFlightCoalescer,
   ResourceLockManager,
+  ResourceUnavailableError,
   UnifiedRuntimeScheduler,
   ZeroPollLatch,
   getSharedRuntimeScheduler,
   withRuntimePolicy,
+  type ResourceAcquireResult,
+  type ResourceAllocStatus,
   type RetryPolicy,
   type RuntimeGraphOptions,
   type ScheduledTaskOptions,

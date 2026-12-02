@@ -26,9 +26,19 @@ import {
   type ComputeMemoCache,
 } from "../compute-graph.ts";
 import type { PhysicalExecutionPlan, PhysicalNodePlan } from "../compute-planner.ts";
-import { hasNamedResources, ResourceLockManager } from "../resource-locks.ts";
+import {
+  hasNamedResources,
+  ResourceLockManager,
+  ResourceUnavailableError,
+  type ResourceAcquireResult,
+} from "../resource-locks.ts";
 import { ComputeCostModel, computeUpwardRanks, evaluatePlacementCost } from "./cost-model.ts";
-export { ResourceLockManager } from "../resource-locks.ts";
+export {
+  ResourceLockManager,
+  ResourceUnavailableError,
+  type ResourceAcquireResult,
+  type ResourceAllocStatus,
+} from "../resource-locks.ts";
 import {
   availableHostCores,
   HostLoadGovernor,
@@ -382,26 +392,34 @@ export class UnifiedRuntimeScheduler {
         i += 1;
         continue;
       }
-      const release = this.acquire(entry);
-      if (!release) {
+      const acquisition = this.acquireWithStatus(entry);
+      if (acquisition.status === "NEVER") {
+        queue.splice(i, 1);
+        entry.reject(new ResourceUnavailableError(acquisition.reason));
+        entry.finish();
+        continue;
+      }
+      if (acquisition.status === "LATER") {
         i += 1;
         continue;
       }
       queue.splice(i, 1);
-      this.dispatchEntry(priority, entry, release);
+      this.dispatchEntry(priority, entry, acquisition.release);
       if (--starts === 0) return true;
     }
     return false;
   }
 
-  private acquire(entry: QueuedEntry): (() => void) | undefined {
-    if (!hasNamedResources(entry.options.resources)) return NO_RELEASE;
-    const release = this.locks.tryAcquire(entry.options.resources);
-    if (!release) {
+  private acquireWithStatus(entry: QueuedEntry): ResourceAcquireResult {
+    if (!hasNamedResources(entry.options.resources)) {
+      return { status: "OK", release: NO_RELEASE };
+    }
+    const result = this.locks.tryAcquireWithStatus(entry.options.resources);
+    if (result.status === "LATER") {
       entry.resourceWaitStarted ??= performance.now();
       this.stopWatchingLocks ??= this.locks.onRelease(() => this.requestPump());
     }
-    return release;
+    return result;
   }
 
   private canAdmitBackground(entry: QueuedEntry, now: number): boolean {
