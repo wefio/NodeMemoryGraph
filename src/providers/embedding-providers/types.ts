@@ -14,6 +14,8 @@ export interface EmbeddingClient {
   readonly profile: string;
   /** Transport attempt timeout, when the provider exposes it. */
   readonly timeoutMs?: number;
+  /** Provider-suggested default automatic-recall budget when callers omit autoRecallBudgetMs. */
+  readonly defaultAutoRecallBudgetMs?: number;
   /** Maximum items in one provider request, when the client splits a larger batch. */
   readonly batchSize?: number;
   embed(inputs: string[], options?: EmbeddingRequestOptions): Promise<number[][]>;

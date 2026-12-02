@@ -666,12 +666,16 @@ export class NmgService {
     if (usesExplicitSearchPage(params)) retrieval.limit ??= DEFAULT_EXPLICIT_SEARCH_LIMIT;
     retrieval.graphHops ??= configuredGraphHops(0, this.#environment, this.#dataDirectory);
     if (params.autoRecall) {
+      const budgetMs =
+        params.autoRecallBudgetMs ??
+        this.#configuredEmbeddingClient()?.defaultAutoRecallBudgetMs ??
+        850;
       const decision = this.#recallScheduler.planRecall({
         sessionId: params.sessionId,
         projectDir: resolve(params.projectDir ?? process.cwd()),
         query: params.query,
         autoRecall: true,
-        budgetMs: params.autoRecallBudgetMs ?? 850,
+        budgetMs,
         requestedLimit: params.limit,
         requestedGraphHops: retrieval.graphHops,
       });

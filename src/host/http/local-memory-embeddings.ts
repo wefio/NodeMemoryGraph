@@ -26,7 +26,12 @@ const hashingClient = {
 
 type IndexClient = Pick<
   EmbeddingClient,
-  "indexId" | "batchSize" | "embedDocuments" | "embedDocumentsForStorage" | "embedQueries"
+  | "indexId"
+  | "batchSize"
+  | "defaultAutoRecallBudgetMs"
+  | "embedDocuments"
+  | "embedDocumentsForStorage"
+  | "embedQueries"
 >;
 type IndexUpdate = { pending: boolean; task: Promise<void> };
 export type QueryEmbedding = { semantic?: MemoryVectorQuery; reason?: string };
@@ -69,12 +74,7 @@ export class LocalMemoryEmbeddings {
     for (const index of indexes) this.schedule(index, client);
     if (!indexes.some((index) => index.has(client.indexId)))
       return emptyQueries(texts, "embedding_index_not_ready");
-    const budget = params.autoRecall
-      ? new RecallBudget(
-          Math.min(DAEMON_AUTOMATIC_RECALL_MAX_MS, params.autoRecallBudgetMs ?? 850),
-          signal,
-        )
-      : undefined;
+    const budget = createQueryRecallBudget(params, client, signal);
     try {
       const size = client.batchSize ?? 32;
       const batches: Promise<QueryEmbedding[]>[] = [];
@@ -101,10 +101,7 @@ export class LocalMemoryEmbeddings {
       const load = (requestSignal?: AbortSignal) =>
         client.embedQueries(texts, { signal: requestSignal, probeEncoding: !params.autoRecall });
       const vectors = budget ? await budget.run("embedding", load) : await load(signal);
-      getRuntimeScheduler().costModel.observeWait(
-        "recall.embedding",
-        performance.now() - startedAt,
-      );
+      this.recordEmbeddingWait(performance.now() - startedAt, budget);
       if (vectors.length !== texts.length) throw new Error("Invalid query vector batch");
       return vectors.map((vector) => {
         if (!vector?.length || !vector.every(Number.isFinite))
@@ -131,6 +128,19 @@ export class LocalMemoryEmbeddings {
         budget?.expired ? "automatic_recall_embedding_deadline" : "embedding_unavailable",
       );
     }
+  }
+
+  private recordEmbeddingWait(elapsedMs: number, budget?: RecallBudget): void {
+    const costModel = getRuntimeScheduler().costModel;
+    if (budget) {
+      const priorMs = costModel.estimateStageMs("recall.embedding", 0);
+      const limitMs = budget.timing().budgetMs;
+      if (priorMs > limitMs && elapsedMs <= limitMs) {
+        costModel.resetWaitHistory("recall.embedding", elapsedMs);
+        return;
+      }
+    }
+    costModel.observeWait("recall.embedding", elapsedMs);
   }
 
   afterWrite(index?: MemoryVectorIndex): void {
@@ -223,6 +233,16 @@ export class LocalMemoryEmbeddings {
   private coolingDown(client: IndexClient): boolean {
     return Date.now() < (this.failures.get(client.indexId) ?? 0);
   }
+}
+
+function createQueryRecallBudget(
+  params: NmgSearchParams,
+  client: IndexClient,
+  signal?: AbortSignal,
+): RecallBudget | undefined {
+  if (!params.autoRecall) return undefined;
+  const requested = params.autoRecallBudgetMs ?? client.defaultAutoRecallBudgetMs ?? 850;
+  return new RecallBudget(Math.min(DAEMON_AUTOMATIC_RECALL_MAX_MS, requested), signal);
 }
 
 function emptyQueries(texts: string[], reason?: string): QueryEmbedding[] {

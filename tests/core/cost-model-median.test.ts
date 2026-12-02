@@ -55,4 +55,10 @@ test("ComputeCostModel estimate and estimateStageMs stay robust against GC/I/O s
   model.observeWait("recall.embedding", 8_000); // transient provider stall
   const stageMs = model.estimateStageMs("recall.embedding", 125);
   assert.ok(stageMs >= 20 && stageMs <= 30, `spike distorted stageMs: ${stageMs}`);
+
+  // Stale timeout spikes clear immediately when resetWaitHistory records a healthy probe
+  for (let i = 0; i < 4; i += 1) model.observeWait("recall.embedding", 4_500);
+  assert.ok(model.estimateStageMs("recall.embedding", 125) > 4_000);
+  model.resetWaitHistory("recall.embedding", 35);
+  assert.equal(model.estimateStageMs("recall.embedding", 125), 35);
 });

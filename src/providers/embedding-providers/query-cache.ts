@@ -52,7 +52,11 @@ class QueryCache {
 // Share completed values only. A request's I/O and cancellation stay with its client.
 const sharedQueries = new QueryCache(10 * 60 * 1000);
 
-export function withQueryCache(client: EmbeddingClient, scope?: string): EmbeddingClient {
+export function withQueryCache(
+  client: EmbeddingClient,
+  scope?: string,
+  defaultAutoRecallBudgetMs?: number,
+): EmbeddingClient {
   const cache = scope === undefined ? new QueryCache() : sharedQueries;
   const cacheKey = (text: string) =>
     scope === undefined
@@ -64,6 +68,9 @@ export function withQueryCache(client: EmbeddingClient, scope?: string): Embeddi
     profile: client.profile,
     get timeoutMs() {
       return client.timeoutMs;
+    },
+    get defaultAutoRecallBudgetMs() {
+      return defaultAutoRecallBudgetMs ?? client.defaultAutoRecallBudgetMs;
     },
     get batchSize() {
       return client.batchSize;

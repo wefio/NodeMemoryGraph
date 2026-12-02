@@ -178,6 +178,14 @@ export class ComputeCostModel {
     this.recordMedian(this.waitMedians, op, wait);
   }
 
+  /** Clears stale timeout spikes after a successful recovery probe so healthy latency takes effect immediately. */
+  resetWaitHistory(op: string, observedMs: number): void {
+    const wait = Math.max(0, observedMs);
+    this.waitMedians.delete(op);
+    this.waits.set(op, wait);
+    this.recordMedian(this.waitMedians, op, wait);
+  }
+
   private recordMedian(
     store: Map<string, SlidingMedianEstimator>,
     key: string,

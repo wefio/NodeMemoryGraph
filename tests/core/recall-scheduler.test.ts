@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ComputeCostModel } from "../../src/compute/runtime/cost-model.ts";
+import {
+  DEFAULT_LOCAL_AUTO_RECALL_BUDGET_MS,
+  DEFAULT_REMOTE_AUTO_RECALL_BUDGET_MS,
+  createEmbeddingClientFromEnv,
+  resolveDefaultAutoRecallBudgetMs,
+} from "../../src/providers/embedding-provider.ts";
 import { RecallScheduler } from "../../src/scheduler/orchestration/recall-scheduler.ts";
 import { SessionRecallFlow } from "../../src/scheduler/orchestration/session-recall-flow.ts";
 
@@ -161,4 +167,56 @@ test("RecallScheduler emits periodic recovery probes while degraded and restores
   const restored = scheduler.planRecall({ ...input, budgetMs: 300 });
   assert.notEqual(restored.reason, "budget_degraded_to_lexical");
   assert.equal(restored.retrievalMode, "hybrid");
+});
+
+test("resolveDefaultAutoRecallBudgetMs distinguishes local vs remote providers and keeps 1-2s external embedding hybrid", () => {
+  assert.equal(
+    resolveDefaultAutoRecallBudgetMs("openai", {
+      NMG_EMBED_BASE_URL: "http://127.0.0.1:8080/v1",
+    }),
+    DEFAULT_LOCAL_AUTO_RECALL_BUDGET_MS,
+  );
+  assert.equal(
+    resolveDefaultAutoRecallBudgetMs("openai", {
+      NMG_EMBED_BASE_URL: "https://api.openai.com/v1",
+    }),
+    DEFAULT_REMOTE_AUTO_RECALL_BUDGET_MS,
+  );
+  assert.equal(
+    resolveDefaultAutoRecallBudgetMs("gemini", {}),
+    DEFAULT_REMOTE_AUTO_RECALL_BUDGET_MS,
+  );
+  assert.equal(resolveDefaultAutoRecallBudgetMs("jina", {}), DEFAULT_REMOTE_AUTO_RECALL_BUDGET_MS);
+  assert.equal(
+    resolveDefaultAutoRecallBudgetMs("cloudflare", {}),
+    DEFAULT_REMOTE_AUTO_RECALL_BUDGET_MS,
+  );
+  assert.equal(
+    resolveDefaultAutoRecallBudgetMs("openai", {
+      NMG_EMBED_BASE_URL: "http://127.0.0.1:8080/v1",
+      NMG_EMBED_AUTO_RECALL_BUDGET_MS: "1800",
+    }),
+    1_800,
+  );
+
+  const client = createEmbeddingClientFromEnv({
+    NMG_EMBED_PROVIDER: "openai",
+    NMG_EMBED_BASE_URL: "https://api.example.com/v1",
+    NMG_EMBED_API_KEY: "test-key",
+    NMG_EMBED_DIMENSIONS: "8",
+  });
+  assert.equal(client?.defaultAutoRecallBudgetMs, DEFAULT_REMOTE_AUTO_RECALL_BUDGET_MS);
+
+  // Under remote default budget (2500ms), 1.5s-1.8s external embedding remains hybrid/deep
+  const costModel = new ComputeCostModel();
+  for (const ms of [12, 14, 13]) costModel.observe("recall.lexical", { cpuMs: ms });
+  for (const ms of [1_500, 1_750, 1_600]) costModel.observeWait("recall.embedding", ms);
+  const scheduler = new RecallScheduler({ costModel });
+  const planned = scheduler.planRecall({
+    projectDir: "/repo",
+    query: "remember our architecture decision",
+    budgetMs: client?.defaultAutoRecallBudgetMs,
+  });
+  assert.equal(planned.retrievalMode, "hybrid");
+  assert.notEqual(planned.tier, "lexical_fast");
 });
