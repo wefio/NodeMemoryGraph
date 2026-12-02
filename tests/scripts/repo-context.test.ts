@@ -527,7 +527,7 @@ test("an explicit embedding capability lookup discovers both hosts and the share
   assert.deepEqual(shared.warnings, []);
   assert.doesNotMatch(formatAgentContext(ordinary), /## Available capabilities/);
   const rendered = formatAgentContext(shared);
-  assert.match(rendered, /Paths: .*src\/core\/embedding-provider\.ts/);
+  assert.match(rendered, /Paths: .*src\/providers\/embedding-provider\.ts/);
   assert.match(rendered, /Paths: .*src\/cli\/local-memory-http\.ts/);
   assert.match(rendered, /Paths: .*src\/cli\/operator\.ts/);
 });

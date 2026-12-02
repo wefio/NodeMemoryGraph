@@ -739,7 +739,7 @@ test("storage SQLite modules and compute-graph/retrieval modules have zero cross
   }
 
   const algoFiles = [
-    join(root, "compute-graph.ts"),
+    fileURLToPath(new URL("../../src/compute/compute-graph.ts", import.meta.url)),
     join(memoryDir, "piecewise-rerank.ts"),
     join(memoryDir, "bm25f-neighborhoods.ts"),
     join(memoryDir, "graph-projection.ts"),

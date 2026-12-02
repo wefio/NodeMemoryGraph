@@ -180,6 +180,7 @@
   },
   "overrides": {
     "sharp": "0.35.5",
-    "cross-spawn": "^7.1.2"
+    "cross-spawn": "^7.1.2",
+    "tar": "^8.0.2"
   }
 }

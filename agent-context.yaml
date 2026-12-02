@@ -95,7 +95,7 @@ routes:
       advisory: []
 
   - id: core-memory
-    paths: [src/core/**]
+    paths: [src/core/**, src/compute/**, src/providers/**]
     owners:
       - docs/design/design.md
       - docs/design/memory-graphs.md
