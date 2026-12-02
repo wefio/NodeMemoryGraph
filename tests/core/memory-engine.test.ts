@@ -213,12 +213,19 @@ for (const kind of ["sqlite", "lancedb"] as const) {
       );
       await engine.withdraw(privateMemory.memory.id, "private-withdraw", "owner");
       await assert.rejects(engine.remember(privateInput, "private-receipt"), /unavailable/);
+      const rejectEngine = new MemoryEngine(backend, undefined, { secretPolicy: "reject" });
       await assert.rejects(
-        engine.remember({ statement: "api_key=supersecretvalue", nodeName: "Secrets" }, "secret"),
+        rejectEngine.remember(
+          { statement: "api_key=supersecretvalue", nodeName: "Secrets" },
+          "secret",
+        ),
         /secret/,
       );
       await assert.rejects(
-        engine.remember({ statement: "api_key=supersecretvalue", nodeName: "Secrets" }, "secret"),
+        rejectEngine.remember(
+          { statement: "api_key=supersecretvalue", nodeName: "Secrets" },
+          "secret",
+        ),
         /secret/,
       );
       const auditReader = await backend.openRead();
@@ -378,3 +385,110 @@ test("SQLite search uses caller now for today windows, due-today reminders, and 
   });
   assert.ok(!dueDisabled.results.some((item) => item.memory.id === duePromise.memory.id));
 });
+
+for (const kind of ["sqlite", "lancedb"] as const) {
+  test(`${kind}: vault isolates secrets in dedicated storage and resolves ephemeral NMG_REF pointers on demand`, async () => {
+    const directory = mkdtempSync(join(tmpdir(), `nmg-vault-${kind}-`));
+    const backend = await openMemoryBackend(
+      kind === "sqlite"
+        ? { kind, path: join(directory, "memory.sqlite"), namespace: "vault-tenant" }
+        : { kind, uri: join(directory, "objects"), namespace: "vault-tenant" },
+    );
+    const engine = new MemoryEngine(backend);
+    try {
+      const hard = await engine.remember(
+        {
+          statement: "Deploy API token sk-test-vault-99887766 for billing",
+          nodeName: "Deploy Secrets",
+          evidence: "Bearer tok_abcdef1234567890",
+        },
+        "vault-hard",
+      );
+      assert.doesNotMatch(hard.memory.statement, /sk-test-vault-99887766/);
+      assert.doesNotMatch(hard.history.content, /tok_abcdef1234567890/);
+      const hardMarker = hard.memory.markers.find((m) => m.kind === "secret_vault");
+      assert.equal(hardMarker?.attributes?.count, "2");
+
+      const hardRefMatch = /NMG_REF:([a-f0-9]{12})/.exec(hard.memory.statement);
+      assert.ok(hardRefMatch, `expected NMG_REF pointer in ${hard.memory.statement}`);
+      const hardPointer = hardRefMatch[0];
+
+      const pem = await engine.remember(
+        {
+          statement:
+            "-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEAtest\n-----END RSA PRIVATE KEY-----",
+          nodeName: "Deploy Key",
+        },
+        "vault-pem",
+      );
+      assert.equal(
+        pem.memory.markers.find((m) => m.kind === "secret_vault")?.attributes?.count,
+        "1",
+      );
+      assert.doesNotMatch(pem.memory.statement, /MIIEowIBAAKCAQEAtest/);
+
+      const soft = await engine.remember(
+        {
+          statement: "Staging database password=vault-soft-pass",
+          nodeName: "Staging DB",
+        },
+        "vault-soft",
+      );
+      assert.equal(
+        soft.memory.markers.find((m) => m.kind === "secret_vault")?.attributes?.count,
+        "1",
+      );
+      assert.doesNotMatch(soft.memory.statement, /vault-soft-pass/);
+
+      // Main entity storage holds no plaintext secret values.
+      const reader = await backend.openRead();
+      try {
+        const storedMemories = await backend.scan(reader, { kind: "memory", limit: 100 });
+        const storedHistory = await backend.scan(reader, { kind: "history", limit: 100 });
+        const rawMain = JSON.stringify([...storedMemories, ...storedHistory]);
+        assert.doesNotMatch(rawMain, /sk-test-vault-99887766/);
+        assert.doesNotMatch(rawMain, /tok_abcdef1234567890/);
+        assert.doesNotMatch(rawMain, /MIIEowIBAAKCAQEAtest/);
+        assert.doesNotMatch(rawMain, /vault-soft-pass/);
+      } finally {
+        await backend.closeRead(reader);
+      }
+
+      // Normal search returns NMG_REF pointers and never reveals plaintext.
+      const searchHits = await engine.search("billing");
+      assert.equal(searchHits.results.length, 1);
+      assert.ok(searchHits.results[0]!.memory.statement.includes(hardPointer));
+      assert.doesNotMatch(JSON.stringify(searchHits), /sk-test-vault-99887766|tok_abcdef/);
+
+      // Searching by NMG_REF pointer finds the record without leaking plaintext.
+      const pointerSearch = await engine.search(hardPointer);
+      assert.equal(pointerSearch.results.length, 1);
+      assert.equal(pointerSearch.results[0]!.memory.id, hard.memory.id);
+      assert.doesNotMatch(pointerSearch.results[0]!.memory.statement, /sk-test-vault-99887766/);
+
+      // get([memoryId]) keeps pointer; get([pointer]) and revealSecrets return plaintext.
+      const plainGet = await engine.get([hard.memory.id]);
+      assert.ok(plainGet.results[0]!.memory.statement.includes(hardPointer));
+      assert.doesNotMatch(plainGet.results[0]!.memory.statement, /sk-test-vault-99887766/);
+
+      const resolvedByRef = await engine.get([hardPointer]);
+      assert.match(resolvedByRef.results[0]!.memory.statement, /sk-test-vault-99887766/);
+      assert.doesNotMatch(resolvedByRef.results[0]!.evidence.content, /tok_abcdef1234567890/);
+
+      const resolvedBracketed = await engine.get([`[${hardPointer}]`]);
+      assert.match(resolvedBracketed.results[0]!.memory.statement, /sk-test-vault-99887766/);
+
+      const revealedAll = await engine.get([hard.memory.id], { revealSecrets: true });
+      assert.match(revealedAll.results[0]!.memory.statement, /sk-test-vault-99887766/);
+      assert.match(revealedAll.results[0]!.evidence.content, /tok_abcdef1234567890/);
+
+      // Withdraw removes vaulted secrets and invalidates ephemeral pointers.
+      await engine.withdraw(hard.memory.id, "withdraw-hard");
+      const afterWithdraw = await engine.get([hardPointer]);
+      assert.equal(afterWithdraw.results.length, 0);
+    } finally {
+      await backend.close();
+      removeTempDirectory(directory);
+    }
+  });
+}

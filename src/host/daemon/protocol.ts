@@ -463,6 +463,7 @@ export interface NmgGetParams {
   graphHops?: number;
   projectDir?: string;
   sessionId?: string;
+  revealSecrets?: boolean;
 }
 
 export type NmgSessionActiveGraphParams =

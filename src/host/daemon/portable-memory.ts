@@ -475,6 +475,7 @@ export class PortableMemoryService {
     allowOptions(input, [
       "memoryIds",
       "sessionId",
+      "revealSecrets",
       ...(this.local ? ["projectDir", "graphHops", "activeGraphId"] : []),
     ]);
     const main = await (
