@@ -57,9 +57,9 @@ the landed PR. The tool regression exercises navigation on the same paths.
 | Research disclosure and a local kernel                      | The evaluation and core routes provide tests for their areas. The attention disclosure helper has test and evaluation consumers while the product recipe uses a separate pack operator. The display of a helper in core did not establish a product consumer.                                                                                                                                             | The experiment-close review identifies a concrete convergence candidate and asks which ranking and budget invariants genuinely match. Preserve the controlled comparison and leave the competing policies distinct until that is established. A single-column autodiff kernel still resolves to the same core-memory route and can be checked with forward and gradient regressions.                          |
 
 Source landmarks for replay include
-[the HTTP search service](../../../src/integration/memory-http-service.ts),
+[the HTTP search service](../../../src/host/http/memory-http-service.ts),
 [the provider factory](../../../src/providers/embedding-provider.ts),
-[the daemon query client](../../../src/cli/local-memory-embeddings.ts),
+[the daemon query client](../../../src/host/http/local-memory-embeddings.ts),
 [associative activation](../../../src/engine/operators/associative-activation.ts),
 [external attention](../../../src/engine/operators/associative-attention.ts),
 [effective configuration](../../../src/scheduler/config/runtime-config.ts) and

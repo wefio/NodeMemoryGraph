@@ -22,9 +22,9 @@ import {
   type RerankContext,
   type ScoredCandidateId,
 } from "../../src/engine/operators/piecewise-rerank.ts";
-import { DEFAULT_HTTP_SEARCH_GRAPH } from "../../src/integration/http-search-graph.ts";
-import { sourceHttpMessageId } from "../../src/integration/memory-http-protocol.ts";
-import { HttpMemoryService } from "../../src/integration/memory-http-service.ts";
+import { DEFAULT_HTTP_SEARCH_GRAPH } from "../../src/host/http/http-search-graph.ts";
+import { sourceHttpMessageId } from "../../src/host/http/memory-http-protocol.ts";
+import { HttpMemoryService } from "../../src/host/http/memory-http-service.ts";
 import { removeTempDirectory } from "../helpers/temp-directory.ts";
 
 function createDeterministicEmbedder(): EmbeddingClient {

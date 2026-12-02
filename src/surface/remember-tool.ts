@@ -1,4 +1,4 @@
-import type { NmgMethodResult, NmgRememberParams } from "../cli/protocol.ts";
+import type { NmgMethodResult, NmgRememberParams } from "../host/daemon/protocol.ts";
 import type { MemoryMarker } from "../engine/types.ts";
 import { loadPrompts } from "./prompts/load.ts";
 import type {

@@ -1,4 +1,4 @@
-import type { NmgStateResult } from "../../cli/protocol.ts";
+import type { NmgStateResult } from "../../host/daemon/protocol.ts";
 import { boardEntryView as boardBodyView } from "../../coordination/board/board-entry-view.ts";
 import type { BoardNoticeMetadata } from "../../coordination/board/board-notifications.ts";
 import type { AgentWorkStatus } from "../../coordination/board/coordination-events.ts";

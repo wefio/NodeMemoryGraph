@@ -10,7 +10,7 @@ import {
   readHttpNow,
   readHttpTopK,
   requireHttpApiKey,
-} from "../../src/integration/memory-http-protocol.ts";
+} from "../../src/host/http/memory-http-protocol.ts";
 import { decodedImageBytes } from "../../src/providers/multimodal-content.ts";
 
 const endpoint = "http://127.0.0.1:8787";

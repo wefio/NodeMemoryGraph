@@ -1,20 +1,20 @@
 import { setImmediate } from "node:timers/promises";
-import type { EmbeddingClient } from "../providers/embedding-provider.ts";
-import { getRuntimeScheduler, withRuntimePolicy } from "../compute/runtime/scheduler.ts";
-import type { RuntimePolicy } from "../scheduler/config/capability-config.ts";
+import type { EmbeddingClient } from "../../providers/embedding-provider.ts";
+import { getRuntimeScheduler, withRuntimePolicy } from "../../compute/runtime/scheduler.ts";
+import type { RuntimePolicy } from "../../scheduler/config/capability-config.ts";
 import type {
   MemoryVectorCursor,
   MemoryVectorIndex,
   MemoryVectorQuery,
-} from "../backends/backend.ts";
-import { HashingVectorEmbedder } from "../compute/vector.ts";
-import { memoryEmbeddingModelId } from "../engine/operators/search-ranking.ts";
-import { saveEmbeddedDocuments } from "../backends/vector-backfill.ts";
+} from "../../backends/backend.ts";
+import { HashingVectorEmbedder } from "../../compute/vector.ts";
+import { memoryEmbeddingModelId } from "../../engine/operators/search-ranking.ts";
+import { saveEmbeddedDocuments } from "../../backends/vector-backfill.ts";
 import {
   DAEMON_AUTOMATIC_RECALL_MAX_MS,
   RecallBudget,
-} from "../scheduler/orchestration/recall-budget.ts";
-import type { NmgSearchParams } from "./protocol.ts";
+} from "../../scheduler/orchestration/recall-budget.ts";
+import type { NmgSearchParams } from "../daemon/protocol.ts";
 
 const hashing = new HashingVectorEmbedder();
 const hashingClient = {

@@ -11,7 +11,7 @@
  */
 import { resolve } from "node:path";
 
-import type { NmgMethod } from "./protocol.ts";
+import type { NmgMethod } from "../host/daemon/protocol.ts";
 import type {
   NmgDeleteMemoryParams,
   NmgExportMemoriesParams,
@@ -33,7 +33,7 @@ import type {
   NmgTaskBoardParams,
   NmgTaskRunParams,
   NmgTopologyProposalParams,
-} from "./protocol.ts";
+} from "../host/daemon/protocol.ts";
 
 export interface OptionValues {
   flags: Set<string>;

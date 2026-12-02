@@ -1,8 +1,8 @@
 import { closeSync, existsSync, mkdirSync, openSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import type { EmbeddingAttempt } from "../providers/embedding-providers/types.ts";
-import type { EmbeddingProvider } from "../providers/embedding-provider.ts";
+import type { EmbeddingAttempt } from "../../providers/embedding-providers/types.ts";
+import type { EmbeddingProvider } from "../../providers/embedding-provider.ts";
 
 export interface ManagedEmbedding {
   provider: string;

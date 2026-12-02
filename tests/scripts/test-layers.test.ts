@@ -43,7 +43,7 @@ test("the real tree passes its own check", () => {
 
 test("the classifier reads the boundary the test crosses, not its folder", () => {
   // Assembled so this guard file does not itself look like a daemon-spawning test.
-  const daemonClient = ["../../../src/cli/daemon", "-client.ts"].join("");
+  const daemonClient = ["../../../src/host/daemon/daemon", "-client.ts"].join("");
   const cases: Array<[string, TestLayer]> = [
     ["const child = spawn(node, [script]);", "e2e"],
     [`import { start } from '${daemonClient}';`, "e2e"],

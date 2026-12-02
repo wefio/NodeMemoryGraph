@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { NmgMethod } from "../../src/cli/protocol.ts";
+import type { NmgMethod } from "../../src/host/daemon/protocol.ts";
 import type { MemoryContext } from "../../src/engine/types.ts";
 import { fitExplicitSearchPage } from "../../src/surface/explicit-search-page.ts";
 import { createSearchTool, renderSearchHeaders } from "../../src/surface/search-tool.ts";

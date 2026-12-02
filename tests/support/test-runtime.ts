@@ -4,10 +4,10 @@ import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { httpHandler } from "../../src/cli/http-server.ts";
-import type { ServerState } from "../../src/cli/lifecycle.ts";
-import { NMG_PROTOCOL_VERSION } from "../../src/cli/protocol.ts";
-import { NmgService } from "../../src/cli/service.ts";
+import { httpHandler } from "../../src/host/daemon/http-server.ts";
+import type { ServerState } from "../../src/host/daemon/lifecycle.ts";
+import { NMG_PROTOCOL_VERSION } from "../../src/host/daemon/protocol.ts";
+import { NmgService } from "../../src/host/daemon/service.ts";
 import { SqliteLocalDaemonState } from "../../src/backends/sqlite/legacy/local-daemon-state.ts";
 import { removeTempDirectory } from "../helpers/temp-directory.ts";
 import { stripProviderEnv } from "../helpers/test-env.ts";

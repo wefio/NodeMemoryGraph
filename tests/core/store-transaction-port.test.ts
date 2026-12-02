@@ -177,7 +177,7 @@ test("the store runs its transaction boundary in exactly one place", () => {
   // store is what makes a second boundary possible, and no behavioural test notices a path that
   // still works by accident.
   const source = readFileSync(
-    new URL("../../src/core/store/local-sqlite-state-base.ts", import.meta.url),
+    new URL("../../src/backends/sqlite/legacy/local-sqlite-state-base.ts", import.meta.url),
     "utf8",
   );
   const count = (needle: string) => source.split(needle).length - 1;

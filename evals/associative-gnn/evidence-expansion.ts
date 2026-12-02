@@ -20,7 +20,7 @@ import type {
 } from "../../src/engine/types.ts";
 import { renderEvidenceSurface } from "../../src/surface/renderers/index.ts";
 import { fitExplicitSearchPage } from "../../src/surface/explicit-search-page.ts";
-import { portableRecallGraph } from "../../src/integration/portable-recall.ts";
+import { portableRecallGraph } from "../../src/host/http/portable-recall.ts";
 import { renderSearchHeaders } from "../../src/surface/search-tool.ts";
 import { removeTempDirectory } from "../../tests/helpers/temp-directory.ts";
 import { writeJsonAtomic } from "../../scripts/lib/fs.ts";

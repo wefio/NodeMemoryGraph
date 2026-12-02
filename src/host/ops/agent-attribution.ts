@@ -1,6 +1,6 @@
-import type { MemoryContext, MemorySearchResult } from "../engine/types.ts";
-import { messageText } from "../scheduler/orchestration/tool-observation.ts";
-import type { AnswerAttributionReference } from "../core/feedback.ts";
+import type { MemoryContext, MemorySearchResult } from "../../engine/types.ts";
+import { messageText } from "../../scheduler/orchestration/tool-observation.ts";
+import type { AnswerAttributionReference } from "./feedback.ts";
 
 /** Short-lived adapters retain versioned IDs and submit the native completed answer. */
 export async function recordVersionedAnswerAttribution(input: {

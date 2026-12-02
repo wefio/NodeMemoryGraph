@@ -5,8 +5,12 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import test from "node:test";
-import { connectDaemon, invokeDaemon, type DaemonConnection } from "../../src/cli/daemon-client.ts";
-import { httpCall } from "../../src/cli/http-client.ts";
+import {
+  connectDaemon,
+  invokeDaemon,
+  type DaemonConnection,
+} from "../../src/host/daemon/daemon-client.ts";
+import { httpCall } from "../../src/host/daemon/http-client.ts";
 import {
   acquireReloadLease,
   acquireServerLease,
@@ -15,9 +19,9 @@ import {
   serverReloadPath,
   serverStatePath,
   waitForReload,
-} from "../../src/cli/lifecycle.ts";
-import { reloadDaemon } from "../../src/cli/daemon-reload.ts";
-import { NMG_PROTOCOL_VERSION } from "../../src/cli/protocol.ts";
+} from "../../src/host/daemon/lifecycle.ts";
+import { reloadDaemon } from "../../src/host/daemon/daemon-reload.ts";
+import { NMG_PROTOCOL_VERSION } from "../../src/host/daemon/protocol.ts";
 import { stripProviderEnv } from "../helpers/test-env.ts";
 import { removeTempDirectory } from "../helpers/temp-directory.ts";
 

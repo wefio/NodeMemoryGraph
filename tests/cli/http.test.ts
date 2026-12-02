@@ -6,13 +6,16 @@ import { join } from "node:path";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 
-import { httpCall } from "../../src/cli/http-client.ts";
-import { invokeDaemon } from "../../src/cli/daemon-client.ts";
-import type { NmgHelloResult, NmgLabResult } from "../../src/cli/protocol.ts";
-import { httpHandler, serveHttp } from "../../src/cli/http-server.ts";
-import type { ServerState } from "../../src/cli/lifecycle.ts";
-import { NMG_PROTOCOL_VERSION, NMG_RPC_CATALOG_FINGERPRINT } from "../../src/cli/protocol.ts";
-import { NmgService } from "../../src/cli/service.ts";
+import { httpCall } from "../../src/host/daemon/http-client.ts";
+import { invokeDaemon } from "../../src/host/daemon/daemon-client.ts";
+import type { NmgHelloResult, NmgLabResult } from "../../src/host/daemon/protocol.ts";
+import { httpHandler, serveHttp } from "../../src/host/daemon/http-server.ts";
+import type { ServerState } from "../../src/host/daemon/lifecycle.ts";
+import {
+  NMG_PROTOCOL_VERSION,
+  NMG_RPC_CATALOG_FINGERPRINT,
+} from "../../src/host/daemon/protocol.ts";
+import { NmgService } from "../../src/host/daemon/service.ts";
 import { stripProviderEnv } from "../helpers/test-env.ts";
 
 // In-process NmgService inherits process.env; keep recall lexical (test-env.ts).

@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { backup, DatabaseSync } from "node:sqlite";
-import { SqliteMemoryBackend } from "../backends/sqlite/sqlite-backend.ts";
-import { hasUnmigratedEntityTable } from "../backends/sqlite/sqlite-entity-migration.ts";
-import { hasLegacyMemoryTables } from "../backends/sqlite/sqlite-legacy-retirement.ts";
+import { SqliteMemoryBackend } from "../../backends/sqlite/sqlite-backend.ts";
+import { hasUnmigratedEntityTable } from "../../backends/sqlite/sqlite-entity-migration.ts";
+import { hasLegacyMemoryTables } from "../../backends/sqlite/sqlite-legacy-retirement.ts";
 
 export async function openLocalMemory(path: string, namespace: string) {
   const preBackupPath = await backupLegacyEntitiesIfNeeded(path);

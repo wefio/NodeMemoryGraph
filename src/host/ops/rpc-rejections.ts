@@ -1,8 +1,8 @@
 import { existsSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import type { NmgMethod, NmgRpcRejection } from "./protocol.ts";
-import { NmgProtocolError } from "./protocol.ts";
+import type { NmgMethod, NmgRpcRejection } from "../daemon/protocol.ts";
+import { NmgProtocolError } from "../daemon/protocol.ts";
 
 const REJECTION_CODES = new Set([
   "METHOD_NOT_FOUND",

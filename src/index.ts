@@ -130,7 +130,7 @@ export {
   STATE_BOARD_WRITE_OPERATIONS,
   STATE_OPERATIONS,
 } from "./surface/state.ts";
-export type { NmgStateResult } from "./cli/protocol.ts";
+export type { NmgStateResult } from "./host/daemon/protocol.ts";
 export { normalizeClaims } from "./engine/claims.ts";
 export {
   PolicyViolationError,

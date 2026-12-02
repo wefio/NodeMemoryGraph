@@ -23,13 +23,17 @@
  * discovers a daemon too. There is deliberately no fallback: when nothing serves the store this
  * refuses by name, because "open the file instead" is the defect this module exists to remove.
  */
-import { httpCall, TimeoutError } from "../../src/cli/http-client.ts";
-import { readServerState, serverStatePath, type ServerState } from "../../src/cli/lifecycle.ts";
+import { httpCall, TimeoutError } from "../../src/host/daemon/http-client.ts";
+import {
+  readServerState,
+  serverStatePath,
+  type ServerState,
+} from "../../src/host/daemon/lifecycle.ts";
 import type {
   NmgMethodResult,
   NmgTaskBoardParams,
   NmgTaskRunParams,
-} from "../../src/cli/protocol.ts";
+} from "../../src/host/daemon/protocol.ts";
 
 /**
  * How long a round's board call may take.

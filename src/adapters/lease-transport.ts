@@ -11,10 +11,10 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { assertDaemonProtocol, parseDaemonHello } from "../cli/daemon-client.ts";
-import type { NmgHelloResult } from "../cli/protocol.ts";
+import { assertDaemonProtocol, parseDaemonHello } from "../host/daemon/daemon-client.ts";
+import type { NmgHelloResult } from "../host/daemon/protocol.ts";
 import type { AdapterEndpoint } from "./adapter-capability-assembly.ts";
-import { requiresEventTimeReference } from "../cli/protocol.ts";
+import { requiresEventTimeReference } from "../host/daemon/protocol.ts";
 
 export interface HttpLease {
   transport?: "http";

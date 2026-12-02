@@ -1,4 +1,4 @@
-import { NmgProtocolError } from "../cli/protocol.ts";
+import { NmgProtocolError } from "../host/daemon/protocol.ts";
 export { renderStateOutput } from "./renderers/state.ts";
 import {
   COORDINATION_OPERATIONS,
@@ -139,7 +139,7 @@ export async function captureStateInvocation(
 }
 
 function stateStatusBinding(value: unknown) {
-  const status = value as import("../cli/protocol.ts").NmgStateResult;
+  const status = value as import("../host/daemon/protocol.ts").NmgStateResult;
   const result = status?.result;
   return status?.space === "ag" &&
     status.action === "read" &&

@@ -1,4 +1,4 @@
-import type { PerfSnapshot } from "../core/perf.ts";
+import type { PerfSnapshot } from "../host/ops/perf.ts";
 import type { BoardNoticeMetadata } from "../coordination/board/board-notifications.ts";
 
 export type AssociativeInfoClass =
@@ -43,7 +43,7 @@ export interface AssociativeActivationSummary {
   readonly nextSessionState?: unknown;
 }
 
-export type { PerfSnapshot } from "../core/perf.ts";
+export type { PerfSnapshot } from "../host/ops/perf.ts";
 
 export type HistoryRole = "user" | "assistant" | "tool" | "system" | "explicit" | "session";
 
@@ -1714,8 +1714,4 @@ export interface RebalanceResult {
   pendingAccesses: number;
 }
 
-export interface VectorEmbedder {
-  readonly dimensions: number;
-  readonly model: string;
-  embed(text: string): readonly number[];
-}
+export type { VectorEmbedder } from "../compute/vector.ts";

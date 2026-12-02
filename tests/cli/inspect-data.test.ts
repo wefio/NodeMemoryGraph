@@ -12,8 +12,8 @@ import {
   openInspectDb,
   searchMemories,
   searchTraces,
-} from "../../src/cli/inspect-data.ts";
-import { NmgService } from "../../src/cli/service.ts";
+} from "../../src/host/ops/inspect-data.ts";
+import { NmgService } from "../../src/host/daemon/service.ts";
 import { stripProviderEnv } from "../helpers/test-env.ts";
 
 // In-process NmgService inherits process.env; keep recall lexical (test-env.ts).

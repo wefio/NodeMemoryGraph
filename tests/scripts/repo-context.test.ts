@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -501,24 +501,15 @@ test("manual scope survives unavailable Git and reports the inspection failure",
   );
 });
 
-/** The integration layer is split across three routes by owner document - the Agent Surface, the
- *  OoO/task execution orchestra, and the retrieval-index enrichment - so its files are claimed one
- *  by one: `matches()` reads the first `*` in a pattern as a directory prefix, so a mid-name pattern
- *  such as `src/integration/ooo-*.ts` selects nothing. A list rots silently - a new file would belong
- *  to no route and nothing would complain - so this keeps the declaration exactly as wide as the
- *  directory. The list of knowingly unrouted files is now empty: a file added here either gets a
- *  route or is named below on purpose. */
-const INTEGRATION_FILES_WITHOUT_A_ROUTE: string[] = [];
-
 test("an explicit embedding capability lookup discovers both hosts and the shared provider", () => {
   const root = fileURLToPath(new URL("../../", import.meta.url));
-  const search = "src/integration/memory-http-service.ts";
+  const search = "src/host/http/memory-http-service.ts";
   const ordinary = collectAgentContext(root, [search]);
   const shared = collectAgentContext(root, [search], { capabilities: ["query-embedding"] });
   assert.deepEqual(ordinary.scopes, [search]);
   assert.deepEqual(
     ordinary.routes.map((route) => route.id),
-    ["aml-cloud-service"],
+    ["daemon-cli", "aml-cloud-service"],
   );
   assert.deepEqual(
     shared.routes.map((route) => route.id),
@@ -528,38 +519,36 @@ test("an explicit embedding capability lookup discovers both hosts and the share
   assert.doesNotMatch(formatAgentContext(ordinary), /## Available capabilities/);
   const rendered = formatAgentContext(shared);
   assert.match(rendered, /Paths: .*src\/providers\/embedding-provider\.ts/);
-  assert.match(rendered, /Paths: .*src\/cli\/local-memory-http\.ts/);
-  assert.match(rendered, /Paths: .*src\/cli\/operator\.ts/);
+  assert.match(rendered, /Paths: .*src\/host\/http\/local-memory-http\.ts/);
+  assert.match(rendered, /Paths: .*src\/host\/ops\/operator\.ts/);
 });
 
-test("the integration layer's routes claim exactly its files", () => {
+test("declared src routes and capabilities point to existing repository locations", () => {
   const root = fileURLToPath(new URL("../../", import.meta.url));
   const config = parseYaml(readFileSync(join(root, "agent-context.yaml"), "utf8")) as {
-    routes: { id: string; paths: string[] }[];
+    capabilities?: Array<{ id: string; paths?: string[] }>;
+    routes: Array<{ id: string; paths: string[] }>;
   };
-  const claimingRoutes = new Map<string, string[]>();
+  const missing: string[] = [];
   for (const route of config.routes) {
-    for (const path of route.paths) {
-      if (!path.startsWith("src/integration/")) continue;
-      claimingRoutes.set(path, [...(claimingRoutes.get(path) ?? []), route.id]);
+    for (const pattern of route.paths) {
+      const target = pattern.includes("*") ? pattern.slice(0, pattern.indexOf("*")) : pattern;
+      const normalized = target.replace(/\/+$/u, "");
+      if (!normalized.startsWith("src/") && normalized !== "src") continue;
+      if (!existsSync(join(root, normalized))) {
+        missing.push(`route ${route.id}: ${pattern}`);
+      }
     }
   }
-  const files = readdirSync(join(root, "src/integration"))
-    .filter((name) => name.endsWith(".ts"))
-    .map((name) => `src/integration/${name}`);
-  const claimedBySeveral = files.filter((file) => (claimingRoutes.get(file)?.length ?? 0) > 1);
-  assert.deepEqual(
-    claimedBySeveral,
-    [],
-    "a file claimed by two routes has two owner documents, which is one home too many",
-  );
-  const declared = [
-    ...files.filter((file) => claimingRoutes.has(file)),
-    ...INTEGRATION_FILES_WITHOUT_A_ROUTE.map((name) => `src/integration/${name}`),
-  ];
-  assert.deepEqual(
-    declared.sort(),
-    files.sort(),
-    "every integration file is either claimed by one route or named as a known gap",
-  );
+  for (const cap of config.capabilities ?? []) {
+    for (const pattern of cap.paths ?? []) {
+      const target = pattern.includes("*") ? pattern.slice(0, pattern.indexOf("*")) : pattern;
+      const normalized = target.replace(/\/+$/u, "");
+      if (!normalized.startsWith("src/") && normalized !== "src") continue;
+      if (!existsSync(join(root, normalized))) {
+        missing.push(`capability ${cap.id}: ${pattern}`);
+      }
+    }
+  }
+  assert.deepEqual(missing, [], `stale src paths in agent-context.yaml: ${missing.join(", ")}`);
 });

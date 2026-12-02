@@ -12,8 +12,8 @@ import { removeTempDirectory } from "../helpers/temp-directory.ts";
 import { stripProviderEnv } from "../helpers/test-env.ts";
 import { SessionActiveGraphRuntime } from "../../src/engine/session-active-graph.ts";
 import type { SessionActiveGraphSnapshot } from "../../src/engine/session-active-graph.ts";
-import { NmgService } from "../../src/cli/service.ts";
-import type { NmgMethod } from "../../src/cli/protocol.ts";
+import { NmgService } from "../../src/host/daemon/service.ts";
+import type { NmgMethod } from "../../src/host/daemon/protocol.ts";
 
 stripProviderEnv();
 

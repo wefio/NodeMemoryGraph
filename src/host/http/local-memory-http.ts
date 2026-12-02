@@ -2,12 +2,12 @@ import { once } from "node:events";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { dirname } from "node:path";
 
-import { createEmbeddingClientFromEnv } from "../providers/embedding-provider.ts";
-import { MemoryOperationConflict, type MemoryBackend } from "../backends/backend.ts";
-import { MemoryEngine } from "../engine/engine.ts";
-import { openMemoryBackend } from "../backends/open.ts";
-import { MemoryWriteRejected } from "../engine/write-policy.ts";
-import { renderSearchSurface } from "../surface/renderers/index.ts";
+import { createEmbeddingClientFromEnv } from "../../providers/embedding-provider.ts";
+import { MemoryOperationConflict, type MemoryBackend } from "../../backends/backend.ts";
+import { MemoryEngine } from "../../engine/engine.ts";
+import { openMemoryBackend } from "../../backends/open.ts";
+import { MemoryWriteRejected } from "../../engine/write-policy.ts";
+import { renderSearchSurface } from "../../surface/renderers/index.ts";
 import {
   HttpError,
   httpAddReceipt,
@@ -22,13 +22,13 @@ import {
   sourceHttpMessageId,
   textField,
   type JsonObject,
-} from "../integration/memory-http-protocol.ts";
-import { HttpMemoryService, projectHttpMemory } from "../integration/memory-http-service.ts";
-import { describeContent } from "../providers/multimodal-content.ts";
+} from "./memory-http-protocol.ts";
+import { HttpMemoryService, projectHttpMemory } from "./memory-http-service.ts";
+import { describeContent } from "../../providers/multimodal-content.ts";
 import {
   bindMemoryEngineConfig,
   resolveEffectiveNmgConfig,
-} from "../scheduler/config/runtime-config.ts";
+} from "../../scheduler/config/runtime-config.ts";
 import {
   readLocalMemoryHttpConfig,
   type LocalMemoryHttpConfig,

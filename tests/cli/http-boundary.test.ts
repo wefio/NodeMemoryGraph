@@ -4,8 +4,8 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import test from "node:test";
 
-import { NMG_METHODS } from "../../src/cli/protocol.ts";
-import { NmgService } from "../../src/cli/service.ts";
+import { NMG_METHODS } from "../../src/host/daemon/protocol.ts";
+import { NmgService } from "../../src/host/daemon/service.ts";
 import { stripProviderEnv } from "../helpers/test-env.ts";
 import { removeTempDirectory } from "../helpers/temp-directory.ts";
 
@@ -36,11 +36,11 @@ stripProviderEnv();
 
 const ROOT = resolve(import.meta.dirname, "../..");
 
-const CLIENT_FILE = "src/cli/http-client.ts";
-const SERVER_FILE = "src/cli/http-server.ts";
-const DAEMON_CLIENT = "src/cli/daemon-client.ts";
+const CLIENT_FILE = "src/host/daemon/http-client.ts";
+const SERVER_FILE = "src/host/daemon/http-server.ts";
+const DAEMON_CLIENT = "src/host/daemon/daemon-client.ts";
 const CLI_MAIN = "src/cli/main.ts";
-const SERVICE_FILE = "src/cli/service.ts";
+const SERVICE_FILE = "src/host/daemon/service.ts";
 // Retired transport modules. These files no longer exist; the guard fails if any
 // source file imports them (e.g. after an accidental git revert re-creates them),
 // pinning the HTTP transport as a contract rather than a one-time cleanup.
@@ -101,11 +101,13 @@ test("http client module is thin and free of the core dependency tree", () => {
     !importsSpecifier(CLIENT_FILE, "./service.ts"),
     `${CLIENT_FILE} must not import ./service.ts (would pull store.ts into the Pi process)`,
   );
-  const coreSpecifiers = relativeSpecifiers(CLIENT_FILE).filter((spec) => spec.includes("/core/"));
+  const coreSpecifiers = relativeSpecifiers(CLIENT_FILE).filter((spec) =>
+    /\/(?:core|engine|backends)\//.test(spec),
+  );
   assert.deepEqual(
     coreSpecifiers,
     [],
-    `${CLIENT_FILE} must not import any ../core/* module: ${coreSpecifiers.join(", ")}`,
+    `${CLIENT_FILE} must not import any engine/backend module: ${coreSpecifiers.join(", ")}`,
   );
 });
 
@@ -124,12 +126,12 @@ test("callers import the http modules, not the retired gRPC modules", () => {
     `${DAEMON_CLIENT} must import the client from ./http-client.ts`,
   );
   assert.ok(
-    importsSpecifier(CLI_MAIN, "./http-client.ts"),
-    `${CLI_MAIN} must import httpCall from ./http-client.ts`,
+    importsSpecifier(CLI_MAIN, "../host/daemon/http-client.ts"),
+    `${CLI_MAIN} must import httpCall from ../host/daemon/http-client.ts`,
   );
   assert.ok(
-    importsSpecifier(CLI_MAIN, "./http-server.ts"),
-    `${CLI_MAIN} must import serveHttp from ./http-server.ts`,
+    importsSpecifier(CLI_MAIN, "../host/daemon/http-server.ts"),
+    `${CLI_MAIN} must import serveHttp from ../host/daemon/http-server.ts`,
   );
 });
 

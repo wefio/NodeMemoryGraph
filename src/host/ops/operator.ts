@@ -3,9 +3,9 @@ import {
   createEmbeddingClientFromEnv,
   type EmbeddingClient,
   type EmbeddingProvider,
-} from "../providers/embedding-provider.ts";
-import type { EmbeddingFormatStore } from "../providers/embedding-providers/formats.ts";
-import type { EmbeddingAttempt } from "../providers/embedding-providers/types.ts";
+} from "../../providers/embedding-provider.ts";
+import type { EmbeddingFormatStore } from "../../providers/embedding-providers/formats.ts";
+import type { EmbeddingAttempt } from "../../providers/embedding-providers/types.ts";
 import {
   OperatorStore,
   managedEmbeddingEnvironment,
@@ -13,7 +13,7 @@ import {
   type ManagedEmbedding,
   type OperatorSettings,
 } from "./operator-store.ts";
-import type { PortableMemoryService } from "./portable-memory.ts";
+import type { PortableMemoryService } from "../daemon/portable-memory.ts";
 
 function object(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value))

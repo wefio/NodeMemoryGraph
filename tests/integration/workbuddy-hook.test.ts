@@ -5,8 +5,8 @@ import { join } from "node:path";
 import test from "node:test";
 
 import type { MemoryContext } from "../../src/engine/types.ts";
-import { NmgService } from "../../src/cli/service.ts";
-import type { NmgMethod } from "../../src/cli/protocol.ts";
+import { NmgService } from "../../src/host/daemon/service.ts";
+import type { NmgMethod } from "../../src/host/daemon/protocol.ts";
 import { liveLease, runHook } from "../../plugins/workbuddy/nmg-hook.ts";
 import { stripProviderEnv } from "../helpers/test-env.ts";
 

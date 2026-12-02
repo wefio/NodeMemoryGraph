@@ -13,7 +13,7 @@ import type {
 import { TASK_BOARD_VERDICTS, WORLD_BOARD_ID } from "../../../engine/types.ts";
 import { boardEntryView } from "../../../coordination/board/board-entry-view.ts";
 import { BROADCAST_PREFIX } from "../../../coordination/board/board-notifications.ts";
-import { histogramAdd } from "../../../core/perf.ts";
+import { histogramAdd } from "../../../host/ops/perf.ts";
 import {
   freezeTaskUnitDeclaration,
   readTaskUnitDeclarations,

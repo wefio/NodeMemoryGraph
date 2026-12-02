@@ -10,7 +10,7 @@ import {
   pendingArchives,
   stageArchive,
   stagingDirFor,
-} from "../../src/cli/archive-staging.ts";
+} from "../../src/host/ops/archive-staging.ts";
 import { removeTempDirectory } from "../helpers/temp-directory.ts";
 
 function freshDir(): string {

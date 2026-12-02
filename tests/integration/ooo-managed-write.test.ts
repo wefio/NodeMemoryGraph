@@ -21,7 +21,7 @@ import { join } from "node:path";
 import test from "node:test";
 
 import { SqliteLocalDaemonState } from "../../src/backends/sqlite/legacy/local-daemon-state.ts";
-import { NmgService } from "../../src/cli/service.ts";
+import { NmgService } from "../../src/host/daemon/service.ts";
 import {
   RUN_CANCELLED_FACT,
   coordinatedBoardWrite,

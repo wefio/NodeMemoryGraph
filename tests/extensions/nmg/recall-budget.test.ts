@@ -8,10 +8,10 @@ import test from "node:test";
 
 import nmgExtension from "../../../plugins/pi/index.ts";
 import { ControllerShadowBridge } from "../../../plugins/pi/controller-shadow.ts";
-import { acquireServerLease } from "../../../src/cli/lifecycle.ts";
-import { NMG_PROTOCOL_VERSION } from "../../../src/cli/protocol.ts";
+import { acquireServerLease } from "../../../src/host/daemon/lifecycle.ts";
+import { NMG_PROTOCOL_VERSION } from "../../../src/host/daemon/protocol.ts";
 import { SessionActiveGraphRuntime } from "../../../src/engine/session-active-graph.ts";
-import { NmgService } from "../../../src/cli/service.ts";
+import { NmgService } from "../../../src/host/daemon/service.ts";
 import { decideMemoryLoad } from "../../../src/scheduler/orchestration/gate.ts";
 
 type HookResult = {

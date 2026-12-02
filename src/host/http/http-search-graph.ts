@@ -3,12 +3,12 @@ import {
   INPUT_NODE_ID,
   evaluateSyncComputeGraph,
   type ComputeGraphSpec,
-} from "../compute/compute-graph.ts";
+} from "../../compute/compute-graph.ts";
 import {
   capScoreBelowFloor,
   isSupplementalTailResult,
-} from "../engine/operators/page-stitch-operators.ts";
-import type { MemorySearchResult } from "../engine/types.ts";
+} from "../../engine/operators/page-stitch-operators.ts";
+import type { MemorySearchResult } from "../../engine/types.ts";
 
 export interface ClauseContribution {
   /** Position of the clause in the request's clause list. */

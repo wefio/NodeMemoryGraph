@@ -5,7 +5,7 @@ import {
   FirstResponseTiming,
   retainSlowRecallEvents,
   type FirstResponseTimingEvent,
-} from "../../src/integration/first-response-timing.ts";
+} from "../../src/host/ops/first-response-timing.ts";
 
 function fixture(slowOnly = false) {
   let now = 0;

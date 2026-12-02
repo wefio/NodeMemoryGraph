@@ -1,5 +1,5 @@
-import { NMG_PROTOCOL_VERSION } from "../cli/protocol.ts";
-import type { NmgHelloResult, NmgMethod, NmgMethodResult } from "../cli/protocol.ts";
+import { NMG_PROTOCOL_VERSION } from "../host/daemon/protocol.ts";
+import type { NmgHelloResult, NmgMethod, NmgMethodResult } from "../host/daemon/protocol.ts";
 
 export type HarnessMemoryMethod = "remember" | "rememberBatch" | "search" | "get" | "deleteMemory";
 export interface HarnessEndpoint {

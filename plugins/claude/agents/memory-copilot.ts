@@ -4,7 +4,7 @@ import {
   connectDaemon,
   invokeDaemon,
   shutdownOwnedDaemon,
-} from "../../../src/cli/daemon-client.ts";
+} from "../../../src/host/daemon/daemon-client.ts";
 import { resolveNmgDataDir } from "../../../src/cli/data-path.ts";
 import { coordinationEnabled } from "../../../src/scheduler/config/config.ts";
 import { createNmgMcpServer } from "../../../src/adapters/mcp-tools.ts";

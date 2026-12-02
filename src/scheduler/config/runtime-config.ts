@@ -33,9 +33,9 @@ import {
   DEFAULT_LIFECYCLE_PLAN_GRAPH,
   DEFAULT_REMEMBER_PLAN_GRAPH,
 } from "../../engine/write-compute-graphs.ts";
-import { DEFAULT_HTTP_PROFILE_GRAPH } from "../../integration/http-profile-view.ts";
-import { DEFAULT_HTTP_SEARCH_GRAPH } from "../../integration/http-search-graph.ts";
-import { DEFAULT_HTTP_WRITE_PREPROCESS_GRAPH } from "../../integration/http-write-preprocess.ts";
+import { DEFAULT_HTTP_PROFILE_GRAPH } from "../../host/http/http-profile-view.ts";
+import { DEFAULT_HTTP_SEARCH_GRAPH } from "../../host/http/http-search-graph.ts";
+import { DEFAULT_HTTP_WRITE_PREPROCESS_GRAPH } from "../../host/http/http-write-preprocess.ts";
 export {
   loadSharedL1Config,
   resolveParameterConfig,

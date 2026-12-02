@@ -4,9 +4,9 @@ import { mkdtempSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import test from "node:test";
-import { NmgService } from "../../src/cli/service.ts";
+import { NmgService } from "../../src/host/daemon/service.ts";
 import { SqliteLocalDaemonState } from "../../src/backends/sqlite/legacy/local-daemon-state.ts";
-import { answerAttributionReferences } from "../../src/core/feedback.ts";
+import { answerAttributionReferences } from "../../src/host/ops/feedback.ts";
 import { removeTempDirectory } from "../helpers/temp-directory.ts";
 
 stripProviderEnv();

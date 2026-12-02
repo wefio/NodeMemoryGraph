@@ -14,7 +14,7 @@ import {
 export async function reloadDaemon(databasePath: string, entrypoint: string) {
   const problem = daemonBuildProblem(
     entrypoint,
-    resolve(import.meta.dirname, "../../dist/cli/main.js"),
+    resolve(import.meta.dirname, "../../../dist/cli/main.js"),
   );
   if (problem) throw new Error(problem);
   const lease = acquireReloadLease(databasePath);

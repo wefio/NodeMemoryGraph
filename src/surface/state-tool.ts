@@ -1,4 +1,4 @@
-import type { NmgStateResult } from "../cli/protocol.ts";
+import type { NmgStateResult } from "../host/daemon/protocol.ts";
 import { TASK_BOARD_VERDICTS, WORLD_BOARD_ID } from "../engine/types.ts";
 import { loadPrompts } from "./prompts/load.ts";
 import type { AdapterToolSession, StateToolIdentity } from "../adapters/adapter-tool-session.ts";

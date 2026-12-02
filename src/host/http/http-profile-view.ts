@@ -3,8 +3,8 @@ import {
   INPUT_NODE_ID,
   evaluateSyncComputeGraph,
   type ComputeGraphSpec,
-} from "../compute/compute-graph.ts";
-import type { MemoryMarker, MemoryRecord } from "../engine/types.ts";
+} from "../../compute/compute-graph.ts";
+import type { MemoryMarker, MemoryRecord } from "../../engine/types.ts";
 
 export interface ProfileHeadItem {
   readonly id: string;

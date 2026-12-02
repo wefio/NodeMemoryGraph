@@ -5,8 +5,8 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
-import { localEmbeddingFormatStore } from "../../src/cli/embedding-format-store.ts";
-import { NmgService } from "../../src/cli/service.ts";
+import { localEmbeddingFormatStore } from "../../src/host/http/embedding-format-store.ts";
+import { NmgService } from "../../src/host/daemon/service.ts";
 import { createEmbeddingClientFromEnv } from "../../src/providers/embedding-provider.ts";
 import type {
   EmbeddingFormatRecord,

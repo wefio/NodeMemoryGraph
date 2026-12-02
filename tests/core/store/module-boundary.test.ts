@@ -40,20 +40,20 @@ type ExtractedGroup = {
 
 const EXTRACTED: ExtractedGroup[] = [
   {
-    sourceFile: "src/core/store/rows.ts",
-    moduleFile: "src/core/scope.ts",
+    sourceFile: "src/backends/sqlite/legacy/rows.ts",
+    moduleFile: "src/engine/scope.ts",
     symbols: ["serializeScope"],
     kept: ["mapNode"],
   },
   {
-    sourceFile: "src/core/store/rows.ts",
-    moduleFile: "src/core/memory-normalization.ts",
+    sourceFile: "src/backends/sqlite/legacy/rows.ts",
+    moduleFile: "src/engine/memory-normalization.ts",
     symbols: ["normalizeMarkers"],
     kept: ["mapNode"],
   },
   {
-    sourceFile: "src/core/store/search-ranking.ts",
-    moduleFile: "src/core/memory-normalization.ts",
+    sourceFile: "src/engine/operators/search-ranking.ts",
+    moduleFile: "src/engine/memory-normalization.ts",
     symbols: ["normalizeStatement"],
     kept: ["statementSimilarity"],
   },

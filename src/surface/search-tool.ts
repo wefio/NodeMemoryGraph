@@ -1,4 +1,4 @@
-import type { NmgSearchParams } from "../cli/protocol.ts";
+import type { NmgSearchParams } from "../host/daemon/protocol.ts";
 import type { MemoryContext } from "../engine/types.ts";
 import { loadPrompts, renderDisclosure } from "./prompts/load.ts";
 import {

@@ -6,8 +6,8 @@
  * payload. The HTML shell is named template.html so generated graph.html
  * exports stay untracked without colliding with the ignore rule.
  * Assets are resolved relative to this module so both the type-stripped
- * source tree (src/cli/graph/assets) and the compiled package
- * (dist/cli/graph/assets, copied by the build) work unchanged.
+ * source tree (src/host/ops/graph/assets) and the compiled package
+ * (dist/host/ops/graph/assets, copied by the build) work unchanged.
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import {
   answerAttributionReferences,
   type AnswerAttributionReference,
-} from "../../src/core/feedback.ts";
+} from "../../src/host/ops/feedback.ts";
 import type { MemoryContext } from "../../src/engine/types.ts";
 import { codexHookBinding, type CodexBinding } from "./session.ts";
 

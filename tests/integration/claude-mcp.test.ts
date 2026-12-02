@@ -1,4 +1,4 @@
-import { openLocalMemory } from "../../src/cli/local-memory-migration.ts";
+import { openLocalMemory } from "../../src/host/http/local-memory-migration.ts";
 import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -7,8 +7,12 @@ import test from "node:test";
 
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import { connectDaemon, invokeDaemon, shutdownOwnedDaemon } from "../../src/cli/daemon-client.ts";
-import type { NmgMethodResult } from "../../src/cli/protocol.ts";
+import {
+  connectDaemon,
+  invokeDaemon,
+  shutdownOwnedDaemon,
+} from "../../src/host/daemon/daemon-client.ts";
+import type { NmgMethodResult } from "../../src/host/daemon/protocol.ts";
 import { LegacySqliteFixture } from "../helpers/legacy-sqlite-fixture.ts";
 import { SEARCH_TOOL_PARAMETERS } from "../../src/surface/tool-contract.ts";
 import {

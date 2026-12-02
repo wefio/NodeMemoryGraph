@@ -34,7 +34,7 @@ import {
   coordinationEnabled as configuredCoordinationEnabled,
 } from '../../../../src/scheduler/config/config.ts'
 import { resolveNmgDataDir } from '../../../../src/cli/data-path.ts'
-import { requiresEventTimeReference } from '../../../../src/cli/protocol.ts'
+import { requiresEventTimeReference } from '../../../../src/host/daemon/protocol.ts'
 import { maybeBroadcastToWorld as broadcastWakeEntry, readWakeConfig } from '../../../../src/coordination/board/board-wake.ts'
 import { loadOrCreateAgentIdentity, renameAgentIdentity } from '../../../../src/adapters/agent-identity.ts'
 import { compactSearchContext } from '../../../../src/surface/search-projection.ts'

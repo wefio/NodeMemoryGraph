@@ -9,7 +9,7 @@ import type {
   NmgStateResult,
   NmgSessionActiveGraphResult,
   NmgHelloResult,
-} from "../../src/cli/protocol.ts";
+} from "../../src/host/daemon/protocol.ts";
 import {
   assembleAdapterCapabilities,
   type CapabilityServices,
@@ -21,7 +21,7 @@ import { contextNotice } from "../../src/scheduler/orchestration/context-informa
 import {
   answerAttributionReferences,
   type AnswerAttributionReference,
-} from "../../src/core/feedback.ts";
+} from "../../src/host/ops/feedback.ts";
 import {
   configuredAutoRecallLimit,
   coordinationEnabled,

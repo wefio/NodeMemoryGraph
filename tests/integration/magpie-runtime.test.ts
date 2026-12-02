@@ -5,7 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { MagpieRuntime } from "../../plugins/magpie/runtime.ts";
 import type { MagpieHookContext, MagpieInvoke } from "../../plugins/magpie/types.ts";
-import { NmgService } from "../../src/cli/service.ts";
+import { NmgService } from "../../src/host/daemon/service.ts";
 import { ADAPTER_CAPABILITY_CATALOG } from "../../src/adapters/adapter-capability-catalog.ts";
 import { stripProviderEnv } from "../helpers/test-env.ts";
 import { removeTempDirectory } from "../helpers/temp-directory.ts";

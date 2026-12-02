@@ -646,7 +646,7 @@ const rankIdsOp = (inputs: Readonly<Record<string, unknown>>) => {
   const { candidates, queryText } = inputs.default as RankRequest;
   return rankIds(candidates, queryText, DEFAULT_PIECEWISE_RERANK_GRAPH);
 };
-defineLocalWorkerOperator(RANK_IDS_OP, rankIdsOp);
+defineLocalWorkerOperator(RANK_IDS_OP, rankIdsOp, import.meta.url);
 
 for (const op of [
   "identity_rank",
@@ -662,7 +662,11 @@ for (const op of [
   "w_turn_pivot",
   "w_chrono_seq_pivot",
 ]) {
-  defineLocalWorkerOperator(op, RERANK_COMPUTE_REGISTRY.get(op) as typeof rankIdsOp);
+  defineLocalWorkerOperator(
+    op,
+    RERANK_COMPUTE_REGISTRY.get(op) as typeof rankIdsOp,
+    import.meta.url,
+  );
 }
 
 const rankingRegistry = new ComputeRegistry().register(RANK_IDS_OP, rankIdsOp, {

@@ -24,7 +24,7 @@ import type {
   NmgStateResult,
   NmgSessionActiveGraphResult,
   NmgSearchParams,
-} from "../../src/cli/protocol.ts";
+} from "../../src/host/daemon/protocol.ts";
 import {
   canProposeSessionRecallCue,
   matchSessionRecallCue,
@@ -45,9 +45,9 @@ import {
   invokeDaemon,
   shutdownOwnedDaemon,
   type DaemonConnection,
-} from "../../src/cli/daemon-client.ts";
+} from "../../src/host/daemon/daemon-client.ts";
 import { resolveNmgDataDir } from "../../src/cli/data-path.ts";
-import type { HttpCallOptions } from "../../src/cli/http-client.ts";
+import type { HttpCallOptions } from "../../src/host/daemon/http-client.ts";
 import {
   RecallBudget,
   RecallDeadlineExceeded,
@@ -58,7 +58,7 @@ import {
   archiveStatement,
   flushArchives,
   stagingDirFor,
-} from "../../src/cli/archive-staging.ts";
+} from "../../src/host/ops/archive-staging.ts";
 import { loadPrompts, renderDisclosure } from "../../src/surface/prompts/load.ts";
 import { advertisedAdapterEndpoint, liveLease } from "../../src/adapters/lease-transport.ts";
 export { renderSearchHeaders as formatSearchHeaders } from "../../src/surface/search-tool.ts";
@@ -78,7 +78,7 @@ import {
   type AgentAttributionFlow,
   extractAnswerText,
   extractPromptText,
-} from "../../src/integration/agent-attribution.ts";
+} from "../../src/host/ops/agent-attribution.ts";
 import { SessionRecallFlow } from "../../src/scheduler/orchestration/session-recall-flow.ts";
 import {
   type SessionRecallRequest,
@@ -119,7 +119,7 @@ import {
   checkpointInformationViews,
   contextNotice,
 } from "../../src/scheduler/orchestration/context-information.ts";
-import { deriveAnswerOverlapMemoryIds } from "../../src/core/feedback.ts";
+import { deriveAnswerOverlapMemoryIds } from "../../src/host/ops/feedback.ts";
 import type { ReasoningCheckpoint } from "../../src/lab/reasoning-workspace.ts";
 import {
   ControllerShadowBridge,

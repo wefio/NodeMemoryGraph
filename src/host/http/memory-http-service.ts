@@ -1,25 +1,25 @@
 import { createHash } from "node:crypto";
-import type { ComputeGraphSpec } from "../compute/compute-graph.ts";
-import { getRuntimeScheduler } from "../compute/runtime/scheduler.ts";
-import type { MemoryEngine } from "../engine/engine.ts";
-import type { MemoryInput } from "../engine/model.ts";
-import { saveEmbeddedDocuments } from "../backends/vector-backfill.ts";
-import { sortResultsChronologically } from "../engine/operators/page-stitch-operators.ts";
-import { normalize } from "../engine/memory-normalization.ts";
-import { searchTerms } from "../engine/operators/search-ranking.ts";
-import type { EmbeddingClient } from "../providers/embedding-provider.ts";
-import type { MemoryContext, MemorySearchResult } from "../engine/types.ts";
-import { projectAmlMemory, projectAmlMultimodalMemory } from "../surface/aml-projection.ts";
+import type { ComputeGraphSpec } from "../../compute/compute-graph.ts";
+import { getRuntimeScheduler } from "../../compute/runtime/scheduler.ts";
+import type { MemoryEngine } from "../../engine/engine.ts";
+import type { MemoryInput } from "../../engine/model.ts";
+import { saveEmbeddedDocuments } from "../../backends/vector-backfill.ts";
+import { sortResultsChronologically } from "../../engine/operators/page-stitch-operators.ts";
+import { normalize } from "../../engine/memory-normalization.ts";
+import { searchTerms } from "../../engine/operators/search-ranking.ts";
+import type { EmbeddingClient } from "../../providers/embedding-provider.ts";
+import type { MemoryContext, MemorySearchResult } from "../../engine/types.ts";
+import { projectAmlMemory, projectAmlMultimodalMemory } from "../../surface/aml-projection.ts";
 import {
   fitExplicitSearchPage,
   type ExplicitSearchPageBudget,
-} from "../surface/explicit-search-page.ts";
+} from "../../surface/explicit-search-page.ts";
 import { renderHttpProfileSupplement } from "./http-profile-view.ts";
 import { executeHttpSearchGraph, type HttpClauseHitBatch } from "./http-search-graph.ts";
 import { preprocessHttpMessage } from "./http-write-preprocess.ts";
-import { normalizeContent } from "../providers/multimodal-content.ts";
+import { normalizeContent } from "../../providers/multimodal-content.ts";
 import type { HttpMemoryMessage } from "./memory-http-protocol.ts";
-import type { EffectiveNmgConfig } from "../scheduler/config/runtime-config.ts";
+import type { EffectiveNmgConfig } from "../../scheduler/config/runtime-config.ts";
 
 // Fixed service profile, independent of agent sessions, online feedback and AG
 // disclosure. These are the same store/search primitives used by NmgService.

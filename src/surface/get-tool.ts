@@ -1,4 +1,4 @@
-import type { NmgMethodResult } from "../cli/protocol.ts";
+import type { NmgMethodResult } from "../host/daemon/protocol.ts";
 import { loadPrompts, renderDisclosure } from "./prompts/load.ts";
 import { renderEvidenceSurface } from "./renderers/index.ts";
 import {

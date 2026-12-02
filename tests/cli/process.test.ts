@@ -7,7 +7,7 @@ import test from "node:test";
 import { pathToFileURL } from "node:url";
 
 import { LegacySqliteFixture } from "../helpers/legacy-sqlite-fixture.ts";
-import { NMG_PROTOCOL_VERSION } from "../../src/cli/protocol.ts";
+import { NMG_PROTOCOL_VERSION } from "../../src/host/daemon/protocol.ts";
 import { removeTempDirectory } from "../helpers/temp-directory.ts";
 import { stripProviderEnv } from "../helpers/test-env.ts";
 
@@ -640,7 +640,7 @@ test("connectDaemon warns when live daemon count exceeds NMG_DAEMON_LIMIT", () =
         probePath,
         [
           `import { connectDaemon, shutdownOwnedDaemon } from ${JSON.stringify(
-            pathToFileURL(resolve(root, "src/cli/daemon-client.ts")).href,
+            pathToFileURL(resolve(root, "src/host/daemon/daemon-client.ts")).href,
           )};`,
           `const conn = await connectDaemon(${JSON.stringify(join(directory, "probe", "nmg.sqlite"))});`,
           `await shutdownOwnedDaemon(conn);`,
@@ -690,7 +690,7 @@ test("daemon client replaces a stale descriptor whose pid was reused", () => {
       probePath,
       [
         `import { connectDaemon, shutdownOwnedDaemon } from ${JSON.stringify(
-          pathToFileURL(resolve(root, "src/cli/daemon-client.ts")).href,
+          pathToFileURL(resolve(root, "src/host/daemon/daemon-client.ts")).href,
         )};`,
         `const connection = await connectDaemon(${JSON.stringify(join(directory, "nmg.sqlite"))});`,
         `console.log(JSON.stringify({ started: connection.startedByCaller, pid: connection.state.pid }));`,
@@ -729,7 +729,7 @@ test("daemon count ignores stale descriptors whose pid was reused", () => {
       probePath,
       [
         `import { countRunningDaemons } from ${JSON.stringify(
-          pathToFileURL(resolve(root, "src/cli/daemon-client.ts")).href,
+          pathToFileURL(resolve(root, "src/host/daemon/daemon-client.ts")).href,
         )};`,
         `console.log(await countRunningDaemons([${JSON.stringify(directory)}]));`,
       ].join("\n"),
@@ -753,10 +753,10 @@ test("invokeDaemon reconnects after the daemon dies mid-session", () => {
       probePath,
       [
         `import { connectDaemon, invokeDaemon, shutdownOwnedDaemon } from ${JSON.stringify(
-          pathToFileURL(resolve(root, "src/cli/daemon-client.ts")).href,
+          pathToFileURL(resolve(root, "src/host/daemon/daemon-client.ts")).href,
         )};`,
         `import { isProcessAlive } from ${JSON.stringify(
-          pathToFileURL(resolve(root, "src/cli/lifecycle.ts")).href,
+          pathToFileURL(resolve(root, "src/host/daemon/lifecycle.ts")).href,
         )};`,
         `const conn = await connectDaemon(${JSON.stringify(join(directory, "nmg.sqlite"))});`,
         `const before = conn.state.pid;`,

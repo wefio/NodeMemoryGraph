@@ -2,12 +2,12 @@ import { createHash } from "node:crypto";
 import type {
   SessionRecallHints,
   SessionRecallPreparation,
-} from "../scheduler/orchestration/session-recall.ts";
+} from "../../scheduler/orchestration/session-recall.ts";
 import type {
   CoordinationStateResult,
   CoordinationEventSummary,
-} from "../coordination/board/coordination-state.ts";
-import type { AgentWorkStatus } from "../coordination/board/coordination-events.ts";
+} from "../../coordination/board/coordination-state.ts";
+import type { AgentWorkStatus } from "../../coordination/board/coordination-events.ts";
 
 import type {
   ActiveGraphBudget,
@@ -48,23 +48,23 @@ import type {
   TaskBoardKind,
   TaskBoardPreview,
   TruthStatus,
-} from "../engine/types.ts";
+} from "../../engine/types.ts";
 import type {
   SessionDisclosureLevel,
   SessionActiveGraphItem,
   SessionActiveGraphItemKind,
   SessionActiveGraphSnapshot,
   WorkingStateBinding,
-} from "../engine/session-active-graph.ts";
+} from "../../engine/session-active-graph.ts";
 import type {
   LabActivation,
   LabCapability,
   LabCapabilityDescriptor,
   LabScope,
-} from "../surface/lab-capabilities.ts";
-import type { PreparedInformationOutput } from "../surface/information-view.ts";
-import type { ContextFeedbackLabels } from "../lab/context-reward.ts";
-import type { RunPlanTask, RunStatus } from "../coordination/board/task-coordinator.ts";
+} from "../../surface/lab-capabilities.ts";
+import type { PreparedInformationOutput } from "../../surface/information-view.ts";
+import type { ContextFeedbackLabels } from "../../lab/context-reward.ts";
+import type { RunPlanTask, RunStatus } from "../../coordination/board/task-coordinator.ts";
 
 // This is a compatibility epoch, not a feature revision. Additive RPCs,
 // optional fields, and capabilities remain within the same epoch and are
@@ -607,7 +607,7 @@ interface NmgTaskBoardBase {
 }
 
 export interface NmgTaskBoardPutParams extends NmgTaskBoardBase {
-  notification?: import("../coordination/board/board-notifications.ts").BoardNotificationRequest;
+  notification?: import("../../coordination/board/board-notifications.ts").BoardNotificationRequest;
   eventId?: string;
   action: "put";
   content: string;

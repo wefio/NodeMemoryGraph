@@ -869,7 +869,7 @@ const TARGETS: readonly Target[] = [
     // A lease is the store's answer to "who serves this?" - a lease held by a process that is gone is
     // a store nothing can serve, which is the same class of failure as a blocked host: the writer is
     // absent and every client's answer depends on it coming back.
-    target: "src/cli/http-server.ts",
+    target: "src/host/daemon/http-server.ts",
     suites: ["tests/integration/ooo-evidence-drivers.test.ts"],
     mutants: [
       {
@@ -1116,7 +1116,7 @@ const TARGETS: readonly Target[] = [
     ],
   },
   {
-    target: "src/cli/service.ts",
+    target: "src/host/daemon/service.ts",
     suites: ["tests/integration/ooo-managed-write.test.ts", "tests/cli/task-run-surface.test.ts"],
     mutants: [
       {

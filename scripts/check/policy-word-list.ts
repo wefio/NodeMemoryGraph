@@ -10,7 +10,7 @@ export const POLICY_WORDS: readonly string[] = [
 /** The measured middle, plus the compiler model and the shared session mechanism. */
 export const MECHANISM_PATHS: readonly string[] = [
   "src/backends/sqlite/legacy",
-  "src/core/store",
+  "src/host/ops/retrieval-diagnostics.ts",
   "src/coordination/tasks/ooo-board.ts",
   "src/coordination/tasks/ooo-dispatch.ts",
   "src/coordination/tasks/ooo-execution.ts",
@@ -285,7 +285,7 @@ export const CLASSIFICATIONS: readonly ClassifiedSite[] = [
     reason: "Frozen-definition retries compare all normalized fields, including permission paths.",
   },
   {
-    path: "src/core/store/retrieval-diagnostics.ts",
+    path: "src/host/ops/retrieval-diagnostics.ts",
     scope: "withRetrievalDiagnostics.recordActiveGraphAttribution",
     word: "patch",
     count: 1,

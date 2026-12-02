@@ -21,10 +21,14 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { serverFaults, type FaultVerdict, type ServerFaultHandle } from "@mizchi/server-faults";
 
-import { NmgService } from "../../src/cli/service.ts";
-import { httpHandler } from "../../src/cli/http-server.ts";
-import { connectDaemon, invokeDaemon, type DaemonConnection } from "../../src/cli/daemon-client.ts";
-import { serverStatePath } from "../../src/cli/lifecycle.ts";
+import { NmgService } from "../../src/host/daemon/service.ts";
+import { httpHandler } from "../../src/host/daemon/http-server.ts";
+import {
+  connectDaemon,
+  invokeDaemon,
+  type DaemonConnection,
+} from "../../src/host/daemon/daemon-client.ts";
+import { serverStatePath } from "../../src/host/daemon/lifecycle.ts";
 import { stripProviderEnv } from "../helpers/test-env.ts";
 
 // Spawns real daemons that inherit process.env; keep recall lexical.

@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { AdapterCapability, AdapterEndpoint } from "./adapter-capability-assembly.ts";
-import type { NmgMethod } from "../cli/protocol.ts";
+import type { NmgMethod } from "../host/daemon/protocol.ts";
 
 export interface McpSessionBinding {
   sessionId: string;

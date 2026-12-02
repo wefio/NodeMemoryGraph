@@ -1,33 +1,40 @@
-import type { EvidenceRanker } from "../engine/evidence-ranking.ts";
+import type { EvidenceRanker } from "../../engine/evidence-ranking.ts";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
-import { deriveAnswerOverlapMemoryIds, statementFingerprint } from "../core/feedback.ts";
-import type { PerfSnapshot } from "../core/perf.ts";
-import { ZeroPollLatch } from "../compute/runtime/scheduler.ts";
-import { resolveEffectiveNmgConfig } from "../scheduler/config/runtime-config.ts";
-import { localEmbeddingFormatStore } from "./embedding-format-store.ts";
+import { deriveAnswerOverlapMemoryIds, statementFingerprint } from "../ops/feedback.ts";
+import type { PerfSnapshot } from "../ops/perf.ts";
+import { ZeroPollLatch } from "../../compute/runtime/scheduler.ts";
+import { resolveEffectiveNmgConfig } from "../../scheduler/config/runtime-config.ts";
+import { localEmbeddingFormatStore } from "../http/embedding-format-store.ts";
 
 import {
   MAX_BOARD_DELIVERY_ENTRIES,
   parseBoardNotification,
-} from "../coordination/board/board-notifications.ts";
-import { configuredProvider, type EmbeddingClient } from "../providers/embedding-provider.ts";
-import { eventWindowEnd, eventWindowStart, resolveWriteEventTime } from "../engine/event-time.ts";
-import type { MemoryBackendOptions } from "../backends/open.ts";
-import { LOCAL_MEMORY_NAMESPACE, activatedLocalMemory } from "../backends/sqlite/sqlite-backend.ts";
-import { normalizeRecallTriggers } from "../scheduler/orchestration/recall-triggers.ts";
+} from "../../coordination/board/board-notifications.ts";
+import { configuredProvider, type EmbeddingClient } from "../../providers/embedding-provider.ts";
+import {
+  eventWindowEnd,
+  eventWindowStart,
+  resolveWriteEventTime,
+} from "../../engine/event-time.ts";
+import type { MemoryBackendOptions } from "../../backends/open.ts";
+import {
+  LOCAL_MEMORY_NAMESPACE,
+  activatedLocalMemory,
+} from "../../backends/sqlite/sqlite-backend.ts";
+import { normalizeRecallTriggers } from "../../scheduler/orchestration/recall-triggers.ts";
 import {
   SessionActiveGraphRuntime,
   type ActiveGraphProjectionPart,
   type WorkingStateBinding,
-} from "../engine/session-active-graph.ts";
+} from "../../engine/session-active-graph.ts";
 import {
   SessionRecallTrial,
   type SessionRecallPreparation,
-} from "../scheduler/orchestration/session-recall.ts";
-import { hammingDistance, simhash64, simhashFromHex, simhashToHex } from "../compute/simhash.ts";
-import { SqliteLocalDaemonState } from "../backends/sqlite/legacy/local-daemon-state.ts";
-import type { RelevanceModelLike, TesseraHit, TesseraInput } from "../engine/types.ts";
+} from "../../scheduler/orchestration/session-recall.ts";
+import { hammingDistance, simhash64, simhashFromHex, simhashToHex } from "../../compute/simhash.ts";
+import { SqliteLocalDaemonState } from "../../backends/sqlite/legacy/local-daemon-state.ts";
+import type { RelevanceModelLike, TesseraHit, TesseraInput } from "../../engine/types.ts";
 import {
   CLAIM_OUTCOMES,
   CLAIM_OUTCOME_SOURCES,
@@ -48,29 +55,32 @@ import {
   type MemoryMarker,
   type MemoryScope,
   type MemoryTier,
-} from "../engine/types.ts";
-import { MemoryWriteRejected } from "../engine/write-policy.ts";
+} from "../../engine/types.ts";
+import { MemoryWriteRejected } from "../../engine/write-policy.ts";
 import {
   prepareSessionActiveGraphSurface,
   prepareTaskBoardSurface,
-} from "../surface/renderers/index.ts";
+} from "../../surface/renderers/index.ts";
 import {
   configuredGraphHops,
   configuredStgConsolidationPolicy,
-} from "../scheduler/config/config.ts";
-import { ControllerPolicyChannel } from "../scheduler/orchestration/controller-channel.ts";
-import type { CoordinationPort, TaskBoardPort } from "../coordination/board/coordination-port.ts";
+} from "../../scheduler/config/config.ts";
+import { ControllerPolicyChannel } from "../../scheduler/orchestration/controller-channel.ts";
+import type {
+  CoordinationPort,
+  TaskBoardPort,
+} from "../../coordination/board/coordination-port.ts";
 import {
   COORDINATION_OPERATIONS,
   coordinationSummary,
   executeCoordinationState,
   prepareCoordinationSurface,
-} from "../coordination/board/coordination-state.ts";
+} from "../../coordination/board/coordination-state.ts";
 import {
   LAB_CAPABILITIES,
   LabActivationAuthority,
   type LabCapability,
-} from "../surface/lab-capabilities.ts";
+} from "../../surface/lab-capabilities.ts";
 import {
   MemoryReferenceError,
   captureMemoryReferenceTargets,
@@ -79,16 +89,16 @@ import {
   isNeighborhoodQuery,
   resolveMemoryReferences,
   type MemoryReferenceTarget,
-} from "../surface/memory-reference.ts";
-import { portableRecallGraph } from "../integration/portable-recall.ts";
+} from "../../surface/memory-reference.ts";
+import { portableRecallGraph } from "../http/portable-recall.ts";
 import {
   DEFAULT_EXPLICIT_SEARCH_LIMIT,
   fitExplicitSearchPage,
   usesExplicitSearchPage,
-} from "../surface/explicit-search-page.ts";
-import { ReasoningWorkspaces } from "../surface/reasoning-workspaces.ts";
-import { RecallContextPolicy } from "../scheduler/orchestration/recall-context-policy.ts";
-import { STATE_AG_FIELDS, stateOperation } from "../surface/state.ts";
+} from "../../surface/explicit-search-page.ts";
+import { ReasoningWorkspaces } from "../../surface/reasoning-workspaces.ts";
+import { RecallContextPolicy } from "../../scheduler/orchestration/recall-context-policy.ts";
+import { STATE_AG_FIELDS, stateOperation } from "../../surface/state.ts";
 import {
   bindRunEntry,
   cancelRun,
@@ -98,18 +108,18 @@ import {
   registerRun,
   taskRunStatus,
   type RunPlanTaskInput,
-} from "../coordination/board/task-coordinator.ts";
+} from "../../coordination/board/task-coordinator.ts";
 import {
   ContextRouterOnlineLearner,
   contextFeaturesFromMemory,
   contextOnlineLearningEnabled,
   onlineRouterStatePath,
-} from "../lab/context-router-online.ts";
+} from "../../lab/context-router-online.ts";
 import {
   MemoryGraphReasoner,
   type LogicExpr,
   type MemoryNode as ReasonerMemoryNode,
-} from "../lab/memory-graph-reasoner.ts";
+} from "../../lab/memory-graph-reasoner.ts";
 import {
   appendRecallLabel,
   instancesSurfacing,
@@ -118,10 +128,10 @@ import {
   recallInstancesEnabled,
   recallInstancesPath,
   recallLabelsPath,
-} from "../lab/recall-instance.ts";
-import { readRelevanceModel } from "../lab/relevance-model.ts";
-import { contextOutcomeFromFeedback } from "../lab/context-reward.ts";
-import { resolveNmgDataDir } from "./data-path.ts";
+} from "../../lab/recall-instance.ts";
+import { readRelevanceModel } from "../../lab/relevance-model.ts";
+import { contextOutcomeFromFeedback } from "../../lab/context-reward.ts";
+import { resolveNmgDataDir } from "../../cli/data-path.ts";
 import { PortableMemoryService } from "./portable-memory.ts";
 import {
   MEMORY_RELATION_JUDGEMENTS,
@@ -148,8 +158,8 @@ import {
   type NmgTaskBoardParams,
   type NmgTaskRunParams,
 } from "./protocol.ts";
-import { RpcRejections } from "./rpc-rejections.ts";
-import { NmgOperator } from "./operator.ts";
+import { RpcRejections } from "../ops/rpc-rejections.ts";
+import { NmgOperator } from "../ops/operator.ts";
 
 const SERVICE_VERSION = "0.1.0";
 type ActiveGraphStorePart = {

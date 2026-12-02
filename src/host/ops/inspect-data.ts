@@ -9,8 +9,8 @@
  * single consumer.
  */
 import { DatabaseSync } from "node:sqlite";
-import { hasContentlessMemoryTextIndex } from "../backends/sqlite/sqlite-text-index.ts";
-import { memoryFtsLink } from "../backends/sqlite/legacy/fts-index.ts";
+import { hasContentlessMemoryTextIndex } from "../../backends/sqlite/sqlite-text-index.ts";
+import { memoryFtsLink } from "../../backends/sqlite/legacy/fts-index.ts";
 import { useUnifiedInspectViews } from "./inspect-memory-views.ts";
 
 export interface InspectMemoryRow {

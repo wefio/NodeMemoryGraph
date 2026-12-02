@@ -40,9 +40,9 @@ import {
   ENGINE_VIEW_REGISTRY,
 } from "../../src/engine/view-compute-graphs.ts";
 import { ENGINE_WRITE_REGISTRY } from "../../src/engine/write-compute-graphs.ts";
-import { HTTP_PROFILE_COMPUTE_REGISTRY } from "../../src/integration/http-profile-view.ts";
-import { HTTP_SEARCH_COMPUTE_REGISTRY } from "../../src/integration/http-search-graph.ts";
-import { HTTP_WRITE_PREPROCESS_REGISTRY } from "../../src/integration/http-write-preprocess.ts";
+import { HTTP_PROFILE_COMPUTE_REGISTRY } from "../../src/host/http/http-profile-view.ts";
+import { HTTP_SEARCH_COMPUTE_REGISTRY } from "../../src/host/http/http-search-graph.ts";
+import { HTTP_WRITE_PREPROCESS_REGISTRY } from "../../src/host/http/http-write-preprocess.ts";
 import { removeTempDirectory } from "../helpers/temp-directory.ts";
 
 function checkRegistryOps(
@@ -66,8 +66,31 @@ function checkRegistryOps(
 
 test("Static architecture guardrails: layer boundaries, declared operator contracts, and retired rank-fusion", () => {
   const repoRoot = fileURLToPath(new URL("../../", import.meta.url));
-  const memoryDir = join(repoRoot, "src", "core", "memory");
+  const engineDir = join(repoRoot, "src", "engine");
+  const operatorsDir = join(engineDir, "operators");
+  const backendsDir = join(repoRoot, "src", "backends");
+  const sqliteDir = join(backendsDir, "sqlite");
+  const lanceDir = join(backendsDir, "lance");
   const computeDir = join(repoRoot, "src", "compute");
+  const collectTsFiles = (dir: string): string[] =>
+    readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+      const full = join(dir, entry.name);
+      if (entry.isDirectory()) return collectTsFiles(full);
+      return entry.name.endsWith(".ts") ? [full] : [];
+    });
+  for (const file of collectTsFiles(computeDir)) {
+    const text = readFileSync(file, "utf8");
+    for (const pattern of [
+      /(?:\.\.\/)+src\/(engine|backends|host|adapters|surface|cli|coordination)\//,
+      /(?:from|import)\s+["'](?:\.\.\/)+(engine|backends|host|adapters|surface|cli|coordination)\//,
+    ]) {
+      assert.equal(
+        pattern.test(text),
+        false,
+        `${file} must not import upper/sibling layer (${pattern})`,
+      );
+    }
+  }
   const computeFiles = [
     join(computeDir, "canonical-value.ts"),
     join(repoRoot, "src", "scheduler", "config", "capability-config.ts"),
@@ -81,13 +104,13 @@ test("Static architecture guardrails: layer boundaries, declared operator contra
     join(computeDir, "runtime", "worker-pool.ts"),
     join(computeDir, "runtime", "worker-entry.ts"),
     join(computeDir, "runtime", "scheduler.ts"),
-    join(memoryDir, "page-stitch-operators.ts"),
-    join(memoryDir, "rerank-types.ts"),
-    join(memoryDir, "piecewise-rerank.ts"),
-    join(memoryDir, "bm25f-neighborhoods.ts"),
-    join(memoryDir, "incremental-bm25.ts"),
-    join(memoryDir, "graph-projection.ts"),
-    join(memoryDir, "retrieval-graph.ts"),
+    join(operatorsDir, "page-stitch-operators.ts"),
+    join(operatorsDir, "rerank-types.ts"),
+    join(operatorsDir, "piecewise-rerank.ts"),
+    join(operatorsDir, "bm25f-neighborhoods.ts"),
+    join(operatorsDir, "incremental-bm25.ts"),
+    join(engineDir, "graph-projection.ts"),
+    join(engineDir, "retrieval-graph.ts"),
   ];
   for (const file of computeFiles) {
     const text = readFileSync(file, "utf8");
@@ -97,23 +120,27 @@ test("Static architecture guardrails: layer boundaries, declared operator contra
   }
 
   for (const domainFile of [
-    "associative-activation.ts",
-    "hydration.ts",
-    "search-compute-graph.ts",
-    "view-compute-graphs.ts",
-    "write-compute-graphs.ts",
+    join(operatorsDir, "associative-activation.ts"),
+    join(engineDir, "hydration.ts"),
+    join(engineDir, "search-compute-graph.ts"),
+    join(engineDir, "view-compute-graphs.ts"),
+    join(engineDir, "write-compute-graphs.ts"),
   ]) {
-    const text = readFileSync(join(memoryDir, domainFile), "utf8");
+    const text = readFileSync(domainFile, "utf8");
     for (const forbidden of ["sqlite-", "lance-backend", "engine.ts", "node:sqlite"]) {
       assert.equal(text.includes(forbidden), false, `${domainFile} must not import '${forbidden}'`);
     }
   }
 
-  for (const file of readdirSync(memoryDir)) {
-    if (!file.startsWith("sqlite-") && file !== "lance-backend.ts" && file !== "entity-rows.ts") {
-      continue;
-    }
-    const text = readFileSync(join(memoryDir, file), "utf8");
+  const backendFiles = [
+    ...readdirSync(sqliteDir)
+      .filter((name) => name.startsWith("sqlite-"))
+      .map((name) => join(sqliteDir, name)),
+    join(lanceDir, "lance-backend.ts"),
+    join(backendsDir, "entity-rows.ts"),
+  ];
+  for (const file of backendFiles) {
+    const text = readFileSync(file, "utf8");
     for (const forbidden of [
       "compute-contracts",
       "compute-planner",
@@ -193,7 +220,8 @@ test("Static architecture guardrails: layer boundaries, declared operator contra
     "render_profile_supplement",
   ]);
 
-  assert.equal(existsSync(join(memoryDir, "rank-fusion.ts")), false);
+  assert.equal(existsSync(join(engineDir, "rank-fusion.ts")), false);
+  assert.equal(existsSync(join(operatorsDir, "rank-fusion.ts")), false);
   assert.equal(existsSync(join(repoRoot, "src", "lab", "rank-fusion.ts")), false);
   assert.equal(existsSync(join(repoRoot, "tests", "core", "rank-fusion.test.ts")), false);
 });

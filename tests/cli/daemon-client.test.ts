@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
-import { acquireServerLease } from "../../src/cli/lifecycle.ts";
+import { acquireServerLease } from "../../src/host/daemon/lifecycle.ts";
 
 import {
   assertDaemonCapability,
@@ -16,7 +16,7 @@ import {
   NmgDaemonMethodError,
   parseDaemonHello,
   invokeDaemon,
-} from "../../src/cli/daemon-client.ts";
+} from "../../src/host/daemon/daemon-client.ts";
 import {
   NMG_CAPABILITIES,
   NMG_OPTIONAL_METHOD_CAPABILITIES,
@@ -24,7 +24,7 @@ import {
   NMG_RPC_DESCRIPTORS,
   NMG_RPC_CATALOG_FINGERPRINT,
   fingerprintRpcCatalog,
-} from "../../src/cli/protocol.ts";
+} from "../../src/host/daemon/protocol.ts";
 
 // A daemon spawned in an unbuilt checkout used to fail as `NMG daemon did not become ready
 // within 10000ms`: the detached child dies importing `dist/`, and its stderr is deliberately

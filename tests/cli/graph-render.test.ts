@@ -5,12 +5,12 @@ import {
   exportGraphHtml,
   loadGraphTemplates,
   renderGraphHtml,
-} from "../../src/cli/graph-render.ts";
-import type { GraphData } from "../../src/cli/graph-data.ts";
+} from "../../src/host/ops/graph-render.ts";
+import type { GraphData } from "../../src/host/ops/graph-data.ts";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { NmgService } from "../../src/cli/service.ts";
+import { NmgService } from "../../src/host/daemon/service.ts";
 import { stripProviderEnv } from "../helpers/test-env.ts";
 
 // In-process NmgService inherits process.env; keep recall lexical (test-env.ts).

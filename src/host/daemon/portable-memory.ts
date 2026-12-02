@@ -5,19 +5,19 @@ import {
   MAX_LEAF_CONTEXT_RESULTS,
   MemoryEngine,
   type MemoryQueryOptions,
-} from "../engine/engine.ts";
-import { stitchSupplementalPage } from "../engine/operators/page-stitch-operators.ts";
+} from "../../engine/engine.ts";
+import { stitchSupplementalPage } from "../../engine/operators/page-stitch-operators.ts";
 import {
   MAX_EVIDENCE_CANDIDATES,
   rankEvidencePage,
   type EvidenceRanker,
-} from "../engine/evidence-ranking.ts";
-import { exactLookupAnchor } from "../engine/operators/search-ranking.ts";
-import { MemoryLifecycleError } from "../engine/lifecycle.ts";
-import type { MemoryBackend } from "../backends/backend.ts";
-import { openMemoryBackend } from "../backends/open.ts";
-import type { MemoryBackendOptions } from "../backends/open.ts";
-import { activatedLocalMemory } from "../backends/sqlite/sqlite-backend.ts";
+} from "../../engine/evidence-ranking.ts";
+import { exactLookupAnchor } from "../../engine/operators/search-ranking.ts";
+import { MemoryLifecycleError } from "../../engine/lifecycle.ts";
+import type { MemoryBackend } from "../../backends/backend.ts";
+import { openMemoryBackend } from "../../backends/open.ts";
+import type { MemoryBackendOptions } from "../../backends/open.ts";
+import { activatedLocalMemory } from "../../backends/sqlite/sqlite-backend.ts";
 import type {
   NmgGetParams,
   NmgExportMemoriesParams,
@@ -35,22 +35,22 @@ import {
   mergeStgLtgContexts,
   stgConsolidationInput,
   stgStorePath,
-} from "../engine/stg-projection.ts";
-import type { ClaimPosterior, MemoryContext, MemorySearchResult } from "../engine/types.ts";
-import type { StgConsolidationPolicyConfig } from "../scheduler/config/config.ts";
-import { LocalMemoryEmbeddings, type QueryEmbedding } from "./local-memory-embeddings.ts";
+} from "../../engine/stg-projection.ts";
+import type { ClaimPosterior, MemoryContext, MemorySearchResult } from "../../engine/types.ts";
+import type { StgConsolidationPolicyConfig } from "../../scheduler/config/config.ts";
+import { LocalMemoryEmbeddings, type QueryEmbedding } from "../http/local-memory-embeddings.ts";
 import {
   DEFAULT_EXPLICIT_SEARCH_LIMIT,
   usesExplicitSearchPage,
-} from "../surface/explicit-search-page.ts";
+} from "../../surface/explicit-search-page.ts";
 import {
   bindMemoryEngineConfig,
   resolveEffectiveNmgConfig,
-} from "../scheduler/config/runtime-config.ts";
-import { openLocalMemory } from "./local-memory-migration.ts";
-import type { EmbeddingClient } from "../providers/embedding-provider.ts";
-import { isUserProfileScope, USER_PROFILE_SCOPE } from "../engine/user-profile.ts";
-import { TASK_CONTEXT_SEPARATOR } from "../scheduler/orchestration/session-task-window.ts";
+} from "../../scheduler/config/runtime-config.ts";
+import { openLocalMemory } from "../http/local-memory-migration.ts";
+import type { EmbeddingClient } from "../../providers/embedding-provider.ts";
+import { isUserProfileScope, USER_PROFILE_SCOPE } from "../../engine/user-profile.ts";
+import { TASK_CONTEXT_SEPARATOR } from "../../scheduler/orchestration/session-task-window.ts";
 
 type PortableSearchContext = MemoryContext & { hybridRanked?: boolean };
 

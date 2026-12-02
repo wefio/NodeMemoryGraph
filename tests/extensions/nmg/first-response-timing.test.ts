@@ -9,7 +9,7 @@ import {
 import {
   FIRST_RESPONSE_TIMING_ENTRY,
   type FirstResponseTimingEvent,
-} from "../../../src/integration/first-response-timing.ts";
+} from "../../../src/host/ops/first-response-timing.ts";
 
 test("Pi exposes an explicitly enabled first-response observer without making provider calls", () => {
   const commands = new Map<string, unknown>();

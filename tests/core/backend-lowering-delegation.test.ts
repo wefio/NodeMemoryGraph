@@ -34,7 +34,7 @@ import {
   resolveEffectiveNmgConfig,
   bindMemoryEngineConfig,
 } from "../../src/scheduler/config/runtime-config.ts";
-import { HttpMemoryService } from "../../src/integration/memory-http-service.ts";
+import { HttpMemoryService } from "../../src/host/http/memory-http-service.ts";
 import { removeTempDirectory } from "../helpers/temp-directory.ts";
 
 test("Calcite-style backend capabilities, convex region legality, and cost thresholds", () => {

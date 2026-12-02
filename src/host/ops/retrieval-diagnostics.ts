@@ -6,7 +6,7 @@ import type {
   RetrievalTrace,
   RetrievalTraceInput,
 } from "../../engine/types.ts";
-import { nowMs } from "../perf.ts";
+import { nowMs } from "./perf.ts";
 import { activeGraphBudget, stableTaskId } from "../../engine/active-graph.ts";
 import { parseNumberArray, parseStringArray } from "../../backends/sqlite/legacy/row-parse.ts";
 import { clamp, parseQppDecision, parseStoredJson } from "../../backends/sqlite/legacy/rows.ts";

@@ -2,9 +2,9 @@ import { spawn } from "node:child_process";
 import { existsSync, readdirSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 
-import { resolveNmgDataDir } from "./data-path.ts";
-import { captureWorkingStateInvocation } from "../surface/lab-capabilities.ts";
-import { captureStateInvocation, stateRequiresBoardEvents } from "../surface/state.ts";
+import { resolveNmgDataDir } from "../../cli/data-path.ts";
+import { captureWorkingStateInvocation } from "../../surface/lab-capabilities.ts";
+import { captureStateInvocation, stateRequiresBoardEvents } from "../../surface/state.ts";
 import { httpCall, type HttpCallOptions } from "./http-client.ts";
 import {
   isProcessAlive,
@@ -89,8 +89,8 @@ export async function connectDaemon(databasePath: string): Promise<DaemonConnect
   await waitForReload(databasePath);
   await warnIfDaemonLimitExceeded();
 
-  const entrypoint = resolve(import.meta.dirname, "../../bin/nmg.mjs");
-  const builtCli = resolve(import.meta.dirname, "../../dist/cli/main.js");
+  const entrypoint = resolve(import.meta.dirname, "../../../bin/nmg.mjs");
+  const builtCli = resolve(import.meta.dirname, "../../../dist/cli/main.js");
   const buildProblem = daemonBuildProblem(entrypoint, builtCli);
   if (buildProblem) throw new Error(`NMG daemon cannot start: ${buildProblem}`);
   const child = spawn(process.execPath, [entrypoint, "daemon", "run", "--db", databasePath], {

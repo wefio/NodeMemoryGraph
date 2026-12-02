@@ -5,12 +5,12 @@ import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { invokeDaemon } from "../../src/cli/daemon-client.ts";
-import { httpCall } from "../../src/cli/http-client.ts";
-import { httpHandler } from "../../src/cli/http-server.ts";
-import { serverStatePath, type ServerState } from "../../src/cli/lifecycle.ts";
-import { NMG_CAPABILITIES, NMG_METHODS } from "../../src/cli/protocol.ts";
-import { NmgService } from "../../src/cli/service.ts";
+import { invokeDaemon } from "../../src/host/daemon/daemon-client.ts";
+import { httpCall } from "../../src/host/daemon/http-client.ts";
+import { httpHandler } from "../../src/host/daemon/http-server.ts";
+import { serverStatePath, type ServerState } from "../../src/host/daemon/lifecycle.ts";
+import { NMG_CAPABILITIES, NMG_METHODS } from "../../src/host/daemon/protocol.ts";
+import { NmgService } from "../../src/host/daemon/service.ts";
 import { removeTempDirectory } from "../helpers/temp-directory.ts";
 import { stripProviderEnv } from "../helpers/test-env.ts";
 

@@ -30,10 +30,10 @@ test("chaos SIGKILL: pre-crash memories survive, fresh daemon finds them, zero r
     probePath,
     [
       `import { connectDaemon, invokeDaemon, shutdownOwnedDaemon } from ${JSON.stringify(
-        pathToFileURL(resolve(root, "src/cli/daemon-client.ts")).href,
+        pathToFileURL(resolve(root, "src/host/daemon/daemon-client.ts")).href,
       )};`,
       `import { isProcessAlive } from ${JSON.stringify(
-        pathToFileURL(resolve(root, "src/cli/lifecycle.ts")).href,
+        pathToFileURL(resolve(root, "src/host/daemon/lifecycle.ts")).href,
       )};`,
       `const db = ${JSON.stringify(join(directory, "nmg.sqlite"))};`,
       `const first = await connectDaemon(db);`,
