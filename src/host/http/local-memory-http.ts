@@ -7,7 +7,8 @@ import { MemoryOperationConflict, type MemoryBackend } from "../../backends/back
 import { MemoryEngine } from "../../engine/engine.ts";
 import { openMemoryBackend } from "../../backends/open.ts";
 import { MemoryWriteRejected } from "../../engine/write-policy.ts";
-import { renderSearchSurface } from "../../surface/renderers/index.ts";
+import { emitJson } from "../../surface/emitters/json.ts";
+import { emitText } from "../../surface/emitters/text/index.ts";
 import {
   HttpError,
   httpAddReceipt,
@@ -23,7 +24,7 @@ import {
   textField,
   type JsonObject,
 } from "./memory-http-protocol.ts";
-import { HttpMemoryService, projectHttpMemory } from "./memory-http-service.ts";
+import { HttpMemoryService } from "./memory-http-service.ts";
 import { describeContent } from "../../providers/multimodal-content.ts";
 import {
   bindMemoryEngineConfig,
@@ -275,7 +276,7 @@ async function searchMemory(
   const clauses = await readHttpClauses(input);
   if (clauses.length === 1 && !clauses[0]!.appendOnly) {
     const query = clauses[0]!.text;
-    const { raw, page, profile } = await service.searchSingleClause(query, limit, {
+    const { raw, frame } = await service.searchSingleClause(query, limit, {
       now,
       sortResultsByTime: config.sortResultsByTime,
       budget: {
@@ -283,14 +284,10 @@ async function searchMemory(
         previewCodePoints: config.searchPreviewCodePoints,
       },
     });
-    const surface = renderSearchSurface(page, {
-      emptyText: "No NMG match.",
-      includeGetHint: false,
-    });
     return {
-      data: raw.results.slice(0, limit).map((row) => projectHttpMemory(row, query)),
+      data: emitJson(frame).filter(({ kind }) => kind !== "text_block"),
       retrieval_mode: raw.retrieval?.mode ?? "lexical",
-      rendered: profile ? `${surface}\n\n${profile}` : surface,
+      rendered: emitText(frame),
     };
   }
   const searchResult = await service.search(

@@ -28,6 +28,7 @@ import { MIN_WARM_DISCLOSURE_SIZE } from "../../engine/graph-policy.ts";
 import { hybridScore } from "../../engine/operators/search-ranking.ts";
 import type { MemorySearchResult } from "../../engine/types.ts";
 import { searchPreview } from "../../surface/search-projection.ts";
+import { previewLimit } from "../../surface/layout-engine.ts";
 import {
   isUserProfileRecord,
   USER_PROFILE_PREVIEW_CODE_POINTS,
@@ -40,7 +41,9 @@ export function portableRecallGraph(
   elapsedMs: number,
 ): MemoryContext & { activeGraph: ActiveGraph } {
   const preview = context.searchPreviewCodePoints;
-  const estimate = (result: MemorySearchResult) => estimateSearchResult(result, preview);
+  const compact = new Set(context.searchPage?.compactMemoryIds);
+  const estimate = (result: MemorySearchResult) =>
+    estimateSearchResult(result, preview, compact.has(result.memory.id));
   const originalBudget = activeGraphBudget({
     ...input,
     maxTier: input.maxTier ?? 3,
@@ -148,9 +151,14 @@ export function portableRecallGraph(
   };
 }
 
-function estimateSearchResult(result: MemorySearchResult, preview?: number): number {
+function estimateSearchResult(
+  result: MemorySearchResult,
+  preview?: number,
+  compact = false,
+): number {
   const { memory } = result;
-  const codePoints = isUserProfileRecord(memory) ? USER_PROFILE_PREVIEW_CODE_POINTS : preview;
+  const profileLimit = isUserProfileRecord(memory) ? USER_PROFILE_PREVIEW_CODE_POINTS : preview;
+  const codePoints = previewLimit(compact ? "compact" : "full", profileLimit);
   if (codePoints === undefined) return estimateResultTokens(result);
   return Math.ceil((searchPreview(memory, codePoints).length + 96) / 4);
 }

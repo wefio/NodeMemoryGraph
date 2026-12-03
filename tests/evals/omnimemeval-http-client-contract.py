@@ -112,6 +112,17 @@ class HttpTransportTest(unittest.TestCase):
         self.response_override = {"data": []}
         self.assertEqual(self.client.search("none", "user-1", 20), "")
 
+    def test_search_reads_local_surface_rows(self) -> None:
+        self.response_override = {"data": [
+            {"kind": "search_candidate", "id": "m1", "preview": "I visited yesterday.",
+             "density": "compact", "eventTime": "2023-01-20"},
+            {"kind": "tessera", "id": "bookmark", "path": "notes.md", "density": "full"},
+            {"kind": "associative_cue", "id": "m2", "cue": "Check the museum hours.",
+             "density": "full"},
+        ]}
+        self.assertEqual(self.client.search("Which museum?", "user-1", 2),
+                         "[Timestamp: 2023-01-20] I visited yesterday.\n\nCheck the museum hours.")
+
     def test_add_retries_the_surviving_messages_in_one_ordered_batch(self) -> None:
         self.first_add_rejection = {"code": "memory_write_rejected", "rejected_indices": [1, 3]}
         messages = [{"role": "user", "content": str(i)} for i in range(5)]

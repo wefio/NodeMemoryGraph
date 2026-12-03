@@ -34,7 +34,7 @@ curl http://127.0.0.1:8787/search -H 'Content-Type: application/json' \
   -d '{"user_id":"demo","query":"When should meetings be scheduled?","top_k":5}'
 ```
 
-本地监听器按 `user_id` 隔离 SQLite 命名空间。每次 Add 最多原子写入 128 条消息，同一用户重复使用相同的请求 ID 会复用写入回执，更改内容会收到 `409`。Search 支持单 `query`（可带 `options`）或 `queries`，以及可选参考时钟 `now`（别名 `current_time`/`timestamp`，用于启用相对时间窗与当天到期提醒）；单子句查询同时返回按完整 `top_k` 投影的 `data` 与 NMG 渲染器生成的 `rendered` 文本。这个入口的 HTTP 数据与 daemon 会话使用独立的命名空间。
+本地监听器按 `user_id` 隔离 SQLite 命名空间。每次 Add 最多原子写入 128 条消息，同一用户重复使用相同的请求 ID 会复用写入回执，更改内容会收到 `409`。Search 支持单 `query`（可带 `options`）或 `queries`，以及可选参考时钟 `now`（别名 `current_time`/`timestamp`，用于启用相对时间窗与当天到期提醒）。单子句查询的 `data` 和 `rendered` 返回相同的已选记忆，最多 `top_k` 条，字符预算紧张时可能更少。`data` 中的 `search_candidate` 行提供 `preview`，`associative_cue` 行提供 `cue`。HTTP 数据与 daemon 会话使用独立的命名空间。
 
 ### 配置汇总
 
@@ -51,7 +51,7 @@ curl http://127.0.0.1:8787/search -H 'Content-Type: application/json' \
 | `searchPreviewCodePoints` | `integer`（`240`）        | 单条预览字符上限（`0..100000`，`0` 表示不截断，按句界对齐裁剪）。            |
 | `searchMaxCharacters`     | `integer`（`5500`）       | 显式检索页总字符预算（`256..1000000`）。                                     |
 | `preprocessMessages`      | `boolean`（`false`）      | 开启零 LLM 确定性写入预处理（`forget_directive` / 偏好提取与用户画像视图）。 |
-| `sortResultsByTime`       | `boolean`（`false`）      | 在渲染 `rendered` 文本前将召回结果按时间顺序排列。                           |
+| `sortResultsByTime`       | `boolean`（`false`）      | 单子句搜索在 `data` 和 `rendered` 中按时间顺序展示已选结果。                 |
 
 向量化与子块切片环境变量（`NMG_EMBED_*`）：
 

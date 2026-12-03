@@ -11,9 +11,11 @@ import type { EmbeddingClient } from "../../providers/embedding-provider.ts";
 import type { MemoryContext, MemorySearchResult } from "../../engine/types.ts";
 import { projectAmlMemory, projectAmlMultimodalMemory } from "../../surface/aml-projection.ts";
 import {
-  fitExplicitSearchPage,
+  explicitSearchLayout,
   type ExplicitSearchPageBudget,
 } from "../../surface/explicit-search-page.ts";
+import { composeSearchSurface } from "../../surface/renderers/search.ts";
+import type { ComposedFrame } from "../../surface/surface-frame.ts";
 import { renderHttpProfileSupplement } from "./http-profile-view.ts";
 import { executeHttpSearchGraph, type HttpClauseHitBatch } from "./http-search-graph.ts";
 import { preprocessHttpMessage } from "./http-write-preprocess.ts";
@@ -30,7 +32,7 @@ export const HTTP_MEMORY_SEARCH_PROFILE = Object.freeze({
   persistTrace: false,
 });
 
-export function projectHttpMemory(result: MemorySearchResult, query: string) {
+function projectHttpMemory(result: MemorySearchResult, query: string) {
   const markers = result.memory.markers ?? [];
   if (
     !markers.some((marker) => marker.kind === "aml_content") ||
@@ -255,24 +257,29 @@ export class HttpMemoryService {
       readonly sortResultsByTime?: boolean;
       readonly budget?: ExplicitSearchPageBudget;
     } = {},
-  ): Promise<{ raw: MemoryContext; page: MemoryContext; profile: string }> {
+  ): Promise<{ raw: MemoryContext; frame: ComposedFrame }> {
     if (this.options.allowBackfill !== false) await this.backfillVectors();
     const baseRaw = await this.searchFeature(query, limit, { now: options.now });
     const raw = this.options.associativeTail
       ? await this.appendCrossSessionTail(query, limit, baseRaw, options.now)
       : baseRaw;
-    const fitted = fitExplicitSearchPage(
-      raw,
-      { query, limit, persistTrace: false },
-      options.budget,
-    );
-    const page = options.sortResultsByTime
-      ? { ...fitted, results: sortResultsChronologically(fitted.results) }
-      : fitted;
+    const candidates = raw.results.slice(0, limit);
+    const results = options.sortResultsByTime ? sortResultsChronologically(candidates) : candidates;
     const profile = this.options.preprocessMessages
       ? await this.profileSummary(query, options.now)
       : "";
-    return { raw, page, profile };
+    const selectionRanks = new Map(candidates.map(({ memory }, index) => [memory.id, index]));
+    const frame = composeSearchSurface(
+      { ...raw, results },
+      {
+        emptyText: "No NMG match.",
+        includeGetHint: false,
+        postamble: profile ? `\n${profile}` : "",
+      },
+      { ...explicitSearchLayout(limit, options.budget), maxMemoryRows: limit },
+      selectionRanks,
+    );
+    return { raw, frame };
   }
 
   /** Tier-3 cross-session tail: bridge via entities discovered in top Tier-1 hits. */

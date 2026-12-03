@@ -1,0 +1,530 @@
+import { createHash } from "node:crypto";
+import {
+  DEFAULT_CONTEXT_OUTPUT_CHARACTERS,
+  DEFAULT_INFORMATION_OUTPUT_CHARACTERS,
+  type AutomaticRecallEconomyLimit,
+  type InformationOutputEntry,
+  type InformationPurpose,
+  type InformationSource,
+} from "./information-view.ts";
+import { contextEnvelope, formatRowText, OUTPUT_PURPOSES } from "./emitters/text/index.ts";
+import { sentenceAlignedPreview } from "../providers/text-chunking.ts";
+import type {
+  ComposedFrame,
+  LayoutBudget,
+  SelectedSurfaceRow,
+  SurfaceRow,
+  SurfaceRowDensity,
+  SurfaceRowTier,
+} from "./surface-frame.ts";
+
+interface MeasuredRow extends SelectedSurfaceRow {
+  readonly original: SurfaceRow;
+  readonly body: string;
+  readonly fingerprintText?: string;
+  readonly recallHeader?: boolean;
+}
+
+const SELECTION_PRIORITY: Record<InformationPurpose, number> = {
+  state: 0,
+  reasoning: 1,
+  diagnostic: 2,
+  material: 3,
+  guidance: 4,
+};
+
+const TIER_PRIORITY: Record<SurfaceRowTier, number> = {
+  chrome: 0,
+  primary: 1,
+  neighbor: 2,
+  bookmark: 3,
+  cue: 4,
+};
+
+export function textRow(
+  purpose: InformationPurpose,
+  text: string,
+  tier?: SurfaceRowTier,
+): SurfaceRow {
+  return { kind: "text_block", purpose, tier, payload: { text } };
+}
+
+export function composeFrame(
+  input: readonly SurfaceRow[],
+  budget: LayoutBudget = {},
+): ComposedFrame {
+  const format = budget.format ?? "flat";
+  if (format !== "flat" && format !== "context") throw new RangeError("Unsupported output format");
+  const defaultBudget =
+    format === "flat" ? DEFAULT_INFORMATION_OUTPUT_CHARACTERS : DEFAULT_CONTEXT_OUTPUT_CHARACTERS;
+  const maximum =
+    budget.maxCharacters === null ? Infinity : (budget.maxCharacters ?? defaultBudget);
+  if (budget.maxCharacters != null && (!Number.isSafeInteger(maximum) || maximum < 0)) {
+    throw new RangeError("Information output budget must be a nonnegative safe integer");
+  }
+  const snapshot = input.map((row) => freezeSnapshot(structuredClone(row)));
+  const order = new Map(snapshot.map((row, index) => [row, index]));
+  const ordered = [...snapshot].sort(
+    (a, b) =>
+      selectionPriority(a, format) - selectionPriority(b, format) || compareCandidateRank(a, b),
+  );
+  const candidates = measureRows(ordered, budget);
+  const size = new OutputSize(format, budget.maxMemoryRows);
+  const reserve = reservedCueCharacters(candidates, maximum, budget.cueReserve);
+  const { rows, omitted, duplicates } = selectRows(candidates, size, maximum, budget, reserve);
+  const omissionNotice = appendOmissionNotice(rows, omitted, size, maximum, format, reserve > 0);
+  orderForEmission(rows, order, format);
+  const selected = Object.freeze(
+    rows.map(({ row, density, renderedText }) => Object.freeze({ row, density, renderedText })),
+  );
+  let included: readonly InformationOutputEntry[] | undefined;
+  return Object.freeze({
+    format,
+    rows: selected,
+    omitted: Object.freeze([...omitted, ...duplicates]),
+    omissionNotice,
+    get included() {
+      return (included ??= Object.freeze(rows.flatMap(outputEntry)));
+    },
+  });
+}
+
+function selectionPriority(row: SurfaceRow, format: ComposedFrame["format"]): number {
+  const tier = row.tier === undefined ? 0 : TIER_PRIORITY[row.tier];
+  return (format === "context" ? SELECTION_PRIORITY[row.purpose] * 5 : 0) + tier;
+}
+
+function compareCandidateRank(a: SurfaceRow, b: SurfaceRow): number {
+  if (a.kind !== "search_candidate" || b.kind !== "search_candidate") return 0;
+  return (a.selectionRank ?? 0) - (b.selectionRank ?? 0);
+}
+
+function orderForEmission(
+  rows: MeasuredRow[],
+  order: Map<SurfaceRow, number>,
+  format: ComposedFrame["format"],
+): void {
+  if (format === "flat") {
+    rows.sort((a, b) => order.get(a.original)! - order.get(b.original)!);
+    return;
+  }
+  rows.sort(
+    (a, b) => OUTPUT_PURPOSES.indexOf(a.row.purpose) - OUTPUT_PURPOSES.indexOf(b.row.purpose),
+  );
+}
+
+function freezeSnapshot<T>(value: T): T {
+  if (value && typeof value === "object" && !Object.isFrozen(value)) {
+    for (const child of Object.values(value)) freezeSnapshot(child);
+    Object.freeze(value);
+  }
+  return value;
+}
+
+function measureRows(rows: readonly SurfaceRow[], budget: LayoutBudget) {
+  const identities = new Set<string>();
+  const candidates: MeasuredRow[] = [];
+  for (const row of rows) {
+    // Validate flat rows too. Context uses the same purpose vocabulary.
+    contextEnvelope(row.purpose, false);
+    const measured = measureRow(row, "full", budget.previewCodePoints);
+    if (!measured.renderedText) continue;
+    const key = row.dedupKey === undefined ? fallbackDedupKey(measured) : undefined;
+    if (key !== undefined && identities.has(key)) continue;
+    if (key !== undefined) identities.add(key);
+    candidates.push(measured);
+  }
+  return candidates;
+}
+
+function measureRow(
+  original: SurfaceRow,
+  density: SurfaceRowDensity,
+  previewCodePoints?: number,
+): MeasuredRow {
+  const row = rowAtDensity(original, density, previewCodePoints);
+  const body = formatRowText(row);
+  const renderedText = [...(row.requiredLabels ?? []), body].filter(Boolean).join(" ");
+  return { row, original, body, density, renderedText };
+}
+
+export function rowAtDensity(
+  row: SurfaceRow,
+  density: SurfaceRowDensity,
+  previewCodePoints?: number,
+): SurfaceRow {
+  const limit = previewLimit(density, previewCodePoints);
+  if (!limit) return row;
+  if (row.kind === "search_candidate") {
+    const preview = sentenceAlignedPreview(row.payload.preview, limit);
+    if (preview === row.payload.preview) return row;
+    const payload = { ...row.payload, preview };
+    delete payload.previewComplete;
+    return Object.freeze({ ...row, payload: Object.freeze(payload) });
+  }
+  if (row.kind === "user_profile") {
+    const statement = sentenceAlignedPreview(row.payload.statement, limit);
+    return Object.freeze({ ...row, payload: Object.freeze({ ...row.payload, statement }) });
+  }
+  return row;
+}
+
+export function previewLimit(density: SurfaceRowDensity, codePoints?: number): number | undefined {
+  return density === "compact" ? Math.min(codePoints || 96, 96) : codePoints;
+}
+
+function fallbackDedupKey({ row, renderedText }: MeasuredRow): string | undefined {
+  if (!row.source) return undefined;
+  return JSON.stringify([
+    sourceIdentity(row.source),
+    Boolean(row.preview),
+    ...fingerprintPurpose(row),
+    renderedText,
+  ]);
+}
+
+function fingerprintPurpose(row: SurfaceRow): readonly InformationPurpose[] {
+  return row.kind === "text_block" && row.payload.implicitPurpose ? [] : [row.purpose];
+}
+
+function selectRows(
+  candidates: readonly MeasuredRow[],
+  size: OutputSize,
+  maximum: number,
+  budget: LayoutBudget,
+  reserve: number,
+) {
+  const recall = budget.format === "context" ? candidates.filter(isAutomaticRecall) : [];
+  const staged = new Set(recall);
+  const rows: MeasuredRow[] = [];
+  const omitted: SurfaceRow[] = [];
+  const duplicates: SurfaceRow[] = [];
+  const selectedKeys = new Set<string>();
+  for (const candidate of candidates) {
+    if (candidate === recall[0]) {
+      const admitted = packAutomaticRecall(recall, size, maximum, candidates.length);
+      rows.push(...admitted);
+      const selected = new Set(admitted.map(({ original }) => original));
+      omitted.push(
+        ...recall.filter(({ original }) => !selected.has(original)).map(({ original }) => original),
+      );
+    }
+    if (staged.has(candidate)) continue;
+    const { dedupKey, tier } = candidate.row;
+    if (dedupKey !== undefined && selectedKeys.has(dedupKey)) {
+      duplicates.push(candidate.original);
+      continue;
+    }
+    const ceiling = maximum - (tier === "cue" ? 0 : reserve);
+    const fit = fitRow(candidate, size, ceiling, budget);
+    if (fit) {
+      rows.push(fit);
+      if (dedupKey !== undefined) selectedKeys.add(dedupKey);
+    } else omitted.push(candidate.original);
+  }
+  return { rows, omitted, duplicates };
+}
+
+function reservedCueCharacters(
+  candidates: readonly MeasuredRow[],
+  maximum: number,
+  reserve = { minPageChars: 600, maxChars: 240, share: 0.18 },
+): number {
+  if (
+    !Number.isFinite(maximum) ||
+    maximum < reserve.minPageChars ||
+    !candidates.some(({ row }) => row.tier === "cue")
+  )
+    return 0;
+  return Math.min(reserve.maxChars, Math.floor(maximum * reserve.share));
+}
+
+function fitRow(
+  full: MeasuredRow,
+  size: OutputSize,
+  ceiling: number,
+  budget: LayoutBudget,
+): MeasuredRow | undefined {
+  if (tryAppend(full, size, ceiling)) return full;
+  if (!budget.adaptiveDowngrade || !["search_candidate", "user_profile"].includes(full.row.kind))
+    return undefined;
+  const compact = measureRow(full.original, "compact", budget.previewCodePoints);
+  return tryAppend(compact, size, ceiling) ? compact : undefined;
+}
+
+function appendOmissionNotice(
+  rows: MeasuredRow[],
+  omitted: SurfaceRow[],
+  size: OutputSize,
+  maximum: number,
+  format: ComposedFrame["format"],
+  reservedCues: boolean,
+): string | undefined {
+  if (!omitted.length) return undefined;
+  for (;;) {
+    const notice = `omitted=${omitted.length}`;
+    const separator = rows.length === 0 ? 0 : format === "flat" ? 1 : 2;
+    if (size.length + separator + notice.length <= maximum) return notice;
+    const index =
+      format === "flat"
+        ? flatNoticeEviction(rows, reservedCues)
+        : rows.findLastIndex(canEvictForNotice);
+    if (index < 0) return undefined;
+    const [removed] = rows.splice(index, 1);
+    size.update(removed!, -1);
+    omitted.unshift(removed!.original);
+  }
+}
+
+function flatNoticeEviction(rows: readonly MeasuredRow[], reservedCues: boolean): number {
+  if (reservedCues) {
+    const index = rows.findLastIndex(({ row }) => row.tier !== "cue");
+    if (index >= 0) return index;
+  }
+  return rows.length - 1;
+}
+
+function canEvictForNotice(row: MeasuredRow): boolean {
+  return (
+    row.row.purpose !== "state" &&
+    row.row.purpose !== "diagnostic" &&
+    row.row.source?.kind !== "workspace" &&
+    !row.recallHeader &&
+    !isAutomaticRecall(row)
+  );
+}
+
+function outputEntry({
+  row,
+  renderedText,
+  fingerprintText = renderedText,
+}: MeasuredRow): InformationOutputEntry[] {
+  if (!row.source) return [];
+  const contentHash = createHash("sha256")
+    .update(
+      JSON.stringify([
+        sourceIdentity(row.source),
+        fingerprintText,
+        Boolean(row.preview),
+        ...fingerprintPurpose(row),
+      ]),
+    )
+    .digest("hex");
+  return [
+    Object.freeze({
+      source: row.source,
+      contentHash,
+      disclosure: row.preview ? "preview" : "full",
+    }),
+  ];
+}
+
+const RECALL_CHARACTER_STAGES = [1_500, 2_000, 2_500, 3_000, 4_000, 5_000, 6_000, 8_000, 12_000];
+const RECALL_CHARACTERS_PER_SLOT = 125;
+const MIN_RECALL_SLOTS = 20;
+const MAX_RECALL_SLOTS = 48;
+const RECALL_RANK_DAMPING = 40;
+const RECALL_LENGTH_FLOOR = 400;
+const RECALL_LENGTH_EXPONENT = 0.5;
+const ECONOMY_RECALL_BUDGETS = new Map<AutomaticRecallEconomyLimit, number>([
+  [3, 1_000],
+  [5, 1_500],
+  [10, 2_500],
+]);
+
+function isAutomaticRecall(row: MeasuredRow): boolean {
+  const { row: surface } = row;
+  return (
+    (surface.automaticRecall === "full" || ECONOMY_RECALL_BUDGETS.has(surface.automaticRecall!)) &&
+    surface.purpose === "material" &&
+    surface.source?.kind === "memory" &&
+    surface.preview === true
+  );
+}
+
+function tryAppend(row: MeasuredRow, size: OutputSize, ceiling: number): boolean {
+  size.update(row, 1);
+  if (size.fits(ceiling)) return true;
+  size.update(row, -1);
+  return false;
+}
+
+function packAutomaticRecall(
+  recall: readonly MeasuredRow[],
+  size: OutputSize,
+  maximum: number,
+  rowCount: number,
+): MeasuredRow[] {
+  const used = size.length;
+  const stages = automaticRecallStages(recall, maximum - used);
+  const group = compactRecallGroup(recall);
+  const fullMode = !recall.some(({ row }) => typeof row.automaticRecall === "number");
+  const selected: MeasuredRow[] = [];
+  const remaining = new Set(orderRecallCandidates(group.rows, fullMode));
+  if (group.header) size.update(group.header, 1);
+  // The notice can always fit after a successful admission without removing its source row.
+  const noticeRoom = `\n\nomitted=${rowCount}`.length;
+  for (const { characters, slots } of stages) {
+    for (const row of remaining) {
+      if (selected.length >= slots) break;
+      if (!tryAppend(row, size, used + characters - noticeRoom)) continue;
+      selected.push(row);
+      remaining.delete(row);
+    }
+  }
+  if (group.header) {
+    if (selected.length > 0) return [group.header, ...selected];
+    size.update(group.header, -1);
+  }
+  return selected;
+}
+
+/** Guard short records (<=400 UTF-16 units) from length distortion while letting
+ * concise high-rank records outcompete oversized full statements under budget. */
+function orderRecallCandidates(rows: readonly MeasuredRow[], fullMode: boolean): MeasuredRow[] {
+  if (!fullMode) return [...rows];
+  return rows
+    .map((row, rank) => ({
+      row,
+      rank,
+      score:
+        RECALL_RANK_DAMPING /
+        (RECALL_RANK_DAMPING + rank) /
+        Math.pow(Math.max(row.renderedText.length, RECALL_LENGTH_FLOOR), RECALL_LENGTH_EXPONENT),
+    }))
+    .sort((a, b) => b.score - a.score || a.rank - b.rank)
+    .map(({ row }) => row);
+}
+
+/** Keep per-record source labels for typed rows and receipts, and show their common text once. */
+function compactRecallGroup(recall: readonly MeasuredRow[]): {
+  rows: readonly MeasuredRow[];
+  header?: MeasuredRow;
+} {
+  const labelText = recall[0]?.row.requiredLabels?.filter(Boolean).join(" ");
+  if (!labelText || !recall.every(isCompactRecallWithLabels(labelText))) return { rows: recall };
+  return {
+    header: { ...measureRow(textRow("material", labelText), "full"), recallHeader: true },
+    rows: recall.map((row) => ({
+      ...row,
+      renderedText: row.body,
+      fingerprintText: row.renderedText,
+    })),
+  };
+}
+
+function isCompactRecallWithLabels(labelText: string) {
+  return ({ row, body }: MeasuredRow) =>
+    typeof row.automaticRecall === "number" &&
+    Boolean(body) &&
+    row.requiredLabels?.filter(Boolean).join(" ") === labelText;
+}
+
+function automaticRecallStages(
+  recall: readonly MeasuredRow[],
+  available: number,
+): { characters: number; slots: number }[] {
+  const economy = recall
+    .map(({ row }) => row.automaticRecall)
+    .filter((limit): limit is AutomaticRecallEconomyLimit => typeof limit === "number");
+  if (economy.length) {
+    const stages: ReturnType<typeof automaticRecallStages> = [];
+    const limit = Math.min(...economy);
+    for (const [slots, budget] of ECONOMY_RECALL_BUDGETS) {
+      const characters = Math.min(budget, available);
+      stages.push({ characters, slots });
+      if (budget >= available || slots === limit) break;
+    }
+    return stages;
+  }
+  return RECALL_CHARACTER_STAGES.filter((stage) => stage < available)
+    .concat(available)
+    .map((characters) => ({
+      characters,
+      slots: Math.min(
+        MAX_RECALL_SLOTS,
+        Math.max(MIN_RECALL_SLOTS, Math.floor(characters / RECALL_CHARACTERS_PER_SLOT)),
+      ),
+    }));
+}
+
+/** Counts the same UTF-16 units as renderRows without rebuilding admitted text.
+ * State wrappers can shrink when a non-AG item enters, so rejected additions
+ * must restore both counts, not just subtract the candidate body length.
+ */
+class OutputSize {
+  private count = 0;
+  private memories = 0;
+  private characters = 0;
+  private readonly groups = new Map<
+    InformationPurpose,
+    { count: number; characters: number; nonAg: number }
+  >();
+  private readonly format: "flat" | "context";
+  private readonly maxMemoryRows: number;
+  private readonly sections = new Map<string, number>();
+
+  constructor(format: "flat" | "context", maxMemoryRows = Infinity) {
+    this.format = format;
+    this.maxMemoryRows = maxMemoryRows;
+  }
+
+  update(row: MeasuredRow, direction: 1 | -1): void {
+    const characters = direction * row.renderedText.length + this.headingDelta(row.row, direction);
+    this.count += direction;
+    this.memories += direction * Number(row.row.source?.kind === "memory");
+    this.characters += characters;
+    if (this.format === "flat") return;
+    const purpose = row.row.purpose;
+    const group = this.groups.get(purpose) ?? { count: 0, characters: 0, nonAg: 0 };
+    group.count += direction;
+    group.characters += characters;
+    group.nonAg += direction * Number(row.row.source?.kind !== "ag");
+    this.groups.set(purpose, group);
+  }
+
+  fits(ceiling: number): boolean {
+    return this.length <= ceiling && this.memories <= this.maxMemoryRows;
+  }
+
+  private headingDelta(row: SurfaceRow, direction: 1 | -1): number {
+    if (!row.section) return 0;
+    const key = this.format === "flat" ? row.section : JSON.stringify([row.purpose, row.section]);
+    const before = this.sections.get(key) ?? 0;
+    const after = before + direction;
+    this.sections.set(key, after);
+    return (Number(after > 0) - Number(before > 0)) * (row.section.length + 1);
+  }
+
+  get length(): number {
+    if (this.format === "flat") return this.characters + Math.max(0, this.count - 1);
+    let total = 0;
+    let groupCount = 0;
+    for (const [purpose, group] of this.groups) {
+      if (group.count === 0) continue;
+      const [open, close] = contextEnvelope(purpose, group.nonAg === 0);
+      total += open.length + close.length + group.characters + group.count + 1;
+      groupCount++;
+    }
+    return total + Math.max(0, groupCount - 1) * 2;
+  }
+}
+
+function sourceIdentity(source: InformationSource): string {
+  switch (source.kind) {
+    case "ag":
+      return JSON.stringify([source.kind, source.sessionId, source.taskFrameId, source.itemId]);
+    case "board":
+      return JSON.stringify([source.kind, source.taskId, source.entryId]);
+    case "memory":
+      return JSON.stringify([source.kind, source.memoryId, source.activeGraphId ?? null]);
+    case "workspace":
+      return JSON.stringify([source.kind, source.sessionId, source.generatedAt]);
+    case "event":
+      return JSON.stringify([source.kind, source.eventId, source.revision, source.part]);
+    case "agent":
+      return source.sessionId
+        ? JSON.stringify([source.kind, source.agentId, source.sessionId])
+        : JSON.stringify([source.kind, source.agentId]);
+  }
+}

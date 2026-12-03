@@ -122,6 +122,10 @@ metadata took a substantial share of the delivered character budget. The
 [explicit search and evidence contract](../../design/recall-context-and-display.md#explicit-search-and-exact-evidence)
 preserves the fields used to interpret and cite a record. A common page scope
 saves repeated text while individually composable evidence views stay self-contained.
-The search timeline uses local labels and groups equal event times.
-This saves repeated metadata while the exact read supplies each selected
-record's original clock and source text.
+Search candidates and profile entries reach the shared layout as structured
+rows. The frame caches each chosen text variant and supplies the same admission
+order to the single-clause HTTP JSON and text emitters. Keeping event time on
+each row of a bounded page keeps date labels valid even when other rows are
+omitted. The legacy `InformationView` entry point delegates to the same layout
+for atomic text and the automatic recall budget ladder. The original graph
+owner still binds the admitted memory IDs to executable references.

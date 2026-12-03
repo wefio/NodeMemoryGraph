@@ -33,6 +33,8 @@ export {
 } from "./scheduler/config/config.ts";
 export type { QppActuationMode, SearchRecommendationMode } from "./scheduler/config/config.ts";
 export {
+  composeSearchSurface,
+  composeUserProfile,
   prepareSearchSurface,
   prepareAutomaticRecallSurface,
   compactSearchInformationViews,
@@ -49,6 +51,17 @@ export {
   renderTaskBoardSurface,
   TASK_BOARD_CONVENTIONS,
 } from "./surface/renderers/index.ts";
+export { composeFrame } from "./surface/layout-engine.ts";
+export { emitText } from "./surface/emitters/text/index.ts";
+export { emitJson, type PublicSurfaceRowJson } from "./surface/emitters/json.ts";
+export type {
+  ComposedFrame,
+  LayoutBudget,
+  SelectedSurfaceRow,
+  SurfaceRow,
+  SurfaceRowDensity,
+  SurfaceRowTier,
+} from "./surface/surface-frame.ts";
 export type {
   EvidenceSurfaceOptions,
   RememberSurfaceOptions,

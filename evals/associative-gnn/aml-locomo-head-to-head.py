@@ -322,6 +322,15 @@ def ingest_nmg(svc: ServiceProc, convs: list[dict[str, Any]]) -> None:
                 http_json(f"{svc.base_url}/add", {"request_id": req_id, "user_id": uid, "session_id": sess["session_id"], "messages": msgs}, svc.headers)
 
 
+def hit_text(hit: dict[str, Any]) -> str:
+    kind = hit.get("kind")
+    if kind == "search_candidate":
+        return str(hit["preview"])
+    if kind == "associative_cue":
+        return str(hit["cue"])
+    return str(hit.get("content", ""))
+
+
 def match_dia_ids(
     hits: list[dict[str, Any]],
     is_resurface: bool,
@@ -343,9 +352,14 @@ def match_dia_ids(
         text_to_dias.setdefault(norm, []).append(dia_id)
     out = []
     for h in hits:
-        raw = re.sub(r"\s+", " ", str(h.get("raw_content") or h.get("content") or "")).strip().lower()
-        day = str(h.get("event_time") or "")[:10]
+        raw = re.sub(r"\s+", " ", str(h.get("raw_content") or hit_text(h))).strip().lower()
+        day = str(h.get("eventTime", h.get("event_time")) or "")[:10]
         dias = key_to_dias.get((raw, day)) or text_to_dias.get(raw)
+        if not dias and h.get("kind") in {"search_candidate", "associative_cue"} and raw.endswith("…"):
+            prefix = raw[:-1].rstrip()
+            matches = [dia for dia, (text, date) in dia_to_key.items()
+                       if prefix and text.startswith(prefix) and (not day or date == day)]
+            dias = matches if len(matches) == 1 else None
         out.append(dias[0] if dias else None)
     return out
 
@@ -393,7 +407,7 @@ def run_retrieval_arm(
         t0 = time.perf_counter()
         res = http_json(f"{svc.base_url}/search", {"query": q["question"], "user_id": uid, "top_k": top_k}, svc.headers)
         dt_ms = (time.perf_counter() - t0) * 1000
-        hits = res.get("data", [])
+        hits = [hit for hit in res.get("data", []) if hit.get("kind") != "tessera"]
         mapped = match_dia_ids(hits, is_resurface, rec_to_dia, convs_by_id[q["sample_id"]]["dia_to_key"])
         gold = set(q["evidence"])
         found_set: set[str] = set()
@@ -414,9 +428,9 @@ def run_retrieval_arm(
             "n_gold": len(gold),
             "found_n": len(found_set),
             "first_rank": first_rank,
-            "chars": sum(len(str(h.get("content", ""))) for h in hits),
+            "chars": sum(len(hit_text(h)) for h in hits),
             "latency_ms": round(dt_ms, 2),
-            "contexts": [str(h.get("content", "")) for h in hits],
+            "contexts": [hit_text(h) for h in hits],
         })
     summary = score_retrieval(rows)
     summary["wall_s"] = round(time.perf_counter() - t_start, 2)

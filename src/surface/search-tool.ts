@@ -7,7 +7,9 @@ import {
   type AdapterSearchBinding,
   type AdapterToolSession,
 } from "../adapters/adapter-tool-session.ts";
-import { renderSearchSurface, renderUserProfile } from "./renderers/index.ts";
+import { composeSearchSurface, renderUserProfile } from "./renderers/index.ts";
+import { emitText } from "./emitters/text/index.ts";
+import type { LayoutBudget } from "./surface-frame.ts";
 import { isUserProfileCatalog } from "../engine/user-profile.ts";
 import { isNeighborhoodQuery, shortActiveGraphId } from "./memory-reference.ts";
 import { SEARCH_REQUIRED_PARAMETERS, searchParameterProperties } from "./tool-contract.ts";
@@ -208,6 +210,20 @@ function searchCli(params: NmgSearchParams): string[] {
 }
 
 export function renderSearchHeaders(context: MemoryContext, folded: string[] = []): string {
+  const text = emitText(composeSearchHeaders(context, undefined, folded.length > 0));
+  const graph = context.activeGraph?.id;
+  const foldedOnlyGraph =
+    folded.length && !context.results.length && graph
+      ? `activeGraphId=${shortActiveGraphId(graph)}`
+      : "";
+  return [text, renderFoldedDisclosure(folded), foldedOnlyGraph].filter(Boolean).join("\n");
+}
+
+export function composeSearchHeaders(
+  context: MemoryContext,
+  budget?: LayoutBudget,
+  folded = false,
+) {
   const deferred = context.progressiveDisclosure?.deferredMemoryIds;
   const forget = context.results.some(({ memory }) =>
     (memory.markers ?? []).some((marker) => marker.kind === "forget"),
@@ -215,19 +231,17 @@ export function renderSearchHeaders(context: MemoryContext, folded: string[] = [
   const nextStep = deferred?.length
     ? `${prompts.deferred_hint} Memory IDs: ${deferred.join(",")}`
     : "";
-  const text = renderSearchSurface(context, {
-    emptyText: folded.length ? "" : "No NMG match.",
-    preamble: renderDisclosure(prompts.search_disclosure, {}),
-    postamble: renderDisclosure(prompts.search_disclosure_metadata, {
-      count: String(context.results.length),
-      next_step: nextStep,
-      forget_hint: forget ? prompts.forget_hint : "",
-    }),
-  });
-  const graph = context.activeGraph?.id;
-  const foldedOnlyGraph =
-    folded.length && !context.results.length && graph
-      ? `activeGraphId=${shortActiveGraphId(graph)}`
-      : "";
-  return [text, renderFoldedDisclosure(folded), foldedOnlyGraph].filter(Boolean).join("\n");
+  return composeSearchSurface(
+    context,
+    {
+      emptyText: folded ? "" : "No NMG match.",
+      preamble: renderDisclosure(prompts.search_disclosure, {}),
+      postamble: renderDisclosure(prompts.search_disclosure_metadata, {
+        count: String(context.results.length),
+        next_step: nextStep,
+        forget_hint: forget ? prompts.forget_hint : "",
+      }),
+    },
+    budget,
+  );
 }

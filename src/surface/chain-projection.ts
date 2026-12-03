@@ -93,7 +93,7 @@ export function projectTemporalChain(
 
 const STORED_WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
-function eventTimeLabel(raw: string): { time: string; milliseconds: number | null } {
+export function eventTimeLabel(raw: string): { time: string; milliseconds: number | null } {
   const safe = raw.replace(/[\r\n]+/gu, " ").trim();
   // Older imported clocks include a redundant three-letter weekday.
   const legacy = /^(\d{4}\/\d{2}\/\d{2}) \(([A-Z][a-z]{2})\) (\d{2}:\d{2})$/u.exec(safe);
