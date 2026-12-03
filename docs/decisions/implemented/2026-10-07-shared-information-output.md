@@ -129,3 +129,9 @@ each row of a bounded page keeps date labels valid even when other rows are
 omitted. The legacy `InformationView` entry point delegates to the same layout
 for atomic text and the automatic recall budget ladder. The original graph
 owner still binds the admitted memory IDs to executable references.
+
+Exact evidence and save acknowledgements also enter layout as structured rows.
+The evidence formatter, Active Graph estimate and assembled-disclosure fingerprint
+share the record presentation fields. Exact reads include distinct original
+source texts. Composable context rows carry the bounded primary-source excerpt.
+Each save follow-up keeps the candidate group and its guidance in one row.

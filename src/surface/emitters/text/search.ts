@@ -1,4 +1,4 @@
-import { isDefaultMemoryType } from "../../evidence-rendering.ts";
+import { isDefaultMemoryType } from "./evidence.ts";
 import { eventTimeLabel } from "../../chain-projection.ts";
 import type { SearchCandidateRow, SurfaceRow } from "../../surface-frame.ts";
 

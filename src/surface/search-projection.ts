@@ -8,7 +8,8 @@ import type {
 } from "../engine/types.ts";
 import type { SessionDisclosureLevel } from "../engine/session-active-graph.ts";
 import { logicalChainCount, logicalChainNames } from "./chain-projection.ts";
-import { evidenceRecordParts } from "./evidence-rendering.ts";
+import { projectEvidenceRecord } from "./evidence-projection.ts";
+import { formatEvidenceParts } from "./emitters/text/evidence.ts";
 import { sentenceAlignedPreview } from "../providers/text-chunking.ts";
 import { isUserProfileRecord, USER_PROFILE_PREVIEW_CODE_POINTS } from "../engine/user-profile.ts";
 
@@ -200,7 +201,7 @@ export function memoryDisclosureEntries(
           })
         : disclosure === "exact"
           ? result.memory.statement
-          : evidenceRecordParts(result, { fullSources: true }).parts.join("");
+          : formatEvidenceParts(projectEvidenceRecord(result, { fullSources: true })).join("");
     return {
       memoryId: result.memory.id,
       contentHash: createHash("sha256").update(visible).digest("base64url"),

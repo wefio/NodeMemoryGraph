@@ -1,5 +1,6 @@
 import type { InformationPurpose } from "../../information-view.ts";
 import type { ComposedFrame, SelectedSurfaceRow, SurfaceRow } from "../../surface-frame.ts";
+import { evidenceRecordText, rememberAckText } from "./evidence.ts";
 import { associativeCueText, searchCandidateText, tesseraText, userProfileText } from "./search.ts";
 
 const FORMATTERS: {
@@ -9,6 +10,8 @@ const FORMATTERS: {
   associative_cue: associativeCueText,
   tessera: tesseraText,
   user_profile: userProfileText,
+  evidence_record: evidenceRecordText,
+  remember_ack: rememberAckText,
   text_block: ({ payload }) => payload.text,
 };
 

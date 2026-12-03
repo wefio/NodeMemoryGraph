@@ -27,7 +27,7 @@ import {
   SqliteMemoryBackend,
 } from "../../src/backends/sqlite/sqlite-backend.ts";
 import { activeGraphBudget } from "../../src/engine/active-graph.ts";
-import { displayExcerpt, SOURCE_EXCERPT_CHARS } from "../../src/surface/evidence-rendering.ts";
+import { displayExcerpt, SOURCE_EXCERPT_CHARS } from "../../src/surface/evidence-projection.ts";
 import { fitExplicitSearchPage } from "../../src/surface/explicit-search-page.ts";
 import { renderSearchHeaders } from "../../src/surface/search-tool.ts";
 import {

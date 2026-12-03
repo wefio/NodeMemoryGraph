@@ -1,3 +1,4 @@
+import type { EvidenceRowPayload, RememberAckPayload } from "./evidence-projection.ts";
 import type { TesseraHit, UserProfileEntry } from "../engine/types.ts";
 import type {
   AutomaticRecallEconomyLimit,
@@ -39,6 +40,8 @@ export type SurfaceRow =
   | SurfaceRowBase<"associative_cue", CompactAssociativeCue & { refKey?: string }>
   | SurfaceRowBase<"tessera", Pick<TesseraHit, "id" | "path" | "line" | "label" | "stale">>
   | SurfaceRowBase<"user_profile", UserProfileEntry>
+  | (SurfaceRowBase<"evidence_record", EvidenceRowPayload> & { readonly sharedScope?: boolean })
+  | SurfaceRowBase<"remember_ack", RememberAckPayload>
   | SurfaceRowBase<"text_block", { text: string; implicitPurpose?: true }>;
 
 export interface SelectedSurfaceRow<R extends SurfaceRow = SurfaceRow> {

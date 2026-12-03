@@ -175,9 +175,9 @@ not confirm provider send or commit a disclosure ledger. New selection rules do
 not delete existing session history. This output budget is not a complete
 multidimensional AG-construction budget.
 
-Explicit search, exact-evidence reads and successful memory-save replies also
-project into `InformationView` before preparation. Their text interfaces return
-the prepared text; typed consumers can inspect the same views and source metadata.
+Explicit search, exact-evidence reads and successful memory-save replies project
+structured rows into the shared layout. Text and JSON emit the admitted rows,
+and compatibility views retain the source metadata.
 These memory tools retain their domain limits (selected records, source excerpts,
 logical structure and follow-up counts), without an additional 8,000-character
 display cutoff. A save acknowledgement therefore keeps its status and ID. It has
