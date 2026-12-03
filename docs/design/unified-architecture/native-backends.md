@@ -151,11 +151,16 @@ vector candidates. SQLite stores vectors only for memory records. The engine
 ranks visible candidates and loads the selected records' evidence from the
 same snapshot.
 
-For repeated vector candidate scans, SQLite can reuse a bounded in-process
-matrix of stored vectors and squared norms. Reuse is scoped to the namespace,
-embedding index, dimensions, and the reader connection's snapshot. SQL checks
-record eligibility before scoring and loads the selected records from that same
-snapshot.
+SQLite builds a bounded matrix of normalized vectors on the first eligible
+candidate scan. A read snapshot can reuse the matrix when its namespace,
+embedding index, dimensions and generations match. SQLite transaction triggers
+advance namespace generations for memory eligibility or session changes, and
+model generations for vector changes. Default queries enforce
+session visibility in the matrix. SQL resolves additional predicates into IDs
+and hydrates the top candidates from the same snapshot.
+The [shared vector kernels](../../../src/compute/vector-kernels.ts) use the
+optional native addon for packed batches and JavaScript for sparse subsets
+or hosts without the addon.
 
 The local HTTP listener resolves capability configuration at startup and
 reuses a backend and its memory service per namespace. Active requests retain
