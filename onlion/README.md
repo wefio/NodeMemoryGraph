@@ -54,9 +54,11 @@ writes up to 128 messages. Repeating the same request ID and payload replays the
 receipt. Changing the payload with the same ID yields `409`. Search accepts
 single `query` (optionally with `options`) or `queries`, plus an optional `now`
 (`current_time`/`timestamp`) reference clock for relative date windows and
-due-today reminders; single-clause queries return both full `top_k` `data` and
-the NMG renderer's `rendered` text. The HTTP listener and daemon
-sessions use separate memory namespaces.
+due-today reminders. Single-clause queries return the same admitted memories in
+`data` and `rendered`, up to `top_k`. A tight character budget can reduce that
+count. In `data`, use `preview` for `search_candidate` rows and `cue` for
+`associative_cue` rows. The HTTP listener and daemon sessions use separate
+memory namespaces.
 
 ### Configuration Reference
 
@@ -73,7 +75,7 @@ Optional fields in `nmg-http.json`:
 | `searchPreviewCodePoints` | `integer` (`240`)        | Per-record preview cap (`0..100000`; `0` disables clipping).                           |
 | `searchMaxCharacters`     | `integer` (`5500`)       | Explicit search page character budget (`256..1000000`).                                |
 | `preprocessMessages`      | `boolean` (`false`)      | Enable deterministic `forget_directive`, preference extraction, and user profile view. |
-| `sortResultsByTime`       | `boolean` (`false`)      | Sort ranked explicit-page results chronologically before rendering `rendered`.         |
+| `sortResultsByTime`       | `boolean` (`false`)      | Display admitted single-clause search results chronologically in `data` and `rendered`. |
 
 Embedding & sub-chunk environment variables (`NMG_EMBED_*`):
 

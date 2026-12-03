@@ -108,11 +108,12 @@ a missing fresh result does not authorize reinjecting an old snapshot.
 ## Explicit search and exact evidence
 
 Explicit search displays candidate previews with meaningful non-default types,
-omitting node names and default memory types. Event times are collected in a
-timeline keyed by local candidate labels. Equal times are grouped and known times
-are chronological. Unresolved phrases keep their wording in a separate group.
-Candidate order and executable memory references remain intact. Source excerpts
-and external provenance belong to the exact read.
+omitting node names and default memory types. Bounded pages place event time on
+the candidate row so the timestamp follows the row through omission. Other search
+surfaces may group equal times in a timeline keyed by local candidate labels.
+Unresolved time phrases retain their wording. Candidate order and executable
+memory references remain intact. Source excerpts and external provenance belong
+to the exact read.
 
 The get text shows the entire statement with its memory ID, node name, scope,
 meaningful types, original event time and non-default truth status. It includes
@@ -123,11 +124,23 @@ metadata, including default values. Independently composable
 evidence views carry their own scope and event time and use a bounded primary
 source excerpt. Active Graph estimates use that composable row.
 
-Plain local search defaults to 20 results. It fits the ranked candidate
-prefix and available bookmarks into 5,500 UTF-16 units with up to 240 code
-points per preview. A requested limit above 20 raises the page budget
-proportionally. The graph records the fitted results and estimates their header
-cost. Progressive and automatic recall use their own admission rules.
+Plain local search defaults to 20 results and 5,500 UTF-16 units, with up to 240
+code points per preview. A requested limit above 20 raises the page budget
+proportionally. Layout selects direct hits before neighbors and bookmarks. When
+unique associative cues are available and the budget is at least 600 units,
+layout reserves 18 percent, capped at 240 units, for those cues. A candidate can
+try a compact preview of up to 96 code points before whole-row omission. The graph
+records the fitted results and estimates their header cost. Progressive and
+automatic recall use their own admission rules.
+
+The [Surface frame](../../src/surface/surface-frame.ts) records the selected
+rows, their density, source receipts and omissions. The plain HTTP `/search`
+response emits `data` and `rendered` in the same admitted memory order. The
+`sortResultsByTime` option changes display order and selection still uses
+retrieval rank within each tier. The JSON rows carry `kind`, `density` and the
+public payload. `search_candidate` rows expose `preview`, and `associative_cue`
+rows expose `cue`. User profile inspection uses the same layout and keeps each
+section heading with the entries that fit.
 
 A plain hybrid search can use up to two tail slots for matching adjacent
 source turns linked from its first two direct hits. The engine checks source

@@ -285,7 +285,10 @@ routes:
     paths:
       - src/adapters/mcp-tools.ts
       - src/surface/renderers/**
-      - src/surface/evidence-rendering.ts
+      - src/surface/evidence-projection.ts
+      - src/surface/emitters/**
+      - src/surface/layout-engine.ts
+      - src/surface/surface-frame.ts
       - src/surface/aml-projection.ts
       - src/providers/multimodal-content.ts
       - src/surface/temporal-evidence.ts
@@ -315,6 +318,8 @@ routes:
     tests:
       [
         tests/integration/agent-surface.test.ts,
+        tests/core/evidence-frame.test.ts,
+        tests/core/state-frame.test.ts,
         tests/integration/multimodal-content.test.ts,
         tests/integration/temporal-evidence.test.ts,
         tests/integration/chain-projection.test.ts,

@@ -1,9 +1,11 @@
 import {
   prepareAutomaticRecallSurface,
   prepareEvidenceSurface,
+  projectAutomaticRecallRows,
+  projectEvidenceRows,
 } from "../surface/renderers/index.ts";
 import type { NmgHelloResult, NmgMethod } from "../host/daemon/protocol.ts";
-import { contextStateViews } from "../scheduler/orchestration/context-information.ts";
+import { contextStateRows } from "../scheduler/orchestration/context-information.ts";
 import { promptCompletionNudge } from "../scheduler/orchestration/completion-nudge.ts";
 import { createGetTool, type SharedGetTool } from "../surface/get-tool.ts";
 import {
@@ -80,8 +82,10 @@ export interface CapabilityServices {
   "automatic-recall": {
     prepare: typeof prepareAutomaticRecallSurface;
     evidence: typeof prepareEvidenceSurface;
+    project: typeof projectAutomaticRecallRows;
+    evidenceRows: typeof projectEvidenceRows;
   };
-  "state-context": { views: typeof contextStateViews };
+  "state-context": { views: typeof contextStateRows };
   "tool-observation": { observe: typeof observeAdapterToolResult };
   "completion-nudge": { prepare: typeof promptCompletionNudge };
   "answer-attribution": {
@@ -99,8 +103,13 @@ export interface CapabilityServices {
 }
 
 const SERVICES: CapabilityServices = {
-  "automatic-recall": { prepare: prepareAutomaticRecallSurface, evidence: prepareEvidenceSurface },
-  "state-context": { views: contextStateViews },
+  "automatic-recall": {
+    prepare: prepareAutomaticRecallSurface,
+    evidence: prepareEvidenceSurface,
+    project: projectAutomaticRecallRows,
+    evidenceRows: projectEvidenceRows,
+  },
+  "state-context": { views: contextStateRows },
   "tool-observation": { observe: observeAdapterToolResult },
   "completion-nudge": { prepare: promptCompletionNudge },
   "answer-attribution": {

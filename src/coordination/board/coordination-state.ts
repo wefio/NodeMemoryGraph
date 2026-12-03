@@ -10,51 +10,68 @@ import type {
   CoordinationEvent,
   CoordinationEventChange,
 } from "./coordination-events.ts";
-import type { InformationView, PreparedInformationOutput } from "../../surface/information-view.ts";
+import type {
+  InformationPurpose,
+  PreparedInformationOutput,
+} from "../../surface/information-view.ts";
 import { prepareInformationOutput } from "../../surface/information-output.ts";
+import { textRow } from "../../surface/layout-engine.ts";
+import type { SurfaceRow, SurfaceTextRow } from "../../surface/surface-frame.ts";
 import { loadPrompts, renderDisclosure } from "../../surface/prompts/load.ts";
 
-export function renderDiscussionNotice(entry: {
+interface DiscussionNotice {
   content: string;
   notificationChannelId?: string;
   notificationSourceId?: string;
   invitation?: boolean;
-}): string {
-  // Invitation bodies are validated at 3000 chars; ordinary channel posts can be much longer.
+}
+
+export function projectDiscussionNotice(entry: DiscussionNotice): SurfaceTextRow {
+  // Invitation bodies are validated at 3000 chars.
   const maximum = entry.invitation ? 4000 : 1600;
   const preview = entry.content.length > maximum;
-  const body = renderDisclosure(loadPrompts().board_discussion_disclosure, {
+  const text = renderDisclosure(loadPrompts().board_discussion_disclosure, {
     content: preview ? entry.content.slice(0, maximum) + "…" : entry.content,
     channelId: entry.notificationChannelId ?? "",
     enrollment: entry.invitation
       ? "Invitation: you and the organizer are subscribed to this channel; you may unsubscribe."
       : "Discussion notice; its direct/channel/event scopes remain independent.",
   });
-  return prepareInformationOutput([
-    {
-      source:
-        entry.notificationChannelId && entry.notificationSourceId
-          ? {
-              kind: "board",
-              taskId: entry.notificationChannelId,
-              entryId: entry.notificationSourceId,
-            }
-          : undefined,
-      body,
-      requiredLabels: [
-        `[source channel=${entry.notificationChannelId ?? "?"} entry=${entry.notificationSourceId ?? "?"}]`,
-        ...(preview ? ["[preview; read the original message for full content]"] : []),
-      ],
-      preview,
-    },
-  ]).text;
+  return {
+    ...textRow("material", text),
+    implicitPurpose: true,
+    source:
+      entry.notificationChannelId && entry.notificationSourceId
+        ? {
+            kind: "board",
+            taskId: entry.notificationChannelId,
+            entryId: entry.notificationSourceId,
+          }
+        : undefined,
+    requiredLabels: [
+      `[source channel=${entry.notificationChannelId ?? "?"} entry=${entry.notificationSourceId ?? "?"}]`,
+      ...(preview ? ["[preview; read the original message for full content]"] : []),
+    ],
+    preview,
+  };
+}
+
+export function renderDiscussionNotice(entry: DiscussionNotice): string {
+  return prepareInformationOutput([projectDiscussionNotice(entry)]).text;
+}
+
+export function projectEventNotice(entry: { content: string; eventId?: string }): SurfaceTextRow {
+  return textRow(
+    "material",
+    renderDisclosure(loadPrompts().board_event_update_disclosure, {
+      content: entry.content,
+      eventId: entry.eventId ?? "",
+    }),
+  );
 }
 
 export function renderEventNotice(entry: { content: string; eventId?: string }): string {
-  return renderDisclosure(loadPrompts().board_event_update_disclosure, {
-    content: entry.content,
-    eventId: entry.eventId ?? "",
-  });
+  return prepareInformationOutput([projectEventNotice(entry)], { maxCharacters: null }).text;
 }
 
 export const COORDINATION_READ_OPERATIONS = ["eventRead", "agentStatus", "agentActivity"] as const;
@@ -230,13 +247,26 @@ function subscriptionOrDelete(
   return { action: operation, eventId, subscribed: operation === "eventSubscribe" };
 }
 
-export function coordinationDirectoryViews(
+type CoordinationText = Pick<SurfaceRow, "source" | "requiredLabels" | "preview"> & {
+  text: string;
+  purpose?: InformationPurpose;
+};
+
+function coordinationRow({ text, purpose, ...metadata }: CoordinationText): SurfaceRow {
+  return {
+    ...textRow(purpose ?? "material", text),
+    ...metadata,
+    implicitPurpose: purpose === undefined ? true : undefined,
+  };
+}
+
+export function coordinationDirectoryRows(
   events: readonly CoordinationEventSummary[],
-): InformationView[] {
+): SurfaceRow[] {
   if (!events.length) return [];
-  return [
+  const items: CoordinationText[] = [
     {
-      body: "Event records (bounded list; ordinary world messages remain available; expand with state eventRead eventId):",
+      text: "Event records (bounded list; ordinary world messages remain available; expand with state eventRead eventId):",
     },
     ...events.map((event) => ({
       source: {
@@ -246,108 +276,126 @@ export function coordinationDirectoryViews(
         part: "record" as const,
       },
       requiredLabels: [`event=${event.id} r${event.revision} [${event.status}]`],
-      body: `${event.title}; channels=${event.channelCount}; activeEffects=${event.activeEffects}${phaseLabel(event.collaboration)}`,
+      text: `${event.title}; channels=${event.channelCount}; activeEffects=${event.activeEffects}${phaseLabel(event.collaboration)}`,
     })),
   ];
+  return items.map(coordinationRow);
 }
-export function agentStatusViews(status: AgentWorkStatus): InformationView[] {
-  return [
+export function agentStatusRows(status: AgentWorkStatus): SurfaceRow[] {
+  const items: CoordinationText[] = [
     {
       source: { kind: "agent", agentId: status.agentId },
       requiredLabels: [`agent=${status.agentId} [${status.activity}] tasks=${status.taskCount}`],
-      body:
+      text:
         `${status.statusNote ? `Note: ${status.statusNote}\n` : ""}${status.tasks.map((task) => `${task.taskId} #${task.entryId}${task.eventId ? ` event=${task.eventId}` : ""}: ${task.summary}`).join("\n")}` ||
         "No registered active tasks.",
     },
-    ...(status.sessions ?? []).map((session): InformationView => ({
+    ...(status.sessions ?? []).map((session): CoordinationText => ({
       source: { kind: "agent", agentId: status.agentId, sessionId: session.sessionId },
       requiredLabels: [
         `agent=${status.agentId} session=${session.sessionId} processing=${session.state}`,
       ],
-      body: JSON.stringify(session),
+      text: JSON.stringify(session),
     })),
   ];
+  return items.map(coordinationRow);
 }
-function eventDetailViews(result: CoordinationStateResult): InformationView[] {
+function eventDetailRows(result: CoordinationStateResult): SurfaceRow[] {
   const event = result.event;
   if (!event || result.historyOnly) return [];
-  return [
+  const items: CoordinationText[] = [
     {
       source: { kind: "event", eventId: event.id, revision: event.revision, part: "record" },
       requiredLabels: [`event=${event.id} r${event.revision} [${event.status}]`],
-      body: JSON.stringify(event),
+      text: JSON.stringify(event),
     },
-    ...(result.members ?? []).map((member): InformationView => ({
+    ...(result.members ?? []).map((member): CoordinationText => ({
       purpose: "state",
       source: { kind: "agent", agentId: member.agentId },
       requiredLabels: [`event=${event.id} agent=${member.agentId}`],
-      body: `Historical association=${member.associated}; subscribed=${member.subscribed}. Active work is shown separately by agentStatus/discover.`,
+      text: `Historical association=${member.associated}; subscribed=${member.subscribed}. Active work is shown separately by agentStatus/discover.`,
     })),
-    ...(result.channelDetails ?? []).map((channel): InformationView => ({
+    ...(result.channelDetails ?? []).map((channel): CoordinationText => ({
       purpose: "diagnostic",
-      body: channel.available
+      text: channel.available
         ? `Channel ${channel.channelId} details available through ordinary board reads (TTL applies).`
         : `Channel ${channel.channelId} details unavailable (expired or absent); the coarse event summary remains.`,
     })),
   ];
+  return items.map(coordinationRow);
 }
 
 export function prepareCoordinationSurface(
   result: CoordinationStateResult,
 ): PreparedInformationOutput {
-  const views: InformationView[] = [];
+  const rows: SurfaceRow[] = [];
   if (result.agentActivity)
-    views.push({
-      source: {
-        kind: "agent",
-        agentId: result.agentActivity.agentId,
-        sessionId: result.agentActivity.sessionId,
-      },
-      requiredLabels: [
-        `agent=${result.agentActivity.agentId} session=${result.agentActivity.sessionId} processing=${result.agentActivity.state}`,
-      ],
-      body: JSON.stringify(result.agentActivity),
-    });
-  if (result.events) views.push(...coordinationDirectoryViews(result.events));
-  if (result.agentStatus) views.push(...agentStatusViews(result.agentStatus));
+    rows.push(
+      coordinationRow({
+        source: {
+          kind: "agent",
+          agentId: result.agentActivity.agentId,
+          sessionId: result.agentActivity.sessionId,
+        },
+        requiredLabels: [
+          `agent=${result.agentActivity.agentId} session=${result.agentActivity.sessionId} processing=${result.agentActivity.state}`,
+        ],
+        text: JSON.stringify(result.agentActivity),
+      }),
+    );
+  if (result.events) rows.push(...coordinationDirectoryRows(result.events));
+  if (result.agentStatus) rows.push(...agentStatusRows(result.agentStatus));
   if (result.event)
-    views.push({
-      source: {
-        kind: "event",
-        eventId: result.event.id,
-        revision: result.event.revision,
-        part: "record",
-      },
-      preview: true,
-      requiredLabels: [
-        `event=${result.event.id} r${result.event.revision} [${result.event.status}] [current reference] [preview]`,
-      ],
-      body: `${result.event.title}; outcome=${result.event.outcome ?? "unspecified"}${phaseLabel(result.event.collaboration)}. Use event.historyOnly=true for history without repeating the full snapshot.`,
-    });
-  views.push(...eventDetailViews(result));
+    rows.push(
+      coordinationRow({
+        source: {
+          kind: "event",
+          eventId: result.event.id,
+          revision: result.event.revision,
+          part: "record",
+        },
+        preview: true,
+        requiredLabels: [
+          `event=${result.event.id} r${result.event.revision} [${result.event.status}] [current reference] [preview]`,
+        ],
+        text: `${result.event.title}; outcome=${result.event.outcome ?? "unspecified"}${phaseLabel(result.event.collaboration)}. Use event.historyOnly=true for history without repeating the full snapshot.`,
+      }),
+    );
+  rows.push(...eventDetailRows(result));
   for (const change of result.changes ?? [])
-    views.push({
-      source: {
-        kind: "event",
-        eventId: result.event!.id,
-        revision: change.revision,
-        part: "change",
-      },
-      requiredLabels: [
-        `event=${result.event!.id} r${change.revision} ${change.kind} by ${change.actorId} at ${change.createdAt}`,
-      ],
-      body: JSON.stringify(change.payload),
-    });
+    rows.push(
+      coordinationRow({
+        source: {
+          kind: "event",
+          eventId: result.event!.id,
+          revision: change.revision,
+          part: "change",
+        },
+        requiredLabels: [
+          `event=${result.event!.id} r${change.revision} ${change.kind} by ${change.actorId} at ${change.createdAt}`,
+        ],
+        text: JSON.stringify(change.payload),
+      }),
+    );
   if (result.nextOffset !== undefined)
-    views.push({
-      body: `nextOffset=${result.nextOffset}; continue eventRead with event.offset (directory pages are live views, not snapshots).`,
+    rows.push(
+      coordinationRow({
+        text: `nextOffset=${result.nextOffset}; continue eventRead with event.offset (directory pages are live views, not snapshots).`,
+      }),
+    );
+  if (!rows.length) rows.push(coordinationRow({ text: JSON.stringify(result) }));
+  rows.push(
+    coordinationRow({
+      text: "Coordination declarations, not proof of success or resource availability.",
+    }),
+  );
+  if (result.nextRevision !== undefined) {
+    rows.push({
+      ...coordinationRow({ text: `nextRevision=${result.nextRevision}` }),
+      completePageOnly: true,
     });
-  if (!views.length) views.push({ body: JSON.stringify(result) });
-  views.push({ body: "Coordination declarations, not proof of success or resource availability." });
-  const prepared = prepareInformationOutput(views);
-  if (result.nextRevision !== undefined && prepared.omitted.length === 0)
-    return prepareInformationOutput([...views, { body: `nextRevision=${result.nextRevision}` }]);
-  return prepared;
+  }
+  return prepareInformationOutput(rows);
 }
 
 function phaseLabel(state: CoordinationEvent["collaboration"]): string {

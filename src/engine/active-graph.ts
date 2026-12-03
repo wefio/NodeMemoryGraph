@@ -11,7 +11,8 @@ import type {
   SearchOptions,
 } from "./types.ts";
 import { normalize } from "./operators/search-ranking.ts";
-import { evidenceRecordParts } from "../surface/evidence-rendering.ts";
+import { projectEvidenceRecord } from "../surface/evidence-projection.ts";
+import { formatEvidenceParts } from "../surface/emitters/text/evidence.ts";
 
 export const DEFAULT_ACTIVE_GRAPH_BUDGET: ActiveGraphBudget = {
   maxNodes: 8,
@@ -107,7 +108,7 @@ export function fibonacciEvidenceBudgets(maxEvidence: number): number[] {
 
 /** Estimate tokens from a standalone evidence row before page grouping. */
 export function estimateResultTokens(result: MemorySearchResult): number {
-  const { parts } = evidenceRecordParts(result);
+  const parts = formatEvidenceParts(projectEvidenceRecord(result));
   const characters = parts.reduce((total, part) => total + part.length, 0);
   return Math.max(1, Math.ceil(characters / 4));
 }

@@ -103,7 +103,7 @@ import {
 } from "../../src/scheduler/config/config.ts";
 import {
   renderEvidenceSurface,
-  searchInformationViews,
+  projectAutomaticSearchRows,
 } from "../../src/surface/renderers/index.ts";
 import {
   selectEvidence,
@@ -114,10 +114,11 @@ import type {
   InformationView,
   PreparedInformationOutput,
 } from "../../src/surface/information-view.ts";
+import type { SurfaceRow } from "../../src/surface/surface-frame.ts";
 import { prepareInformationOutput } from "../../src/surface/information-output.ts";
 import {
-  checkpointInformationViews,
-  contextNotice,
+  checkpointInformationRows,
+  contextNoticeRows,
 } from "../../src/scheduler/orchestration/context-information.ts";
 import { deriveAnswerOverlapMemoryIds } from "../../src/host/ops/feedback.ts";
 import type { ReasoningCheckpoint } from "../../src/lab/reasoning-workspace.ts";
@@ -146,7 +147,7 @@ function projectDirectory(): string {
 }
 
 export default function nmgExtension(pi: ExtensionAPI): void {
-  let contextStateViews: typeof import("../../src/scheduler/orchestration/context-information.ts").contextStateViews;
+  let contextStateRows: typeof import("../../src/scheduler/orchestration/context-information.ts").contextStateRows;
   let collectWakeCandidates: typeof import("../../src/coordination/board/board-wake.ts").collectWakeCandidates;
   let deliverBoardWakeBatch: typeof import("../../src/coordination/board/board-wake-batch.ts").deliverBoardWakeBatch;
   let reportHarnessActivity: typeof import("../../src/coordination/board/board-wake-batch.ts").reportHarnessActivity;
@@ -161,7 +162,7 @@ export default function nmgExtension(pi: ExtensionAPI): void {
       reportHarnessActivity = activity;
     },
     "state-context": ({ views }) => {
-      contextStateViews = views;
+      contextStateRows = views;
     },
   };
   const firstResponseTiming = registerFirstResponseTiming(pi);
@@ -392,13 +393,13 @@ export default function nmgExtension(pi: ExtensionAPI): void {
         })
       : "";
     return [completionNudge, feedbackNudge, claimOutcomeNudge].flatMap((body) =>
-      contextNotice(body),
+      contextNoticeRows(body),
     );
   };
   const reasoningCheckpointFor = async (
     budget: RecallBudget,
     sessionId: string,
-  ): Promise<InformationView[]> => {
+  ): Promise<SurfaceRow[]> => {
     if (labToolsEnabled) {
       try {
         const status = (await budget.run("reasoning.status", async (signal) =>
@@ -428,10 +429,13 @@ export default function nmgExtension(pi: ExtensionAPI): void {
               { signal },
             ),
           )) as { output?: ReasoningCheckpoint | null };
-          return checkpointInformationViews(consumed.output ?? null, sessionId);
+          return checkpointInformationRows(consumed.output ?? null, sessionId);
         }
       } catch (error) {
-        return contextNotice(`Reasoning workspace unavailable: ${message(error)}`, "diagnostic");
+        return contextNoticeRows(
+          `Reasoning workspace unavailable: ${message(error)}`,
+          "diagnostic",
+        );
       }
     }
     return [];
@@ -441,16 +445,16 @@ export default function nmgExtension(pi: ExtensionAPI): void {
   const readTurnAgContext = async (
     budget: RecallBudget,
     sessionId: string,
-  ): Promise<readonly InformationView[]> => {
+  ): Promise<readonly SurfaceRow[]> => {
     try {
       const result = (await budget.run("state.read", (signal) =>
         invoke("state", { action: "read", space: "ag", sessionId }, { signal }),
       )) as NmgStateResult;
       if (result.space !== "ag" || result.result.action !== "snapshot")
         throw new Error("Invalid AG state result");
-      return contextStateViews(result.result.snapshot, sessionId);
+      return contextStateRows(result.result.snapshot, sessionId);
     } catch (error) {
-      return contextNotice(`AG context unavailable: ${message(error)}`, "diagnostic");
+      return contextNoticeRows(`AG context unavailable: ${message(error)}`, "diagnostic");
     }
   };
 
@@ -467,9 +471,9 @@ export default function nmgExtension(pi: ExtensionAPI): void {
     const budget = new RecallBudget(undefined, ctx.signal);
     const sessionId = ctx.sessionManager.getSessionId();
     const partial = {
-      base: [] as InformationView[],
-      candidates: [] as InformationView[],
-      hints: [] as InformationView[],
+      base: [] as SurfaceRow[],
+      candidates: [] as SurfaceRow[],
+      hints: [] as SurfaceRow[],
       context: undefined as MemoryContext | undefined,
     };
     const automaticInvoke = (
@@ -486,7 +490,7 @@ export default function nmgExtension(pi: ExtensionAPI): void {
           ...partial.base,
           ...partial.candidates,
           ...partial.hints,
-          ...contextNotice(diagnostic, "diagnostic"),
+          ...contextNoticeRows(diagnostic, "diagnostic"),
         ],
         { format: "context" },
       );
@@ -568,24 +572,24 @@ export default function nmgExtension(pi: ExtensionAPI): void {
         autoRecall: true,
       })) as MemoryContext;
       partial.context = context;
-      partial.candidates = searchInformationViews(context);
+      partial.candidates = projectAutomaticSearchRows(context);
       if (controllerRerankMode === "active") {
         context = await budget.run("controller.rerank", () => controllerShadow.rerank(context));
         partial.context = context;
-        partial.candidates = searchInformationViews(context);
+        partial.candidates = projectAutomaticSearchRows(context);
       }
       const fullContext = context;
       if (qpp2Mode === "active") {
         context = await budget.run("controller.fold", () =>
           applyLearnedFold(context, controllerShadow, qpp2RetainedMass, false),
         );
-        partial.candidates = searchInformationViews(context);
+        partial.candidates = projectAutomaticSearchRows(context);
       }
       partial.hints = [
         formatSearchRecommendation(context, recommendationMode),
         formatProgressiveDisclosure(context),
         context.results.length > 0 ? recallFeedbackAffordance(fullContext.activeGraph?.id) : "",
-      ].flatMap((body) => contextNotice(body));
+      ].flatMap((body) => contextNoticeRows(body));
       const output = currentOutput();
       await budget.run("controller.telemetry", () =>
         controllerShadow.retrieval(

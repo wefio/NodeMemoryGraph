@@ -1,12 +1,18 @@
-import {
-  type AutomaticRecallEconomyLimit,
-  type InformationView,
-  type PreparedInformationOutput,
-} from "../information-view.ts";
 import type { MemoryContext, UserProfileEntry } from "../../engine/types.ts";
 import { projectTemporalChain } from "../chain-projection.ts";
-import { isDefaultMemoryType } from "../evidence-rendering.ts";
-import { prepareInformationOutput } from "../information-output.ts";
+import { emitText } from "../emitters/text/index.ts";
+import { emitJson } from "../emitters/json.ts";
+import {
+  informationView,
+  prepareInformationOutput,
+  type PreparedSurfaceOutput,
+} from "../information-output.ts";
+import type {
+  AutomaticRecallEconomyLimit,
+  InformationView,
+  PreparedInformationOutput,
+} from "../information-view.ts";
+import { composeFrame, rowAtDensity, textRow } from "../layout-engine.ts";
 import { shortActiveGraphId } from "../memory-reference.ts";
 import {
   type CompactAssociativeCue,
@@ -15,7 +21,12 @@ import {
   type CompactSearchCandidate,
   type CompactSearchContext,
 } from "../search-projection.ts";
-import { prepareMemorySurface } from "./shared.ts";
+import type {
+  ComposedFrame,
+  LayoutBudget,
+  SearchCandidateRow,
+  SurfaceRow,
+} from "../surface-frame.ts";
 
 export interface SearchSurfaceOptions {
   preamble?: string;
@@ -25,218 +36,288 @@ export interface SearchSurfaceOptions {
   memoryReferences?: Readonly<Record<string, string>>;
 }
 
-interface CandidatePresentation {
-  economical?: boolean;
-  searchPage?: boolean;
-  timeLabel?: string;
-}
-
-function temporalLabels(candidate: CompactSearchCandidate, inlineEvent: boolean): string[] {
-  const day = (value: string | null | undefined): string | null =>
-    value ? value.slice(0, 10) : null;
-  const labels: string[] = [];
-  const event = day(candidate.eventTime);
-  if (inlineEvent && event) labels.push(`time=${event}`);
-  const expires = day(candidate.expiresAt);
-  if (expires) labels.push(`expires=${expires}`);
-  return labels;
-}
-
-/**
- * Host-neutral default rendering for the progressive search surface. Adapters
- * may supply host prompt copy, but candidate fields, redaction, chain labels,
- * and next-step placement stay identical across hosts.
- */
 export function renderSearchSurface(
   context: MemoryContext,
   options: SearchSurfaceOptions = {},
 ): string {
-  return prepareSearchSurface(context, options).text;
+  return emitText(composeSearchSurface(context, options));
 }
 
-export function renderUserProfile(entries: readonly UserProfileEntry[]): string {
-  if (!entries.length) return "User profile has no current entries.";
-  const groups = [
-    { title: "Preferences", type: "preference" },
-    { title: "Constraints", type: "constraint" },
-  ];
-  const sections = groups.flatMap(({ title, type }) => {
-    const rows = entries
-      .filter(({ memoryType }) => memoryType === type)
-      .map(({ statement, memoryId }) => `- ${statement}\n  memory=${memoryId}`);
-    return rows.length ? [`${title}\n${rows.join("\n")}`] : [];
-  });
-  return [
-    "User profile",
-    ...sections,
-    "Use get with an entry's memory ID to read its original evidence.",
-  ].join("\n\n");
+export function composeSearchSurface(
+  context: MemoryContext,
+  options: SearchSurfaceOptions = {},
+  budget?: LayoutBudget,
+  selectionRanks?: ReadonlyMap<string, number>,
+): ComposedFrame {
+  return composeFrame(
+    searchRows(context, options, budget, selectionRanks),
+    budget ?? { maxCharacters: null },
+  );
 }
 
 export function prepareSearchSurface(
   context: MemoryContext,
   options: SearchSurfaceOptions = {},
 ): PreparedInformationOutput {
-  return prepareCompactSearchSurface(compactSearchContext(context), {
-    ...options,
-    memoryReferences: context.memoryReferences ?? options.memoryReferences,
-  });
+  return prepareInformationOutput(searchRows(context, options), { maxCharacters: null });
 }
 
-/** Render the Agent-facing candidate DTO. Raw retriever scores, storage tiers,
- * QPP internals, timings and token estimates stay internal; batch-normalized `rel`
- * summarizes relative match strength within this batch. */
+function searchRows(
+  context: MemoryContext,
+  options: SearchSurfaceOptions,
+  budget?: LayoutBudget,
+  selectionRanks?: ReadonlyMap<string, number>,
+  compact = compactSearchContext(budget ? { ...context, searchPreviewCodePoints: 0 } : context),
+): SurfaceRow[] {
+  const rows = compactSearchRows(
+    compact,
+    {
+      ...options,
+      memoryReferences: context.memoryReferences ?? options.memoryReferences,
+    },
+    Boolean(budget || context.searchPage),
+    selectionRanks,
+  );
+  const compactIds = new Set(context.searchPage?.compactMemoryIds);
+  const admitted = rows.map((row) =>
+    row.kind === "search_candidate" && compactIds.has(row.payload.id)
+      ? rowAtDensity(row, "compact", context.searchPreviewCodePoints)
+      : row,
+  );
+  if (!budget && context.searchPage?.omissionNotice) {
+    admitted.push(textRow("diagnostic", context.searchPage.omissionNotice));
+  }
+  return admitted;
+}
+
+/** The CLI's compact envelope retains its field names and the frame's admitted previews. */
+export function compactSearchOutput(context: MemoryContext): CompactSearchContext {
+  const compact = compactSearchContext(context);
+  const profile = compact.userProfile;
+  if (profile) {
+    const rows = emitJson(composeUserProfile(profile));
+    return {
+      ...compact,
+      userProfile: rows
+        .filter((row) => row.kind === "user_profile")
+        .map(({ memoryId, memoryType, statement, evidenceIds }) => ({
+          memoryId,
+          memoryType,
+          statement,
+          evidenceIds,
+        })),
+    };
+  }
+  const rows = emitJson(
+    composeFrame(searchRows(context, {}, undefined, undefined, compact), { maxCharacters: null }),
+  );
+  return {
+    ...compact,
+    candidates: rows.filter((row) => row.kind === "search_candidate"),
+    ...(compact.associativeCues
+      ? { associativeCues: rows.filter((row) => row.kind === "associative_cue") }
+      : {}),
+    ...(compact.tesserae ? { tesserae: rows.filter((row) => row.kind === "tessera") } : {}),
+  };
+}
+
+export function renderUserProfile(
+  entries: readonly UserProfileEntry[],
+  budget?: LayoutBudget,
+): string {
+  return emitText(composeUserProfile(entries, budget));
+}
+
+export function composeUserProfile(
+  entries: readonly UserProfileEntry[],
+  budget?: LayoutBudget,
+): ComposedFrame {
+  const rows = [
+    ...profileRows(entries, "preference", "Preferences"),
+    ...profileRows(entries, "constraint", "Constraints"),
+  ];
+  if (!rows.length)
+    return composeFrame([textRow("diagnostic", "User profile has no current entries.")], budget);
+  return composeFrame(
+    [
+      textRow("guidance", "User profile", "chrome"),
+      ...rows,
+      textRow("guidance", "\nUse get with an entry's memory ID to read its original evidence."),
+    ],
+    { adaptiveDowngrade: true, ...budget },
+  );
+}
+
+function profileRows(
+  entries: readonly UserProfileEntry[],
+  memoryType: UserProfileEntry["memoryType"],
+  title: string,
+): SurfaceRow[] {
+  return entries
+    .filter((entry) => entry.memoryType === memoryType)
+    .map((entry) => ({
+      kind: "user_profile",
+      purpose: "material",
+      source: { kind: "memory", memoryId: entry.memoryId },
+      dedupKey: entry.memoryId,
+      section: `\n${title}`,
+      preview: true,
+      payload: {
+        memoryId: entry.memoryId,
+        memoryType: entry.memoryType,
+        statement: entry.statement,
+        evidenceIds: entry.evidenceIds,
+      },
+    }));
+}
+
 export function renderCompactSearchSurface(
   context: CompactSearchContext,
   options: SearchSurfaceOptions = {},
 ): string {
-  return prepareCompactSearchSurface(context, options).text;
+  return emitText(composeFrame(compactSearchRows(context, options), { maxCharacters: null }));
 }
 
 export function prepareCompactSearchSurface(
   context: CompactSearchContext,
   options: SearchSurfaceOptions = {},
 ): PreparedInformationOutput {
-  const retrievalNote = degradedRetrievalNote(context.retrieval);
-  const bookmarks = (context.tesserae ?? []).map(bookmarkInformationView);
-  const cueViews = prepareAssociativeCueViews(context, options.memoryReferences);
-  if (context.candidates.length + bookmarks.length + cueViews.length === 0) {
-    return prepareMemorySurface([
-      { purpose: "diagnostic", body: retrievalNote },
-      {
-        purpose: "diagnostic",
-        body:
-          context.neighborhoodAnchorId && options.emptyText !== ""
-            ? "No readable neighbors for this memory."
-            : (options.emptyText ?? "No matching NMG memory found."),
-      },
-    ]);
-  }
-  const timeline = projectTemporalChain(context.candidates);
-  return prepareMemorySurface([
-    { purpose: "guidance", body: options.preamble ?? "" },
-    {
-      purpose: "diagnostic",
-      body: context.neighborhoodAnchorId ? `Neighborhood of ${context.neighborhoodAnchorId}` : "",
-    },
-    { purpose: "diagnostic", body: retrievalNote },
-    ...context.candidates.map((candidate) =>
-      candidateInformationView(candidate, context.activeGraphId, options.memoryReferences, {
-        searchPage: true,
-        timeLabel: timeline.labels.get(candidate.id),
-      }),
-    ),
-    { purpose: "material", body: timeline.text },
-    ...bookmarks,
-    ...cueViews,
-    {
-      purpose: "guidance",
-      body:
-        context.logicalChainCount > 0
-          ? `logical_chains=${context.logicalChainCount}` +
-            (options.includeGetHint === false
-              ? ""
-              : "; use nmg_get for compact chain structure with exact evidence.")
-          : "",
-    },
-    {
-      purpose: "diagnostic",
-      body: context.activeGraphId
-        ? `activeGraphId=${shortActiveGraphId(context.activeGraphId)}`
-        : "",
-    },
-    { purpose: "guidance", body: options.postamble ?? "" },
-  ]);
+  return prepareInformationOutput(compactSearchRows(context, options), { maxCharacters: null });
 }
 
-function candidateInformationView(
-  candidate: CompactSearchCandidate,
-  activeGraphId: string | null | undefined,
-  references: SearchSurfaceOptions["memoryReferences"],
-  presentation: CandidatePresentation,
-): InformationView {
-  return {
-    purpose: "material",
-    source: { kind: "memory", memoryId: candidate.id, activeGraphId: activeGraphId ?? undefined },
-    body: searchCandidateLine(candidate, activeGraphId ? references : undefined, presentation),
-    preview: true,
-  };
-}
-
-function prepareAssociativeCueViews(
+function compactSearchRows(
   context: CompactSearchContext,
-  references: SearchSurfaceOptions["memoryReferences"],
-): InformationView[] {
-  const cues = context.associativeCues;
-  if (!cues?.length) return [];
+  options: SearchSurfaceOptions,
+  inlineEvent = false,
+  selectionRanks?: ReadonlyMap<string, number>,
+): SurfaceRow[] {
+  const retrievalNote = degradedRetrievalNote(context.retrieval);
+  const bookmarks = (context.tesserae ?? []).map(bookmarkRow);
+  const cues = (context.associativeCues ?? []).map((cue) => ({
+    ...cueRow(cue, context.activeGraphId, options.memoryReferences),
+    section: "Associative cues (on-demand via nmg_get):",
+  }));
+  if (context.candidates.length + bookmarks.length + cues.length === 0) {
+    return emptySearchRows(context, options, retrievalNote);
+  }
+  const timeline = inlineEvent ? undefined : projectTemporalChain(context.candidates);
   return [
-    { purpose: "guidance", body: "Associative cues (on-demand via nmg_get):" },
-    ...cues.map((cue) => associativeCueInformationView(cue, context.activeGraphId, references)),
+    textRow("guidance", options.preamble ?? ""),
+    textRow(
+      "diagnostic",
+      context.neighborhoodAnchorId ? `Neighborhood of ${context.neighborhoodAnchorId}` : "",
+    ),
+    textRow("diagnostic", retrievalNote),
+    ...context.candidates.map((candidate) => ({
+      ...candidateRow(candidate, context.activeGraphId, options.memoryReferences, {
+        timeLabel: timeline?.labels.get(candidate.id),
+        inlineEvent,
+      }),
+      selectionRank: selectionRanks?.get(candidate.id),
+    })),
+    textRow("material", timeline?.text ?? ""),
+    ...bookmarks,
+    ...cues,
+    textRow("guidance", searchChainHint(context.logicalChainCount, options.includeGetHint)),
+    textRow(
+      "diagnostic",
+      context.activeGraphId ? `activeGraphId=${shortActiveGraphId(context.activeGraphId)}` : "",
+    ),
+    textRow("guidance", options.postamble ?? ""),
   ];
 }
 
-function associativeCueInformationView(
-  cue: CompactAssociativeCue,
-  activeGraphId: string | null | undefined,
+function emptySearchRows(
+  context: CompactSearchContext,
+  options: SearchSurfaceOptions,
+  retrievalNote: string,
+): SurfaceRow[] {
+  const empty =
+    context.neighborhoodAnchorId && options.emptyText !== ""
+      ? "No readable neighbors for this memory."
+      : (options.emptyText ?? "No matching NMG memory found.");
+  return [
+    textRow("diagnostic", retrievalNote),
+    textRow("diagnostic", empty),
+    textRow("guidance", options.postamble ?? ""),
+  ];
+}
+
+function searchChainHint(count: number, includeGetHint = true): string {
+  if (!count) return "";
+  return (
+    `logical_chains=${count}` +
+    (includeGetHint ? "; use nmg_get for compact chain structure with exact evidence." : "")
+  );
+}
+
+function referenceKey(
+  id: string,
+  graph: string | null,
   references: SearchSurfaceOptions["memoryReferences"],
-): InformationView {
-  const key =
-    activeGraphId && references && Object.hasOwn(references, cue.id) ? references[cue.id]! : cue.id;
-  return {
-    purpose: "material",
-    source: { kind: "memory", memoryId: cue.id, activeGraphId: activeGraphId ?? undefined },
-    body: `- [assoc:${cue.infoClass}] \`${key}\` ${cue.cue}`,
-    preview: true,
-  };
+): string | undefined {
+  return graph && references && Object.hasOwn(references, id) ? references[id] : undefined;
 }
 
-function bookmarkInformationView(
-  tessera: NonNullable<CompactSearchContext["tesserae"]>[number],
-): InformationView {
-  const position = tessera.stale ? "(stale)" : tessera.line ? `:${tessera.line}` : "";
-  return {
-    purpose: "material",
-    preview: true,
-    body: `- tessera=${tessera.path}${position}; label=${tessera.label || "(bookmark)"}`,
-  };
-}
-
-function searchCandidateLine(
+function candidateRow(
   candidate: CompactSearchCandidate,
+  activeGraphId: string | null,
   references: SearchSurfaceOptions["memoryReferences"],
-  presentation: CandidatePresentation,
-): string {
-  const key = searchMemoryReference(candidate, references);
-  const flags = [
-    candidate.userProfile ? "[profile]" : "",
-    candidate.associative
-      ? "[assoc]"
-      : candidate.neighborhood
-        ? `[${candidate.neighborhood.replaceAll("_", " ")}]`
-        : "",
-    presentation.timeLabel ? `[${presentation.timeLabel}]` : "",
-    !presentation.searchPage && candidate.external ? "[external]" : "",
-    candidate.open ? "[open]" : "",
-    !presentation.economical && !isDefaultMemoryType(candidate.type) ? `[${candidate.type}]` : "",
-  ].filter(Boolean);
-  const meta = [
-    ...(candidate.relativeScore !== undefined ? [`rel=${candidate.relativeScore.toFixed(2)}`] : []),
-    ...temporalLabels(candidate, !presentation.searchPage),
-    ...(candidate.chains.length > 0 ? [`chains=${candidate.chains.join(",")}`] : []),
-  ];
-  const prefix = [
-    ...flags,
-    `\`${key}\``,
-    ...(meta.length > 0 ? [`(${meta.join("; ")})`] : []),
-  ].join(" ");
-  return `- ${prefix} ${candidate.preview}`;
+  { timeLabel, inlineEvent }: { timeLabel?: string; inlineEvent?: boolean } = {},
+): SearchCandidateRow {
+  return {
+    kind: "search_candidate",
+    purpose: "material",
+    tier: candidate.neighborhood ? "neighbor" : "primary",
+    source: { kind: "memory", memoryId: candidate.id, activeGraphId: activeGraphId ?? undefined },
+    dedupKey: candidate.id,
+    preview: true,
+    inlineEvent,
+    payload: {
+      ...candidate,
+      timeLabel,
+      refKey: referenceKey(
+        candidate.id,
+        activeGraphId,
+        candidate.forgotten ? undefined : references,
+      ),
+    },
+  };
 }
 
-/** Independent admitted candidate/bookmark rows for automatic context. Labels
- * and reference scope travel with each row even if neighbouring rows are omitted.
- */
+function cueRow(
+  cue: CompactAssociativeCue,
+  activeGraphId: string | null,
+  references: SearchSurfaceOptions["memoryReferences"],
+): Extract<SurfaceRow, { kind: "associative_cue" }> {
+  return {
+    kind: "associative_cue",
+    purpose: "material",
+    tier: "cue",
+    source: { kind: "memory", memoryId: cue.id, activeGraphId: activeGraphId ?? undefined },
+    dedupKey: cue.id,
+    preview: true,
+    payload: { ...cue, refKey: referenceKey(cue.id, activeGraphId, references) },
+  };
+}
+
+function bookmarkRow(tessera: NonNullable<CompactSearchContext["tesserae"]>[number]): SurfaceRow {
+  const { id, path, line, label, stale } = tessera;
+  return {
+    kind: "tessera",
+    purpose: "material",
+    tier: "bookmark",
+    preview: true,
+    payload: { id, path, line, label, stale },
+  };
+}
+
 export function searchInformationViews(context: MemoryContext): InformationView[] {
-  return compactSearchInformationViews(compactSearchContext(context), context.memoryReferences);
+  return projectAutomaticSearchRows(context).map((row) => informationView(row));
+}
+
+export function projectAutomaticSearchRows(context: MemoryContext): SurfaceRow[] {
+  return automaticSearchRows(compactSearchContext(context), context.memoryReferences);
 }
 
 export function compactSearchInformationViews(
@@ -244,39 +325,54 @@ export function compactSearchInformationViews(
   references?: SearchSurfaceOptions["memoryReferences"],
   economyLimit: AutomaticRecallEconomyLimit = 5,
 ): InformationView[] {
+  return automaticSearchRows(compact, references, economyLimit).map((row) => informationView(row));
+}
+
+function automaticSearchRows(
+  compact: CompactSearchContext,
+  references?: SearchSurfaceOptions["memoryReferences"],
+  economyLimit: AutomaticRecallEconomyLimit = 5,
+): SurfaceRow[] {
   const labels = [
     "[candidate preview; not exact evidence]",
     compact.activeGraphId ? `activeGraphId=${shortActiveGraphId(compact.activeGraphId)}` : "",
   ].filter(Boolean);
-  const economical = compact.recallDisplayMode !== "full";
-  const views: InformationView[] = compact.candidates.map((candidate) => ({
-    ...candidateInformationView(
-      economical ? { ...candidate, preview: shortenRecallPreview(candidate.preview) } : candidate,
+  const economy = compact.recallDisplayMode !== "full";
+  const automaticRecall = economy ? economyLimit : "full";
+  const rows: SurfaceRow[] = compact.candidates.map((candidate) => ({
+    ...candidateRow(
+      economy ? { ...candidate, preview: shortenRecallPreview(candidate.preview) } : candidate,
       compact.activeGraphId,
       references,
-      { economical },
+      { inlineEvent: true },
     ),
+    // The recall ladder owns candidate order and dedup for compatibility views.
+    tier: undefined,
+    dedupKey: undefined,
+    economy,
     requiredLabels: labels,
-    automaticRecall: economical ? economyLimit : "full",
+    automaticRecall,
   }));
   for (const tessera of compact.tesserae ?? []) {
-    views.push({
-      ...bookmarkInformationView(tessera),
+    rows.push({
+      ...bookmarkRow(tessera),
+      tier: undefined,
       requiredLabels: ["[bookmark; not exact evidence]"],
     });
   }
   for (const cue of compact.associativeCues ?? []) {
-    views.push({
-      ...associativeCueInformationView(cue, compact.activeGraphId, references),
+    rows.push({
+      ...cueRow(cue, compact.activeGraphId, references),
+      tier: undefined,
+      dedupKey: undefined,
       requiredLabels: labels,
-      automaticRecall: economical ? economyLimit : "full",
+      automaticRecall,
     });
   }
+  if (!rows.length) rows.push(textRow("diagnostic", "No matching NMG memory found."));
   const retrievalNote = degradedRetrievalNote(compact.retrieval);
-  if (views.length === 0)
-    views.push({ purpose: "diagnostic", body: "No matching NMG memory found." });
-  if (retrievalNote) views.unshift({ purpose: "diagnostic", body: retrievalNote });
-  return views;
+  if (retrievalNote) rows.unshift(textRow("diagnostic", retrievalNote));
+  return rows;
 }
 
 function shortenRecallPreview(text: string): string {
@@ -284,42 +380,38 @@ function shortenRecallPreview(text: string): string {
   return characters.length <= 160 ? text : characters.slice(0, 159).join("") + "…";
 }
 
-/** One automatic context budget includes host notices and follow-up guidance.
- * Preparation supplies source-bound candidates, never a delivery receipt.
- */
-export function prepareAutomaticRecallSurface(
-  context: CompactSearchContext,
-  options: {
-    preamble?: string;
-    postamble?: string;
-    maxCharacters?: number;
-    economyLimit?: AutomaticRecallEconomyLimit;
-  } = {},
-): PreparedInformationOutput {
-  return prepareInformationOutput(
-    [
-      { purpose: "diagnostic", body: options.preamble ?? "" },
-      ...compactSearchInformationViews(context, undefined, options.economyLimit),
-      {
-        purpose: "guidance",
-        body:
-          context.logicalChainCount > 0
-            ? `logical_chains=${context.logicalChainCount}; use nmg_get for exact evidence.`
-            : "",
-      },
-      { purpose: "guidance", body: options.postamble ?? "" },
-    ],
-    { format: "context", maxCharacters: options.maxCharacters },
-  );
+interface AutomaticRecallSurfaceOptions {
+  preamble?: string;
+  postamble?: string;
+  maxCharacters?: number;
+  economyLimit?: AutomaticRecallEconomyLimit;
 }
 
-function searchMemoryReference(
-  candidate: CompactSearchCandidate,
-  references: SearchSurfaceOptions["memoryReferences"],
-): string {
-  return !candidate.forgotten && references && Object.hasOwn(references, candidate.id)
-    ? references[candidate.id]!
-    : candidate.id;
+export function projectAutomaticRecallRows(
+  context: CompactSearchContext,
+  options: AutomaticRecallSurfaceOptions = {},
+): SurfaceRow[] {
+  return [
+    textRow("diagnostic", options.preamble ?? ""),
+    ...automaticSearchRows(context, undefined, options.economyLimit),
+    textRow(
+      "guidance",
+      context.logicalChainCount > 0
+        ? `logical_chains=${context.logicalChainCount}; use nmg_get for exact evidence.`
+        : "",
+    ),
+    textRow("guidance", options.postamble ?? ""),
+  ];
+}
+
+export function prepareAutomaticRecallSurface(
+  context: CompactSearchContext,
+  options: AutomaticRecallSurfaceOptions = {},
+): PreparedSurfaceOutput {
+  return prepareInformationOutput(projectAutomaticRecallRows(context, options), {
+    format: "context",
+    maxCharacters: options.maxCharacters,
+  });
 }
 
 function degradedRetrievalNote(retrieval: CompactSearchContext["retrieval"]): string {

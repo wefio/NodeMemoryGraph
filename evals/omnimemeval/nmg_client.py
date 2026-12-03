@@ -36,10 +36,17 @@ def _temporal_policy() -> dict[str, re.Pattern[str]]:
 
 
 def _render_remote_evidence(item: dict[str, Any], query: str) -> str:
-    content = item["content"]
-    # Legacy NMG AML responses used created_at as a historical-time alias.
-    # An explicit null event_time is unknown, not permission to use write time.
-    event_time = item.get("event_time") if "event_time" in item else item.get("created_at")
+    kind = item.get("kind")
+    if kind == "search_candidate":
+        content, event_time = item.get("preview"), item.get("eventTime")
+    elif kind == "associative_cue":
+        content, event_time = item.get("cue"), None
+    else:
+        content = item.get("content")
+        # Some AML responses carry the historical time under created_at.
+        event_time = item.get("event_time", item.get("created_at"))
+    if not isinstance(content, str) or not content.strip():
+        raise RuntimeError("NMG Search requires non-empty textual memory content")
     if not isinstance(event_time, str):
         return content
     policy = _temporal_policy()
@@ -278,15 +285,20 @@ class NmgClient:
             "query": query, "user_id": user_id, "top_k": top_k,
         })
         data = result.get("data")
-        if not isinstance(data, list) or len(data) > top_k:
+        if not isinstance(data, list):
             raise RuntimeError("NMG Search requires data[] with at most top_k memories")
+        candidates = []
         for item in data:
             if not isinstance(item, dict) or not item.get("id"):
                 raise RuntimeError("NMG Search memory requires a stable id")
-            content = item.get("content")
-            if not isinstance(content, str) or not content.strip():
-                raise RuntimeError("NMG Search requires non-empty textual memory content")
-        return {"text": "\n\n".join(_render_remote_evidence(item, query) for item in data), "candidates": data}
+            if item.get("kind") != "tessera":
+                candidates.append(item)
+        if len(candidates) > top_k:
+            raise RuntimeError("NMG Search requires data[] with at most top_k memories")
+        return {
+            "text": "\n\n".join(_render_remote_evidence(item, query) for item in candidates),
+            "candidates": candidates,
+        }
 
     def _request(self, operation: str, **payload: Any) -> dict[str, Any]:
         return self._request_remote(operation, payload)

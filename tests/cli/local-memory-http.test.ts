@@ -65,6 +65,85 @@ function post(endpoint: string, path: string, body: object, key = apiKey) {
 }
 
 test(
+  "local HTTP search emits the same admitted IDs in data and rendered under a tight budget",
+  { timeout: 30_000 },
+  async (t) => {
+    const directory = await mkdtemp(join(tmpdir(), "nmg-http-frame-"));
+    t.after(() => rm(directory, { recursive: true, force: true }));
+    const config = join(directory, "http.json");
+    const shared = join(directory, "nmg.json");
+    await writeFile(shared, "{}");
+    await writeFile(
+      config,
+      JSON.stringify({
+        port: 0,
+        databasePath: "memory.sqlite",
+        apiKeyEnv: "NMG_TEST_LOCAL_HTTP_KEY",
+        searchMaxCharacters: 630,
+        searchPreviewCodePoints: 240,
+        sortResultsByTime: true,
+      }),
+    );
+    const active = await startHttp(config, shared);
+    try {
+      const messages = Array.from({ length: 8 }, (_, index) => ({
+        role: "user",
+        content: `The moonstone telemetry sample number ${index} contains ${"temperature and pressure readings ".repeat(14)}.`,
+        timestamp: Date.UTC(2025, 0, 8 - index),
+      }));
+      const added = await post(active.endpoint, "/add", {
+        user_id: "frame-check",
+        session_id: "moonstone",
+        request_id: "samples",
+        messages,
+      });
+      assert.equal(added.status, 200);
+      assert.equal((await added.json()).added, messages.length);
+      const searched = await post(active.endpoint, "/search", {
+        user_id: "frame-check",
+        query: "moonstone telemetry",
+        top_k: messages.length,
+      });
+      assert.equal(searched.status, 200);
+      const result = (await searched.json()) as {
+        data: Array<{
+          id: string;
+          kind: string;
+          density: string;
+          eventTime: string;
+          preview: string;
+        }>;
+        rendered: string;
+      };
+      assert.ok(result.data.length > 1 && result.data.length < messages.length, result.rendered);
+      assert.ok(result.data.some(({ density }) => density === "compact"));
+      assert.ok(
+        result.data.every(
+          ({ kind, preview }) => kind === "search_candidate" && result.rendered.includes(preview),
+        ),
+      );
+      assert.doesNotMatch(
+        JSON.stringify(result.data),
+        /"(?:content|raw_content|score|stored_at|event_time|created_at)":/u,
+      );
+      assert.ok(result.rendered.length <= 630);
+      assert.match(result.rendered, /omitted=\d+$/u);
+      assert.deepEqual(
+        [...result.rendered.matchAll(/`([^`]+)`/gu)].map((match) => match[1]),
+        result.data.map(({ id }) => id),
+      );
+      const times = result.data.map(({ eventTime }) => Date.parse(eventTime));
+      assert.deepEqual(
+        times,
+        times.toSorted((a, b) => a - b),
+      );
+    } finally {
+      await active.stop();
+    }
+  },
+);
+
+test(
   "local memory HTTP command uses configured SQLite and returns the NMG search rendering",
   { timeout: 30_000 },
   async () => {
@@ -100,7 +179,7 @@ test(
       assert.equal(response.status, 200);
       const result = await response.json();
       assert.equal(result.data.length, 1);
-      assert.match(result.data[0].content, /ceramic lantern/u);
+      assert.match(result.data[0].preview, /ceramic lantern/u);
       assert.match(result.rendered, /ceramic lantern/u);
       assert.match(result.rendered, /^- \[event\]/mu);
       assert.doesNotMatch(result.rendered, /nmg_get/u);
@@ -155,9 +234,9 @@ test(
         const saffron = { user_id: mixed.user_id, query: "saffron", top_k: 10 };
         const found = (await (await post(active.endpoint, "/search", saffron)).json())
           .data as Array<{
-          content: string;
+          preview?: string;
         }>;
-        assert.equal(found.filter((row) => /saffron/iu.test(row.content)).length, 2);
+        assert.equal(found.filter((row) => /saffron/iu.test(row.preview ?? "")).length, 2);
         assert.doesNotMatch(JSON.stringify(found), /fixture-blocked/u);
         const secretSearch = await (
           await post(active.endpoint, "/search", {
@@ -444,12 +523,12 @@ test(
           top_k: 20,
         });
         assert.equal(response.status, 200);
-        const body = (await response.json()) as { data: Array<{ id: string; content: string }> };
+        const body = (await response.json()) as { data: Array<{ id: string; preview: string }> };
         assert.equal(body.data.length, 20);
         const ids = body.data.map((row) => row.id);
         assert.equal(new Set(ids).size, 20);
         assert.ok(
-          body.data.slice(-2).some((row) => row.content.includes("coastal ridge")),
+          body.data.slice(-2).some((row) => row.preview.includes("coastal ridge")),
           "expected cross-session bridge evidence in associative tail",
         );
       } finally {

@@ -122,6 +122,22 @@ metadata took a substantial share of the delivered character budget. The
 [explicit search and evidence contract](../../design/recall-context-and-display.md#explicit-search-and-exact-evidence)
 preserves the fields used to interpret and cite a record. A common page scope
 saves repeated text while individually composable evidence views stay self-contained.
-The search timeline uses local labels and groups equal event times.
-This saves repeated metadata while the exact read supplies each selected
-record's original clock and source text.
+Search candidates and profile entries reach the shared layout as structured
+rows. The frame caches each chosen text variant and supplies the same admission
+order to the single-clause HTTP JSON and text emitters. Keeping event time on
+each row of a bounded page keeps date labels valid even when other rows are
+omitted. The legacy `InformationView` entry point delegates to the same layout
+for atomic text and the automatic recall budget ladder. The original graph
+owner still binds the admitted memory IDs to executable references.
+
+Exact evidence and save acknowledgements also enter layout as structured rows.
+The evidence formatter, Active Graph estimate and assembled-disclosure fingerprint
+share the record presentation fields. Exact reads include distinct original
+source texts. Composable context rows carry the bounded primary-source excerpt.
+Each save follow-up keeps the candidate group and its guidance in one row.
+
+Active Graph and Task Board supply typed rows to the same compositor. The board
+cursor is admitted only after the page fits, so it cannot point past omitted
+items. Harnesses can recompose admitted source types without converting the
+projected rows to text first. The established full CLI JSON and daemon RPC
+envelopes retain their machine-readable contracts.
