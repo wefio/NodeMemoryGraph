@@ -664,28 +664,42 @@ export class NmgService {
     delete retrieval.recallRevision;
     delete retrieval.recallSource;
     if (usesExplicitSearchPage(params)) retrieval.limit ??= DEFAULT_EXPLICIT_SEARCH_LIMIT;
-    retrieval.graphHops ??= configuredGraphHops(0, this.#environment, this.#dataDirectory);
+    const envHops = configuredGraphHops(-1, this.#environment, this.#dataDirectory);
+    const explicitHops = params.graphHops ?? (envHops >= 0 ? envHops : undefined);
     if (params.autoRecall) {
-      const budgetMs =
-        params.autoRecallBudgetMs ??
-        this.#configuredEmbeddingClient()?.defaultAutoRecallBudgetMs ??
-        850;
-      const decision = this.#recallScheduler.planRecall({
-        sessionId: params.sessionId,
-        projectDir: resolve(params.projectDir ?? process.cwd()),
-        query: params.query,
-        autoRecall: true,
-        budgetMs,
-        requestedLimit: params.limit,
-        requestedGraphHops: retrieval.graphHops,
-      });
-      if (params.sessionId) retrieval.query = decision.effectiveQuery;
-      if (params.retrievalMode === undefined && decision.reason === "budget_degraded_to_lexical") {
-        retrieval.retrievalMode = "fts5";
-        retrieval.graphHops = 0;
-      }
+      this.#applyAutoRecallDecision(retrieval, params, explicitHops);
     }
+    retrieval.graphHops ??= explicitHops ?? 0;
     return retrieval;
+  }
+
+  #applyAutoRecallDecision(
+    retrieval: NmgSearchParams,
+    params: NmgSearchParams,
+    explicitHops: number | undefined,
+  ): void {
+    const budgetMs =
+      params.autoRecallBudgetMs ??
+      this.#configuredEmbeddingClient()?.defaultAutoRecallBudgetMs ??
+      850;
+    const decision = this.#recallScheduler.planRecall({
+      sessionId: params.sessionId,
+      projectDir: resolve(params.projectDir ?? process.cwd()),
+      query: params.query,
+      autoRecall: true,
+      budgetMs,
+      requestedLimit: params.limit,
+      requestedGraphHops: explicitHops,
+    });
+    if (params.sessionId) retrieval.query = decision.effectiveQuery;
+    if (decision.tier === "skip") return;
+    if (params.limit === undefined && decision.limit > 0) retrieval.limit = decision.limit;
+    if (explicitHops === undefined || decision.retrievalMode === "fts5") {
+      retrieval.graphHops = decision.graphHops;
+    }
+    if (params.retrievalMode === undefined && decision.retrievalMode) {
+      retrieval.retrievalMode = decision.retrievalMode;
+    }
   }
 
   #rankPortableSessionResults(context: MemoryContext, params: NmgSearchParams): void {

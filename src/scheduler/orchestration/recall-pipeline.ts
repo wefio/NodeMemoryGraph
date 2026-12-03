@@ -69,39 +69,45 @@ export class StageTimer {
   }
 }
 
-export interface OverlappedRecallOptions<TEmbedding, TResult> {
+export interface OverlappedRecallOptions<TEmbedding, TResult, TLexical = TResult> {
   readonly overlapLexical: boolean;
   readonly embed: () => Promise<TEmbedding>;
   readonly hasSemantic: (embedding: TEmbedding) => boolean;
-  readonly lexicalSearch: () => Promise<TResult>;
-  readonly hybridSearch: (embedding: TEmbedding) => Promise<TResult>;
-  readonly onFallback?: (lexicalResult: TResult, embedding: TEmbedding) => TResult;
+  readonly lexicalSearch: () => Promise<TLexical>;
+  readonly hybridSearch: (embedding: TEmbedding, lexical?: TLexical) => Promise<TResult>;
+  readonly onFallback?: (
+    lexicalResult: TLexical,
+    embedding: TEmbedding,
+  ) => Promise<TResult> | TResult;
   readonly timer?: StageTimer;
   readonly costModel?: ComputeCostModel;
 }
 
-function finalizeFallback<TEmbedding, TResult>(
-  lexicalResult: TResult,
+async function finalizeFallback<TEmbedding, TResult, TLexical>(
+  lexicalResult: TLexical,
   embedding: TEmbedding,
-  onFallback?: (lexicalResult: TResult, embedding: TEmbedding) => TResult,
-): TResult {
-  return onFallback ? onFallback(lexicalResult, embedding) : lexicalResult;
+  onFallback?: (lexicalResult: TLexical, embedding: TEmbedding) => Promise<TResult> | TResult,
+): Promise<TResult> {
+  return onFallback
+    ? await onFallback(lexicalResult, embedding)
+    : (lexicalResult as unknown as TResult);
 }
 
 /**
- * Overlaps external embedding lookup with speculative local lexical retrieval (inspired by
- * DeepInfer async step overlap). When embedding fails or times out, the ready lexical result
- * returns immediately without extra serial wait.
+ * Overlaps external embedding lookup with speculative local lexical preparation (inspired by
+ * DeepInfer async step overlap). When embedding succeeds, precomputed lexical candidates are
+ * passed into hybridSearch so downstream fusion skips a duplicate lexical scan; when embedding
+ * fails or times out, fallback completes without extra wait.
  */
-export async function executeOverlappedRecall<TEmbedding, TResult>(
-  options: OverlappedRecallOptions<TEmbedding, TResult>,
+export async function executeOverlappedRecall<TEmbedding, TResult, TLexical = TResult>(
+  options: OverlappedRecallOptions<TEmbedding, TResult, TLexical>,
 ): Promise<TResult> {
   const timer = options.timer ?? new StageTimer();
   if (!options.overlapLexical) {
     const embedding = await timer.measure("embedding", options.embed);
     const result = options.hasSemantic(embedding)
       ? await timer.measure("hybrid", () => options.hybridSearch(embedding))
-      : finalizeFallback(
+      : await finalizeFallback(
           await timer.measure("lexical", options.lexicalSearch),
           embedding,
           options.onFallback,
@@ -122,8 +128,8 @@ export async function executeOverlappedRecall<TEmbedding, TResult>(
   );
 
   const result = options.hasSemantic(embedding)
-    ? await timer.measure("hybrid", () => options.hybridSearch(embedding))
-    : finalizeFallback(lexicalResult, embedding, options.onFallback);
+    ? await timer.measure("hybrid", () => options.hybridSearch(embedding, lexicalResult))
+    : await finalizeFallback(lexicalResult, embedding, options.onFallback);
   if (options.costModel) timer.feedCostModel(options.costModel);
   return result;
 }

@@ -1521,6 +1521,32 @@ test("CLI writes pass through the governed memory admission policy", async () =>
   }
 });
 
+test("autoRecall consumes RecallScheduler retrievalMode, graphHops, and limit decisions", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "nmg-cli-scheduler-wiring-"));
+  const service = new NmgService({
+    databasePath: join(directory, "nmg.sqlite"),
+    environment: {},
+  });
+  try {
+    for (let i = 0; i < 6; i += 1) {
+      await service.invoke("remember", {
+        statement: `architecture decision ${i}: keep write policy deterministic`,
+        nodeName: "Architecture",
+      });
+    }
+    const fast = await service.invoke("search", {
+      query: "which should i choose for architecture decision",
+      autoRecall: true,
+      autoRecallBudgetMs: 40,
+    });
+    assert.equal(fast.retrieval?.mode, "lexical");
+    assert.ok(fast.results.length <= 5);
+  } finally {
+    await service.close();
+    removeTempDirectory(directory);
+  }
+});
+
 test("a configured-but-unreachable embedding provider degrades search to lexical without blocking", async () => {
   const directory = mkdtempSync(join(tmpdir(), "nmg-cli-degraded-"));
   const service = new NmgService({

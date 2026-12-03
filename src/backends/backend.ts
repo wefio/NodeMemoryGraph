@@ -225,17 +225,30 @@ export interface MemorySecretRecord {
   readonly createdAt: string;
 }
 
-export interface MemorySecretVault {
+export interface MemorySecretStore {
   save(records: readonly MemorySecretRecord[]): Promise<void> | void;
   get(ids: readonly string[]): Promise<Map<string, string>> | Map<string, string>;
   deleteByMemoryIds(memoryIds: readonly string[]): Promise<void> | void;
+}
+
+export interface PrecomputedLexicalHits {
+  readonly revision: number;
+  readonly key: string;
+  readonly hits: ReadonlyMap<
+    string,
+    { entity: Extract<MemoryEntity, { kind: "memory" }>; bm25: number }
+  >;
 }
 
 export interface MemoryBackend {
   readonly namespace: string;
   readonly kind: "sqlite" | "lancedb";
   readonly vectorIndex?: MemoryVectorIndex;
-  readonly secretVault?: MemorySecretVault;
+  readonly secretStore?: MemorySecretStore;
+  precomputeHybridLexical?(
+    view: MemoryReadView,
+    query: MemoryEntityQuery & { text: string },
+  ): PrecomputedLexicalHits;
   adjacentSources?(
     view: MemoryReadView,
     source: HistoryRecord,
@@ -314,6 +327,7 @@ export interface MemoryVectorQuery {
   indexId: string;
   vector: readonly number[];
   mode: "vector" | "hybrid";
+  readonly precomputedLexical?: PrecomputedLexicalHits;
 }
 
 export interface MemoryVectorDocument {
