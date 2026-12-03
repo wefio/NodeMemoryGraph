@@ -7,7 +7,12 @@ import {
   type InformationPurpose,
   type InformationSource,
 } from "./information-view.ts";
-import { contextEnvelope, formatRowText, OUTPUT_PURPOSES } from "./emitters/text/index.ts";
+import {
+  contextEnvelope,
+  formatRowLabels,
+  formatRowText,
+  OUTPUT_PURPOSES,
+} from "./emitters/text/index.ts";
 import { sentenceAlignedPreview } from "../providers/text-chunking.ts";
 import type {
   ComposedFrame,
@@ -16,6 +21,7 @@ import type {
   SurfaceRow,
   SurfaceRowDensity,
   SurfaceRowTier,
+  SurfaceTextRow,
 } from "./surface-frame.ts";
 
 interface MeasuredRow extends SelectedSurfaceRow {
@@ -45,7 +51,7 @@ export function textRow(
   purpose: InformationPurpose,
   text: string,
   tier?: SurfaceRowTier,
-): SurfaceRow {
+): SurfaceTextRow {
   return { kind: "text_block", purpose, tier, payload: { text } };
 }
 
@@ -62,7 +68,7 @@ export function composeFrame(
   if (budget.maxCharacters != null && (!Number.isSafeInteger(maximum) || maximum < 0)) {
     throw new RangeError("Information output budget must be a nonnegative safe integer");
   }
-  const snapshot = input.map((row) => freezeSnapshot(structuredClone(row)));
+  const snapshot = input.map(snapshotSurfaceRow);
   const order = new Map(snapshot.map((row, index) => [row, index]));
   const ordered = [...snapshot].sort(
     (a, b) =>
@@ -71,8 +77,10 @@ export function composeFrame(
   const candidates = measureRows(ordered, budget);
   const size = new OutputSize(format, budget.maxMemoryRows);
   const reserve = reservedCueCharacters(candidates, maximum, budget.cueReserve);
-  const { rows, omitted, duplicates } = selectRows(candidates, size, maximum, budget, reserve);
+  const regular = candidates.filter(({ row }) => !row.completePageOnly);
+  const { rows, omitted, duplicates } = selectRows(regular, size, maximum, budget, reserve);
   const omissionNotice = appendOmissionNotice(rows, omitted, size, maximum, format, reserve > 0);
+  appendCompletePageRows(candidates, rows, omitted, size, maximum);
   orderForEmission(rows, order, format);
   const selected = Object.freeze(
     rows.map(({ row, density, renderedText }) => Object.freeze({ row, density, renderedText })),
@@ -113,6 +121,24 @@ function orderForEmission(
   );
 }
 
+export function snapshotSurfaceRow(row: SurfaceRow): SurfaceRow {
+  return freezeSnapshot(structuredClone(row));
+}
+
+function appendCompletePageRows(
+  candidates: readonly MeasuredRow[],
+  selected: MeasuredRow[],
+  omitted: SurfaceRow[],
+  size: OutputSize,
+  maximum: number,
+): void {
+  for (const candidate of candidates) {
+    if (!candidate.row.completePageOnly) continue;
+    if (!omitted.length && tryAppend(candidate, size, maximum)) selected.push(candidate);
+    else omitted.push(candidate.original);
+  }
+}
+
 function freezeSnapshot<T>(value: T): T {
   if (value && typeof value === "object" && !Object.isFrozen(value)) {
     for (const child of Object.values(value)) freezeSnapshot(child);
@@ -144,7 +170,7 @@ function measureRow(
 ): MeasuredRow {
   const row = rowAtDensity(original, density, previewCodePoints);
   const body = formatRowText(row);
-  const renderedText = [...(row.requiredLabels ?? []), body].filter(Boolean).join(" ");
+  const renderedText = [...(formatRowLabels(row) ?? []), body].filter(Boolean).join(" ");
   return { row, original, body, density, renderedText };
 }
 
@@ -184,7 +210,7 @@ function fallbackDedupKey({ row, renderedText }: MeasuredRow): string | undefine
 }
 
 function fingerprintPurpose(row: SurfaceRow): readonly InformationPurpose[] {
-  return row.kind === "text_block" && row.payload.implicitPurpose ? [] : [row.purpose];
+  return row.implicitPurpose ? [] : [row.purpose];
 }
 
 function selectRows(

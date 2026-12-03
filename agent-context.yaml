@@ -319,6 +319,7 @@ routes:
       [
         tests/integration/agent-surface.test.ts,
         tests/core/evidence-frame.test.ts,
+        tests/core/state-frame.test.ts,
         tests/integration/multimodal-content.test.ts,
         tests/integration/temporal-evidence.test.ts,
         tests/integration/chain-projection.test.ts,

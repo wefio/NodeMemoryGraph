@@ -49,6 +49,7 @@ import {
 import { compactSearchContext } from "../../src/surface/search-projection.ts";
 import { SessionRecallFlow } from "../../src/scheduler/orchestration/session-recall-flow.ts";
 import { RecallBudget } from "../../src/scheduler/orchestration/recall-budget.ts";
+import { textRow } from "../../src/surface/layout-engine.ts";
 import { prepareInformationOutput } from "../../src/surface/information-output.ts";
 import type { PreparedInformationOutput } from "../../src/surface/information-view.ts";
 import { SessionTaskWindow } from "../../src/scheduler/orchestration/session-task-window.ts";
@@ -196,8 +197,8 @@ function normalizeToolName(tool: string): string {
 export default {
   id: "nmg",
   setup: async (ctx: PluginContext): Promise<(() => Promise<void>) | undefined> => {
-    let prepareAutomaticRecallSurface: typeof import("../../src/surface/renderers/index.ts").prepareAutomaticRecallSurface;
-    let contextStateViews: typeof import("../../src/scheduler/orchestration/context-information.ts").contextStateViews;
+    let projectAutomaticRecallRows: typeof import("../../src/surface/renderers/index.ts").projectAutomaticRecallRows;
+    let contextStateRows: typeof import("../../src/scheduler/orchestration/context-information.ts").contextStateRows;
     let collectWakeCandidates: typeof import("../../src/coordination/board/board-wake.ts").collectWakeCandidates;
     let deliverBoardWakeBatch: typeof import("../../src/coordination/board/board-wake-batch.ts").deliverBoardWakeBatch;
     let reportHarnessActivity: typeof import("../../src/coordination/board/board-wake-batch.ts").reportHarnessActivity;
@@ -211,7 +212,7 @@ export default {
         reportHarnessActivity = activity;
       },
       "state-context": ({ views }) => {
-        contextStateViews = views;
+        contextStateRows = views;
       },
     };
     const dataDir = resolveNmgDataDir();
@@ -329,7 +330,7 @@ export default {
       signal.throwIfAborted();
       try {
         return state?.space === "ag" && state.result.action === "snapshot"
-          ? contextStateViews(state.result.snapshot, sessionId)
+          ? contextStateRows(state.result.snapshot, sessionId)
           : [];
       } catch {
         // Foreign or malformed owner state never becomes model input.
@@ -371,14 +372,14 @@ export default {
         ? await recallHeaders(sessionId, request, budget.searchBudgetMs()).catch(() => undefined)
         : undefined;
       signal.throwIfAborted();
-      const output = context
-        ? prepareAutomaticRecallSurface(compactSearchContext(context), {
+      const rows = context
+        ? projectAutomaticRecallRows(compactSearchContext(context), {
             preamble: RECALL_PREAMBLE,
             postamble: nudge,
           })
-        : prepareInformationOutput([{ purpose: "guidance", body: nudge }], { format: "context" });
+        : [textRow("guidance", nudge)];
       return {
-        output: prepareInformationOutput([...base, ...output.views], { format: "context" }),
+        output: prepareInformationOutput([...base, ...rows], { format: "context" }),
         context,
       };
     };
@@ -405,8 +406,8 @@ export default {
       }
     };
 
-    capabilityBindings["automatic-recall"] = ({ prepare }) => {
-      prepareAutomaticRecallSurface = prepare;
+    capabilityBindings["automatic-recall"] = ({ project }) => {
+      projectAutomaticRecallRows = project;
       return ctx.session
         .hook("prompt", async (raw: PromptHookEvent) => {
           const sessionId = String((raw as PromptHookEvent)?.sessionID ?? "");

@@ -4,7 +4,7 @@ import { Unsafe } from "typebox";
 import { Value } from "typebox/value";
 import { join } from "node:path";
 import type { MemoryContext } from "../../src/engine/types.ts";
-import type { InformationView } from "../../src/surface/information-view.ts";
+import type { SurfaceRow } from "../../src/surface/surface-frame.ts";
 import type {
   NmgStateResult,
   NmgSessionActiveGraphResult,
@@ -17,7 +17,7 @@ import {
   type AdapterCapability,
 } from "../../src/adapters/adapter-capability-assembly.ts";
 import { prepareInformationOutput } from "../../src/surface/information-output.ts";
-import { contextNotice } from "../../src/scheduler/orchestration/context-information.ts";
+import { contextNoticeRows } from "../../src/scheduler/orchestration/context-information.ts";
 import {
   answerAttributionReferences,
   type AnswerAttributionReference,
@@ -283,7 +283,7 @@ export class MagpieRuntime {
     ctx: MagpieHookContext,
     native: readonly AdapterCapability[],
   ): Promise<PreparedRequest> {
-    const views: InformationView[] = [];
+    const views: SurfaceRow[] = [];
     const budget = new RecallBudget(
       Math.max(50, (this.options.gatewayTimeoutMs ?? 1000) - 50),
       ctx.signal,
@@ -305,12 +305,12 @@ export class MagpieRuntime {
       ? null
       : this.completion.prepare({ hook_event_name: "UserPromptSubmit", prompt: ctx.query ?? "" });
     views.unshift(
-      ...contextNotice(
+      ...contextNoticeRows(
         `NMG_BINDING=${binding.handle}\nPass this handle as binding when calling Magpie NMG tools.`,
         "guidance",
       ),
     );
-    if (nudge) views.push(...contextNotice(nudge));
+    if (nudge) views.push(...contextNoticeRows(nudge));
     const output = prepareInformationOutput(views, {
       format: "context",
       maxCharacters: this.options.maxCharacters ?? 16000,
@@ -332,7 +332,7 @@ export class MagpieRuntime {
     binding: MagpieBinding,
     budget: RecallBudget,
     invoke: MagpieInvoke,
-    views: InformationView[],
+    views: SurfaceRow[],
   ): Promise<void> {
     if (this.endpoint?.methods?.includes("state")) {
       const state = (await budget.run("state.read", (signal) =>
@@ -349,7 +349,7 @@ export class MagpieRuntime {
     native: readonly AdapterCapability[],
     budget: RecallBudget,
     invoke: MagpieInvoke,
-    views: InformationView[],
+    views: SurfaceRow[],
   ): Promise<WakeCandidate[]> {
     if (
       this.coordinationEnabled() &&
@@ -364,7 +364,7 @@ export class MagpieRuntime {
       if (board) {
         const ids = new Set(board.entries.map((entry) => entry.id));
         views.push(
-          ...board.information.views.filter(
+          ...board.information.projectedRows.filter(
             (view) => view.source?.kind !== "board" || ids.has(view.source.entryId),
           ),
         );
@@ -379,7 +379,7 @@ export class MagpieRuntime {
     prompt: string,
     budget: RecallBudget,
     invoke: MagpieInvoke,
-    views: InformationView[],
+    views: SurfaceRow[],
   ): Promise<MemoryContext | undefined> {
     if (!prompt.trim()) return;
     try {
@@ -419,10 +419,10 @@ export class MagpieRuntime {
           signal,
         ),
       )) as MemoryContext;
-      views.push(...this.recall.evidence(context).views);
+      views.push(...this.recall.evidenceRows(context));
       return context;
     } catch {
-      views.push(...contextNotice("NMG optional recall is unavailable.", "diagnostic"));
+      views.push(...contextNoticeRows("NMG optional recall is unavailable.", "diagnostic"));
     }
   }
 

@@ -1,10 +1,14 @@
-import type { InformationView, PreparedInformationOutput } from "../../surface/information-view.ts";
+import type { SurfaceRow, SurfaceTextRow } from "../../surface/surface-frame.ts";
+import { textRow } from "../../surface/layout-engine.ts";
 import type { CoordinationEvent } from "./coordination-events.ts";
 import type { AgentProcessingState, AgentSessionActivity } from "./agent-activity.ts";
 import { isCoordinationEventNotice } from "./coordination-events.ts";
 import { isBoardDiscussionNotice, MAX_BOARD_DELIVERY_ENTRIES } from "./board-notifications.ts";
-import { renderDiscussionNotice, renderEventNotice } from "./coordination-state.ts";
-import { prepareInformationOutput } from "../../surface/information-output.ts";
+import { projectDiscussionNotice, projectEventNotice } from "./coordination-state.ts";
+import {
+  prepareInformationOutput,
+  type PreparedSurfaceOutput,
+} from "../../surface/information-output.ts";
 import {
   filterUndelivered,
   maybeBroadcastToWorld,
@@ -46,48 +50,55 @@ function fairOrder(entries: readonly WakeCandidate[]): WakeCandidate[] {
   return ordered;
 }
 
-function entryBody(entry: WakeCandidate): string {
-  if (isBoardDiscussionNotice(entry)) return renderDiscussionNotice(entry);
-  if (isCoordinationEventNotice(entry)) return renderEventNotice(entry);
+function wakeNoticeRow(entry: WakeCandidate): SurfaceTextRow {
+  if (isBoardDiscussionNotice(entry)) return projectDiscussionNotice(entry);
+  if (isCoordinationEventNotice(entry)) return projectEventNotice(entry);
   const points = Array.from(entry.content);
   const preview = points.length > 1600 ? points.slice(0, 1599).join("") + "…" : entry.content;
-  return `${preview}\nUse nmg_state to read this channel or claim actionable work.`;
+  return textRow(
+    "material",
+    `${preview}\nUse nmg_state to read this channel or claim actionable work.`,
+  );
 }
 
 export function prepareBoardWakeBatch(
   candidates: readonly WakeCandidate[],
   options: { maxCharacters?: number; phases?: ReadonlyMap<string, PhaseSnapshot> } = {},
-): { information: PreparedInformationOutput; entries: WakeCandidate[] } {
+): { information: PreparedSurfaceOutput; entries: WakeCandidate[] } {
   const unique = [...new Map(candidates.map((entry) => [entry.id, { ...entry }])).values()];
   const ordered = fairOrder(unique);
   const page = ordered.slice(0, MAX_BOARD_DELIVERY_ENTRIES);
-  const views: InformationView[] = page.map((entry) => ({
-    purpose: "material",
-    source: { kind: "board", taskId: entry.taskId, entryId: entry.id },
-    preview: true,
-    requiredLabels: [
-      `[notice=${entry.id} channel=${entry.notificationChannelId ?? entry.taskId} author=${entry.agentId}]`,
-      ...(entry.eventId
-        ? [options.phases?.get(entry.eventId)?.label ?? `[event=${entry.eventId} phase unknown]`]
-        : []),
-    ],
-    body: entryBody(entry),
-  }));
+  const rows: SurfaceRow[] = page.map((entry) => {
+    const notice = wakeNoticeRow(entry);
+    return {
+      ...notice,
+      implicitPurpose: undefined,
+      source: { kind: "board", taskId: entry.taskId, entryId: entry.id },
+      preview: true,
+      requiredLabels: [
+        `[notice=${entry.id} channel=${entry.notificationChannelId ?? entry.taskId} author=${entry.agentId}]`,
+        ...(entry.eventId
+          ? [options.phases?.get(entry.eventId)?.label ?? `[event=${entry.eventId} phase unknown]`]
+          : []),
+        ...(notice.requiredLabels ?? []),
+      ],
+    };
+  });
   const information = prepareInformationOutput(
     [
-      {
-        purpose: "guidance",
-        body: "NMG board reply batch. Process available replies together. Discussion and event notices require no chat acknowledgement.",
-      },
+      textRow(
+        "guidance",
+        "NMG board reply batch. Process available replies together. Discussion and event notices require no chat acknowledgement.",
+      ),
       ...(ordered.length > page.length
         ? [
-            {
-              purpose: "diagnostic" as const,
-              body: `${ordered.length - page.length} additional sources remain pending beyond this transport page.`,
-            },
+            textRow(
+              "diagnostic",
+              `${ordered.length - page.length} additional sources remain pending beyond this transport page.`,
+            ),
           ]
         : []),
-      ...views,
+      ...rows,
     ],
     { format: "context", maxCharacters: options.maxCharacters },
   );

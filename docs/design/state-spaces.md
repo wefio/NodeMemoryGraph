@@ -98,11 +98,11 @@ from the repository or explicit shared-task evidence, not a display cache.
 ## Existing views and input boundary
 
 ```text
-read -> owner-admitted data / existing domain projection -> InformationView -> prepareInformationOutput
+read -> owner-admitted data -> SurfaceRow -> composeFrame -> emitter
 write -> domain operation at original owner -> short acknowledgement or prepared result in the same view system
 ```
 
-[`InformationView`](../../src/core/information-view.ts) retains source identities.
+[`InformationView`](../../src/surface/information-view.ts) retains source identities.
 AG/board are write spaces; recalled memory and independent workspaces are display
 sources, not additional state spaces or AG authority.
 [Shared output](../decisions/implemented/2026-10-07-shared-information-output.md)
@@ -123,8 +123,8 @@ unsupported.
 
 ## Unified context information items
 
-State content reuses the same `InformationView` protocol. AG/board are source
-domains, not new view types or stores. `purpose` is a presentation role: current
+Active Graph items and board entries supply typed rows to the shared layout.
+The `InformationView` compatibility interface exposes their prepared bodies. `purpose` is a presentation role: current
 state, task material, reasoning scratch, action guidance or runtime diagnostics.
 Source identity and purpose are distinct dimensions; task composition is not a
 prerequisite for this protocol.

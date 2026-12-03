@@ -47,8 +47,14 @@ import { stgStorePath } from "../engine/stg-projection.ts";
 import { histogramQuantile } from "../host/ops/perf.ts";
 import type { MemoryContext } from "../engine/types.ts";
 import { renderSearchHeaders } from "../surface/search-tool.ts";
-import { renderEvidenceSurface, renderUserProfile } from "../surface/renderers/index.ts";
-import { compactSearchContext } from "../surface/search-projection.ts";
+import {
+  compactSearchOutput,
+  renderEvidenceSurface,
+  renderRememberSurface,
+  renderTaskBoardSurface,
+  renderUserProfile,
+  type TaskBoardSurfaceResult,
+} from "../surface/renderers/index.ts";
 import { captureStateInvocation, renderStateOutput } from "../surface/state.ts";
 import { captureWorkingStateInvocation, renderLabOutput } from "../surface/lab-capabilities.ts";
 import {
@@ -139,11 +145,11 @@ async function runServiceCommand(
   const result = await invokeCliMethod(service, command, parsed);
   const output =
     parsed.compactJson && command === "search"
-      ? compactSearchContext(result as MemoryContext)
+      ? compactSearchOutput(result as MemoryContext)
       : result;
   return parsed.json || parsed.compactJson
     ? `${JSON.stringify(output, null, 2)}\n`
-    : renderCliHumanResult(result);
+    : renderCliHumanResult(command, result, parsed.params);
 }
 
 async function invokeCliMethod(
@@ -561,33 +567,29 @@ function parseOptions(args: readonly string[]): OptionValues {
   return { flags, options, positionals };
 }
 
-/** Append the TESSERAE source-section lines of a search result. Kept as its
- *  own helper so humanResult's branching stays under the complexity gate. */
-function sourceSectionLines(
-  tesserae: Array<{ path: string; label: string; line?: number; stale?: boolean }> | undefined,
-): string[] {
-  const lines: string[] = [];
-  if (tesserae && tesserae.length > 0) {
-    lines.push("TESSERAE:");
-    for (const tessera of tesserae) {
-      const position = tessera.stale ? "(stale)" : tessera.line ? `:${tessera.line}` : "";
-      lines.push(`${tessera.path}${position}\t${tessera.label}`);
-    }
-  }
-  return lines;
-}
-
-function renderCliHumanResult(value: unknown): string {
-  if (value && typeof value === "object" && "space" in value)
-    return renderStateOutput(value as import("../host/daemon/protocol.ts").NmgStateResult);
-  if (value && typeof value === "object" && "userProfile" in value) {
-    const profile = (value as MemoryContext).userProfile;
-    if (profile) return `${renderUserProfile(profile)}\n`;
-  }
-  if (value && typeof value === "object" && "searchPreviewCodePoints" in value) {
+function renderCliHumanResult(
+  command: NmgMethod,
+  value: unknown,
+  params: ParsedArguments["params"],
+): string {
+  if (command === "search") {
     const context = value as MemoryContext;
+    if (context.userProfile) return `${renderUserProfile(context.userProfile)}\n`;
     return `${[renderSearchHeaders(context), ...searchTimingLines(context.timings)].join("\n")}\n`;
   }
+  if (command === "get") {
+    const context = value as MemoryContext & { missingMemoryIds?: string[] };
+    return `${renderEvidenceSurface(context, { missingMemoryIds: context.missingMemoryIds })}\n`;
+  }
+  if (command === "remember") {
+    return `${renderRememberSurface(value as Parameters<typeof renderRememberSurface>[0])}\n`;
+  }
+  if (command === "taskBoard") {
+    const taskId = (params as { taskId?: string } | undefined)?.taskId ?? "";
+    return `${renderTaskBoardSurface(value as TaskBoardSurfaceResult, { taskId })}\n`;
+  }
+  if (command === "state")
+    return renderStateOutput(value as import("../host/daemon/protocol.ts").NmgStateResult);
   const lab = value as { action?: string; capability?: string } | null;
   if (lab?.action === "invoke" && lab.capability === "working_state")
     return `${renderLabOutput(value)}\n`;
@@ -596,42 +598,6 @@ function renderCliHumanResult(value: unknown): string {
 
 function humanResult(value: unknown): string {
   const result = value as Record<string, unknown>;
-  if (result.action === "discover" && Array.isArray(result.agents)) {
-    const agents = result.agents as Array<{
-      agentName: string;
-      capabilities: string | null;
-      lastSeenAt: string;
-    }>;
-    return agents.length === 0
-      ? "No online NMG agents match.\n"
-      : `${agents
-          .map(
-            (agent) =>
-              `${agent.agentName}\t${agent.capabilities ?? "-"}\tlastSeen=${agent.lastSeenAt}`,
-          )
-          .join("\n")}\n`;
-  }
-  if (result.action === "read" && Array.isArray(result.entries)) {
-    const entries = result.entries as Array<{
-      id: string;
-      agentId: string;
-      kind: string;
-      status: string;
-      content: string;
-    }>;
-    return entries.length === 0
-      ? "Task board has no matching entries.\n"
-      : `${entries
-          .map(
-            (entry) =>
-              `${entry.id}\t${entry.agentId}\t${entry.kind}\t${entry.status}\t${entry.content}`,
-          )
-          .join("\n")}\nnextCursor=${String(result.nextCursor)}\n`;
-  }
-  if ((result.action === "put" || result.action === "resolve") && result.entry) {
-    const entry = result.entry as { id: string; status: string };
-    return `Task board ${String(result.action)}: ${entry.id} (${entry.status}).\n`;
-  }
   if ("pruned" in result && typeof result.pruned === "number") {
     return `Pruned ${String(result.pruned)} retrieval traces.\n`;
   }
@@ -706,11 +672,6 @@ function humanResult(value: unknown): string {
       (result.sourceNodeIds as string[]).join(", "),
     )} -> ${String((result.targetNodeIds as string[]).join(", "))}.\n`;
   }
-  if ("memory" in result) {
-    const memory = result.memory as { id: string };
-    const node = result.node as { canonicalName: string };
-    return `Saved ${memory.id} under ${node.canonicalName}.\n`;
-  }
   if ("storage" in result) {
     const storage = result.storage as {
       databasePath: string;
@@ -724,46 +685,7 @@ function humanResult(value: unknown): string {
       `Exists: ${storage.exists}; loaded: ${storage.loaded}; bytes: ${storage.bytes}\n`
     );
   }
-  if ("missingMemoryIds" in result) {
-    return renderCliEvidence(result as unknown as MemoryContext & { missingMemoryIds: string[] });
-  }
-  if ("results" in result) {
-    const context = result as unknown as {
-      results: Array<{
-        memory: {
-          id: string;
-          memoryType: string;
-          tier: number;
-          statement: string;
-        };
-        node: { canonicalName: string };
-      }>;
-      tesserae?: Array<{
-        path: string;
-        label: string;
-        line?: number;
-        stale?: boolean;
-      }>;
-      timings?: { timings?: Record<string, number>; totalMs?: number };
-    };
-    const lines = context.results.map(
-      ({ memory, node }) =>
-        `${memory.id}\t${memory.memoryType}\tL${memory.tier}\t${node.canonicalName}\t${memory.statement}`,
-    );
-    lines.push(...sourceSectionLines(context.tesserae));
-    lines.push(...searchTimingLines(context.timings));
-    return `${lines.join("\n")}\n`;
-  }
   return `${JSON.stringify(value, null, 2)}\n`;
-}
-
-function renderCliEvidence(context: MemoryContext & { missingMemoryIds: string[] }): string {
-  if (context.results.some((result) => result.profileEvidence?.length))
-    return `${renderEvidenceSurface(context, { missingMemoryIds: context.missingMemoryIds })}\n`;
-  const lines = context.results.map(({ memory }) => `${memory.id}\t${memory.statement}`);
-  if (context.missingMemoryIds.length > 0)
-    lines.push(`Missing: ${context.missingMemoryIds.join(", ")}`);
-  return `${lines.join("\n")}\n`;
 }
 
 function searchTimingLines(timings?: {

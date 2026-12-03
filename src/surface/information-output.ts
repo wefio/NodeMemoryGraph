@@ -4,9 +4,14 @@ import type {
   InformationView,
   PreparedInformationOutput,
 } from "./information-view.ts";
-import { composeFrame } from "./layout-engine.ts";
-import { emitText, formatRowText } from "./emitters/text/index.ts";
+import { composeFrame, snapshotSurfaceRow } from "./layout-engine.ts";
+import { emitText, formatRowLabels, formatRowText } from "./emitters/text/index.ts";
 import type { LayoutBudget, SurfaceRow } from "./surface-frame.ts";
+
+export interface PreparedSurfaceOutput extends PreparedInformationOutput {
+  /** Unpacked rows for local hosts composing a larger frame. */
+  readonly projectedRows: readonly SurfaceRow[];
+}
 
 export type InformationOutputOptions = Pick<LayoutBudget, "format" | "maxCharacters">;
 
@@ -18,18 +23,19 @@ function legacyRow(view: InformationView): SurfaceRow {
     preview: view.preview,
     requiredLabels: view.requiredLabels,
     automaticRecall: view.automaticRecall,
-    payload: { text: view.body, ...(view.purpose === undefined ? { implicitPurpose: true } : {}) },
+    implicitPurpose: view.purpose === undefined ? true : undefined,
+    payload: { text: view.body },
   };
 }
 
-export function informationView(row: SurfaceRow, body = formatRowText(row)): InformationView {
+export function informationView(row: SurfaceRow): InformationView {
   return copyView({
-    ...(row.kind === "text_block" && row.payload.implicitPurpose ? {} : { purpose: row.purpose }),
+    ...(row.implicitPurpose ? {} : { purpose: row.purpose }),
     source: row.source,
-    requiredLabels: row.requiredLabels,
+    requiredLabels: formatRowLabels(row),
     preview: row.preview,
     automaticRecall: row.automaticRecall,
-    body,
+    body: formatRowText(row),
   });
 }
 
@@ -37,14 +43,17 @@ export function informationView(row: SurfaceRow, body = formatRowText(row)): Inf
 export function prepareInformationOutput(
   views: readonly (InformationView | SurfaceRow)[],
   options: InformationOutputOptions = {},
-): PreparedInformationOutput {
-  const rows = views.map((view) =>
-    "kind" in view ? structuredClone(view) : legacyRow(copyView(view)),
+): PreparedSurfaceOutput {
+  const rows = Object.freeze(
+    views.map((view) => snapshotSurfaceRow("kind" in view ? view : legacyRow(copyView(view)))),
   );
   const frame = composeFrame(rows, options);
   let snapshot: readonly InformationView[] | undefined;
   let omitted: readonly InformationView[] | undefined;
-  return Object.freeze({
+  const output: PreparedSurfaceOutput = {
+    get projectedRows() {
+      return rows;
+    },
     text: emitText(frame),
     get views() {
       return (snapshot ??= Object.freeze(rows.map((row) => informationView(row))));
@@ -55,7 +64,11 @@ export function prepareInformationOutput(
     get omitted() {
       return (omitted ??= Object.freeze(frame.omitted.map((row) => informationView(row))));
     },
-  });
+  };
+  // Keep the RPC wire shape. Hosts sharing this local preparation can compose
+  // the projected rows directly instead of materializing compatibility bodies.
+  Object.defineProperty(output, "projectedRows", { enumerable: false });
+  return Object.freeze(output);
 }
 
 /** A host reports the exact prepared fragment, not arbitrary surrounding text.

@@ -82,11 +82,11 @@ DSH state 传输要求 resident owner；失败不接管 daemon 生命周期、�
 ## 现有视图与输入边界
 
 ```text
-read → owner 准入数据/现有领域投影 → InformationView → prepareInformationOutput
+read → owner 准入数据 → SurfaceRow → composeFrame → 输出
 write → 原 owner 的领域操作 → 短确认或同一视图体系准备的结果
 ```
 
-[`InformationView`](../../src/core/information-view.ts)保留来源身份；AG/board 仍是写入空间，
+[`InformationView`](../../src/surface/information-view.ts)保留来源身份；AG/board 仍是写入空间，
 召回 memory 与独立 workspace 是呈现来源，不因此成为新状态空间或 AG 权威。
 [共享输出契约](../decisions/implemented/2026-10-07-shared-information-output.zh-CN.md)继续拥有
 必要标签、字符预算和整项遗漏；接入不解析旧渲染字符串，不伪造写入后的状态正文。
@@ -104,8 +104,8 @@ Pi 最终 provider 输入确认仍 unsupported。
 
 ## 统一上下文信息项
 
-新增 state 内容复用同一个 `InformationView` 协议；AG、board 是来源域，不是另一套
-视图类型或状态库。`purpose` 是呈现职责：当前状态、任务材料、推理暂存、行动提示、
+Active Graph 项和黑板条目都向共享布局提供类型化行。
+兼容接口 `InformationView` 提供已准备的正文。`purpose` 是呈现职责：当前状态、任务材料、推理暂存、行动提示、
 运行诊断。来源身份与用途是不同维度，Task 组合不是此协议的前置条件。
 
 Pi 的 `nmg-context` 使用信息项列表，不解析旧标签或渲染行。一个候选、一条工具观察、

@@ -135,3 +135,9 @@ The evidence formatter, Active Graph estimate and assembled-disclosure fingerpri
 share the record presentation fields. Exact reads include distinct original
 source texts. Composable context rows carry the bounded primary-source excerpt.
 Each save follow-up keeps the candidate group and its guidance in one row.
+
+Active Graph and Task Board supply typed rows to the same compositor. The board
+cursor is admitted only after the page fits, so it cannot point past omitted
+items. Harnesses can recompose admitted source types without converting the
+projected rows to text first. The established full CLI JSON and daemon RPC
+envelopes retain their machine-readable contracts.

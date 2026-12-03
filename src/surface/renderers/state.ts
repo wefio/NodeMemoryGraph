@@ -5,16 +5,18 @@ import type { AgentWorkStatus } from "../../coordination/board/coordination-even
 import {
   DEFAULT_INFORMATION_OUTPUT_CHARACTERS,
   TEMPORARY_INFORMATION_LABEL,
-  type InformationView,
+  type InformationPurpose,
   type PreparedInformationOutput,
 } from "../information-view.ts";
 import type { SessionActiveGraphSnapshot } from "../../engine/session-active-graph.ts";
 import {
-  agentStatusViews,
-  coordinationDirectoryViews,
+  agentStatusRows,
+  coordinationDirectoryRows,
   type CoordinationEventSummary,
 } from "../../coordination/board/coordination-state.ts";
 import { prepareInformationOutput } from "../information-output.ts";
+import { textRow } from "../layout-engine.ts";
+import type { BoardEntryPayload, SurfaceRow } from "../surface-frame.ts";
 import type { LabCapabilityDescriptor } from "../lab-capabilities.ts";
 
 export interface TaskBoardDirectoryEntry {
@@ -110,11 +112,20 @@ export function prepareSessionActiveGraphSurface(
   maxCharacters = DEFAULT_INFORMATION_OUTPUT_CHARACTERS,
   options: SessionActiveGraphSurfaceOptions = {},
 ): PreparedInformationOutput {
-  const views = (snapshot?.items ?? [])
+  return prepareInformationOutput(projectSessionActiveGraphRows(snapshot, options), {
+    maxCharacters,
+  });
+}
+
+export function projectSessionActiveGraphRows(
+  snapshot: SessionActiveGraphSnapshot | null,
+  options: SessionActiveGraphSurfaceOptions = {},
+): SurfaceRow[] {
+  const rows = (snapshot?.items ?? [])
     .filter((item) => sessionActiveGraphItemVisible(snapshot!, item, options))
-    .map((item) => agItemView(snapshot!.sessionId, item));
-  if (views.length === 0 && options.emptyText) views.push({ body: options.emptyText });
-  return prepareInformationOutput(views, { maxCharacters });
+    .map((item) => agItemRow(snapshot!.sessionId, item));
+  if (!rows.length && options.emptyText) rows.push(boardText(options.emptyText));
+  return rows;
 }
 
 function sessionActiveGraphItemVisible(
@@ -129,11 +140,12 @@ function sessionActiveGraphItemVisible(
   return currentContextObservation(item, options.contextTurn);
 }
 
-function agItemView(
+function agItemRow(
   sessionId: string,
   item: SessionActiveGraphSnapshot["items"][number],
-): InformationView {
+): SurfaceRow {
   return {
+    kind: "ag_item",
     purpose: agInformationPurpose(item),
     source: {
       kind: "ag",
@@ -141,7 +153,7 @@ function agItemView(
       taskFrameId: item.taskFrameId,
       itemId: item.id,
     },
-    body: item.statement,
+    payload: { statement: item.statement, itemKind: item.kind },
     requiredLabels:
       item.kind === "reasoning_artifact"
         ? [TEMPORARY_INFORMATION_LABEL, "[hypothesis]"]
@@ -162,7 +174,7 @@ function currentContextObservation(
 
 function agInformationPurpose(
   item: SessionActiveGraphSnapshot["items"][number],
-): InformationView["purpose"] {
+): InformationPurpose {
   if (item.kind === "working_state") return "state";
   if (item.kind === "reasoning_artifact") return "reasoning";
   return item.sourceKind === "tool_error" ? "diagnostic" : "material";
@@ -185,30 +197,25 @@ export function prepareTaskBoardSurface(
   result: TaskBoardSurfaceResult,
   options: TaskBoardSurfaceOptions,
 ): PreparedInformationOutput {
-  if (result.action === "discover") {
-    return prepareInformationOutput(discoveryViews(result.agents ?? []), options);
-  }
-  const views = [
-    ...boardDirectoryViews(options.directory ?? []),
-    ...coordinationDirectoryViews(result.events ?? []),
-    ...boardItemViews(result, options),
+  return prepareInformationOutput(projectTaskBoardRows(result, options), options);
+}
+
+export function projectTaskBoardRows(
+  result: TaskBoardSurfaceResult,
+  options: TaskBoardSurfaceOptions,
+): SurfaceRow[] {
+  if (result.action === "discover") return discoveryRows(result.agents ?? []);
+  const rows = [
+    ...boardDirectoryRows(options.directory ?? []),
+    ...coordinationDirectoryRows(result.events ?? []),
+    ...boardItemRows(result, options),
   ];
-  const cursor =
-    (result.action === "read" || result.action === "readPreviews") && result.nextCursor
-      ? { body: `nextCursor=${result.nextCursor}` }
-      : null;
-  if (cursor) views.push(cursor);
-  views.push({ body: "Temporary coordination only." });
-  if (options.includeConventions === true) views.push({ body: TASK_BOARD_CONVENTIONS });
-  const output = prepareInformationOutput(views, options);
-  // The transport cursor is not a promise that every fetched entry was shown.
-  if (cursor && output.omitted.some((view) => view.requiredLabels?.length)) {
-    return prepareInformationOutput(
-      views.filter((view) => view !== cursor),
-      options,
-    );
+  if (result.nextCursor && ["read", "readPreviews"].includes(result.action)) {
+    rows.push({ ...boardText(`nextCursor=${result.nextCursor}`), completePageOnly: true });
   }
-  return output;
+  rows.push(boardText("Temporary coordination only."));
+  if (options.includeConventions === true) rows.push(boardText(TASK_BOARD_CONVENTIONS));
+  return rows;
 }
 
 /** Compatibility text interface used by ordinary tools on every host. */
@@ -219,17 +226,21 @@ export function renderTaskBoardSurface(
   return prepareTaskBoardSurface(result, options).text;
 }
 
-function discoveryViews(agents: readonly TaskBoardAgentEntry[]): InformationView[] {
+function boardText(text: string) {
+  return { ...textRow("material", text), implicitPurpose: true as const };
+}
+
+function discoveryRows(agents: readonly TaskBoardAgentEntry[]): SurfaceRow[] {
   if (agents.length === 0)
-    return [{ body: "No online NMG agents match the requested capability." }];
+    return [boardText("No online NMG agents match the requested capability.")];
   return [
-    { body: "Online NMG agents:" },
+    boardText("Online NMG agents:"),
     ...agents.flatMap((agent) => [
-      {
-        body: `- ${agent.agentName}${agent.description ? ` — ${agent.description}` : ""}${agent.capabilities ? ` capabilities=${agent.capabilities}` : ""} (id=${agent.id ?? agent.agentName}; lastSeen=${agent.lastSeenAt})`,
-      },
+      boardText(
+        `- ${agent.agentName}${agent.description ? ` — ${agent.description}` : ""}${agent.capabilities ? ` capabilities=${agent.capabilities}` : ""} (id=${agent.id ?? agent.agentName}; lastSeen=${agent.lastSeenAt})`,
+      ),
       ...(agent.id && agent.activity
-        ? agentStatusViews({
+        ? agentStatusRows({
             agentId: agent.id,
             activity: agent.activity,
             statusNote: agent.statusNote ?? "",
@@ -239,107 +250,96 @@ function discoveryViews(agents: readonly TaskBoardAgentEntry[]): InformationView
           })
         : []),
     ]),
-    {
-      body: "Use nmg_board action=put with to=<agent name> for directed delivery.",
-    },
+    boardText("Use nmg_board action=put with to=<agent name> for directed delivery."),
   ];
 }
 
-function boardDirectoryViews(directory: readonly TaskBoardDirectoryEntry[]): InformationView[] {
+function boardDirectoryRows(directory: readonly TaskBoardDirectoryEntry[]): SurfaceRow[] {
   if (directory.length === 0) return [];
   return [
-    { body: "Active named channels (world channel lobby):" },
-    ...directory.map((board) => ({
-      body: `- ${board.taskId} (${board.entryCount} open · updated ${board.lastUpdatedAt.slice(0, 10)})`,
-    })),
+    boardText("Active named channels (world channel lobby):"),
+    ...directory.map((board) =>
+      boardText(
+        `- ${board.taskId} (${board.entryCount} open · updated ${board.lastUpdatedAt.slice(0, 10)})`,
+      ),
+    ),
   ];
 }
 
-function boardItemViews(
+function boardItemRows(
   result: TaskBoardSurfaceResult,
   options: TaskBoardSurfaceOptions,
-): InformationView[] {
-  const views: InformationView[] = [];
+): SurfaceRow[] {
+  const rows: SurfaceRow[] = [];
   if (result.action === "readPreviews") {
     const previews = result.previews ?? [];
     if (previews.length > 0) {
-      views.push({
-        body: "Compact view (use action=read for bodies / nmg_get for pointers):",
-      });
-      views.push(...previews.map((entry) => boardEntryView(entry, options.taskId, true)));
-      return views;
+      rows.push(boardText("Compact view (use action=read for bodies / nmg_get for pointers):"));
+      rows.push(...previews.map((entry) => boardEntryRow(entry, options.taskId, true)));
+      return rows;
     }
   } else {
-    if (result.action === "readInbox") views.push({ body: "Actionable for me:" });
+    if (result.action === "readInbox") rows.push(boardText("Actionable for me:"));
     const entries = result.entries ?? (result.entry ? [result.entry] : []);
     if (entries.length > 0) {
-      views.push(...entries.map((entry) => boardEntryView(entry, options.taskId, false)));
-      return views;
+      rows.push(...entries.map((entry) => boardEntryRow(entry, options.taskId, false)));
+      return rows;
     }
   }
-  views.push({
-    body: options.emptyText ?? `Task board ${options.taskId} has no matching entries.`,
-  });
-  return views;
+  rows.push(
+    boardText(options.emptyText ?? `Task board ${options.taskId} has no matching entries.`),
+  );
+  return rows;
 }
 
-function boardEntryView(
+function boardEntryRow(
   entry: TaskBoardSurfaceEntry & TaskBoardSurfacePreview,
   taskId: string,
   previewOnly: boolean,
-): InformationView {
+): SurfaceRow {
+  const original = String(previewOnly ? (entry.preview ?? "") : (entry.content ?? ""));
+  const content = boardBodyView(original, previewOnly ? 200 : 500);
   const channel = entry.taskId ?? taskId;
-  const content = String(previewOnly ? (entry.preview ?? "") : (entry.content ?? ""));
-  const body = boardBodyView(content, previewOnly ? 200 : 500);
-  const preview = previewOnly || body !== content;
   return {
+    kind: "board_entry",
+    purpose: "material",
+    implicitPurpose: true,
     source: entry.id ? { kind: "board", taskId: channel, entryId: entry.id } : undefined,
-    body,
-    requiredLabels: [boardEntryLabels(entry, taskId), ...(preview ? ["[preview]"] : [])],
-    preview,
+    preview: previewOnly || content !== original,
+    payload: projectBoardEntry(entry, channel, content),
+    channelContext: taskId,
   };
 }
 
-function boardNotificationLabels(entry: TaskBoardSurfaceEntry): string {
-  if (entry.notificationSourceId)
-    return ` [${entry.invitation ? "invitation; subscribed" : "discussion"}; source=#${entry.notificationSourceId}; channel=${entry.notificationChannelId}; no claim required]`;
-  return entry.notificationOrigin ? " [source; notification routed separately]" : "";
-}
-
-function boardEventLabels(entry: TaskBoardSurfaceEntry): string {
-  return entry.eventId
-    ? ` event=${entry.eventId}${entry.eventRevision ? ` r${entry.eventRevision}` : ""}${entry.eventNotice ? " [update; no claim required]" : ""}`
-    : "";
-}
-
-function boardEntryLabels(
+function projectBoardEntry(
   entry: TaskBoardSurfaceEntry & TaskBoardSurfacePreview,
   taskId: string,
-): string {
-  const claim = entry.claimedBy ? ` [claimed by ${entry.claimedBy}]` : "";
-  const event = boardEventLabels(entry) + boardNotificationLabels(entry);
-  const ack = entry.ackedBy?.length
-    ? ` (✅ acked by ${entry.ackedBy.join(", ")})`
-    : entry.ackCount
-      ? ` (✅ acked ${entry.ackCount})`
-      : "";
-  const channel = entry.taskId && entry.taskId !== taskId ? ` channel=${entry.taskId}` : "";
-  const to = entry.to ? ` to=${entry.to}` : "";
-  const serial = entry.serialState ? ` [${entry.serialState}]` : "";
-  return `- ${String(entry.id ?? "?")} [${String(entry.kind ?? "entry")}/${String(entry.status ?? "open")}]${channel}${event}${to}${serial}${claim}${ack}${renderJudgement(entry)} ${String(entry.agentId ?? "unknown")}:`;
-}
-
-/** Artifact identity and independent verdict remain protected display content. */
-function renderJudgement(entry: {
-  deliveredBy?: string | null;
-  deliverableDigest?: string | null;
-  verdict?: string | null;
-  judgedBy?: string | null;
-}): string {
-  const digest = entry.deliverableDigest ? ` ${entry.deliverableDigest}` : "";
-  const delivered = entry.deliveredBy ? ` [delivered by ${entry.deliveredBy}${digest}]` : "";
-  const judged = entry.verdict ? ` [verdict ${entry.verdict} by ${entry.judgedBy ?? "?"}]` : "";
-  return `${delivered}${judged}`;
+  content: string,
+): BoardEntryPayload {
+  return {
+    id: entry.id,
+    taskId,
+    entryKind: entry.kind,
+    content,
+    status: entry.status,
+    agentId: entry.agentId,
+    to: entry.to,
+    serialState: entry.serialState,
+    claimedBy: entry.claimedBy,
+    ackedBy: entry.ackedBy,
+    ackCount: entry.ackCount,
+    deliveredBy: entry.deliveredBy,
+    deliverableDigest: entry.deliverableDigest,
+    verdict: entry.verdict,
+    judgedBy: entry.judgedBy,
+    eventId: entry.eventId,
+    eventRevision: entry.eventRevision,
+    eventNotice: entry.eventNotice,
+    notificationSourceId: entry.notificationSourceId,
+    notificationChannelId: entry.notificationChannelId,
+    notificationOrigin: entry.notificationOrigin,
+    invitation: entry.invitation,
+  };
 }
 
 /** Ordinary text is short; the native structured RPC envelope remains intact. */

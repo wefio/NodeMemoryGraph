@@ -49,6 +49,7 @@ import {
 import { compactSearchContext } from "../../../../../src/surface/search-projection.ts";
 import { loadPrompts, renderDisclosure } from "../../../../../src/surface/prompts/load.ts";
 import { RecallBudget } from "../../../../../src/scheduler/orchestration/recall-budget.ts";
+import { textRow } from "../../../../../src/surface/layout-engine.ts";
 import { prepareInformationOutput } from "../../../../../src/surface/information-output.ts";
 import { DshNativeEvents } from "./native-events.ts";
 import { contextOnlineLearningEnabled } from "../../../../../src/lab/context-router-online.ts";
@@ -117,7 +118,7 @@ function parseDaemonRpcResponse(
 
 export function apply(ctx: Context): (() => Promise<void>) & { ready: Promise<void> } {
   let prepareAutomaticRecallSurface: typeof import("../../../../../src/surface/renderers/index.ts").prepareAutomaticRecallSurface;
-  let contextStateViews: typeof import("../../../../../src/scheduler/orchestration/context-information.ts").contextStateViews;
+  let contextStateRows: typeof import("../../../../../src/scheduler/orchestration/context-information.ts").contextStateRows;
   const tools = ctx.tools;
   const subprocess = ctx.subprocess;
   const sandboxPolicy = ctx.sandboxPolicy;
@@ -598,10 +599,10 @@ export function apply(ctx: Context): (() => Promise<void>) & { ready: Promise<vo
     if (recallGenerations.get(sessionId) !== generation || hostDisposed) return;
     const views =
       state?.space === "ag" && state.result?.action === "snapshot"
-        ? contextStateViews(state.result.snapshot, sessionId)
+        ? contextStateRows(state.result.snapshot, sessionId)
         : [];
     const nudge = nativeEvents.takeNudge(sessionId)
-      ? [{ purpose: "guidance" as const, body: renderDisclosure(nmgPrompts.completion_nudge, {}) }]
+      ? [textRow("guidance", renderDisclosure(nmgPrompts.completion_nudge, {}))]
       : [];
     maintainedState.set(sessionId, { generation, views: [...views, ...nudge] });
   }
@@ -652,7 +653,7 @@ export function apply(ctx: Context): (() => Promise<void>) & { ready: Promise<vo
       const state = maintainedState.get(id);
       const views = state?.generation === generation ? state.views : [];
       const output = prepareInformationOutput(
-        [...views, ...(latest?.generation === generation ? latest.output.views : [])],
+        [...views, ...(latest?.generation === generation ? latest.output.projectedRows : [])],
         { format: "context" },
       );
       if (latest?.generation === generation) {
@@ -1314,7 +1315,7 @@ export function apply(ctx: Context): (() => Promise<void>) & { ready: Promise<vo
         };
       },
       "state-context": ({ views }) => {
-        contextStateViews = views;
+        contextStateRows = views;
       },
       "answer-attribution": ({ create }) => {
         nativeEvents = new DshNativeEvents(

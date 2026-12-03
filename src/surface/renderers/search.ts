@@ -1,7 +1,12 @@
 import type { MemoryContext, UserProfileEntry } from "../../engine/types.ts";
 import { projectTemporalChain } from "../chain-projection.ts";
 import { emitText } from "../emitters/text/index.ts";
-import { informationView, prepareInformationOutput } from "../information-output.ts";
+import { emitJson } from "../emitters/json.ts";
+import {
+  informationView,
+  prepareInformationOutput,
+  type PreparedSurfaceOutput,
+} from "../information-output.ts";
 import type {
   AutomaticRecallEconomyLimit,
   InformationView,
@@ -62,9 +67,8 @@ function searchRows(
   options: SearchSurfaceOptions,
   budget?: LayoutBudget,
   selectionRanks?: ReadonlyMap<string, number>,
+  compact = compactSearchContext(budget ? { ...context, searchPreviewCodePoints: 0 } : context),
 ): SurfaceRow[] {
-  const unmeasured = budget ? { ...context, searchPreviewCodePoints: 0 } : context;
-  const compact = compactSearchContext(unmeasured);
   const rows = compactSearchRows(
     compact,
     {
@@ -84,6 +88,37 @@ function searchRows(
     admitted.push(textRow("diagnostic", context.searchPage.omissionNotice));
   }
   return admitted;
+}
+
+/** The CLI's compact envelope retains its field names and the frame's admitted previews. */
+export function compactSearchOutput(context: MemoryContext): CompactSearchContext {
+  const compact = compactSearchContext(context);
+  const profile = compact.userProfile;
+  if (profile) {
+    const rows = emitJson(composeUserProfile(profile));
+    return {
+      ...compact,
+      userProfile: rows
+        .filter((row) => row.kind === "user_profile")
+        .map(({ memoryId, memoryType, statement, evidenceIds }) => ({
+          memoryId,
+          memoryType,
+          statement,
+          evidenceIds,
+        })),
+    };
+  }
+  const rows = emitJson(
+    composeFrame(searchRows(context, {}, undefined, undefined, compact), { maxCharacters: null }),
+  );
+  return {
+    ...compact,
+    candidates: rows.filter((row) => row.kind === "search_candidate"),
+    ...(compact.associativeCues
+      ? { associativeCues: rows.filter((row) => row.kind === "associative_cue") }
+      : {}),
+    ...(compact.tesserae ? { tesserae: rows.filter((row) => row.kind === "tessera") } : {}),
+  };
 }
 
 export function renderUserProfile(
@@ -278,7 +313,11 @@ function bookmarkRow(tessera: NonNullable<CompactSearchContext["tesserae"]>[numb
 }
 
 export function searchInformationViews(context: MemoryContext): InformationView[] {
-  return compactSearchInformationViews(compactSearchContext(context), context.memoryReferences);
+  return projectAutomaticSearchRows(context).map((row) => informationView(row));
+}
+
+export function projectAutomaticSearchRows(context: MemoryContext): SurfaceRow[] {
+  return automaticSearchRows(compactSearchContext(context), context.memoryReferences);
 }
 
 export function compactSearchInformationViews(
@@ -341,29 +380,38 @@ function shortenRecallPreview(text: string): string {
   return characters.length <= 160 ? text : characters.slice(0, 159).join("") + "…";
 }
 
+interface AutomaticRecallSurfaceOptions {
+  preamble?: string;
+  postamble?: string;
+  maxCharacters?: number;
+  economyLimit?: AutomaticRecallEconomyLimit;
+}
+
+export function projectAutomaticRecallRows(
+  context: CompactSearchContext,
+  options: AutomaticRecallSurfaceOptions = {},
+): SurfaceRow[] {
+  return [
+    textRow("diagnostic", options.preamble ?? ""),
+    ...automaticSearchRows(context, undefined, options.economyLimit),
+    textRow(
+      "guidance",
+      context.logicalChainCount > 0
+        ? `logical_chains=${context.logicalChainCount}; use nmg_get for exact evidence.`
+        : "",
+    ),
+    textRow("guidance", options.postamble ?? ""),
+  ];
+}
+
 export function prepareAutomaticRecallSurface(
   context: CompactSearchContext,
-  options: {
-    preamble?: string;
-    postamble?: string;
-    maxCharacters?: number;
-    economyLimit?: AutomaticRecallEconomyLimit;
-  } = {},
-): PreparedInformationOutput {
-  return prepareInformationOutput(
-    [
-      textRow("diagnostic", options.preamble ?? ""),
-      ...automaticSearchRows(context, undefined, options.economyLimit),
-      textRow(
-        "guidance",
-        context.logicalChainCount > 0
-          ? `logical_chains=${context.logicalChainCount}; use nmg_get for exact evidence.`
-          : "",
-      ),
-      textRow("guidance", options.postamble ?? ""),
-    ],
-    { format: "context", maxCharacters: options.maxCharacters },
-  );
+  options: AutomaticRecallSurfaceOptions = {},
+): PreparedSurfaceOutput {
+  return prepareInformationOutput(projectAutomaticRecallRows(context, options), {
+    format: "context",
+    maxCharacters: options.maxCharacters,
+  });
 }
 
 function degradedRetrievalNote(retrieval: CompactSearchContext["retrieval"]): string {

@@ -40,6 +40,10 @@ export {
   compactSearchInformationViews,
   prepareCompactSearchSurface,
   prepareEvidenceSurface,
+  projectEvidenceRows,
+  projectRememberRows,
+  projectSessionActiveGraphRows,
+  projectTaskBoardRows,
   prepareRememberSurface,
   prepareSessionActiveGraphSurface,
   prepareTaskBoardSurface,
@@ -76,7 +80,10 @@ export {
   prepareInformationOutput,
   confirmInformationOutput,
 } from "./surface/information-output.ts";
-export type { InformationOutputOptions } from "./surface/information-output.ts";
+export type {
+  InformationOutputOptions,
+  PreparedSurfaceOutput,
+} from "./surface/information-output.ts";
 export { DEFAULT_CONTEXT_OUTPUT_CHARACTERS } from "./surface/information-view.ts";
 export {
   contextStateViews,

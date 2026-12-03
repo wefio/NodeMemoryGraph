@@ -5,7 +5,7 @@ import {
   type CapabilityServices,
   type AdapterCapability,
 } from "../../src/adapters/adapter-capability-assembly.ts";
-import { contextNotice } from "../../src/scheduler/orchestration/context-information.ts";
+import { contextNoticeRows } from "../../src/scheduler/orchestration/context-information.ts";
 import { prepareInformationOutput } from "../../src/surface/information-output.ts";
 import { compactSearchContext } from "../../src/surface/search-projection.ts";
 import { RecallBudget } from "../../src/scheduler/orchestration/recall-budget.ts";
@@ -21,7 +21,7 @@ import {
   wakeBudgetGate,
   type WakeCandidate,
 } from "../../src/coordination/board/board-wake.ts";
-import type { InformationView } from "../../src/surface/information-view.ts";
+import type { SurfaceRow } from "../../src/surface/surface-frame.ts";
 import type { MemoryContext } from "../../src/engine/types.ts";
 import type {
   NmgStateResult,
@@ -204,16 +204,16 @@ export class CodexHook {
     if (pending) {
       const admitted = new Set(pending.entries.map((entry) => entry.id));
       views.push(
-        ...pending.information.views.filter(
+        ...pending.information.projectedRows.filter(
           (view) => view.source?.kind !== "board" || admitted.has(view.source.entryId),
         ),
       );
     }
     const nudge = this.completion.prepare({ hook_event_name: "UserPromptSubmit", prompt });
-    if (nudge) views.push(...contextNotice(nudge));
+    if (nudge) views.push(...contextNoticeRows(nudge));
     if (await this.store.nudge(binding, true))
       views.push(
-        ...contextNotice("A completed code commit is available to review for durable memory."),
+        ...contextNoticeRows("A completed code commit is available to review for durable memory."),
       );
     const output = prepareInformationOutput(views, { format: "context" });
     const current = await this.store.resolve(native);
@@ -236,9 +236,9 @@ export class CodexHook {
       ]);
   }
 
-  private async context(binding: CodexBinding, prompt: string): Promise<InformationView[]> {
+  private async context(binding: CodexBinding, prompt: string): Promise<SurfaceRow[]> {
     const budget = new RecallBudget(1500);
-    const views: InformationView[] = [];
+    const views: SurfaceRow[] = [];
     try {
       const state = (await budget.run("state.read", (signal) =>
         this.options.invoke(
@@ -287,11 +287,11 @@ export class CodexHook {
           ),
         )) as MemoryContext;
         await this.traces.note(binding, context).catch(() => undefined);
-        views.push(...this.recall.prepare(compactSearchContext(context)).views);
+        views.push(...this.recall.project(compactSearchContext(context)));
       }
     } catch {
       views.push(
-        ...contextNotice("NMG optional context preparation is unavailable.", "diagnostic"),
+        ...contextNoticeRows("NMG optional context preparation is unavailable.", "diagnostic"),
       );
     } finally {
       budget.close();

@@ -1,6 +1,7 @@
 import type { InformationPurpose } from "../../information-view.ts";
 import type { ComposedFrame, SelectedSurfaceRow, SurfaceRow } from "../../surface-frame.ts";
 import { evidenceRecordText, rememberAckText } from "./evidence.ts";
+import { boardEntryLabels } from "./state.ts";
 import { associativeCueText, searchCandidateText, tesseraText, userProfileText } from "./search.ts";
 
 const FORMATTERS: {
@@ -12,6 +13,8 @@ const FORMATTERS: {
   user_profile: userProfileText,
   evidence_record: evidenceRecordText,
   remember_ack: rememberAckText,
+  board_entry: ({ payload }) => payload.content,
+  ag_item: ({ payload }) => payload.statement,
   text_block: ({ payload }) => payload.text,
 };
 
@@ -19,6 +22,15 @@ export function formatRowText<K extends SurfaceRow["kind"]>(
   row: Extract<SurfaceRow, { kind: K }>,
 ): string {
   return FORMATTERS[row.kind as K](row);
+}
+
+export function formatRowLabels(row: SurfaceRow): readonly string[] | undefined {
+  if (row.kind !== "board_entry") return row.requiredLabels;
+  return [
+    ...(row.requiredLabels ?? []),
+    boardEntryLabels(row.payload, row.channelContext),
+    ...(row.preview ? ["[preview]"] : []),
+  ];
 }
 
 const PURPOSE_ENVELOPES: Record<InformationPurpose, readonly [string, string]> = {
