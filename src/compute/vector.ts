@@ -1,3 +1,5 @@
+import { dotF32, SIMD_MIN_DIMENSIONS, squaredL2Norm } from "./vector-kernels.ts";
+
 export interface VectorEmbedder {
   readonly dimensions: number;
   readonly model: string;
@@ -45,6 +47,12 @@ export class HashingVectorEmbedder implements VectorEmbedder {
 
 export function cosineSimilarity(left: ArrayLike<number>, right: ArrayLike<number>): number {
   if (left.length !== right.length) return 0;
+  if (
+    left instanceof Float32Array &&
+    right instanceof Float32Array &&
+    left.length >= SIMD_MIN_DIMENSIONS
+  )
+    return normalizedDot(dotF32(left, right), squaredL2Norm(left), squaredL2Norm(right));
   let score = 0;
   let leftNorm = 0;
   let rightNorm = 0;
@@ -61,13 +69,15 @@ export function cosineSimilarity(left: ArrayLike<number>, right: ArrayLike<numbe
 /** Reuse the query's squared norm when scoring many candidates. */
 export function cosineScorer(query: ArrayLike<number>): (candidate: ArrayLike<number>) => number {
   const dimensions = query.length;
-  let queryNorm = 0;
-  for (let index = 0; index < dimensions; index += 1) {
-    const value = query[index] ?? 0;
-    queryNorm += value * value;
-  }
+  const queryNorm = squaredL2Norm(query);
   return (candidate) => {
     if (candidate.length !== dimensions) return 0;
+    if (
+      query instanceof Float32Array &&
+      candidate instanceof Float32Array &&
+      dimensions >= SIMD_MIN_DIMENSIONS
+    )
+      return normalizedDot(dotF32(query, candidate), queryNorm, squaredL2Norm(candidate));
     let dot = 0;
     let norm = 0;
     for (let index = 0; index < dimensions; index += 1) {

@@ -1,0 +1,223 @@
+import { createRequire } from "node:module";
+
+type ScoreBuffer = Float32Array | Float64Array;
+
+/** The native ABI of the pinned 7.8.7 platform packages. Strides are in bytes. */
+interface NumKong {
+  dot(left: Float32Array, right: Float32Array): number;
+  dotsPackedSize(rows: number, dimensions: number, dtype: "f32"): number;
+  dotsPack(
+    values: Float32Array,
+    rows: number,
+    dimensions: number,
+    stride: number,
+    dtype: "f32",
+  ): { buffer: ArrayBuffer };
+  dotsPacked(
+    query: Float32Array,
+    packed: ArrayBuffer,
+    out: Float64Array,
+    queryRows: 1,
+    rows: number,
+    dimensions: number,
+    queryStride: number,
+    outputStride: number,
+    dtype: "f32",
+  ): void;
+}
+
+export const SIMD_MIN_DIMENSIONS = 128;
+const SIMD_MIN_ROWS = 32;
+const DENSE_SUBSET_SHARE = 0.4;
+const MAX_NATIVE_BYTES = 0xffff_ffff;
+const NUMKONG_ABI_VERSION = "7.8.7";
+let addon: NumKong | null | undefined;
+
+function nativeAddon(): NumKong | null {
+  if (addon !== undefined) return addon;
+  addon = null;
+  try {
+    const require = createRequire(import.meta.url);
+    const packageName = `@numkong/${process.platform}-${process.arch}`;
+    const { version } = require(`${packageName}/package.json`) as { version?: string };
+    if (version !== NUMKONG_ABI_VERSION) return null;
+    const module = require(packageName) as Partial<NumKong>;
+    if (
+      typeof module.dot === "function" &&
+      typeof module.dotsPackedSize === "function" &&
+      typeof module.dotsPack === "function" &&
+      typeof module.dotsPacked === "function"
+    ) {
+      addon = module as NumKong;
+    }
+  } catch {
+    // The platform package is optional, including when the runtime cannot load addons.
+  }
+  return addon;
+}
+
+export function squaredL2Norm(values: ArrayLike<number>): number {
+  if (values instanceof Float32Array) return dotAt(values, values, 0);
+  let sum = 0;
+  for (let column = 0; column < values.length; column++) {
+    const value = values[column] ?? 0;
+    sum += value * value;
+  }
+  return sum;
+}
+
+export function normalizeF32InPlace(vector: Float32Array): number {
+  const norm = Math.sqrt(squaredL2Norm(vector));
+  if (!Number.isFinite(norm)) vector.fill(0);
+  else if (norm > 0) {
+    const inverse = 1 / norm;
+    for (let i = 0; i < vector.length; i++) vector[i] *= inverse;
+  }
+  return norm;
+}
+
+export function normalizeF32(vector: ArrayLike<number>): Float32Array {
+  const norm = Math.sqrt(squaredL2Norm(vector));
+  if (!Number.isFinite(norm) || norm === 0) return new Float32Array(vector.length);
+  const inverse = 1 / norm;
+  return Float32Array.from(vector, (value) => (value ?? 0) * inverse);
+}
+
+function dotAt(query: Float32Array, values: Float32Array, start: number): number {
+  const length = query.length;
+  let i = 0;
+  let a = 0;
+  let b = 0;
+  let c = 0;
+  let d = 0;
+  for (; i + 3 < length; i += 4) {
+    a += query[i]! * values[start + i]!;
+    b += query[i + 1]! * values[start + i + 1]!;
+    c += query[i + 2]! * values[start + i + 2]!;
+    d += query[i + 3]! * values[start + i + 3]!;
+  }
+  for (; i < length; i++) a += query[i]! * values[start + i]!;
+  return a + b + (c + d);
+}
+
+export function dotF32(left: Float32Array, right: Float32Array): number {
+  if (left.length !== right.length) throw new RangeError("Dot product dimensions differ");
+  const native = left.length >= SIMD_MIN_DIMENSIONS ? nativeAddon() : null;
+  if (native) {
+    try {
+      return native.dot(left, right);
+    } catch {
+      addon = null;
+    }
+  }
+  return dotAt(left, right, 0);
+}
+
+/** Owns the input rows for sparse scoring. Callers pass their normalized matrix by ownership. */
+export class PackedVectorMatrix {
+  readonly byteLength: number;
+  #packed?: { native: NumKong; buffer: ArrayBuffer };
+  #scratch?: Float64Array;
+  readonly #values: Float32Array;
+  readonly #dimensions: number;
+  readonly rows: number;
+
+  private constructor(values: Float32Array, rows: number, dimensions: number, maxBytes: number) {
+    this.#values = values;
+    this.rows = rows;
+    this.#dimensions = dimensions;
+    const baseBytes = values.byteLength + rows * 8;
+    this.#packed = packRows(values, rows, dimensions, maxBytes - baseBytes);
+    this.byteLength = baseBytes + (this.#packed?.buffer.byteLength ?? 0);
+  }
+
+  static fromNormalizedRows(
+    values: Float32Array,
+    rows: number,
+    dimensions: number,
+    maxBytes = Infinity,
+  ): PackedVectorMatrix {
+    if (
+      !Number.isSafeInteger(rows) ||
+      rows < 0 ||
+      !Number.isSafeInteger(dimensions) ||
+      dimensions < 1 ||
+      values.length !== rows * dimensions
+    )
+      throw new RangeError("Invalid vector matrix shape");
+    return new PackedVectorMatrix(values, rows, dimensions, maxBytes);
+  }
+
+  scoreAll(query: Float32Array, out: ScoreBuffer): void {
+    this.#check(query, this.rows, out);
+    if (this.#packed && this.#scoreNative(query, out)) return;
+    for (let i = 0; i < this.rows; i++) out[i] = this.#scoreRow(query, i);
+  }
+
+  scoreSubset(query: Float32Array, rowIndices: Int32Array, out: ScoreBuffer): void {
+    this.#check(query, rowIndices.length, out);
+    for (const row of rowIndices) {
+      if (row < 0 || row >= this.rows) throw new RangeError("Vector matrix row out of bounds");
+    }
+    if (this.#packed && rowIndices.length > this.rows * DENSE_SUBSET_SHARE) {
+      const scores = (this.#scratch ??= new Float64Array(this.rows));
+      this.scoreAll(query, scores);
+      for (let i = 0; i < rowIndices.length; i++) out[i] = scores[rowIndices[i]!]!;
+      return;
+    }
+    for (let i = 0; i < rowIndices.length; i++) out[i] = this.#scoreRow(query, rowIndices[i]!);
+  }
+
+  #check(query: Float32Array, count: number, out: ScoreBuffer): void {
+    if (query.length !== this.#dimensions || out.length !== count)
+      throw new RangeError("Vector matrix query or output shape differs");
+  }
+
+  #scoreRow(query: Float32Array, row: number): number {
+    return dotAt(query, this.#values, row * this.#dimensions);
+  }
+
+  #scoreNative(query: Float32Array, out: ScoreBuffer): boolean {
+    const { native, buffer } = this.#packed!;
+    const scores =
+      out instanceof Float64Array ? out : (this.#scratch ??= new Float64Array(this.rows));
+    try {
+      native.dotsPacked(
+        query,
+        buffer,
+        scores,
+        1,
+        this.rows,
+        this.#dimensions,
+        query.byteLength,
+        scores.byteLength,
+        "f32",
+      );
+    } catch {
+      this.#packed = undefined;
+      return false;
+    }
+    if (scores !== out) out.set(scores);
+    return true;
+  }
+}
+
+function packRows(values: Float32Array, rows: number, dimensions: number, maxBytes: number) {
+  if (
+    rows < SIMD_MIN_ROWS ||
+    dimensions < SIMD_MIN_DIMENSIONS ||
+    values.byteLength > MAX_NATIVE_BYTES ||
+    rows * 8 > MAX_NATIVE_BYTES
+  )
+    return;
+  const native = nativeAddon();
+  if (!native) return;
+  try {
+    const bytes = native.dotsPackedSize(rows, dimensions, "f32");
+    if (bytes <= 0 || bytes > maxBytes || bytes > MAX_NATIVE_BYTES) return;
+    const { buffer } = native.dotsPack(values, rows, dimensions, dimensions * 4, "f32");
+    if (buffer instanceof ArrayBuffer && buffer.byteLength === bytes) return { native, buffer };
+  } catch {
+    // Unsupported kernels and failed packing leave the original rows usable.
+  }
+}
