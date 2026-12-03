@@ -72,22 +72,24 @@ test("executeOverlappedRecall overlaps lexical pre-search with slow/fallback emb
   );
 });
 
-test("executeOverlappedRecall runs hybridSearch when embedding returns semantic vector", async () => {
+test("executeOverlappedRecall forwards overlapped lexical candidates into hybridSearch", async () => {
   const timer = new StageTimer();
   let lexicalRan = false;
   let hybridRanWith: number[] | undefined;
+  let forwardedLexical: string | undefined;
 
-  const result = await executeOverlappedRecall<{ semantic?: number[] }, string>({
+  const result = await executeOverlappedRecall<{ semantic?: number[] }, string, string>({
     overlapLexical: true,
     timer,
     embed: async () => ({ semantic: [0.1, 0.2, 0.3] }),
     hasSemantic: (emb) => Boolean(emb.semantic),
     lexicalSearch: async () => {
       lexicalRan = true;
-      return "lexical";
+      return "precomputed-lexical";
     },
-    hybridSearch: async (emb) => {
+    hybridSearch: async (emb, lexical) => {
       hybridRanWith = emb.semantic;
+      forwardedLexical = lexical;
       return "hybrid-ok";
     },
   });
@@ -95,6 +97,7 @@ test("executeOverlappedRecall runs hybridSearch when embedding returns semantic 
   assert.equal(result, "hybrid-ok");
   assert.equal(lexicalRan, true);
   assert.deepEqual(hybridRanWith, [0.1, 0.2, 0.3]);
+  assert.equal(forwardedLexical, "precomputed-lexical");
 });
 
 test("executeOverlappedRecall yields invariant results and fallback metadata vs sequential execution", async () => {

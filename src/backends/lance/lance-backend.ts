@@ -11,7 +11,7 @@ import type {
   MemoryEntityQuery,
   MemoryReadView,
   MemorySecretRecord,
-  MemorySecretVault,
+  MemorySecretStore,
 } from "../backend.ts";
 import {
   commitRows,
@@ -31,7 +31,7 @@ interface PublishedHead {
 /** Native Lance objects and indexes; no SQLite database or query executor. */
 export class LanceMemoryBackend implements MemoryBackend {
   readonly kind = "lancedb" as const;
-  readonly secretVault: MemorySecretVault;
+  readonly secretStore: MemorySecretStore;
   private readonly readers = new Map<MemoryReadView, Table>();
   private closed = false;
   readonly namespace: string;
@@ -52,7 +52,7 @@ export class LanceMemoryBackend implements MemoryBackend {
     this.head = head;
     this.data = data;
     this.secrets = secrets;
-    this.secretVault = {
+    this.secretStore = {
       save: async (records: readonly MemorySecretRecord[]) => {
         this.assertOpen();
         if (!records.length) return;

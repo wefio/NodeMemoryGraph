@@ -1,4 +1,4 @@
-import { hasSecretSpan } from "./secret-vault.ts";
+import { hasSecretSpan } from "./secret-store.ts";
 import type { MemoryType, MemoryWriteSource } from "./types.ts";
 
 export interface MemoryWriteAssessment {

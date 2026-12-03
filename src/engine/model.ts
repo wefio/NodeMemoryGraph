@@ -11,7 +11,7 @@ import { assertTemporalValidity } from "./semantic-domain.ts";
 import { normalizeMarkers } from "./memory-normalization.ts";
 import { defaultResidence } from "./memory-residence.ts";
 import { validateEvidenceSource } from "./memory-evidence.ts";
-import type { SecretPolicy } from "./secret-vault.ts";
+import type { SecretPolicy } from "./secret-store.ts";
 import { assessMemoryWrite, MemoryWriteRejected } from "./write-policy.ts";
 import type {
   HistoryRecord,
@@ -86,8 +86,8 @@ export function validateMemoryInput(
     bypass: input.unsafe,
   });
   if (!assessment.allowed) {
-    const policy = options?.secretPolicy ?? "vault";
-    if (!(assessment.reason === "secret" && policy === "vault")) {
+    const policy = options?.secretPolicy ?? "store";
+    if (!(assessment.reason === "secret" && policy === "store")) {
       throw new MemoryWriteRejected(assessment.reason);
     }
   }

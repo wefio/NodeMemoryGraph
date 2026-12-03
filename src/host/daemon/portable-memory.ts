@@ -14,7 +14,7 @@ import {
 } from "../../engine/evidence-ranking.ts";
 import { exactLookupAnchor } from "../../engine/operators/search-ranking.ts";
 import { MemoryLifecycleError } from "../../engine/lifecycle.ts";
-import type { MemoryBackend } from "../../backends/backend.ts";
+import type { MemoryBackend, PrecomputedLexicalHits } from "../../backends/backend.ts";
 import { openMemoryBackend } from "../../backends/open.ts";
 import type { MemoryBackendOptions } from "../../backends/open.ts";
 import { activatedLocalMemory } from "../../backends/sqlite/sqlite-backend.ts";
@@ -413,29 +413,70 @@ export class PortableMemoryService {
     indexes: NonNullable<MemoryEngine["backend"]["vectorIndex"]>[],
     signal: AbortSignal | undefined,
   ): Promise<PortableSearchContext> {
-    const searchWith = async (embedding: QueryEmbedding): Promise<PortableSearchContext> => {
-      const main = await searchLocalStore(shared, query, options, embedding);
+    interface OverlapLexicalState {
+      readonly sharedPrecomputed?: PrecomputedLexicalHits;
+      readonly projectPrecomputed?: PrecomputedLexicalHits;
+      readonly fullFallback?: PortableSearchContext;
+    }
+    const attachPrecomputed = (
+      embedding: QueryEmbedding,
+      precomputedLexical?: PrecomputedLexicalHits,
+    ): QueryEmbedding =>
+      embedding.semantic && precomputedLexical
+        ? { ...embedding, semantic: { ...embedding.semantic, precomputedLexical } }
+        : embedding;
+
+    const searchWith = async (
+      embedding: QueryEmbedding,
+      lexical?: OverlapLexicalState,
+    ): Promise<PortableSearchContext> => {
+      const main = await searchLocalStore(
+        shared,
+        query,
+        options,
+        attachPrecomputed(embedding, lexical?.sharedPrecomputed),
+      );
       const merged = project
-        ? mergeLocalContexts(await searchLocalStore(project, query, options, embedding), main)
+        ? mergeLocalContexts(
+            await searchLocalStore(
+              project,
+              query,
+              options,
+              attachPrecomputed(embedding, lexical?.projectPrecomputed),
+            ),
+            main,
+          )
         : main;
       return {
         ...merged,
         results: limitSearchResults(merged.results, options.limit),
       };
     };
-    return executeOverlappedRecall({
+    const canPrecompute = Boolean(
+      shared.backend.precomputeHybridLexical || project?.backend.precomputeHybridLexical,
+    );
+    return executeOverlappedRecall<QueryEmbedding, PortableSearchContext, OverlapLexicalState>({
       overlapLexical: true,
       embed: () => this.embeddings.queries([query], input, indexes, signal).then((res) => res[0]!),
       hasSemantic: (embedding) => Boolean(embedding.semantic),
-      lexicalSearch: () => searchWith({}),
-      hybridSearch: (embedding) => searchWith(embedding),
-      onFallback: (lexicalResult, embedding) =>
-        embedding.reason
+      lexicalSearch: async () => {
+        if (!canPrecompute) return { fullFallback: await searchWith({}) };
+        const [sharedPrecomputed, projectPrecomputed] = await Promise.all([
+          shared.precomputeHybridLexical(query, options),
+          project?.precomputeHybridLexical(query, options),
+        ]);
+        return { sharedPrecomputed, projectPrecomputed };
+      },
+      hybridSearch: (embedding, lexical) => searchWith(embedding, lexical),
+      onFallback: async (lexical, embedding) => {
+        const result = lexical.fullFallback ?? (await searchWith({}));
+        return embedding.reason
           ? {
-              ...lexicalResult,
+              ...result,
               retrieval: { mode: "lexical", degraded: true, reason: embedding.reason },
             }
-          : lexicalResult,
+          : result;
+      },
       costModel: getRuntimeScheduler().costModel,
     });
   }

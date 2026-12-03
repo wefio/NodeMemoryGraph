@@ -406,7 +406,7 @@ for (const kind of ["sqlite", "lancedb"] as const) {
       );
       assert.doesNotMatch(hard.memory.statement, /sk-test-vault-99887766/);
       assert.doesNotMatch(hard.history.content, /tok_abcdef1234567890/);
-      const hardMarker = hard.memory.markers.find((m) => m.kind === "secret_vault");
+      const hardMarker = hard.memory.markers.find((m) => m.kind === "secret_store");
       assert.equal(hardMarker?.attributes?.count, "2");
 
       const hardRefMatch = /NMG_REF:([a-f0-9]{12})/.exec(hard.memory.statement);
@@ -422,7 +422,7 @@ for (const kind of ["sqlite", "lancedb"] as const) {
         "vault-pem",
       );
       assert.equal(
-        pem.memory.markers.find((m) => m.kind === "secret_vault")?.attributes?.count,
+        pem.memory.markers.find((m) => m.kind === "secret_store")?.attributes?.count,
         "1",
       );
       assert.doesNotMatch(pem.memory.statement, /MIIEowIBAAKCAQEAtest/);
@@ -435,10 +435,33 @@ for (const kind of ["sqlite", "lancedb"] as const) {
         "vault-soft",
       );
       assert.equal(
-        soft.memory.markers.find((m) => m.kind === "secret_vault")?.attributes?.count,
+        soft.memory.markers.find((m) => m.kind === "secret_store")?.attributes?.count,
         "1",
       );
       assert.doesNotMatch(soft.memory.statement, /vault-soft-pass/);
+
+      // Reusing an operationId with a different secret value triggers idempotency conflict
+      // without overwriting the existing secret in secretStore.
+      const idemFirst = await engine.remember(
+        { statement: "Rotation token api_key=first-secret-value", nodeName: "Rotation" },
+        "secret-idem",
+      );
+      const idemReplay = await engine.remember(
+        { statement: "Rotation token api_key=first-secret-value", nodeName: "Rotation" },
+        "secret-idem",
+      );
+      assert.equal(idemReplay.memory.id, idemFirst.memory.id);
+      await assert.rejects(
+        engine.remember(
+          { statement: "Rotation token api_key=second-secret-value", nodeName: "Rotation" },
+          "secret-idem",
+        ),
+        /different content/,
+      );
+      const idemPointer = /NMG_REF:[a-f0-9]{12}/.exec(idemFirst.memory.statement)![0];
+      const idemResolved = await engine.get([idemPointer]);
+      assert.match(idemResolved.results[0]!.memory.statement, /first-secret-value/);
+      assert.doesNotMatch(idemResolved.results[0]!.memory.statement, /second-secret-value/);
 
       // Main entity storage holds no plaintext secret values.
       const reader = await backend.openRead();
@@ -482,7 +505,7 @@ for (const kind of ["sqlite", "lancedb"] as const) {
       assert.match(revealedAll.results[0]!.memory.statement, /sk-test-vault-99887766/);
       assert.match(revealedAll.results[0]!.evidence.content, /tok_abcdef1234567890/);
 
-      // Withdraw removes vaulted secrets and invalidates ephemeral pointers.
+      // Withdraw removes stored secrets and invalidates ephemeral pointers.
       await engine.withdraw(hard.memory.id, "withdraw-hard");
       const afterWithdraw = await engine.get([hardPointer]);
       assert.equal(afterWithdraw.results.length, 0);
@@ -492,3 +515,81 @@ for (const kind of ["sqlite", "lancedb"] as const) {
     }
   });
 }
+
+test("SQLite hybrid search reuses precomputed lexical candidates and ignores stale revisions", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "nmg-precomputed-lexical-"));
+  const backend = await openMemoryBackend({
+    kind: "sqlite",
+    path: join(directory, "memory.sqlite"),
+    namespace: "precompute",
+  });
+  const engine = new MemoryEngine(backend);
+  try {
+    const first = await engine.remember({
+      statement: "orchid greenhouse schedules misting at dawn",
+      nodeName: "Greenhouse",
+    });
+    const docs = backend.vectorIndex!.pending("stub-model", 8);
+    backend.vectorIndex!.save("stub-model", docs, [[1, 0]]);
+
+    const precomputed = await engine.precomputeHybridLexical("orchid misting", { limit: 5 });
+    assert.ok(precomputed);
+    assert.equal(precomputed.hits.size, 1);
+
+    // Mutate precomputed hit bm25 in-memory to prove hybridCandidates actually consumes it
+    // on matching revision rather than rescanning SQLite FTS.
+    const baseline = await engine.search(
+      "orchid misting",
+      { limit: 5 },
+      { indexId: "stub-model", vector: [1, 0], mode: "hybrid" },
+    );
+    const reused = await engine.search(
+      "orchid misting",
+      { limit: 5 },
+      { indexId: "stub-model", vector: [1, 0], mode: "hybrid", precomputedLexical: precomputed },
+    );
+    assert.equal(reused.results.length, baseline.results.length);
+    assert.equal(reused.results[0]?.memory.id, first.memory.id);
+    assert.equal(reused.results[0]?.lexicalScore, baseline.results[0]?.lexicalScore);
+
+    // Also prove precomputed map is directly consumed on matching revision by injecting a
+    // hit into an empty precomputed query with zero literal overlap with the statement.
+    const emptyPrecomputed = await engine.precomputeHybridLexical("unrelated", { limit: 5 });
+    assert.ok(emptyPrecomputed);
+    assert.equal(emptyPrecomputed.hits.size, 0);
+    const cachedHit = precomputed.hits.get(first.memory.id)!;
+    const baselineNoOverlap = await engine.search(
+      "unrelated",
+      { limit: 5 },
+      { indexId: "stub-model", vector: [1, 0], mode: "hybrid" },
+    );
+    assert.equal(baselineNoOverlap.results[0]?.recallReason, "vector_match");
+    const tampered = {
+      ...emptyPrecomputed,
+      hits: new Map([[first.memory.id, { ...cachedHit, bm25: 42 }]]),
+    };
+    const fromTampered = await engine.search(
+      "unrelated",
+      { limit: 5 },
+      { indexId: "stub-model", vector: [1, 0], mode: "hybrid", precomputedLexical: tampered },
+    );
+    assert.equal(fromTampered.results[0]?.recallReason, "hybrid_match");
+
+    // After a new write bumps revision, stale precomputedLexical is ignored safely.
+    const second = await engine.remember({
+      statement: "orchid misting schedule updated for winter",
+      nodeName: "Greenhouse",
+    });
+    const docsAfter = backend.vectorIndex!.pending("stub-model", 8);
+    backend.vectorIndex!.save("stub-model", docsAfter, [[1, 0]]);
+    const afterWrite = await engine.search(
+      "orchid misting winter",
+      { limit: 5 },
+      { indexId: "stub-model", vector: [1, 0], mode: "hybrid", precomputedLexical: precomputed },
+    );
+    assert.ok(afterWrite.results.some((row) => row.memory.id === second.memory.id));
+  } finally {
+    await backend.close();
+    removeTempDirectory(directory);
+  }
+});

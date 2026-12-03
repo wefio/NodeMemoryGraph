@@ -9,7 +9,7 @@ import type {
   RememberResult,
 } from "./types.ts";
 
-export type SecretPolicy = "vault" | "reject";
+export type SecretPolicy = "store" | "reject";
 
 export interface ExtractedSecret {
   readonly id: string;
@@ -117,7 +117,7 @@ export function hasSecretSpan(text: string): boolean {
 
 export function extractSecretsFromText(
   text: string,
-  makeId: (index: number) => string,
+  makeId: (index: number, value: string) => string,
 ): { sanitized: string; secrets: ExtractedSecret[] } {
   const spans = collectSecretSpans(text);
   if (!spans.length) return { sanitized: text, secrets: [] };
@@ -125,7 +125,7 @@ export function extractSecretsFromText(
   const secrets: ExtractedSecret[] = [];
   let cursor = 0;
   spans.forEach((span, index) => {
-    const id = makeId(index);
+    const id = makeId(index, span.value);
     parts.push(text.slice(cursor, span.start), `[${INTERNAL_SECRET_PREFIX}${id}]`);
     secrets.push({ id, kind: span.kind, value: span.value });
     cursor = span.end;
@@ -234,9 +234,10 @@ function deterministicSecretId(
   slot: number,
   field: string,
   index: number,
+  value: string,
 ): string {
   const hash = createHash("sha256")
-    .update(JSON.stringify([operationId, slot, field, index]))
+    .update(JSON.stringify([operationId, slot, field, index, value]))
     .digest("hex")
     .slice(0, 16);
   return `sec_${hash}`;
@@ -247,9 +248,9 @@ function appendSecretMarker(
   secrets: readonly ExtractedSecret[],
 ): MemoryMarker[] | undefined {
   if (!secrets.length) return markers ? [...markers] : undefined;
-  const filtered = (markers ?? []).filter((marker) => marker.kind !== "secret_vault");
+  const filtered = (markers ?? []).filter((marker) => marker.kind !== "secret_store");
   filtered.push({
-    kind: "secret_vault",
+    kind: "secret_store",
     attributes: {
       count: String(secrets.length),
     },
@@ -264,8 +265,8 @@ export function sanitizeSecretWriteInput<T extends SecretWritableInput>(
 ): { input: T; secrets: ExtractedSecret[] } {
   const collected = new Map<string, ExtractedSecret>();
   const runField = (text: string, field: string): string => {
-    const { sanitized, secrets } = extractSecretsFromText(text, (idx) =>
-      deterministicSecretId(operationId, slot, field, idx),
+    const { sanitized, secrets } = extractSecretsFromText(text, (idx, value) =>
+      deterministicSecretId(operationId, slot, field, idx, value),
     );
     for (const secret of secrets) collected.set(secret.id, secret);
     return sanitized;

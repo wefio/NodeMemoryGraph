@@ -238,5 +238,5 @@ export type {
   RecallIndex,
   VectorEmbedder,
 } from "./engine/types.ts";
-export { EphemeralSecretPointerRegistry, type SecretPolicy } from "./engine/secret-vault.ts";
-export type { MemorySecretRecord, MemorySecretVault } from "./backends/backend.ts";
+export { EphemeralSecretPointerRegistry, type SecretPolicy } from "./engine/secret-store.ts";
+export type { MemorySecretRecord, MemorySecretStore } from "./backends/backend.ts";

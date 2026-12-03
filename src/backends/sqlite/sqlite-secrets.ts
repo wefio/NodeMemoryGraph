@@ -1,8 +1,8 @@
 import type { DatabaseSync } from "node:sqlite";
-import type { MemorySecretRecord, MemorySecretVault } from "../backend.ts";
+import type { MemorySecretRecord, MemorySecretStore } from "../backend.ts";
 
 /** Dedicated SQLite secret table; values stay out of main memory rows and in-memory caches. */
-export class SqliteSecretVault implements MemorySecretVault {
+export class SqliteSecretStore implements MemorySecretStore {
   private readonly db: DatabaseSync;
   private readonly namespace: string;
 

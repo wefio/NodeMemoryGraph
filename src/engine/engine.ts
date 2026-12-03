@@ -28,6 +28,7 @@ import type {
   MemoryCommitReceipt,
   MemoryReadView,
   MemoryVectorQuery,
+  PrecomputedLexicalHits,
 } from "../backends/backend.ts";
 import { MemoryOperationConflict } from "../backends/backend.ts";
 import {
@@ -41,9 +42,11 @@ import {
   readHistoriesBatch,
   resolveCandidateNode,
   searchLimit,
+  searchNodeIds,
   type MemoryQueryOptions,
   type MemorySnapshotPort,
 } from "./hydration.ts";
+import { eventWindowEnd, eventWindowStart } from "./event-time.ts";
 import { recordClaimOutcomes } from "./claim-outcomes.ts";
 import {
   changeResolution,
@@ -63,7 +66,7 @@ import {
   sanitizeSecretWriteInput,
   type SecretPolicy,
   toMemorySecretRecords,
-} from "./secret-vault.ts";
+} from "./secret-store.ts";
 import { MemoryPlan } from "./plan.ts";
 import {
   DEFAULT_ENGINE_SEARCH_GRAPH,
@@ -110,7 +113,7 @@ export interface MemoryEngineGraphOptions {
   readonly rememberPlanGraph?: ComputeGraphSpec;
   readonly lifecyclePlanGraph?: ComputeGraphSpec;
   readonly writeRegistry?: ComputeRegistry<MemoryPlan>;
-  /** Secret handling at write time: `"vault"` (default) isolates secrets in backend secretVault; `"reject"` throws MemoryWriteRejected. */
+  /** Secret handling at write time: `"store"` (default) isolates secrets in backend secretStore; `"reject"` throws MemoryWriteRejected. */
   readonly secretPolicy?: SecretPolicy;
 }
 
@@ -198,7 +201,7 @@ export class MemoryEngine {
   }
 
   private effectiveSecretPolicy(): SecretPolicy {
-    return this.effectiveGraphs().secretPolicy ?? "vault";
+    return this.effectiveGraphs().secretPolicy ?? "store";
   }
 
   private prepareInputsForWrite(
@@ -206,7 +209,7 @@ export class MemoryEngine {
     operationId: string,
     secretPolicy: SecretPolicy,
   ): { sanitizedInputs: MemoryInput[]; extractedBySlot: ExtractedSecret[][] } {
-    if (secretPolicy !== "vault") {
+    if (secretPolicy !== "store") {
       return { sanitizedInputs: [...inputs], extractedBySlot: inputs.map(() => []) };
     }
     const sanitizedInputs: MemoryInput[] = [];
@@ -224,12 +227,12 @@ export class MemoryEngine {
     results: readonly RememberResult[],
     timestamp: string,
   ): Promise<void> {
-    if (!this.backend.secretVault) return;
+    if (!this.backend.secretStore) return;
     const records = extractedBySlot.flatMap((secrets, slot) => {
       const result = results[slot];
       return result && secrets.length ? toMemorySecretRecords(secrets, result, timestamp) : [];
     });
-    if (records.length) await this.backend.secretVault.save(records);
+    if (records.length) await this.backend.secretStore.save(records);
   }
 
   private async applySecretProjection(
@@ -238,8 +241,8 @@ export class MemoryEngine {
   ): Promise<MemoryContext> {
     const secretIds = collectContextSecretIds(context, reveal);
     const values =
-      secretIds.length && this.backend.secretVault
-        ? await this.backend.secretVault.get(secretIds)
+      secretIds.length && this.backend.secretStore
+        ? await this.backend.secretStore.get(secretIds)
         : new Map<string, string>();
     return rewriteContextWithSecrets(context, this.secretPointers, values, reveal);
   }
@@ -353,6 +356,28 @@ export class MemoryEngine {
     semantic?: MemoryVectorQuery,
   ): Promise<MemoryContext> {
     return this.searchContext(text, options, semantic);
+  }
+
+  /** Precompute hybrid lexical candidates on an isolated snapshot for pipeline overlap reuse. */
+  async precomputeHybridLexical(
+    text: string,
+    options: MemoryQueryOptions = {},
+  ): Promise<PrecomputedLexicalHits | undefined> {
+    if (!text.trim() || !this.backend.precomputeHybridLexical) return undefined;
+    if (this.secretPointers.findPointersInText(text).length) return undefined;
+    return this.withSnapshot(async (port, view) =>
+      this.backend.precomputeHybridLexical!(view, {
+        kind: "memory",
+        nodeIds: await searchNodeIds(port, options.nodeName),
+        scope: options.scope,
+        excludeScope: options.excludeScope,
+        sessionId: options.sessionId,
+        eventTimeFrom: eventWindowStart(options.eventTimeFrom) ?? undefined,
+        eventTimeTo: eventWindowEnd(options.eventTimeTo) ?? undefined,
+        text,
+        limit: 100,
+      }),
+    );
   }
 
   searchExactAnchor(
@@ -553,7 +578,7 @@ export class MemoryEngine {
         this.runLifecyclePlan(plan, graphs, { action: "withdraw", memoryId, sessionId }),
       async (_view, receipt) => receipt.result as { memoryId: string; memory: MemoryRecord },
     );
-    await this.backend.secretVault?.deleteByMemoryIds([memoryId]);
+    await this.backend.secretStore?.deleteByMemoryIds([memoryId]);
     this.secretPointers.forgetMemory(memoryId);
     return result;
   }

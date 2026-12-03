@@ -20,6 +20,7 @@ import type {
   MemoryUserProfileQuery,
   MemoryVectorCandidate,
   MemoryVectorQuery,
+  PrecomputedLexicalHits,
   RelationalMemoryNeighbor,
   SourceNeighbor,
 } from "../backend.ts";
@@ -43,7 +44,7 @@ import {
   readSqliteLeafPeers,
 } from "./sqlite-leaves.ts";
 import { SqliteMemoryVectors } from "./sqlite-vectors.ts";
-import { SqliteSecretVault } from "./sqlite-secrets.ts";
+import { SqliteSecretStore } from "./sqlite-secrets.ts";
 import type { ImplicitCfRecordInput } from "../../engine/operators/implicit-cf-graph.ts";
 import {
   ensureSqliteImplicitCf,
@@ -115,7 +116,7 @@ export class SqliteMemoryBackend implements MemoryBackend {
   private readonly path: string;
   readonly namespace: string;
   readonly vectorIndex: SqliteMemoryVectors;
-  readonly secretVault: SqliteSecretVault;
+  readonly secretStore: SqliteSecretStore;
   private readonly requestScoped: boolean;
 
   constructor(path: string, namespace: string, requestScoped = false) {
@@ -132,7 +133,7 @@ export class SqliteMemoryBackend implements MemoryBackend {
       this.vectorIndex = new SqliteMemoryVectors(this.writer, namespace, (view) =>
         this.reader(view),
       );
-      this.secretVault = new SqliteSecretVault(this.writer, namespace);
+      this.secretStore = new SqliteSecretStore(this.writer, namespace);
     } catch (error) {
       this.writer.close();
       throw error;
@@ -244,6 +245,24 @@ export class SqliteMemoryBackend implements MemoryBackend {
     return readRelationalMemoryNeighbors(this.reader(view), this.namespace, anchor, query);
   }
 
+  precomputeHybridLexical(
+    view: MemoryReadView,
+    query: MemoryEntityQuery & { text: string },
+  ): PrecomputedLexicalHits {
+    const expression = ftsExpression(query.text);
+    const surfaceExpr = surfaceTrigramExpression(query.text);
+    const db = this.reader(view);
+    const hits = collectHybridLexicalHits(
+      db,
+      this.namespace,
+      query,
+      expression,
+      surfaceExpr,
+      new Map(),
+    );
+    return { revision: view.revision, key: hybridLexicalCacheKey(query), hits };
+  }
+
   hybridCandidates(
     view: MemoryReadView,
     query: MemoryEntityQuery & { text: string },
@@ -254,14 +273,14 @@ export class SqliteMemoryBackend implements MemoryBackend {
     const expression = ftsExpression(query.text);
     const surfaceExpr = surfaceTrigramExpression(query.text);
     const db = this.reader(view);
-    const lexicalById = collectHybridLexicalHits(
-      db,
-      this.namespace,
-      query,
-      expression,
-      surfaceExpr,
-      vectorById,
-    );
+    const precomputed =
+      semantic.precomputedLexical?.revision === view.revision &&
+      semantic.precomputedLexical.key === hybridLexicalCacheKey(query)
+        ? semantic.precomputedLexical.hits
+        : undefined;
+    const lexicalById =
+      precomputed ??
+      collectHybridLexicalHits(db, this.namespace, query, expression, surfaceExpr, vectorById);
     const lexical = [...lexicalById.values()].sort(
       (left, right) =>
         right.bm25 - left.bm25 ||
@@ -502,6 +521,29 @@ export class SqliteMemoryBackend implements MemoryBackend {
   private assertOpen(): void {
     if (this.closed) throw new Error("Memory backend is closed");
   }
+}
+
+function hybridLexicalCacheKey(query: MemoryEntityQuery & { text: string }): string {
+  return requestHash({
+    text: query.text,
+    scope: query.scope,
+    excludeScope: query.excludeScope,
+    sessionId: query.sessionId,
+    nodeId: query.nodeId,
+    nodeIds: query.nodeIds,
+    nodeName: query.nodeName,
+    stateKey: query.stateKey,
+    exactText: query.exactText,
+    sourceMessageId: query.sourceMessageId,
+    supersedesId: query.supersedesId,
+    claimMemoryId: query.claimMemoryId,
+    consolidatedFrom: query.consolidatedFrom,
+    eventTimeFrom: query.eventTimeFrom,
+    eventTimeTo: query.eventTimeTo,
+    connectedTo: query.connectedTo,
+    limit: query.limit ?? 100,
+    offset: query.offset ?? 0,
+  });
 }
 
 function collectHybridLexicalHits(
