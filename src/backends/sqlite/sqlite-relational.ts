@@ -253,7 +253,7 @@ export function buildMemoryQueryFilter(
   namespace: string,
   query: Partial<MemoryEntityQuery>,
   alias = "m",
-): SqlFilter {
+): SqlFilter & { additionalFilter?: SqlFilter } {
   const p = alias ? `${alias}.` : "";
   const clauses = [`${p}namespace = ?`];
   const bind: (string | number)[] = [namespace];
@@ -279,10 +279,13 @@ export function buildMemoryQueryFilter(
     clauses.push(`${p}scope <> ?`);
     bind.push(serializeScope(query.excludeScope));
   }
-  clauses.push(`(${p}session_id = '' OR ${p}session_id = ?)`);
-  bind.push(query.sessionId ?? "");
   appendMemoryExtraClauses(clauses, bind, query, p);
-  return { sql: clauses.join(" AND "), bind };
+  const sql = clauses.join(" AND ");
+  return {
+    sql: `${sql} AND (${p}session_id = '' OR ${p}session_id = ?)`,
+    bind: [...bind, query.sessionId ?? ""],
+    additionalFilter: clauses.length > 1 ? { sql, bind } : undefined,
+  };
 }
 
 function appendMemoryExtraClauses(

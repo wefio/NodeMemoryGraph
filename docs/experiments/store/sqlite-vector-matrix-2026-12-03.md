@@ -72,5 +72,36 @@ On the same machine, the local `aml-textual-memory` checkout at `2e56bdb` ran
 three vector shapes. Contiguous NumPy took **1.01 / 1.56 / 1.65 ms**. These
 controls use synthetic vectors and exclude storage, filtering, chunk
 aggregation and hydration. The NumKong figures above measure scoring alone.
-The experiment stops at the Windows installation gate, so there is no
-integrated after measurement.
+The wrapper experiment stopped at the Windows installation gate.
+
+## Integrated platform packages and matrix cache
+
+The follow-up installs the four optional platform packages directly. The
+Windows x64 package loaded with Node 26.13.0 and the Linux x64 package loaded
+with Node 24.18.0 in WSL, both without a NumKong build lifecycle. Both
+executed the native packed operation. macOS binaries were resolved in the
+lockfile and await a host runtime check.
+
+The same benchmark command and fixture shapes produced these results.
+Each cell lists Before → After in milliseconds.
+
+| Records × dimensions | Cold P50 / P95 | Warm P50 / P95 | Filtered P50 / P95 | After write, query 1 / 2 |
+| --- | ---: | ---: | ---: | ---: |
+| 5,000 × 1,024 | 74.05 / 90.84 → 121.03 / 127.47 | 18.97 / 21.35 → 3.57 / 3.94 | 5.92 / 6.91 → 1.88 / 2.18 | 74.23 / 104.42 → 121.87 / 10.06 |
+| 5,000 × 1,536 | 104.94 / 106.36 → 175.84 / 177.24 | 97.06 / 104.52 → 4.84 / 5.37 | 16.57 / 19.68 → 2.33 / 2.55 | 109.97 / 119.29 → 182.25 / 14.12 |
+| 10,000 × 1,024 | 154.29 / 167.60 → 246.16 / 258.41 | 151.06 / 159.87 → 6.45 / 7.21 | 30.40 / 32.98 → 3.17 / 3.70 | 182.12 / 170.33 → 268.10 / 18.49 |
+
+All three warm shapes use the matrix. Whole-matrix candidate filtering SQL
+is absent from the default query. For 5,000 × 1,024, candidate-filter SQL P50
+changed from 10.97 ms to zero on the default query and 4.01 ms to 0.11 ms on
+the filtered query. Warm hydration SQL was 0.43 / 0.39 / 0.48 ms P50 across the
+three shapes. The remaining warm time was 3.16 / 4.36 / 5.90 ms P50. That
+remainder includes scoring, aggregation, top-k, read management and result
+construction.
+
+The first query now pays for the synchronous matrix build, including after
+a write to the active version. Its P50 increases for all three shapes. The
+next post-write query can reuse the matrix. The warm NMG figures are below
+the local `aml-textual-memory` dense scoring controls for these shapes.
+NMG candidates and the Python scores-plus-selection probe have distinct
+measurement boundaries.

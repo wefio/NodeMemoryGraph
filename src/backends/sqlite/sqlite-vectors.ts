@@ -17,9 +17,11 @@ import type {
   MemoryVectorQuery,
 } from "../backend.ts";
 import { queryBounds } from "../entity-rows.ts";
-import { clearVectorMatrix, rankVectorMatrix, readVectorMatrix } from "./sqlite-vector-matrix.ts";
+import { ensureVectorGenerations, indexableMemory } from "./sqlite-vector-generations.ts";
+import { rankVectorMatrix, SqliteVectorMatrices } from "./sqlite-vector-matrix.ts";
 import {
   MEMORY_SELECT_COLUMNS,
+  type SqlFilter,
   buildMemoryQueryFilter,
   hydrateMemoriesFromRows,
 } from "./sqlite-relational.ts";
@@ -29,11 +31,11 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
   private readonly db: DatabaseSync;
   private readonly namespace: string;
   private readonly reader: (view: MemoryReadView) => DatabaseSync;
-  private readonly matrixSlot = Symbol("sqlite-vector-matrix");
+  private readonly matrices = new SqliteVectorMatrices();
   private emptyPending?: { indexId: string; version: number; changes: number };
 
   releaseMatrix(): void {
-    clearVectorMatrix(this.matrixSlot);
+    this.matrices.clear();
   }
 
   constructor(db: DatabaseSync, namespace: string, reader: (view: MemoryReadView) => DatabaseSync) {
@@ -50,6 +52,7 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
         PRIMARY KEY(namespace, model, id, chunk_index));
       CREATE TABLE IF NOT EXISTS nmg_memory_vector_import (
         namespace TEXT PRIMARY KEY);`);
+    ensureVectorGenerations(db);
   }
 
   importLegacy(): void {
@@ -175,7 +178,6 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
 
   /** Remove derived vectors immediately when a memory is deleted, forgotten, or retained. */
   deleteForMemory(memoryId: string): void {
-    this.releaseMatrix();
     this.db
       .prepare("DELETE FROM nmg_memory_vectors WHERE namespace=? AND id=?")
       .run(this.namespace, memoryId);
@@ -186,7 +188,6 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
 
   /** Remove derived vector entries whose backing memory is absent, deleted, forgotten, or retained. */
   pruneOrphans(): void {
-    this.releaseMatrix();
     const staleCondition = `NOT EXISTS (
       SELECT 1 FROM nmg_memories m
       WHERE m.namespace = v.namespace AND m.id = v.id AND ${INDEXABLE_MEMORY}
@@ -247,25 +248,38 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
     semantic: MemoryVectorQuery,
   ): MemoryVectorCandidate[] {
     const db = this.reader(view);
+    if (db !== this.db) return this.readCandidates(db, query, semantic);
+    // An existing writer transaction may roll back and reuse its generation.
+    if (db.isTransaction !== false) return this.readCandidates(db, query, semantic, false);
+    // The request-scoped writer has no long-lived read transaction. Pin one
+    // snapshot for the generation, matrix, and selected records in this synchronous call.
+    db.exec("BEGIN");
+    try {
+      return this.readCandidates(db, query, semantic);
+    } finally {
+      db.exec("ROLLBACK");
+    }
+  }
+
+  private readCandidates(
+    db: DatabaseSync,
+    query: MemoryEntityQuery,
+    semantic: MemoryVectorQuery,
+    cache = true,
+  ): MemoryVectorCandidate[] {
     const { limit } = queryBounds(query);
     const filter = buildMemoryQueryFilter(this.namespace, query, "m");
-    const matrix =
-      db === this.db || query.ids || query.nodeId !== undefined || query.nodeIds
-        ? undefined
-        : readVectorMatrix(
-            this.matrixSlot,
-            db,
-            this.namespace,
-            semantic.indexId,
-            semantic.vector.length,
-          );
+    const matrix = cache
+      ? this.matrices.read(db, this.namespace, semantic.indexId, semantic.vector.length)
+      : undefined;
     const rows = matrix
       ? this.matrixCandidateRows(
           db,
-          { ...filter, sql: `${filter.sql} AND ${INDEXABLE_MEMORY}` },
+          filter.additionalFilter,
           matrix,
           semantic,
           limit,
+          query.sessionId ?? "",
         )
       : this.sqlCandidateRows(db, filter, semantic, limit);
     const { memories } = hydrateMemoriesFromRows(db, this.namespace, rows);
@@ -277,12 +291,19 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
 
   private matrixCandidateRows(
     db: DatabaseSync,
-    filter: ReturnType<typeof buildMemoryQueryFilter>,
-    matrix: NonNullable<ReturnType<typeof readVectorMatrix>>,
+    filter: SqlFilter | undefined,
+    matrix: NonNullable<ReturnType<SqliteVectorMatrices["read"]>>,
     semantic: MemoryVectorQuery,
     limit: number,
+    sessionId: string,
   ): Array<Record<string, unknown>> {
-    const selected = rankVectorMatrix(db, filter, matrix, semantic.vector, limit);
+    const eligibleIds = filter
+      ? db
+          .prepare(`SELECT m.id FROM nmg_memories m WHERE ${filter.sql}`)
+          .all(...filter.bind)
+          .map(({ id }) => String(id))
+      : undefined;
+    const selected = rankVectorMatrix(matrix, semantic.vector, limit, sessionId, eligibleIds);
     if (selected.length === 0) return [];
     const rows = db
       .prepare(
@@ -299,7 +320,7 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
 
   private sqlCandidateRows(
     db: DatabaseSync,
-    filter: ReturnType<typeof buildMemoryQueryFilter>,
+    filter: SqlFilter,
     semantic: MemoryVectorQuery,
     limit: number,
   ): Array<Record<string, unknown>> {
@@ -409,7 +430,7 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
   }
 }
 
-const INDEXABLE_MEMORY = `m.status <> 'deleted' AND m.storage_state = '' AND m.has_forget = 0`;
+const INDEXABLE_MEMORY = indexableMemory("m");
 const MISSING_VECTOR = `m.namespace=? AND ${INDEXABLE_MEMORY}
   AND NOT EXISTS (SELECT 1 FROM nmg_memory_vectors v
     WHERE v.namespace=m.namespace AND v.model=? AND v.id=m.id)`;
