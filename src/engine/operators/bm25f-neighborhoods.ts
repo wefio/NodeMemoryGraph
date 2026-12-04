@@ -1,6 +1,12 @@
 import type { ComputeOperator } from "../../compute/compute-graph.ts";
 import { eventDateIndexText, normalize } from "../memory-normalization.ts";
 import { recallTriggersFromStoredMarkers } from "../../scheduler/orchestration/recall-triggers.ts";
+import {
+  bm25Idf,
+  bm25TfFraction,
+  normalizeBm25PoolScores,
+  type Bm25PoolScores,
+} from "./bm25-pool.ts";
 import { searchTerms, searchTermsFromTokens } from "./search-ranking.ts";
 import {
   compareScored,
@@ -248,15 +254,18 @@ function scoreBm25fDocRow(
   cfg: Bm25fParams,
 ): number {
   const rowOffset = p * qLen;
+  const textTf = normalizedTf(1, dlText[p]!, avgText, cfg.wText, cfg.bText);
+  const triggerTf = normalizedTf(1, dlTrig[p]!, avgTrig, cfg.wTriggers, cfg.bTriggers);
+  const dateTf = normalizedTf(1, dlDate[p]!, avgDate, cfg.wDates, cfg.bDates);
   let total = 0;
   for (let t = 0; t < qLen; t += 1) {
     const mask = fieldMask[rowOffset + t]!;
     if (mask === 0) continue;
     let pseudoTf = 0;
-    if (mask & 1) pseudoTf += normalizedTf(1, dlText[p]!, avgText, cfg.wText, cfg.bText);
-    if (mask & 2) pseudoTf += normalizedTf(1, dlTrig[p]!, avgTrig, cfg.wTriggers, cfg.bTriggers);
-    if (mask & 4) pseudoTf += normalizedTf(1, dlDate[p]!, avgDate, cfg.wDates, cfg.bDates);
-    if (pseudoTf > 0) total += (idf[t]! * (pseudoTf * (cfg.k1 + 1))) / (cfg.k1 + pseudoTf);
+    if (mask & 1) pseudoTf += textTf;
+    if (mask & 2) pseudoTf += triggerTf;
+    if (mask & 4) pseudoTf += dateTf;
+    if (pseudoTf > 0) total += idf[t]! * bm25TfFraction(pseudoTf, cfg.k1);
   }
   return total;
 }
@@ -270,8 +279,8 @@ function tallyBm25fPool(
 ) {
   const index = getRerankCandidateIndex(candidates);
   const stmtTokens = index.statementWordTokens();
-  const normTrigs = index.normalizedTriggers();
-  const normDates = index.normalizedEventDates();
+  const triggerTokens = index.triggerWordTokens();
+  const dateTokens = index.eventDateWordTokens();
   const fieldMask = new Uint8Array(n * qLen);
   const dlText = new Int32Array(n);
   const dlTrig = new Int32Array(n);
@@ -284,8 +293,6 @@ function tallyBm25fPool(
   for (let p = 0; p < n; p += 1) {
     const candIdx = poolIndices ? poolIndices[p]! : p;
     const rowOffset = p * qLen;
-    const trig = normTrigs[candIdx]!;
-    const date = normDates[candIdx]!;
     const textLen = markQueryHits(
       searchTermsFromTokens(stmtTokens[candIdx]!),
       1,
@@ -293,12 +300,20 @@ function tallyBm25fPool(
       fieldMask,
       rowOffset,
     );
-    const trigLen = trig
-      ? markQueryHits(searchTerms(trig), 2, qIndexByTerm, fieldMask, rowOffset)
-      : 0;
-    const dateLen = date
-      ? markQueryHits(searchTerms(date), 4, qIndexByTerm, fieldMask, rowOffset)
-      : 0;
+    const trigLen = markQueryHits(
+      searchTermsFromTokens(triggerTokens[candIdx]!),
+      2,
+      qIndexByTerm,
+      fieldMask,
+      rowOffset,
+    );
+    const dateLen = markQueryHits(
+      searchTermsFromTokens(dateTokens[candIdx]!),
+      4,
+      qIndexByTerm,
+      fieldMask,
+      rowOffset,
+    );
     dlText[p] = textLen;
     dlTrig[p] = trigLen;
     dlDate[p] = dateLen;
@@ -331,24 +346,32 @@ export function computeBm25fPoolScores(
   queryText: string,
   options?: Partial<Bm25fParams> & { readonly poolIndices?: readonly number[] },
 ): Float64Array {
-  const out = new Float64Array(candidates.length);
-  if (candidates.length < 2) return out;
+  return normalizeBm25PoolScores(
+    computeBm25fRawPoolScores(candidates, queryText, options),
+    candidates.length,
+    options?.poolIndices,
+  );
+}
+
+export function computeBm25fRawPoolScores(
+  candidates: readonly RerankCandidate[],
+  queryText: string,
+  options?: Partial<Bm25fParams> & { readonly poolIndices?: readonly number[] },
+): Bm25PoolScores | undefined {
+  if (candidates.length < 2) return undefined;
   const queryTerms = [...new Set(fieldTokens(queryText))];
-  if (!queryTerms.length) return out;
+  if (!queryTerms.length) return undefined;
 
   const poolIndices = options?.poolIndices;
   const n = poolIndices ? poolIndices.length : candidates.length;
-  if (n === 0) return out;
+  if (n === 0) return undefined;
 
   const cfg: Bm25fParams = { ...resolveBm25fParams({}), ...options };
   const qLen = queryTerms.length;
   const qIndexByTerm = new Map(queryTerms.map((term, idx) => [term, idx]));
   const stats = tallyBm25fPool(n, poolIndices, candidates, qIndexByTerm, qLen);
 
-  const idf = new Float64Array(qLen);
-  for (let t = 0; t < qLen; t += 1) {
-    idf[t] = stats.df[t]! > 0 ? Math.log(1 + (n - stats.df[t]! + 0.5) / (stats.df[t]! + 0.5)) : 0;
-  }
+  const idf = Float64Array.from(stats.df, (df) => bm25Idf(n, df));
 
   const rawScores = new Float64Array(n);
   let maxScore = 0;
@@ -369,12 +392,7 @@ export function computeBm25fPoolScores(
     rawScores[p] = s;
     if (s > maxScore) maxScore = s;
   }
-  if (maxScore <= 0) return out;
-  for (let p = 0; p < n; p += 1) {
-    const candIdx = poolIndices ? poolIndices[p]! : p;
-    out[candIdx] = rawScores[p]! / maxScore;
-  }
-  return out;
+  return { scores: rawScores, maxScore };
 }
 
 /**

@@ -14,6 +14,7 @@ import {
   computeConceptPivotDeltas,
   conceptPivotOperator,
 } from "../../src/engine/operators/bm25f-neighborhoods.ts";
+import { fusedBm25 } from "../../src/engine/operators/fused-bm25.ts";
 import {
   computeIncrementalBm25PoolScores,
   incrementalBm25ScoreOperator,
@@ -188,7 +189,7 @@ test("fast unsorted pool helpers match operator score deltas on ASCII and CJK ca
     }),
   ];
 
-  for (const queryText of ["Tokyo bullet train ticket", "东京新干线车票"]) {
+  for (const queryText of ["Tokyo Tokyo train ticket", "东京新干线车票"]) {
     const base = baseScored(candidates);
     const ctx = { queryText, candidates };
 
@@ -213,6 +214,9 @@ test("fast unsorted pool helpers match operator score deltas on ASCII and CJK ca
       score: number;
     }[];
     const bm25fOpMap = new Map(bm25fOp.map((e) => [e.id, e.score]));
+    const bm25fWeight = 0.61;
+    const qtfWeight = 0.17;
+    const fused = fusedBm25(candidates, queryText, { bm25fWeight, qtfWeight });
 
     const conceptFast = computeConceptPivotDeltas(
       candidates,
@@ -229,7 +233,61 @@ test("fast unsorted pool helpers match operator score deltas on ASCII and CJK ca
     candidates.forEach((c, idx) => {
       assert.ok(Math.abs(incFast[idx]! - (incOpMap.get(c.id)! - c.combinedScore)) < 1e-12);
       assert.ok(Math.abs(bm25fFast[idx]! - (bm25fOpMap.get(c.id)! - c.combinedScore)) < 1e-12);
+      const field = bm25fOpMap.get(c.id)! - c.combinedScore;
+      const qtf = incOpMap.get(c.id)! - c.combinedScore;
+      assert.ok(Math.abs(fused[idx]! - (bm25fWeight * field + qtfWeight * qtf)) < 1e-12);
       assert.ok(Math.abs(conceptFast[idx]! - (conceptOpMap.get(c.id)! - c.combinedScore)) < 1e-12);
     });
   }
+});
+
+test("fused BM25 normalizes each weighted lane over the selected candidate subset", () => {
+  const candidates = [
+    makeCandidate("field", "running running", 0),
+    makeCandidate("outside", "running running running running running running", 0),
+    makeCandidate("qtf", "run run run run", 0),
+  ];
+  const poolIndices = [2, 0];
+  const field = fusedBm25(candidates, "running", { bm25fWeight: 0.7, qtfWeight: 0, poolIndices });
+  const qtf = fusedBm25(candidates, "running", { bm25fWeight: 0, qtfWeight: 0.3, poolIndices });
+  const both = fusedBm25(candidates, "running", { bm25fWeight: 0.7, qtfWeight: 0.3, poolIndices });
+  assert.ok(Math.abs(field[0]! - 0.7) < 1e-12);
+  assert.deepEqual([...field.slice(1)], [0, 0]);
+  assert.ok(qtf[0]! > 0 && qtf[0]! < qtf[2]!);
+  assert.ok(Math.abs(qtf[2]! - 0.3) < 1e-12);
+  assert.deepEqual([...both], [field[0]! + qtf[0]!, 0, qtf[2]!]);
+  assert.deepEqual(
+    [...fusedBm25(candidates, "absent", { bm25fWeight: 0.7, qtfWeight: 0.3, poolIndices })],
+    [0, 0, 0],
+  );
+});
+
+test("short precision half-lives keep QTF separate from the BM25F curve", () => {
+  const candidates = [
+    makeCandidate("anchor", "unrelated", 3),
+    makeCandidate("qtf", "run run run run", 0),
+    makeCandidate("field", "running", 0),
+  ];
+  const qtf = computeIncrementalBm25PoolScores(candidates, "running", { variant: "bm25_qtf" });
+  const options = {
+    precStart: 1,
+    bm25fWeight: (qtf[1]! - qtf[2]!) / 2,
+    intentRatio: 0,
+    coverageWeight: 0,
+    proximityWeight: 0,
+    recencyStart: 0,
+    recencyPeak: 0,
+    turnMax: 0,
+    sessionMax: 0,
+    conceptMax: 0,
+    lineageMax: 0,
+  };
+  const rank = (precDecayK: number) =>
+    rerankCandidatesWithGraph(
+      candidates,
+      "running",
+      createSmoothKSensitiveRerankGraph({ ...options, precDecayK }),
+    ).map((c) => c.id);
+  assert.deepEqual(rank(4), ["anchor", "qtf", "field"]);
+  assert.deepEqual(rank(0.5), ["anchor", "field", "qtf"]);
 });

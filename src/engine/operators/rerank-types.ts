@@ -40,6 +40,8 @@ export interface RerankCandidateIndex {
   normalizedTriggers(): readonly string[];
   normalizedEventDates(): readonly string[];
   statementWordTokens(): readonly (readonly string[])[];
+  triggerWordTokens(): readonly (readonly string[])[];
+  eventDateWordTokens(): readonly (readonly string[])[];
 }
 
 const RERANK_INDEX_CACHE = new WeakMap<readonly RerankCandidate[], RerankCandidateIndex>();
@@ -131,6 +133,8 @@ export function getRerankCandidateIndex(
   let normTrigs: readonly string[] | undefined;
   let normDates: readonly string[] | undefined;
   let stmtTokens: readonly (readonly string[])[] | undefined;
+  let triggerTokens: readonly (readonly string[])[] | undefined;
+  let dateTokens: readonly (readonly string[])[] | undefined;
 
   const normalizedStatements = (): readonly string[] => {
     normStmts ??= candidates.map((candidate) => normalize(candidate.statement));
@@ -162,6 +166,14 @@ export function getRerankCandidateIndex(
     statementWordTokens: () => {
       stmtTokens ??= normalizedStatements().map((stmt) => stmt.match(WORD_TOKEN_RE) ?? []);
       return stmtTokens;
+    },
+    triggerWordTokens: () => {
+      triggerTokens ??= index.normalizedTriggers().map((text) => text.match(WORD_TOKEN_RE) ?? []);
+      return triggerTokens;
+    },
+    eventDateWordTokens: () => {
+      dateTokens ??= index.normalizedEventDates().map((text) => text.match(WORD_TOKEN_RE) ?? []);
+      return dateTokens;
     },
   };
   RERANK_INDEX_CACHE.set(candidates, index);

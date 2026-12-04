@@ -2,11 +2,18 @@ import type { ComputeOperator } from "../../compute/compute-graph.ts";
 import { eventDateIndexText, normalize } from "../memory-normalization.ts";
 import { recallTriggersFromStoredMarkers } from "../../scheduler/orchestration/recall-triggers.ts";
 import {
+  bm25Idf,
+  bm25TfFraction,
+  normalizeBm25PoolScores,
+  type Bm25PoolScores,
+} from "./bm25-pool.ts";
+import {
   compareScored,
   getRerankCandidateIndex,
   inputScored,
   numParam,
   type RerankCandidate,
+  type RerankCandidateIndex,
   type RerankContext,
 } from "./rerank-types.ts";
 
@@ -435,8 +442,6 @@ export class IncrementalBm25Index {
   }
 }
 
-const INC_WORD_TOKEN_RE = /[\p{L}\p{N}_+.#-]+/gu;
-
 function tallyRawTokens(
   rawTokens: readonly string[],
   hasCjk: boolean,
@@ -468,41 +473,23 @@ function tallyRawTokens(
 
 function tallyCandidateTokens(
   candIdx: number,
-  normStmts: readonly string[],
-  stmtTokens: readonly (readonly string[])[],
-  normTrigs: readonly string[],
-  normDates: readonly string[],
+  index: RerankCandidateIndex,
   qIndexByTerm: ReadonlyMap<string, number>,
   tfGrid: Int32Array,
   rowOffset: number,
 ): number {
-  const stmt = normStmts[candIdx]!;
-  const trig = normTrigs[candIdx]!;
-  const date = normDates[candIdx]!;
+  const stmt = index.normalizedStatements()[candIdx]!;
+  const trig = index.normalizedTriggers()[candIdx]!;
+  const date = index.normalizedEventDates()[candIdx]!;
   const hasCjk =
     CJK_DETECT_RE.test(stmt) ||
     (trig.length > 0 && CJK_DETECT_RE.test(trig)) ||
     (date.length > 0 && CJK_DETECT_RE.test(date));
-  let dl = tallyRawTokens(stmtTokens[candIdx]!, hasCjk, qIndexByTerm, tfGrid, rowOffset);
-  if (trig.length > 0) {
-    dl += tallyRawTokens(
-      trig.match(INC_WORD_TOKEN_RE) ?? [],
-      hasCjk,
-      qIndexByTerm,
-      tfGrid,
-      rowOffset,
-    );
-  }
-  if (date.length > 0) {
-    dl += tallyRawTokens(
-      date.match(INC_WORD_TOKEN_RE) ?? [],
-      hasCjk,
-      qIndexByTerm,
-      tfGrid,
-      rowOffset,
-    );
-  }
-  return dl;
+  return (
+    tallyRawTokens(index.statementWordTokens()[candIdx]!, hasCjk, qIndexByTerm, tfGrid, rowOffset) +
+    tallyRawTokens(index.triggerWordTokens()[candIdx]!, hasCjk, qIndexByTerm, tfGrid, rowOffset) +
+    tallyRawTokens(index.eventDateWordTokens()[candIdx]!, hasCjk, qIndexByTerm, tfGrid, rowOffset)
+  );
 }
 
 function scorePoolFromTfGrid(
@@ -513,7 +500,7 @@ function scorePoolFromTfGrid(
   dfArr: Int32Array,
   avg: number,
   cfg: ReturnType<typeof resolveDefaults>,
-): Float64Array {
+): Bm25PoolScores {
   const qLen = qTerms.length;
   const rawScores = new Float64Array(n);
   for (let t = 0; t < qLen; t += 1) {
@@ -528,24 +515,41 @@ function scorePoolFromTfGrid(
         rawScores[p]! + termContribution(cfg.variant, tf, qtf, dlArr[p]!, avg, idf, cfg);
     }
   }
-  return rawScores;
+  let maxScore = 0;
+  for (const score of rawScores) {
+    if (score > maxScore) maxScore = score;
+  }
+  return { scores: rawScores, maxScore };
 }
 
-function normalizeAndWritePoolScores(
-  rawScores: Float64Array,
-  poolIndices: readonly number[] | undefined,
-  out: Float64Array,
-): Float64Array {
+function scoreQtfPoolFromTfGrid(
+  qTerms: ReadonlyArray<readonly [string, number]>,
+  tfGrid: Int32Array,
+  dlArr: Int32Array,
+  dfArr: Int32Array,
+  avg: number,
+  cfg: ReturnType<typeof resolveDefaults>,
+): Bm25PoolScores {
+  const n = dlArr.length;
+  const qLen = qTerms.length;
+  const termWeights = Float64Array.from(dfArr, (df, t) => {
+    const qtf = qTerms[t]![1];
+    return bm25Idf(n, df) * (((cfg.k3 + 1) * qtf) / (cfg.k3 + qtf));
+  });
+  const scores = new Float64Array(n);
   let maxScore = 0;
-  for (let p = 0; p < rawScores.length; p += 1) {
-    if (rawScores[p]! > maxScore) maxScore = rawScores[p]!;
+  for (let p = 0; p < n; p += 1) {
+    const rowOffset = p * qLen;
+    const scaledK1 = cfg.k1 * (1 - cfg.b + cfg.b * (dlArr[p]! / avg));
+    let score = 0;
+    for (let t = 0; t < qLen; t += 1) {
+      const tf = tfGrid[rowOffset + t]!;
+      if (tf > 0) score += termWeights[t]! * bm25TfFraction(tf, scaledK1);
+    }
+    scores[p] = score;
+    if (score > maxScore) maxScore = score;
   }
-  if (maxScore <= 0) return out;
-  for (let p = 0; p < rawScores.length; p += 1) {
-    const candIdx = poolIndices ? poolIndices[p]! : p;
-    out[candIdx] = rawScores[p]! / maxScore;
-  }
-  return out;
+  return { scores, maxScore };
 }
 
 /**
@@ -557,10 +561,21 @@ export function computeIncrementalBm25PoolScores(
   queryText: string,
   options?: Bm25QueryOptions & { readonly poolIndices?: readonly number[] },
 ): Float64Array {
-  const out = new Float64Array(candidates.length);
-  if (candidates.length < 2) return out;
+  return normalizeBm25PoolScores(
+    computeIncrementalBm25RawPoolScores(candidates, queryText, options),
+    candidates.length,
+    options?.poolIndices,
+  );
+}
+
+export function computeIncrementalBm25RawPoolScores(
+  candidates: readonly RerankCandidate[],
+  queryText: string,
+  options?: Bm25QueryOptions & { readonly poolIndices?: readonly number[] },
+): Bm25PoolScores | undefined {
+  if (candidates.length < 2) return undefined;
   const queryTokens = tokenizeForIncrementalBm25(queryText);
-  if (!queryTokens.length) return out;
+  if (!queryTokens.length) return undefined;
 
   const qCounts = queryTermCounts(queryTokens);
   const qTerms = [...qCounts.entries()];
@@ -569,13 +584,9 @@ export function computeIncrementalBm25PoolScores(
 
   const poolIndices = options?.poolIndices;
   const n = poolIndices ? poolIndices.length : candidates.length;
-  if (n === 0) return out;
+  if (n === 0) return undefined;
 
   const index = getRerankCandidateIndex(candidates);
-  const normStmts = index.normalizedStatements();
-  const stmtTokens = index.statementWordTokens();
-  const normTrigs = index.normalizedTriggers();
-  const normDates = index.normalizedEventDates();
 
   const tfGrid = new Int32Array(n * qLen);
   const dlArr = new Int32Array(n);
@@ -585,16 +596,7 @@ export function computeIncrementalBm25PoolScores(
   for (let p = 0; p < n; p += 1) {
     const candIdx = poolIndices ? poolIndices[p]! : p;
     const rowOffset = p * qLen;
-    const dl = tallyCandidateTokens(
-      candIdx,
-      normStmts,
-      stmtTokens,
-      normTrigs,
-      normDates,
-      qIndexByTerm,
-      tfGrid,
-      rowOffset,
-    );
+    const dl = tallyCandidateTokens(candIdx, index, qIndexByTerm, tfGrid, rowOffset);
     dlArr[p] = dl;
     totalDl += dl;
     for (let t = 0; t < qLen; t += 1) {
@@ -603,16 +605,10 @@ export function computeIncrementalBm25PoolScores(
   }
 
   const avg = Math.max(1e-9, totalDl / n);
-  const rawScores = scorePoolFromTfGrid(
-    n,
-    qTerms,
-    tfGrid,
-    dlArr,
-    dfArr,
-    avg,
-    resolveDefaults(options),
-  );
-  return normalizeAndWritePoolScores(rawScores, poolIndices, out);
+  const cfg = resolveDefaults(options);
+  return cfg.variant === "bm25_qtf"
+    ? scoreQtfPoolFromTfGrid(qTerms, tfGrid, dlArr, dfArr, avg, cfg)
+    : scorePoolFromTfGrid(n, qTerms, tfGrid, dlArr, dfArr, avg, cfg);
 }
 
 function candidateDocumentText(candidate: RerankCandidate): string {
