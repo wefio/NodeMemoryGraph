@@ -6,7 +6,7 @@
 // @deepseek-ai/dsh-*. Keeping them local makes this package typecheck in
 // isolation and never requires a full DSH install on disk.
 
-import type { Context } from "@deepseek-ai/cordis";
+export {};
 
 declare module "@deepseek-ai/cordis" {
   interface Context {

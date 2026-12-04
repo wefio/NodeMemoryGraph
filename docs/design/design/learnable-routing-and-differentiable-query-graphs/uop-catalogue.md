@@ -7,7 +7,7 @@
 ## Source and scope
 
 This reference describes the internal `Op` keys and evaluator in
-[`src/core/autodiff.ts`](../../../../src/core/autodiff.ts). A `UOp` node carries an
+[`src/core/autodiff.ts`](../../../../src/compute/autodiff.ts). A `UOp` node carries an
 operation, a two-dimensional `Shape`, source nodes and an optional array or
 numeric argument. Scalars use `[1,1]`; buffers are `Float32Array` values.
 
@@ -29,7 +29,7 @@ matrix directly and handle up to three trailing rows individually. Each
 accumulator rounds to Float32 after every addition.
 
 For two- and three-row single-column products, the shared
-[Core SIMD kernel](../../../../src/core/matvec-simd.ts) can use Wasm SIMD
+[Core SIMD kernel](../../../../src/compute/matvec-simd.ts) can use Wasm SIMD
 when the row length reaches 128 elements and the total reaches 131,072
 multiply-adds. It rounds to Float32 after every addition and copies inputs
 into a reusable workspace of at most 4 MiB. Set `NMG_AUTODIFF_SIMD=0` to use

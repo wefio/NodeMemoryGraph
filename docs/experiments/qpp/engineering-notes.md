@@ -12,7 +12,7 @@
 
 **First attempted fix:** Replace the clamp with a bounded squash, `s(x) = max(0,x)/(max(0,x)+10)`. It mapped `84 → 0.894`, `20 → 0.667`, and `5 → 0.333`, restoring gradation for the observed raw-scale values. Commit `d86b658` records this intermediate repair.
 
-**Later correction:** The audit's raw lexical scale did not describe every live path. The same `combinedScore` field could be a bounded hybrid score on one path, raw lexical-scale (~84) on another, or zero for `#resultsForNode`. No single squash constant preserved both scales. The final score path recomputes `hybridScore` from `selections.scores.{lexical,vector,route}` and uses that bounded `[0,1]` value as strength. See commit `86c837f` and the current [`qpp.ts`](../../../src/core/qpp.ts).
+**Later correction:** The audit's raw lexical scale did not describe every live path. The same `combinedScore` field could be a bounded hybrid score on one path, raw lexical-scale (~84) on another, or zero for `#resultsForNode`. No single squash constant preserved both scales. The final score path recomputes `hybridScore` from `selections.scores.{lexical,vector,route}` and uses that bounded `[0,1]` value as strength. See commit `86c837f` and the current [`qpp.ts`](../../../src/scheduler/orchestration/qpp.ts).
 
 **Lesson:** Do not infer scale from a field name. Inspect the producing paths and real traces before applying clamp, sigmoid, or squash. Tests need examples from every scale-bearing path, not only clean `[0,1]` fixtures.
 

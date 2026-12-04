@@ -9,10 +9,10 @@
 
 **Source review, 2026-10-17:** this remains a draft design with dated implementation
 notes, not an end-to-end acceptance record. The inspected owners are
-[`schema.ts`](../../src/core/store/schema.ts),
+[`schema.ts`](../../src/backends/sqlite/legacy/schema.ts),
 `writes.ts`,
 `retrieval.ts` and
-[`service.ts`](../../src/cli/service.ts). No test, benchmark or external-literature
+[`service.ts`](../../src/host/daemon/service.ts). No test, benchmark or external-literature
 verification was run. Historical ticket numbers do not establish current open work.
 
 This document supersedes the file-content-source design

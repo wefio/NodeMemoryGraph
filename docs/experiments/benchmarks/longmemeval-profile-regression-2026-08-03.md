@@ -25,7 +25,7 @@ The historical LongMemEval any-evidence recall baseline was 94.15% in runs `nmg_
 
 The report traced the issue to `commonOpenAiOptions` in `src/core/embedding-providers/openai.ts`: a default `qwen3` profile had been used regardless of model unless `NMG_EMBED_PROFILE` was set. The BGE model (`BAAI/bge-small-en-v1.5`) expects the query template `Represent this sentence for searching relevant passages: {text}`; the Qwen3 wrapper `Instruct: {instruction}\nQuery:{text}` shifted BGE query embeddings and degraded ranking. The historical run environment had an explicit profile (or a different default), which disappeared during an environment-file rewrite around 08-02/03.
 
-The recorded fix chose a model-sensitive default: model names containing `bge` use `bge-en`; other models use `qwen3`; explicit `NMG_EMBED_PROFILE` still wins. The current implementation in [`src/core/embedding-providers/openai.ts`](../../../src/core/embedding-providers/openai.ts) and [`tests/core/embedding-provider.test.ts`](../../../tests/core/embedding-provider.test.ts) retains that behavior. Tests cover BGE default, explicit override, non-BGE `qwen3`, and index-ID distinction.
+The recorded fix chose a model-sensitive default: model names containing `bge` use `bge-en`; other models use `qwen3`; explicit `NMG_EMBED_PROFILE` still wins. The current implementation in [`src/core/embedding-providers/openai.ts`](../../../src/providers/embedding-providers/openai.ts) and [`tests/core/embedding-provider.test.ts`](../../../tests/core/embedding-provider.test.ts) retains that behavior. Tests cover BGE default, explicit override, non-BGE `qwen3`, and index-ID distinction.
 
 ## Historical LongMemEval matrix (n=479, any-evidence recall)
 

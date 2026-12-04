@@ -4,6 +4,8 @@
 **Approved:** explicit
 **Relates to:** [search-time-budget-design](../../design/search-time-budget-design.md)
 
+[中文](2026-10-31-caller-enforced-embedding-deadline.zh-CN.md)
+
 ## Problem
 
 Six `/search` requests were reported at 60.0–60.2 s with `stage_isolate: "embedding"`, then ran to

@@ -26,7 +26,7 @@ node --experimental-strip-types --test evals/ooo-execution/admission.test.ts eva
 
 ## 多进程探测
 
-实现：[board-admission.ts](../../src/integration/ooo-board.ts)。
+实现：[board-admission.ts](../../src/coordination/tasks/ooo-board.ts)。
 
 进程启动：[process-fixture.ts](../../evals/ooo-execution/process-fixture.ts)。
 
@@ -44,7 +44,7 @@ Lease 过期使用显式 coordinator test clock，推进 61 秒。真实 board c
 
 ## 窄范围派发
 
-共享的 [OoO integration module](../../src/integration/ooo-execution.ts) 按固定计划顺序选择第一个 eligible task。effect classes、input revisions 和 external-event declarations 由 coordinator 拥有，不由 worker 拥有。只有当第一个 pending task 明确在等待其 external event 时才允许越过它；input 缺失或过期不构成跳过许可。最多允许一个未解决的 external wait 和一个正在 claim 的 task。只有 `read-only` 与 `isolated-artifact` 任务符合资格；未知或 shared-write effects 会 fail closed。
+共享的 [OoO integration module](../../src/coordination/tasks/ooo-execution.ts) 按固定计划顺序选择第一个 eligible task。effect classes、input revisions 和 external-event declarations 由 coordinator 拥有，不由 worker 拥有。只有当第一个 pending task 明确在等待其 external event 时才允许越过它；input 缺失或过期不构成跳过许可。最多允许一个未解决的 external wait 和一个正在 claim 的 task。只有 `read-only` 与 `isolated-artifact` 任务符合资格；未知或 shared-write effects 会 fail closed。
 
 选择操作与 board lease 和 attempt 递增在同一 claim transaction 中运行。external event 就绪不会抢占已有 runner。input versions 在选择时和最终准入时都会检查；版本变化会阻止复用和依赖工作，但不会自动改写计划。探测中的 revision 观察是可信 fixture 信号，不是已实现的文件变更监视器。
 
@@ -72,7 +72,7 @@ Lease 过期使用显式 coordinator test clock，推进 61 秒。真实 board c
 
 ## Live Pi SDK 运行 — 2026-09-09
 
-选择逻辑、输入预算、工作指令和精确 artifact 检查位于 [`src/integration/ooo-execution.ts`](../../src/integration/ooo-execution.ts)，不依赖 Pi。 [Pi adapter](../../plugins/pi/ooo-execution.ts) 只构造一个新的 Pi SDK session 并返回 artifact/usage。SQLite 生命周期与 board 传输留在研究 coordinator 中，不在 Pi adapter 里。这是显式 SDK 集成，不是注册的 slash command，也不会自动替换用户当前的 Pi session。
+选择逻辑、输入预算、工作指令和精确 artifact 检查位于 [`src/integration/ooo-execution.ts`](../../src/coordination/tasks/ooo-execution.ts)，不依赖 Pi。 [Pi adapter](../../plugins/pi/ooo-execution.ts) 只构造一个新的 Pi SDK session 并返回 artifact/usage。SQLite 生命周期与 board 传输留在研究 coordinator 中，不在 Pi adapter 里。这是显式 SDK 集成，不是注册的 slash command，也不会自动替换用户当前的 Pi session。
 
 adapter 不加载 extensions、skills、AGENTS 文件或 prompt templates。唯一启用的工具是 `read_snapshot`，它不接受路径/命令，只返回已捕获的任务数据。adapter 会检查活动工具列表，要求成功调用工具读取，限制读取次数/turn 数，并在 45 秒后中止模型运行。最终文本仍须由 coordinator 接受。每个 task 都使用全新 context，不迁移 AG。
 
@@ -101,7 +101,7 @@ node --experimental-strip-types evals/ooo-execution/live-pi.ts --live
 
 第一个 bootstrap seed slice 在 snapshot contract 旁增加了有界 patch-artifact contract，依据是[bootstrap 设计](../design/ooo-execution-bootstrap.zh-CN.md)：
 
-- [`src/integration/ooo-patch.ts`](../../src/integration/ooo-patch.ts) 将宿主拥有的 work envelope（task identity、attempt、instruction、file set、editable allowlist）冻结为 detached、frozen 结构，并绑定 SHA-256 digest。`patchCandidate()` 使用 HOST 冻结副本验证 worker 提案：只允许整文件替换、只允许可编辑路径、执行预算限制、不接受 worker `passed` 标志。它返回 candidate 文本；写盘应用、语义 verdict、lease 和取消仍是独立步骤。
+- [`src/integration/ooo-patch.ts`](../../src/coordination/tasks/ooo-patch.ts) 将宿主拥有的 work envelope（task identity、attempt、instruction、file set、editable allowlist）冻结为 detached、frozen 结构，并绑定 SHA-256 digest。`patchCandidate()` 使用 HOST 冻结副本验证 worker 提案：只允许整文件替换、只允许可编辑路径、执行预算限制、不接受 worker `passed` 标志。它返回 candidate 文本；写盘应用、语义 verdict、lease 和取消仍是独立步骤。
 - Pi adapter 新增 `executePiPatch()`：保留 fresh-session、snapshot-only-tool 接口，但返回不可信 JSON 提案，而非最终答案。
 - 五项 contract/safety 测试覆盖 identity/attempt/instruction binding、digest 过期、路径遍历与 Windows device aliasing、大小写冲突、精确结构和拒绝未改动文件。全部 17 项 OoO 测试通过；LSP 报告零诊断。
 - 显式 live 探测（`evals/ooo-execution/live-patch.ts --live`，仅允许编辑冻结的 `src/integration/ooo-execution.ts`）：`google/gemini-3.5-flash` 首次就返回有效的整文件提案（2,901 tokens、一次读取、两轮）；配置的 `openai-codex` provider 多次调用遇到 usage limit。使用用户授权的 `B.AI` provider（`glm-5.3-flash`）观察到四次调用：provider 429、`patchCandidate` 拒绝格式错误的 JSON、超时，随后得到结构有效的提案（3,131 tokens、一次读取、两轮）。JSON parse error 不能证明格式错误输出的成因。两个成功探测都只通过了子串检查（存在 `planIndex`、不存在 `byId`），**没有**证明不存在其他改动。最新 metadata 在 `.nmg/ooo-live/patch-probe.json`；它不是更严格 verifier 的证据。

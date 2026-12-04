@@ -6,7 +6,7 @@
 
 ## 实验方法与隔离划分
 
-1. **核心算子复用（零额外 LLM 调用）：** 在 [associative-attention.ts](../../../src/core/memory/associative-attention.ts) 中实现可独立组合的算子：`aggregateActiveAttentionState`、`generateAttentionCandidates`、`computeConjunctiveSynergy`、`extractNaturalReadCues`、`expandPostReadCandidates`、`propagateExternalAttention`、`computeAttentionObservation`、`decideAttentionStep` 与双体制预算打包器 `packAttentionDisclosure`，保持生产 `L0` 默认图 `DEFAULT_ENGINE_SEARCH_GRAPH` 不变。可学习控制器 [associative-attention-policy.ts](../../../src/lab/associative-attention-policy.ts) 基于 `autodiff.ts` 构建，仅在 3 个独立训练域（`media-transcode`、`billing-ledger`、`iot-telemetry`，共 27 题）的反事实净收益轨迹上训练。
+1. **核心算子复用（零额外 LLM 调用）：** 在 [associative-attention.ts](../../../src/engine/operators/associative-attention.ts) 中实现可独立组合的算子：`aggregateActiveAttentionState`、`generateAttentionCandidates`、`computeConjunctiveSynergy`、`extractNaturalReadCues`、`expandPostReadCandidates`、`propagateExternalAttention`、`computeAttentionObservation`、`decideAttentionStep` 与双体制预算打包器 `packAttentionDisclosure`，保持生产 `L0` 默认图 `DEFAULT_ENGINE_SEARCH_GRAPH` 不变。可学习控制器 [associative-attention-policy.ts](../../../src/lab/associative-attention-policy.ts) 基于 `autodiff.ts` 构建，仅在 3 个独立训练域（`media-transcode`、`billing-ledger`、`iot-telemetry`，共 27 题）的反事实净收益轨迹上训练。
 2. **完全留出的测试集（`44` 题，零合成触发标记）：**
    - **Track A（受控机制留出集，4 个未见域共 `36` 题：** `columnar-export`、`tls-ingress`、`raft-kv`、`container-scheduler` **）：** 覆盖低词面根因复用（`C1`）、合取双线索 vs 单线索对照（`C2_pair` / `C2_single`）、零显式边读后自然线索扩展（`C3`）、两跳 Skill/工具激活（`C4`），以及四类负例与压力场景（`N1` 无有效联想、`N2` 高相似闲聊干扰、`N3` 未退场过期 `v1` 方案、`N4` 同系非生产持久性陷阱）。
    - **Track B（真实工程迁移集，2 个未见代码库共 `8` 题：** `sqlite-sync-daemon`、`webhook-delivery-runtime` **）：** 事后复盘、ADR 安全约束、CLI 手册与日常噪音混合记忆。

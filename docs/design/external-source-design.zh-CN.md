@@ -103,8 +103,8 @@ eventTime: search date     # 既有字段
 
 ## 当前实现参考
 
-- [`src/core/types.ts`](../../src/core/types.ts)
-- [`src/core/store/rows.ts`](../../src/core/store/rows.ts)
+- [`src/core/types.ts`](../../src/engine/types.ts)
+- [`src/core/store/rows.ts`](../../src/backends/sqlite/legacy/rows.ts)
 - [`src/cli/commands.ts`](../../src/cli/commands.ts)
-- [`src/cli/service.ts`](../../src/cli/service.ts)
-- [`src/integration/agent-surface.ts`](../../src/integration/agent-surface.ts)
+- [`src/cli/service.ts`](../../src/host/daemon/service.ts)
+- `src/integration/agent-surface.ts`

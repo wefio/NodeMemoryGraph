@@ -8,7 +8,7 @@
 
 报告记录了一个选择：为 forgotten memory 保留有限身份元数据，同时从 Agent-facing context 中隐藏 statement。可见标记为 `[forget] (content withdrawn)`。预期边界是：Agent 能识别存在撤销记录，但拿不到可引用或重建的内容。
 
-当前代码 owner 包括 [`src/integration/search-projection.ts`](../../src/integration/search-projection.ts)、[`src/integration/agent-surface.ts`](../../src/integration/agent-surface.ts)、共享提示词 [`src/prompts/nmg-prompts.yaml`](../../src/prompts/nmg-prompts.yaml)，以及[共享披露决策](../decisions/implemented/2026-10-10-shared-disclosure-copy.zh-CN.md)。扩展测试检查 forgotten content 不会出现在 search headers 或格式化后的 exact-lookup context 中（[`tests/extensions/nmg/index.test.ts`](../../tests/extensions/nmg/index.test.ts)）。这些当前 owner 取代历史报告中的旧措辞和 adapter 列表。
+当前代码 owner 包括 [`src/integration/search-projection.ts`](../../src/surface/search-projection.ts)、`src/integration/agent-surface.ts`、共享提示词 [`src/prompts/nmg-prompts.yaml`](../../src/surface/prompts/nmg-prompts.yaml)，以及[共享披露决策](../decisions/implemented/2026-10-10-shared-disclosure-copy.zh-CN.md)。扩展测试检查 forgotten content 不会出现在 search headers 或格式化后的 exact-lookup context 中（[`tests/extensions/nmg/index.test.ts`](../../tests/extensions/nmg/index.test.ts)）。这些当前 owner 取代历史报告中的旧措辞和 adapter 列表。
 
 ## 报告中的 PersonaMem v2 样本
 

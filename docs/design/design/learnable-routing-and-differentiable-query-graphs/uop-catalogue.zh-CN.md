@@ -6,7 +6,7 @@
 
 ## 来源与范围
 
-本参考描述 [`src/core/autodiff.ts`](../../../../src/core/autodiff.ts) 中内部 `Op` key 与 evaluator。
+本参考描述 [`src/core/autodiff.ts`](../../../../src/compute/autodiff.ts) 中内部 `Op` key 与 evaluator。
 `UOp` 节点携带 operation、二维 `Shape`、来源节点，以及可选的数组或数值参数。
 标量使用 `[1,1]`；缓冲区值为 `Float32Array`。
 
@@ -22,7 +22,7 @@
 
 右操作数只有一列且左矩阵至少有四行时，解释和编译执行都用四个独立的 JavaScript 累加器。内核直接读取行优先矩阵，最后最多三行逐行处理。每次累加后按 Float32 舍入。
 
-单列乘法的左矩阵有两行或三行时，若每行至少有 128 个元素且总乘加次数达到 131,072，共用的 [Core SIMD 内核](../../../../src/core/matvec-simd.ts) 可以启用 Wasm SIMD。它也在每次累加后按 Float32 舍入，并把输入复制到最多 4 MiB 的可复用工作区。设置 `NMG_AUTODIFF_SIMD=0` 可为这些形状指定标量 JavaScript 路径。
+单列乘法的左矩阵有两行或三行时，若每行至少有 128 个元素且总乘加次数达到 131,072，共用的 [Core SIMD 内核](../../../../src/compute/matvec-simd.ts) 可以启用 Wasm SIMD。它也在每次累加后按 Float32 舍入，并把输入复制到最多 4 MiB 的可复用工作区。设置 `NMG_AUTODIFF_SIMD=0` 可为这些形状指定标量 JavaScript 路径。
 
 | Op key | 内核含义 | Shape |
 | --- | --- | --- |

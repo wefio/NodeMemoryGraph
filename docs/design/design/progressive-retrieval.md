@@ -159,7 +159,7 @@ base rank. A cancelled request exits without returning a ranked page.
 separate. The shared Agent Surface retains `eventTime` in compact search and
 exact-evidence metadata; the local OmniMemEval bridge uses that same surface.
 Plain-text protocols can call
-[`renderTemporalEvidence`](../../../src/integration/temporal-evidence.ts)
+[`renderTemporalEvidence`](../../../src/surface/temporal-evidence.ts)
 after selection. It labels every valid dated row for a recognized temporal
 query; otherwise it labels only rows with recognized relative-time expressions.
 Unknown or invalid time does not produce a label, and an existing timestamp
@@ -168,7 +168,7 @@ prefix is not duplicated. Values are stored as one
 full precision rather than a truncated calendar day.
 
 The English/Chinese recognition patterns live in one
-[product-owned policy](../../../src/integration/temporal-evidence-policy.json),
+[product-owned policy](../../../src/surface/temporal-evidence-policy.json),
 consumed by the TypeScript renderer and copied by the Python adapter installer.
 This is a deterministic display heuristic, not complete temporal reasoning or a
 recall gate. It reads no dataset categories or gold answers and changes neither

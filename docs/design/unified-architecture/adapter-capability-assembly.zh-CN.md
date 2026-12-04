@@ -14,10 +14,10 @@
 
 ## 可执行装配
 
-每个公开入口有一份 [JSON 能力清单](../../../src/integration/adapter-manifests)。
-[`adapter-capability-catalog.ts`](../../../src/integration/adapter-capability-catalog.ts)
+每个公开入口有一份 `JSON 能力清单`。
+[`adapter-capability-catalog.ts`](../../../src/adapters/adapter-capability-catalog.ts)
 用共享 JSON Schema 校验清单，Schema 的能力名与可执行注册表一致。各入口通过
-[`assembleAdapterCapabilities`](../../../src/integration/adapter-capability-assembly.ts)
+[`assembleAdapterCapabilities`](../../../src/adapters/adapter-capability-assembly.ts)
 消费声明并提供可执行的原生绑定。该目录描述装配覆盖情况，
 [宿主矩阵](../harness-capability-matrix.zh-CN.md)继续负责整体宿主覆盖情况。
 
@@ -37,17 +37,17 @@ Magpie 保持独立目标。
 端点方法、会话所有权和 writer 栅栏继续由既有操作路径检查。
 
 `state.ag` 和 `state.board` 装配为一个 `nmg_state`。
-[`state-tool.ts`](../../../src/integration/state-tool.ts) 统一定义输入 schema、
+[`state-tool.ts`](../../../src/surface/state-tool.ts) 统一定义输入 schema、
 操作校验、RPC 参数、写入栅栏、黑板读取效果及结果呈现。
 宿主注册一次共享定义，提供会话身份、传输、黑板身份以及支持的读取效果。
 关闭协作时，注册工具仅展示 AG 空间及其操作。
-`lab` 通过同一原生绑定注册，共用 [Lab 定义](../../../src/integration/lab-tool.ts)
+`lab` 通过同一原生绑定注册，共用 [Lab 定义](../../../src/surface/lab-tool.ts)
 的 schema、校验、调用及备用命令参数。
-[`get-tool.ts`](../../../src/integration/get-tool.ts) 负责精确读取、披露去重、
+[`get-tool.ts`](../../../src/surface/get-tool.ts) 负责精确读取、披露去重、
 呈现和备用命令参数。宿主提供项目范围和原生归因或观测绑定。
-[共享 Search 工具](../../../src/integration/search-tool.ts) 统一显式检索输入、披露、
+[共享 Search 工具](../../../src/surface/search-tool.ts) 统一显式检索输入、披露、
 降级提示和候选呈现。宿主绑定回合预算及排序策略，并按需观察结果。
-[共享 Remember 工具](../../../src/integration/remember-tool.ts) 统一校验和处理持久写入、
+[共享 Remember 工具](../../../src/surface/remember-tool.ts) 统一校验和处理持久写入、
 记忆生命周期操作、反馈及声明结果。Pi 可以从原生历史绑定精确证据。DSH 和 MCP 可以记录
 独立任务的结果，OpenCode 的工具不注册声明结果操作。
 备用命令能携带所需的证据来源时，共享工具才提供命令参数。宿主负责实际传输。

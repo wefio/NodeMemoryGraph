@@ -20,7 +20,7 @@ nmg_state(action="read"|"write", space="ag"|"board", operation?, ...)
 ```
 
 `read` 未指定操作时默认为 `read`；`write` 必须指定空间内操作。操作集合与
-参数校验由 [共享 state 接线](../../src/integration/state.ts) 和
+参数校验由 [共享 state 接线](../../src/surface/state.ts) 和
 [CLI 命令声明](../../src/cli/commands.ts)维护。未知空间、方向或操作拒绝，不改投另一空间。
 AG 拒绝额外的黑板/寻址字段；宿主不能静默丢弃这些字段后执行写入。
 

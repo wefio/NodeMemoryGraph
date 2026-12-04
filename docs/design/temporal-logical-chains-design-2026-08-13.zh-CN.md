@@ -4,7 +4,7 @@
 
 2026-08-13 的历史设计记录，不是当前实现契约。当前源码和下方链接的 owner 文档优先。本记录中的 BEAM 数值观察和外部比较没有关联可复现运行产物，不作为当前已复现实证。
 
-本记录回顾了从跨会话时间问题到有类型的 memory chain 结构，以及可选 reasoning workspace 路径的演进。最初认为 `eventTime`、`supersedes_id` 和相关记忆已经足够；后续设计修正了这一判断：它们无法表达显式有序成员、分支，或一条记忆属于多条路径。当前 `MemoryChain` 源码定义 temporal/logical chains、显式成员和 DAG edges；参见 [`MemoryChain` types](../../src/core/types.ts)、[store methods](https://github.com/wefio/NodeMemoryGraph/blob/3cf3bec2147925f49545775f2ff8aa25e00404f0/src/core/store/base.ts) 和 [chain retrieval 路径](https://github.com/wefio/NodeMemoryGraph/blob/3cf3bec2147925f49545775f2ff8aa25e00404f0/src/core/store/retrieval.ts)。
+本记录回顾了从跨会话时间问题到有类型的 memory chain 结构，以及可选 reasoning workspace 路径的演进。最初认为 `eventTime`、`supersedes_id` 和相关记忆已经足够；后续设计修正了这一判断：它们无法表达显式有序成员、分支，或一条记忆属于多条路径。当前 `MemoryChain` 源码定义 temporal/logical chains、显式成员和 DAG edges；参见 [`MemoryChain` types](../../src/engine/types.ts)、[store methods](https://github.com/wefio/NodeMemoryGraph/blob/3cf3bec2147925f49545775f2ff8aa25e00404f0/src/core/store/base.ts) 和 [chain retrieval 路径](https://github.com/wefio/NodeMemoryGraph/blob/3cf3bec2147925f49545775f2ff8aa25e00404f0/src/core/store/retrieval.ts)。
 
 ## 设计决策快照
 
@@ -22,10 +22,10 @@
 
 ## 当前源码入口
 
-- Chain types 和契约：[`src/core/types.ts`](../../src/core/types.ts)。
+- Chain types 和契约：[`src/core/types.ts`](../../src/engine/types.ts)。
 - 持久化、members、edges 与环检查：[`src/core/store/base.ts`](https://github.com/wefio/NodeMemoryGraph/blob/3cf3bec2147925f49545775f2ff8aa25e00404f0/src/core/store/base.ts)。
 - 可选 chain expansion 及当前边界：[`src/core/store/retrieval.ts`](https://github.com/wefio/NodeMemoryGraph/blob/3cf3bec2147925f49545775f2ff8aa25e00404f0/src/core/store/retrieval.ts)。
-- Session reasoning workspace：[`src/integration/reasoning-workspaces.ts`](../../src/integration/reasoning-workspaces.ts)、[`src/lab/reasoning-workspace.ts`](../../src/lab/reasoning-workspace.ts) 与 [`src/cli/service.ts`](../../src/cli/service.ts)。
-- Reasoner 实现与可选 Lab 调用：[`src/lab/memory-graph-reasoner.ts`](../../src/lab/memory-graph-reasoner.ts)、[`src/cli/service.ts`](../../src/cli/service.ts) 和 [Pi tool gate](../../plugins/pi/index.ts)。
+- Session reasoning workspace：[`src/integration/reasoning-workspaces.ts`](../../src/surface/reasoning-workspaces.ts)、[`src/lab/reasoning-workspace.ts`](../../src/lab/reasoning-workspace.ts) 与 [`src/cli/service.ts`](../../src/host/daemon/service.ts)。
+- Reasoner 实现与可选 Lab 调用：[`src/lab/memory-graph-reasoner.ts`](../../src/lab/memory-graph-reasoner.ts)、[`src/cli/service.ts`](../../src/host/daemon/service.ts) 和 [Pi tool gate](../../plugins/pi/index.ts)。
 
 另见[实现沿革](implementation-lineage.zh-CN.md)和当前的 [active-graph 设计](design/active-graph-activation-and-consolidation.md)。

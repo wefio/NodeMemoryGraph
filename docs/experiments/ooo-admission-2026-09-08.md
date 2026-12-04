@@ -41,7 +41,7 @@ ownership, durable acceptance, or restart recovery.
 
 ## Multi-process probe
 
-Implementation: [board-admission.ts](../../src/integration/ooo-board.ts).
+Implementation: [board-admission.ts](../../src/coordination/tasks/ooo-board.ts).
 Process bootstrap: [process-fixture.ts](../../evals/ooo-execution/process-fixture.ts).
 Scenario: [multiprocess.test.ts](../../evals/ooo-execution/multiprocess.test.ts).
 
@@ -79,7 +79,7 @@ barriers are also fixture-only IPC controls, inaccessible through worker HTTP.
 
 ## Narrow dispatch scope
 
-The shared [OoO integration module](../../src/integration/ooo-execution.ts) selects the first
+The shared [OoO integration module](../../src/coordination/tasks/ooo-execution.ts) selects the first
 eligible task in fixed plan order. The coordinator, not the worker, owns effect
 classes, input revisions and external-event declarations. A bypass is permitted
 only when the first pending task is explicitly waiting for its external event;
@@ -142,7 +142,7 @@ missing inputs, and transitive invalidation.
 ## Live Pi SDK run — 2026-09-09
 
 Selection, input budgets, work instructions and exact artifact checking live in
-[`src/integration/ooo-execution.ts`](../../src/integration/ooo-execution.ts), without
+[`src/integration/ooo-execution.ts`](../../src/coordination/tasks/ooo-execution.ts), without
 Pi dependencies. The [Pi adapter](../../plugins/pi/ooo-execution.ts) only
 constructs a fresh Pi SDK session and returns its artifact/usage. SQLite lifecycle
 and board transport remain in the research coordinator, not in the Pi adapter.
@@ -199,7 +199,7 @@ verification run ID was `aea26373-f431-4fcb-811c-19fefcfb11ab`.
 The first bootstrap seed slice adds a bounded patch-artifact contract next to the
 snapshot contract, per the [bootstrap design](../design/ooo-execution-bootstrap.md):
 
-- [`src/integration/ooo-patch.ts`](../../src/integration/ooo-patch.ts) freezes a
+- [`src/integration/ooo-patch.ts`](../../src/coordination/tasks/ooo-patch.ts) freezes a
   host-owned work envelope (task identity, attempt, instruction, file set,
   editable allowlist) into a detached, frozen structure with a SHA-256 digest.
   `patchCandidate()` validates a worker proposal against the HOST's frozen copy:

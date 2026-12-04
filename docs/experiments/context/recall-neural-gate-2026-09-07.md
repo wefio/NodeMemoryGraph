@@ -24,7 +24,7 @@ This is a dated observation, not a current count. The note's options—one-shot 
 
 - [Retrieval confidence controller](../../design/retrieval-confidence-controller.md)
 - [Feedback-loop design](../../design/feedback-loop-design.md)
-- [Current retrieval and gate implementation](../../../src/core/gate.ts)
+- [Current retrieval and gate implementation](../../../src/scheduler/orchestration/gate.ts)
 - [Controller and feedback implementation](../../../src/lab/)
 
 Consult these owners and current tests for present behavior. The original external-research summary and milestone plan are not repeated here: they were time-bound exploration, not NMG implementation evidence.

@@ -9,7 +9,7 @@
 
 NMG 共享集成层负责召回、披露、反馈和会话隔离。宿主 Harness 拥有 Agent／模型／工具循环及执行生命周期。pi durable 是选定的云端宿主，其 NMG 扩展是宿主绑定。选定宿主不构成集成或部署证据。
 
-组合既有[共享会话流程](../../decisions/implemented/2026-10-16-shared-session-flows.zh-CN.md)、[Agent Surface](../../../src/integration/agent-surface.ts)、[状态接口](../../../src/integration/state.ts)和传输实现，不创建另一套工具 schema 或调度器。共享代码接收端点、身份、能力、截止时间及宿主拥有的集成状态接口。绑定负责翻译原生事件、按共享工具定义注册原生 schema、注入上下文及呈现宿主 UI，不打开记忆 Store。
+组合既有[共享会话流程](../../decisions/implemented/2026-10-16-shared-session-flows.zh-CN.md)、`Agent Surface`、[状态接口](../../../src/surface/state.ts)和传输实现，不创建另一套工具 schema 或调度器。共享代码接收端点、身份、能力、截止时间及宿主拥有的集成状态接口。绑定负责翻译原生事件、按共享工具定义注册原生 schema、注入上下文及呈现宿主 UI，不打开记忆 Store。
 
 | 所有者 | 状态与操作 |
 | --- | --- |

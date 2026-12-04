@@ -10,7 +10,7 @@
 
 Declaration semantics and encoding belong to the protocol; execution freezing and restoration belong to its adopter. The store supplies one connection and transaction, while the board interprets coordination state, not another task body.
 
-The default Task-Unit types, DDL, reads/writes and normalized equality belong to [task-unit-declaration-store.ts](../../../src/integration/task-unit-declaration-store.ts). `task_run_tasks` remains the sole task definition. Existing store methods are default-adapter compatibility forwarding, not a field contract every protocol must adopt.
+The default Task-Unit types, DDL, reads/writes and normalized equality belong to [task-unit-declaration-store.ts](../../../src/coordination/board/task-unit-declaration-store.ts). `task_run_tasks` remains the sole task definition. Existing store methods are default-adapter compatibility forwarding, not a field contract every protocol must adopt.
 
 ## Frozen input receipts
 

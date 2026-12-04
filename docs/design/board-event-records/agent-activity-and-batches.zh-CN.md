@@ -105,6 +105,6 @@ WorkBuddy 报告原生处理状态 unknown，并提供 stdout 上下文。
 
 处理状态检查、阶段检查与原生入队分别发生，这个顺序缩小竞态窗口。
 跨进程预留和在途工具隔离仍属于额外协作机制。
-实现 owner 为[活动解析](../../../src/core/agent-activity.ts)、
-[持久化报告](../../../src/core/store/coordination.ts)及
-[共享批次投递](../../../src/integration/board-wake-batch.ts)。
+实现 owner 为[活动解析](../../../src/coordination/board/agent-activity.ts)、
+[持久化报告](../../../src/coordination/board/coordination.ts)及
+[共享批次投递](../../../src/coordination/board/board-wake-batch.ts)。

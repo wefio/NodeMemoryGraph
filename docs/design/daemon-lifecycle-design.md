@@ -76,7 +76,7 @@ During `run.ts locomo matched 99999`, Node exhausted memory: 98.2% of 63.7 GB ph
 
 A client may outlive its daemon while the agent is thinking. It rediscovers the endpoint and `hello` capabilities for the same `databasePath`, then updates its connection object. It may spawn a replacement only after the previous owner has exited; a transient endpoint fault while the owner is alive must not create a second writer.
 
-`invokeDaemon` waits for handover and refreshes a changed owner before checking capabilities. If no request was sent, it can use the new owner. If a request was sent but its response was lost, only the [client's read allowlist](../../src/cli/daemon-client.ts) is retried once. An uncertain mutation returns an explicit error and is not replayed. HTTP, protocol and domain rejections are not retried; a missing capability does not trigger an implicit upgrade.
+`invokeDaemon` waits for handover and refreshes a changed owner before checking capabilities. If no request was sent, it can use the new owner. If a request was sent but its response was lost, only the [client's read allowlist](../../src/host/daemon/daemon-client.ts) is retried once. An uncertain mutation returns an explicit error and is not replayed. HTTP, protocol and domain rejections are not retried; a missing capability does not trigger an implicit upgrade.
 
 ### Reconnect ownership semantics
 

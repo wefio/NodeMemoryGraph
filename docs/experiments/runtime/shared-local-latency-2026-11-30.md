@@ -59,9 +59,9 @@ JSON and 124.1 ms with Base64 in that local run.
   same connection. Two alternating synthetic write pairs put P50 for 64
   records at 23.8 ms before and 22.4 ms after. For 128 records P50 was
   48.9 ms before and 47.5 ms after. P95 remained above 50 ms for 128
-  records even without embedding. [Vector queue](../../../src/core/memory/sqlite-vectors.ts),
-  [relational writes](../../../src/core/memory/sqlite-relational-writes.ts),
-  [text index](../../../src/core/memory/sqlite-text-index.ts).
+  records even without embedding. [Vector queue](../../../src/backends/sqlite/sqlite-vectors.ts),
+  [relational writes](../../../src/backends/sqlite/sqlite-relational-writes.ts),
+  [text index](../../../src/backends/sqlite/sqlite-text-index.ts).
 
 The timing target depends on an input-size and model budget. As measured,
 further NMG-side optimizations alone cannot bring 16-input BGE-M3 document
@@ -84,8 +84,8 @@ implementations.
 
 All 80 page IDs, scores and profile outputs matched. These measurements
 cover one snapshot, including two warm-up searches and profiler overhead.
-[Collaborative-filtering reads](../../../src/core/memory/sqlite-implicit-cf.ts),
-[lexical candidate hydration](../../../src/core/memory/sqlite-backend.ts).
+[Collaborative-filtering reads](../../../src/backends/sqlite/sqlite-implicit-cf.ts),
+[lexical candidate hydration](../../../src/backends/sqlite/sqlite-backend.ts).
 
 A separate replay timed each of 28 successful LoCoMo Add requests using the
 original float32 model. The medians inside the service were 166.1 ms total,

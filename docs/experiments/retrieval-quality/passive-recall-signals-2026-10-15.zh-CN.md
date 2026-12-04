@@ -13,7 +13,7 @@
 这是一次回顾性的只读可行性检查，不是前瞻性的质量或成本对照。被观察的实现是
 `b854b413ac5e29cc0a81456b9bed9430aa6652c6`。
 
-既有 [`NmgService`](../../../src/cli/service.ts) 检索路径会为普通检索调用
+既有 [`NmgService`](../../../src/host/daemon/service.ts) 检索路径会为普通检索调用
 `#recordRecallInstance()`。[recall-instance owner](../../../src/lab/recall-instance.ts)
 已经记录 `kind`、`sessionId`、`trigger`、`activeGraphId` 与有界候选。
 观察已记录的显式检索动作不需要新增生产者。

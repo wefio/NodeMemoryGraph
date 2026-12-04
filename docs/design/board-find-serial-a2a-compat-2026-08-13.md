@@ -24,6 +24,6 @@ This is a dated design summary, not proof of the current schema or runtime guara
 - [Shared Task Board boundaries](memory-graphs/session-runtime-graph-and-projection-revisions/shared-task-board.md)
 - [Task-unit collaboration and product entry](task-unit-semantics-obligations/collaboration-product-entry.md)
 - [NMG memory skill: Board operations](../../skills/nmg-memory/references/board.md)
-- Current store/integration sources under [`src/core/store/`](../../src/core/store/) and [`src/integration/`](../../src/integration/)
+- Current store/integration sources under [`src/core/store/`](../../src/backends/sqlite/) and [`src/integration/`](../../src/surface/)
 
 Use those owners for the current API, persistent state, and product-versus-research boundary. This historical note does not duplicate their detailed state machine.

@@ -10,7 +10,7 @@
 
 声明语义与编码归协议，执行冻结与恢复归采用方。store 提供同一个连接与事务，黑板只解释协作状态，不另拥有任务正文。
 
-默认 Task-Unit 的类型、DDL、读写与规范化相等性由 [task-unit-declaration-store.ts](../../../src/integration/task-unit-declaration-store.ts) 拥有。`task_run_tasks` 保留为唯一任务定义；store 的既有方法是默认适配层兼容转发，不是所有协议必须采用的字段契约。
+默认 Task-Unit 的类型、DDL、读写与规范化相等性由 [task-unit-declaration-store.ts](../../../src/coordination/board/task-unit-declaration-store.ts) 拥有。`task_run_tasks` 保留为唯一任务定义；store 的既有方法是默认适配层兼容转发，不是所有协议必须采用的字段契约。
 
 ## 冻结输入回执
 

@@ -25,7 +25,7 @@
 
 报告将问题追溯到 `src/core/embedding-providers/openai.ts` 的 `commonOpenAiOptions`：除非设置 `NMG_EMBED_PROFILE`，无论模型为何都会使用 `qwen3` 默认 profile。BGE 模型（`BAAI/bge-small-en-v1.5`）的 query 模板应为 `Represent this sentence for searching relevant passages: {text}`；Qwen3 模板 `Instruct: {instruction}\nQuery:{text}` 会使 BGE query embedding 偏移并损害排序。历史 run 环境显式设置过 profile（或当时默认值不同），08-02／03 前后重写环境文件时该配置丢失。
 
-报告记录的修复按模型选择默认值：模型名包含 `bge` 时用 `bge-en`，其他模型用 `qwen3`；显式 `NMG_EMBED_PROFILE` 优先。当前 [`src/core/embedding-providers/openai.ts`](../../../src/core/embedding-providers/openai.ts) 和 [`tests/core/embedding-provider.test.ts`](../../../tests/core/embedding-provider.test.ts) 保留了该行为。测试覆盖 BGE 默认值、显式覆盖、非 BGE 的 `qwen3` 和 index-ID 区分。
+报告记录的修复按模型选择默认值：模型名包含 `bge` 时用 `bge-en`，其他模型用 `qwen3`；显式 `NMG_EMBED_PROFILE` 优先。当前 [`src/core/embedding-providers/openai.ts`](../../../src/providers/embedding-providers/openai.ts) 和 [`tests/core/embedding-provider.test.ts`](../../../tests/core/embedding-provider.test.ts) 保留了该行为。测试覆盖 BGE 默认值、显式覆盖、非 BGE 的 `qwen3` 和 index-ID 区分。
 
 ## 历史 LongMemEval 矩阵（n=479，any-evidence recall）
 

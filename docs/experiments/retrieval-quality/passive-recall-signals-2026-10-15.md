@@ -15,7 +15,7 @@ This is a retrospective, read-only feasibility check, not a prospective quality
 or cost comparison. The implementation inspected is
 `b854b413ac5e29cc0a81456b9bed9430aa6652c6`.
 
-The existing [`NmgService`](../../../src/cli/service.ts) search path calls
+The existing [`NmgService`](../../../src/host/daemon/service.ts) search path calls
 `#recordRecallInstance()` for ordinary searches. The
 [recall-instance owner](../../../src/lab/recall-instance.ts) already captures
 `kind`, `sessionId`, `trigger`, `activeGraphId` and bounded candidates. No new

@@ -144,7 +144,7 @@ validate the handoff rather than introducing another parallel session system.
 
 ## Reuse the embedding transport before duplicating credentials
 
-NMG's [OpenAI provider](../../../src/core/embedding-providers/openai.ts) already
+NMG's [OpenAI provider](../../../src/providers/embedding-providers/openai.ts) already
 accepts a base URL, key and model. Test it with Magpie's embeddings route and a
 restricted gateway credential. Upstream vendor credentials can remain owned by
 Magpie. A direct NMG provider remains an alternative when that route is absent
@@ -153,7 +153,7 @@ or incompatible. The GUI must distinguish these credential owners.
 Pin the provider/model and compatible routing configuration for each index.
 Bare-model automatic grouping or fallback across incompatible models can mix
 vector spaces. Check dimensions, document/query profile, templates and
-[index namespace](../../../src/core/openai-embedding.ts), including whether an
+[index namespace](../../../src/providers/openai-embedding.ts), including whether an
 endpoint change needs a new namespace. Do not assume a changed URL creates a
 distinct index identity automatically.
 

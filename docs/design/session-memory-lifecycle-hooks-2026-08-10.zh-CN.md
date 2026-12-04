@@ -19,7 +19,7 @@ Session reasoning workspace 是可选的 Lab scratch surface，与 LTG memory �
 - Working-state admission 与日常使用：[working-state 决策](../decisions/implemented/2026-10-08-ag-working-state.md)和[日常使用决策](../decisions/implemented/2026-10-12-working-state-daily-use.md)。
 - Session reasoning scratch 与压缩检查点：[reasoning workspace 设计](design/session-reasoning-workspace-and-compaction-checkpoint.md)。
 - 首次响应计时：[opt-in 观测决策](../decisions/implemented/2026-10-04-first-response-timing-is-opt-in.md)。
-- 当前 hook 接线与生命周期 payload 处理：[Pi NMG extension](../../plugins/pi/index.ts)、[reasoning-workspace service](../../src/integration/reasoning-workspaces.ts)和[daemon service](../../src/cli/service.ts)。
+- 当前 hook 接线与生命周期 payload 处理：[Pi NMG extension](../../plugins/pi/index.ts)、[reasoning-workspace service](../../src/surface/reasoning-workspaces.ts)和[daemon service](../../src/host/daemon/service.ts)。
 
 ## 证据边界
 

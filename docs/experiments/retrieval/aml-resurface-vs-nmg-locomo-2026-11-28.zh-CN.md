@@ -44,4 +44,4 @@
 
 1. **无重排前提下的全面领先：** 双方均关闭外部重排（`RERANK_ENABLED=0`）时，`nmg_hybrid_base` 在 `@20` 多跳题（`Cat 1`：`53.80%` vs `38.83%`，`+14.97pt`）与单跳事实题（`Cat 4`：`89.92%` vs `76.01%`，`+13.91pt`）均大幅领先，且 `@100` MRR 领先 `+0.2420`（`0.5554` vs `0.3134`）。
 2. **`associativeTail` 在静态单轮 HTTP `data[]` 中保持 `default: false`：** 强行在静态 `POST /search` `data[]` 末尾替换第 `19–20` 名（`nmg_hybrid_3tier`）在单轮无交互场景下得失比为 `7` 胜 `43` 负（`ev_rec@20`：`78.21%` vs `79.79%`），因为单轮 `data[]` 缺少 `nmg_get` 交互与在线隐式协同过滤反馈；联想三档背包更适合放在 Agent Surface（`[assoc]`），静态 HTTP 默认继续保留校准完整的 `nmg_hybrid_base`。
-3. **写策略误杀修复：** 评测暴露了 [write-policy.ts](../../../src/core/write-policy.ts) 将对话陈述句 `"I don't remember..."`（`conv-48`）误判为拒绝记忆指令的问题，已通过主语否定后行断言与 `writeSource: "import"` 免除意图过滤（密钥扫描仍无条件生效）修复。
+3. **写策略误杀修复：** 评测暴露了 [write-policy.ts](../../../src/engine/write-policy.ts) 将对话陈述句 `"I don't remember..."`（`conv-48`）误判为拒绝记忆指令的问题，已通过主语否定后行断言与 `writeSource: "import"` 免除意图过滤（密钥扫描仍无条件生效）修复。

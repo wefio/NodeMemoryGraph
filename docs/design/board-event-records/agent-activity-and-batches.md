@@ -146,6 +146,6 @@ delivery after the stdout callback succeeds.
 The processing check, phase check and native enqueue are separate observations.
 Their ordering narrows races, while cross-process reservation and in-flight
 tool fencing remain additional coordination mechanisms. Current implementation
-owners are [activity parsing](../../../src/core/agent-activity.ts),
-[persistent reports](../../../src/core/store/coordination.ts) and
-[shared batch delivery](../../../src/integration/board-wake-batch.ts).
+owners are [activity parsing](../../../src/coordination/board/agent-activity.ts),
+[persistent reports](../../../src/coordination/board/coordination.ts) and
+[shared batch delivery](../../../src/coordination/board/board-wake-batch.ts).

@@ -8,7 +8,7 @@ Historical evaluation and design record. The run values below are transcribed fr
 
 The report records a choice to preserve limited identity metadata for a forgotten memory while withholding its statement from agent-facing context. The visible marker was `[forget] (content withdrawn)`. The intended boundary was that an Agent can recognize a revocation record without receiving the content to quote or reconstruct.
 
-Current code owners include [`src/integration/search-projection.ts`](../../src/integration/search-projection.ts), [`src/integration/agent-surface.ts`](../../src/integration/agent-surface.ts), the shared prompt at [`src/prompts/nmg-prompts.yaml`](../../src/prompts/nmg-prompts.yaml), and the [shared disclosure decision](../decisions/implemented/2026-10-10-shared-disclosure-copy.md). The extension test checks that forgotten content is absent from both search headers and formatted exact-lookup context ([`tests/extensions/nmg/index.test.ts`](../../tests/extensions/nmg/index.test.ts)). These current owners supersede the historical wording and adapter list in the original report.
+Current code owners include [`src/integration/search-projection.ts`](../../src/surface/search-projection.ts), `src/integration/agent-surface.ts`, the shared prompt at [`src/prompts/nmg-prompts.yaml`](../../src/surface/prompts/nmg-prompts.yaml), and the [shared disclosure decision](../decisions/implemented/2026-10-10-shared-disclosure-copy.md). The extension test checks that forgotten content is absent from both search headers and formatted exact-lookup context ([`tests/extensions/nmg/index.test.ts`](../../tests/extensions/nmg/index.test.ts)). These current owners supersede the historical wording and adapter list in the original report.
 
 ## Reported PersonaMem v2 sample
 

@@ -24,7 +24,7 @@
 
 - [检索置信度控制器](../../design/retrieval-confidence-controller.zh-CN.md)
 - [反馈循环设计](../../design/feedback-loop-design.zh-CN.md)
-- [当前检索与 gate 实现](../../../src/core/gate.ts)
+- [当前检索与 gate 实现](../../../src/scheduler/orchestration/gate.ts)
 - [控制器与反馈实现](../../../src/lab/)
 
 当前行为请查阅这些 owner 和现行测试。原有外部研究综述及里程碑计划不在此重复：它们是有时效性的探索，不是 NMG 实现证据。

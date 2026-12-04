@@ -4,7 +4,7 @@
 
 **Status:** current
 
-**权威范围：**[总等待期限决策](../../decisions/implemented/2026-10-02-automatic-recall-has-a-deadline.zh-CN.md)与[共享预算实现](../../../src/integration/recall-budget.ts)。
+**权威范围：**[总等待期限决策](../../decisions/implemented/2026-10-02-automatic-recall-has-a-deadline.zh-CN.md)与[共享预算实现](../../../src/scheduler/orchestration/recall-budget.ts)。
 
 ## 预算与已完成结果
 
