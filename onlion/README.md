@@ -64,18 +64,32 @@ memory namespaces.
 
 Optional fields in `nmg-http.json`:
 
-| Field                     | Type & Default           | Purpose                                                                                |
-| ------------------------- | ------------------------ | -------------------------------------------------------------------------------------- |
-| `databasePath`            | `string` (required)      | SQLite database path (relative to the config file).                                    |
-| `host`                    | `string` (`"127.0.0.1"`) | Listener bind address; non-loopback requires `apiKeyEnv`.                              |
-| `port`                    | `integer` (`8787`)       | TCP port (`0..65535`; `0` lets the OS pick an ephemeral port).                         |
-| `apiKeyEnv`               | `string` (unset)         | Env var holding the Bearer token required by `/add` and `/search`.                     |
-| `defaultTopK`             | `integer` (`20`)         | Default `top_k` when omitted on `/search` (`1..100`).                                  |
-| `maxRequestBytes`         | `integer` (`50331648`)   | Maximum HTTP JSON body size in bytes (`48 MiB`).                                       |
-| `searchPreviewCodePoints` | `integer` (`240`)        | Per-record preview cap (`0..100000`; `0` disables clipping).                           |
-| `searchMaxCharacters`     | `integer` (`5500`)       | Explicit search page character budget (`256..1000000`).                                |
-| `preprocessMessages`      | `boolean` (`false`)      | Enable deterministic `forget_directive`, preference extraction, and user profile view. |
+| Field                     | Type & Default           | Purpose                                                                                 |
+| ------------------------- | ------------------------ | --------------------------------------------------------------------------------------- |
+| `databasePath`            | `string` (required)      | SQLite database path (relative to the config file).                                     |
+| `host`                    | `string` (`"127.0.0.1"`) | Listener bind address; non-loopback requires `apiKeyEnv`.                               |
+| `port`                    | `integer` (`8787`)       | TCP port (`0..65535`; `0` lets the OS pick an ephemeral port).                          |
+| `apiKeyEnv`               | `string` (unset)         | Env var holding the Bearer token required by `/add` and `/search`.                      |
+| `defaultTopK`             | `integer` (`20`)         | Default `top_k` when omitted on `/search` (`1..100`).                                   |
+| `maxRequestBytes`         | `integer` (`50331648`)   | Maximum HTTP JSON body size in bytes (`48 MiB`).                                        |
+| `searchPreviewCodePoints` | `integer` (`240`)        | Per-record preview cap (`0..100000`; `0` disables clipping).                            |
+| `searchMaxCharacters`     | `integer` (`5500`)       | Explicit search page character budget (`256..1000000`).                                 |
+| `preprocessMessages`      | `boolean` (`false`)      | Enable deterministic `forget_directive`, preference extraction, and user profile view.  |
 | `sortResultsByTime`       | `boolean` (`false`)      | Display admitted single-clause search results chronologically in `data` and `rendered`. |
+
+#### Recommended search budgets by scenario
+
+Single-clause `/search` shares `searchPreviewCodePoints` and `searchMaxCharacters` across both `data` and `rendered`:
+
+| Scenario                                        | `searchPreviewCodePoints` | `searchMaxCharacters` | Notes                                                                                      |
+| ----------------------------------------------- | ------------------------: | --------------------: | ------------------------------------------------------------------------------------------ |
+| Default / interactive agent (`search + get`)    |         `240` _(default)_ |    `5500` _(default)_ | Fits ~20 records with minimal token cost for clients that follow up with `get`             |
+| Single-shot · normal chat / notes (compact)     |                     `480` |               `11000` | Recovers full-text recall on normal multi-turn chats (e.g. LoCoMo) at ~5k chars, zero drop |
+| Single-shot · medium context / tight window cap |                       `0` |               `16000` | Keeps short/medium hits unclipped and only compresses ultra-long tails via page budget     |
+| Single-shot HTTP `/search` · long-message QA    |                       `0` |               `32000` | Saturates long conversational turns while keeping ultra-long corpora bounded               |
+| Offline unclipped benchmark baseline            |                       `0` |   `64000` / `1000000` | `64000` sits within ~0.05 pp of unclipped recall; `1000000` effectively disables clipping  |
+
+Rule of thumb: keep the `240 / 5500` default when a `get` step is available; for single-shot HTTP callers without `get`, prefer `searchPreviewCodePoints: 0` with `searchMaxCharacters` (`16000` or `32000`) rather than mid-range per-record caps like `1280` or `1600`.
 
 Embedding & sub-chunk environment variables (`NMG_EMBED_*`):
 
