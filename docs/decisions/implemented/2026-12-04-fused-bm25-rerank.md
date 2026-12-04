@@ -62,6 +62,37 @@ puts its start term in the constant contribution. If slots remain after
 the first 25 selections, the ranker scores the remaining candidates with
 the same formula at slot `60`.
 
+### Matrix form
+
+With $N$ candidates, $K$ slots, and $r$ position curves, let
+$a_i\in\mathbb R^r$ be candidate $i$'s coefficients from the table
+and $b(\tau(k))\in\mathbb R^r$ the curves evaluated at slot $k$.
+Here $\tau(k)=k$ for $k\le25$ and $\tau(k)=60$ for $k>25$.
+Stack $a_i^\top$ as the rows of $A$ and $b(\tau(k))$ as the
+columns of $B$.
+
+$$
+S_{ik}=a_i^\top b(\tau(k)),\qquad
+S=AB,\quad A\in\mathbb R^{N\times r},\quad B\in\mathbb R^{r\times K},
+\qquad \operatorname{rank}(S)\le r.
+$$
+
+In exact arithmetic, $r=5$ when the two exponentials coincide and
+$r=6$ when the precision half-life is below 4. For $K=100$, at most
+26 columns are distinct because the tail uses a single curve vector.
+
+For component multipliers $\lambda\in\mathbb R^r$, write
+$D_\lambda=\operatorname{diag}(\lambda)$. Reweighting gives
+$S_\lambda=AD_\lambda B$ and
+$\Delta S=A(D_\lambda-I)B$. In particular
+$\operatorname{rank}(\Delta S)\le\|\lambda-\mathbf{1}\|_0$.
+A new candidate signal $u\in\mathbb R^N$ times a new position curve
+$v\in\mathbb R^K$ instead adds $uv^\top$, of rank at most 1.
+At each slot the greedy selector takes the highest-scoring candidate
+among those still available. The
+[scorecard experiments](../../experiments/retrieval/low-rank-scorecard-mixing-2026-12-04.md)
+measure weight changes with that selection policy.
+
 ## Alternatives considered
 
 Normalizing the sum of the two raw BM25 scores would let the candidate pool
