@@ -435,6 +435,186 @@ export class IncrementalBm25Index {
   }
 }
 
+const INC_WORD_TOKEN_RE = /[\p{L}\p{N}_+.#-]+/gu;
+
+function tallyRawTokens(
+  rawTokens: readonly string[],
+  hasCjk: boolean,
+  qIndexByTerm: ReadonlyMap<string, number>,
+  tfGrid: Int32Array,
+  rowOffset: number,
+): number {
+  let dl = 0;
+  for (const token of rawTokens) {
+    if (token.length >= 2 && !STOP_WORDS.has(token)) {
+      dl += 1;
+      const term = ASCII_ALPHA_RE.test(token) ? porterStemAscii(token) : token;
+      const tIdx = qIndexByTerm.get(term);
+      if (tIdx !== undefined) tfGrid[rowOffset + tIdx] = tfGrid[rowOffset + tIdx]! + 1;
+    }
+    if (!hasCjk) continue;
+    for (const match of token.matchAll(CJK_RUN_RE)) {
+      const run = match[0];
+      const bigrams = run.length - 1;
+      dl += bigrams;
+      for (let i = 0; i < bigrams; i += 1) {
+        const tIdx = qIndexByTerm.get(run.slice(i, i + 2));
+        if (tIdx !== undefined) tfGrid[rowOffset + tIdx] = tfGrid[rowOffset + tIdx]! + 1;
+      }
+    }
+  }
+  return dl;
+}
+
+function tallyCandidateTokens(
+  candIdx: number,
+  normStmts: readonly string[],
+  stmtTokens: readonly (readonly string[])[],
+  normTrigs: readonly string[],
+  normDates: readonly string[],
+  qIndexByTerm: ReadonlyMap<string, number>,
+  tfGrid: Int32Array,
+  rowOffset: number,
+): number {
+  const stmt = normStmts[candIdx]!;
+  const trig = normTrigs[candIdx]!;
+  const date = normDates[candIdx]!;
+  const hasCjk =
+    CJK_DETECT_RE.test(stmt) ||
+    (trig.length > 0 && CJK_DETECT_RE.test(trig)) ||
+    (date.length > 0 && CJK_DETECT_RE.test(date));
+  let dl = tallyRawTokens(stmtTokens[candIdx]!, hasCjk, qIndexByTerm, tfGrid, rowOffset);
+  if (trig.length > 0) {
+    dl += tallyRawTokens(
+      trig.match(INC_WORD_TOKEN_RE) ?? [],
+      hasCjk,
+      qIndexByTerm,
+      tfGrid,
+      rowOffset,
+    );
+  }
+  if (date.length > 0) {
+    dl += tallyRawTokens(
+      date.match(INC_WORD_TOKEN_RE) ?? [],
+      hasCjk,
+      qIndexByTerm,
+      tfGrid,
+      rowOffset,
+    );
+  }
+  return dl;
+}
+
+function scorePoolFromTfGrid(
+  n: number,
+  qTerms: ReadonlyArray<readonly [string, number]>,
+  tfGrid: Int32Array,
+  dlArr: Int32Array,
+  dfArr: Int32Array,
+  avg: number,
+  cfg: ReturnType<typeof resolveDefaults>,
+): Float64Array {
+  const qLen = qTerms.length;
+  const rawScores = new Float64Array(n);
+  for (let t = 0; t < qLen; t += 1) {
+    const df = dfArr[t]!;
+    if (df === 0) continue;
+    const qtf = qTerms[t]![1];
+    const idf = Math.log(1 + (n - df + 0.5) / (df + 0.5));
+    for (let p = 0; p < n; p += 1) {
+      const tf = tfGrid[p * qLen + t]!;
+      if (tf === 0) continue;
+      rawScores[p] =
+        rawScores[p]! + termContribution(cfg.variant, tf, qtf, dlArr[p]!, avg, idf, cfg);
+    }
+  }
+  return rawScores;
+}
+
+function normalizeAndWritePoolScores(
+  rawScores: Float64Array,
+  poolIndices: readonly number[] | undefined,
+  out: Float64Array,
+): Float64Array {
+  let maxScore = 0;
+  for (let p = 0; p < rawScores.length; p += 1) {
+    if (rawScores[p]! > maxScore) maxScore = rawScores[p]!;
+  }
+  if (maxScore <= 0) return out;
+  for (let p = 0; p < rawScores.length; p += 1) {
+    const candIdx = poolIndices ? poolIndices[p]! : p;
+    out[candIdx] = rawScores[p]! / maxScore;
+  }
+  return out;
+}
+
+/**
+ * Compute max-normalized IncrementalBM25 scores `[0, 1]` aligned to `candidates` indices without
+ * cloning or sorting `ScoredCandidateId` entries, reusing shared `RerankCandidateIndex` caches.
+ */
+export function computeIncrementalBm25PoolScores(
+  candidates: readonly RerankCandidate[],
+  queryText: string,
+  options?: Bm25QueryOptions & { readonly poolIndices?: readonly number[] },
+): Float64Array {
+  const out = new Float64Array(candidates.length);
+  if (candidates.length < 2) return out;
+  const queryTokens = tokenizeForIncrementalBm25(queryText);
+  if (!queryTokens.length) return out;
+
+  const qCounts = queryTermCounts(queryTokens);
+  const qTerms = [...qCounts.entries()];
+  const qLen = qTerms.length;
+  const qIndexByTerm = new Map(qTerms.map(([term], idx) => [term, idx]));
+
+  const poolIndices = options?.poolIndices;
+  const n = poolIndices ? poolIndices.length : candidates.length;
+  if (n === 0) return out;
+
+  const index = getRerankCandidateIndex(candidates);
+  const normStmts = index.normalizedStatements();
+  const stmtTokens = index.statementWordTokens();
+  const normTrigs = index.normalizedTriggers();
+  const normDates = index.normalizedEventDates();
+
+  const tfGrid = new Int32Array(n * qLen);
+  const dlArr = new Int32Array(n);
+  const dfArr = new Int32Array(qLen);
+  let totalDl = 0;
+
+  for (let p = 0; p < n; p += 1) {
+    const candIdx = poolIndices ? poolIndices[p]! : p;
+    const rowOffset = p * qLen;
+    const dl = tallyCandidateTokens(
+      candIdx,
+      normStmts,
+      stmtTokens,
+      normTrigs,
+      normDates,
+      qIndexByTerm,
+      tfGrid,
+      rowOffset,
+    );
+    dlArr[p] = dl;
+    totalDl += dl;
+    for (let t = 0; t < qLen; t += 1) {
+      if (tfGrid[rowOffset + t]! > 0) dfArr[t] = dfArr[t]! + 1;
+    }
+  }
+
+  const avg = Math.max(1e-9, totalDl / n);
+  const rawScores = scorePoolFromTfGrid(
+    n,
+    qTerms,
+    tfGrid,
+    dlArr,
+    dfArr,
+    avg,
+    resolveDefaults(options),
+  );
+  return normalizeAndWritePoolScores(rawScores, poolIndices, out);
+}
+
 function candidateDocumentText(candidate: RerankCandidate): string {
   const triggers = recallTriggersFromStoredMarkers(candidate.markers ?? []).join(" ");
   const dates = eventDateIndexText(candidate.eventTime);

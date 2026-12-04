@@ -63,11 +63,11 @@ test("L1 shared config propagates across adapters without recompile while L2 iso
     JSON.stringify({
       schemaVersion: 1,
       autoRecall: { limit: 19, tier: 2 },
-      allowedAlgorithmicVariants: ["piecewise-bm25f"],
+      allowedAlgorithmicVariants: ["smooth-ksensitive-v1"],
       bindings: {
         "memory.candidate_rerank": {
           nodeOverrides: {
-            mid_r1_r5: { nodeOverrides: { wchrono: { params: { weight: 0.28 } } } },
+            smooth_rank: { params: { turnMax: 1.28 } },
           },
         },
       },
@@ -84,7 +84,7 @@ test("L1 shared config propagates across adapters without recompile while L2 iso
     {
       databasePath: "./http.sqlite",
       bindings: {
-        "memory.candidate_rerank": { recipeId: "piecewise-bm25f" },
+        "memory.candidate_rerank": { recipeId: "smooth-ksensitive-v1" },
       },
       runtime: { profile: "eco" },
     },
@@ -97,7 +97,7 @@ test("L1 shared config propagates across adapters without recompile while L2 iso
   });
   assert.equal(effectiveHttp.autoRecall.limit, 19);
   assert.equal(effectiveHttp.runtime.profile, "eco");
-  assert.match(effectiveHttp.resolveGraph("memory.candidate_rerank").id, /piecewise-bm25f/);
+  assert.match(effectiveHttp.resolveGraph("memory.candidate_rerank").id, /smooth-ksensitive-v1/);
 
   // Updating L1 file takes effect on reload without recompiling
   writeFileSync(

@@ -1,3 +1,5 @@
+import { eventDateIndexText, normalize } from "../memory-normalization.ts";
+import { recallTriggersFromStoredMarkers } from "../../scheduler/orchestration/recall-triggers.ts";
 import type { MemoryMarker } from "../types.ts";
 
 export interface RerankCandidate {
@@ -34,6 +36,10 @@ export interface RerankCandidateIndex {
   readonly maxTimestampMs: number;
   readonly maxTurnOrdinal: number;
   eventDays(): ReadonlyMap<string, string | null>;
+  normalizedStatements(): readonly string[];
+  normalizedTriggers(): readonly string[];
+  normalizedEventDates(): readonly string[];
+  statementWordTokens(): readonly (readonly string[])[];
 }
 
 const RERANK_INDEX_CACHE = new WeakMap<readonly RerankCandidate[], RerankCandidateIndex>();
@@ -73,6 +79,24 @@ function parseCandidateTimestampMs(candidate: RerankCandidate): number | null {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
+const WORD_TOKEN_RE = /[\p{L}\p{N}_+.#-]+/gu;
+
+function buildEventDays(candidates: readonly RerankCandidate[]): Map<string, string | null> {
+  const dayMap = new Map<string, string | null>();
+  for (const candidate of candidates) {
+    if (!candidate.eventTime) {
+      dayMap.set(candidate.id, null);
+      continue;
+    }
+    const parsed = Date.parse(candidate.eventTime);
+    dayMap.set(
+      candidate.id,
+      Number.isFinite(parsed) ? new Date(parsed).toISOString().slice(0, 10) : null,
+    );
+  }
+  return dayMap;
+}
+
 /**
  * Lazily build and memoize a shared index over `context.candidates` (WeakMap by array identity)
  * so multi-operator rerank DAGs parse timestamps and build `byId` lookup tables once.
@@ -103,26 +127,41 @@ export function getRerankCandidateIndex(
   }
 
   let dayMap: Map<string, string | null> | undefined;
+  let normStmts: readonly string[] | undefined;
+  let normTrigs: readonly string[] | undefined;
+  let normDates: readonly string[] | undefined;
+  let stmtTokens: readonly (readonly string[])[] | undefined;
+
+  const normalizedStatements = (): readonly string[] => {
+    normStmts ??= candidates.map((candidate) => normalize(candidate.statement));
+    return normStmts;
+  };
+
   const index: RerankCandidateIndex = {
     byId,
     timestampMs,
     maxTimestampMs: maxMs,
     maxTurnOrdinal: maxOrd,
     eventDays: () => {
-      if (dayMap) return dayMap;
-      dayMap = new Map<string, string | null>();
-      for (const candidate of candidates) {
-        if (!candidate.eventTime) {
-          dayMap.set(candidate.id, null);
-          continue;
-        }
-        const parsed = Date.parse(candidate.eventTime);
-        dayMap.set(
-          candidate.id,
-          Number.isFinite(parsed) ? new Date(parsed).toISOString().slice(0, 10) : null,
-        );
-      }
+      dayMap ??= buildEventDays(candidates);
       return dayMap;
+    },
+    normalizedStatements,
+    normalizedTriggers: () => {
+      normTrigs ??= candidates.map((candidate) =>
+        normalize(recallTriggersFromStoredMarkers(candidate.markers ?? []).join(" ")),
+      );
+      return normTrigs;
+    },
+    normalizedEventDates: () => {
+      normDates ??= candidates.map((candidate) =>
+        normalize(eventDateIndexText(candidate.eventTime)),
+      );
+      return normDates;
+    },
+    statementWordTokens: () => {
+      stmtTokens ??= normalizedStatements().map((stmt) => stmt.match(WORD_TOKEN_RE) ?? []);
+      return stmtTokens;
     },
   };
   RERANK_INDEX_CACHE.set(candidates, index);
