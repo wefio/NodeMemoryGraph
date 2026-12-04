@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import { cosineScorer } from "../../compute/vector.ts";
+import { normalizeF32, SIMD_MIN_DIMENSIONS } from "../../compute/vector-kernels.ts";
 import {
   memoryEmbeddingModelId,
   memoryEmbeddingText,
@@ -17,12 +18,23 @@ import type {
   MemoryVectorQuery,
 } from "../backend.ts";
 import { queryBounds } from "../entity-rows.ts";
-import { ensureVectorGenerations, indexableMemory } from "./sqlite-vector-generations.ts";
-import { rankVectorMatrix, SqliteVectorMatrices } from "./sqlite-vector-matrix.ts";
+import {
+  deleteVecMemory,
+  INDEXABLE_MEMORY,
+  initializeVecIndexes,
+  lookupVecIndex,
+  pruneVecOrphans,
+  rebuildVecIndexes,
+  syncImportedVectors,
+  syncMemoryVectors,
+  syncSavedVectors,
+  vectorWrite,
+} from "./sqlite-vec-index.ts";
 import {
   MEMORY_SELECT_COLUMNS,
   type SqlFilter,
   buildMemoryQueryFilter,
+  buildVecMetadataFilter,
   hydrateMemoriesFromRows,
 } from "./sqlite-relational.ts";
 
@@ -31,12 +43,7 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
   private readonly db: DatabaseSync;
   private readonly namespace: string;
   private readonly reader: (view: MemoryReadView) => DatabaseSync;
-  private readonly matrices = new SqliteVectorMatrices();
   private emptyPending?: { indexId: string; version: number; changes: number };
-
-  releaseMatrix(): void {
-    this.matrices.clear();
-  }
 
   constructor(db: DatabaseSync, namespace: string, reader: (view: MemoryReadView) => DatabaseSync) {
     this.db = db;
@@ -52,7 +59,7 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
         PRIMARY KEY(namespace, model, id, chunk_index));
       CREATE TABLE IF NOT EXISTS nmg_memory_vector_import (
         namespace TEXT PRIMARY KEY);`);
-    ensureVectorGenerations(db);
+    initializeVecIndexes(db);
   }
 
   importLegacy(): void {
@@ -71,6 +78,7 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
       )
       .run(this.namespace, memoryEmbeddingModelId("nmg-hashing-v1"), this.namespace);
     this.db.prepare("INSERT INTO nmg_memory_vector_import VALUES (?)").run(this.namespace);
+    syncImportedVectors(this.db, this.namespace);
   }
 
   has(indexId: string, dimensions?: number): boolean {
@@ -154,8 +162,7 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
     validateVectors(vectors, documents.length);
     const dimensions = vectors[0]!.length;
     const encoded = vectors.map(encodeVector);
-    this.db.exec("BEGIN IMMEDIATE");
-    try {
+    vectorWrite(this.db, () => {
       const existing = this.db
         .prepare("SELECT dimensions FROM nmg_memory_vectors WHERE namespace=? AND model=? LIMIT 1")
         .get(this.namespace, indexId);
@@ -169,15 +176,18 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
         .filter((entry) => entry.doc.chunkIndex !== undefined);
       this.savePrimaryBatch(indexId, dimensions, primary);
       this.saveChunkBatch(indexId, dimensions, chunks);
-      this.db.exec("COMMIT");
-    } catch (error) {
-      this.db.exec("ROLLBACK");
-      throw error;
-    }
+      const ids = [...new Set(documents.map(({ id }) => id))];
+      syncSavedVectors(this.db, this.namespace, indexId, dimensions, ids);
+    });
   }
 
   /** Remove derived vectors immediately when a memory is deleted, forgotten, or retained. */
   deleteForMemory(memoryId: string): void {
+    vectorWrite(this.db, () => this.deleteMemoryRows(memoryId));
+  }
+
+  private deleteMemoryRows(memoryId: string): void {
+    deleteVecMemory(this.db, this.namespace, memoryId);
     this.db
       .prepare("DELETE FROM nmg_memory_vectors WHERE namespace=? AND id=?")
       .run(this.namespace, memoryId);
@@ -186,8 +196,26 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
       .run(this.namespace, memoryId);
   }
 
+  syncMemoryMetadata(id: string): void {
+    syncMemoryVectors(this.db, this.namespace, id);
+  }
+
+  rebuildDerivedIndex(): void {
+    vectorWrite(this.db, () => {
+      this.pruneOrphanRows();
+      rebuildVecIndexes(this.db);
+    });
+  }
+
   /** Remove derived vector entries whose backing memory is absent, deleted, forgotten, or retained. */
   pruneOrphans(): void {
+    vectorWrite(this.db, () => {
+      pruneVecOrphans(this.db, this.namespace);
+      this.pruneOrphanRows();
+    });
+  }
+
+  private pruneOrphanRows(): void {
     const staleCondition = `NOT EXISTS (
       SELECT 1 FROM nmg_memories m
       WHERE m.namespace = v.namespace AND m.id = v.id AND ${INDEXABLE_MEMORY}
@@ -248,11 +276,9 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
     semantic: MemoryVectorQuery,
   ): MemoryVectorCandidate[] {
     const db = this.reader(view);
-    if (db !== this.db) return this.readCandidates(db, query, semantic);
-    // An existing writer transaction may roll back and reuse its generation.
-    if (db.isTransaction !== false) return this.readCandidates(db, query, semantic, false);
-    // The request-scoped writer has no long-lived read transaction. Pin one
-    // snapshot for the generation, matrix, and selected records in this synchronous call.
+    if (db.isTransaction) return this.readCandidates(db, query, semantic);
+    // A request-scoped read shares the writer. Pin the KNN, rescoring and
+    // selected-record reads to the same SQLite snapshot.
     db.exec("BEGIN");
     try {
       return this.readCandidates(db, query, semantic);
@@ -265,109 +291,109 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
     db: DatabaseSync,
     query: MemoryEntityQuery,
     semantic: MemoryVectorQuery,
-    cache = true,
   ): MemoryVectorCandidate[] {
     const { limit } = queryBounds(query);
     const filter = buildMemoryQueryFilter(this.namespace, query, "m");
-    const matrix = cache
-      ? this.matrices.read(db, this.namespace, semantic.indexId, semantic.vector.length)
+    const unit = normalizeF32(semantic.vector);
+    if (!unit.some((value) => value !== 0)) return [];
+    const cosine = candidateScorer(semantic, unit);
+    const table = filter.metadataOnly
+      ? lookupVecIndex(db, semantic.indexId, unit.length)
       : undefined;
-    const rows = matrix
-      ? this.matrixCandidateRows(
-          db,
-          filter.additionalFilter,
-          matrix,
-          semantic,
-          limit,
-          query.sessionId ?? "",
-        )
-      : this.sqlCandidateRows(db, filter, semantic, limit);
-    const { memories } = hydrateMemoriesFromRows(db, this.namespace, rows);
-    return memories.map((value, idx) => ({
-      entity: { kind: "memory", value },
-      recordScore: Number(rows[idx]!.recordScore),
-    }));
-  }
-
-  private matrixCandidateRows(
-    db: DatabaseSync,
-    filter: SqlFilter | undefined,
-    matrix: NonNullable<ReturnType<SqliteVectorMatrices["read"]>>,
-    semantic: MemoryVectorQuery,
-    limit: number,
-    sessionId: string,
-  ): Array<Record<string, unknown>> {
-    const eligibleIds = filter
-      ? db
-          .prepare(`SELECT m.id FROM nmg_memories m WHERE ${filter.sql}`)
-          .all(...filter.bind)
-          .map(({ id }) => String(id))
+    const indexed = table
+      ? this.indexCandidates(db, table, query, semantic, unit, cosine, limit)
       : undefined;
-    const selected = rankVectorMatrix(matrix, semantic.vector, limit, sessionId, eligibleIds);
-    if (selected.length === 0) return [];
+    const selected =
+      indexed ?? topRecordScores(this.filteredScores(db, filter, semantic, cosine), limit);
+    if (!selected.length) return [];
     const rows = db
       .prepare(
         `SELECT ${MEMORY_SELECT_COLUMNS}
-      FROM json_each(?) wanted CROSS JOIN nmg_memories m ON m.namespace=? AND m.id=wanted.value
-      ORDER BY wanted.key`,
+        FROM json_each(?) wanted CROSS JOIN nmg_memories m ON m.namespace=? AND m.id=wanted.value
+        WHERE ${filter.sql} AND ${INDEXABLE_MEMORY}
+        ORDER BY wanted.key`,
       )
-      .all(JSON.stringify(selected.map(({ id }) => id)), this.namespace);
-    rows.forEach((row, index) => {
-      row.recordScore = selected[index]!.recordScore;
-    });
-    return rows;
+      .all(JSON.stringify(selected.map(({ id }) => id)), this.namespace, ...filter.bind);
+    const byId = new Map(selected.map(({ id, recordScore }) => [id, recordScore]));
+    const { memories } = hydrateMemoriesFromRows(db, this.namespace, rows);
+    return memories.map((value) => ({
+      entity: { kind: "memory", value },
+      recordScore: byId.get(value.id)!,
+    }));
   }
 
-  private sqlCandidateRows(
+  private indexCandidates(
+    db: DatabaseSync,
+    table: string,
+    query: MemoryEntityQuery,
+    semantic: MemoryVectorQuery,
+    unit: Float32Array,
+    cosine: VectorScorer,
+    limit: number,
+  ): ScoredRecord[] | undefined {
+    const filter = buildVecMetadataFilter(this.namespace, query);
+    const k = Math.min(Math.max(Math.ceil((limit * 22) / 10), 60), 512);
+    const hits = db
+      .prepare(
+        `SELECT memory_id, distance FROM ${table}
+         WHERE embedding MATCH ? AND ${filter.sql} AND k=? ORDER BY distance`,
+      )
+      .all(encodeVector(unit), ...filter.bind, k);
+    const ids = [...new Set(hits.map((hit) => String(hit.memory_id)))];
+    const best = topRecordScores(this.scoresForIds(db, ids, semantic, cosine), limit);
+    if (hits.length < k) return best;
+
+    // Unit vectors satisfy cosine = 1 - L2² / 2. A record cannot outscore
+    // its best vector. Allow for normalization and Float32 distance rounding
+    // before ruling out unseen rows. An ambiguous cutoff needs an exact scan.
+    const distance = Number(hits[k - 1]!.distance);
+    const roundingMargin = unit.length * 2 ** -20;
+    const unseenMax = 1 - (distance * distance) / 2 + roundingMargin;
+    if (unseenMax <= 0 || (best.length === limit && best[limit - 1]!.recordScore > unseenMax)) {
+      return best;
+    }
+    return undefined;
+  }
+
+  private filteredScores(
     db: DatabaseSync,
     filter: SqlFilter,
     semantic: MemoryVectorQuery,
-    limit: number,
-  ): Array<Record<string, unknown>> {
-    const cosine = cosineScorer(semantic.vector);
-    db.function("nmg_memory_cosine", { deterministic: true }, (value) => {
-      if (typeof value === "bigint") return 0;
-      const score = cosine(scoringVector({ vector: value }));
-      return Number.isFinite(score) ? score : 0;
-    });
-    return db
+    cosine: VectorScorer,
+  ): Map<string, number> {
+    const rows = db
       .prepare(
-        `WITH eligible AS (
-      SELECT namespace, id, rowid AS mem_rowid FROM nmg_memories m
-      WHERE ${filter.sql} AND ${INDEXABLE_MEMORY}
-    ), raw_scores AS (
-      SELECT m.id, m.mem_rowid, nmg_memory_cosine(v.vector) AS s
-      FROM eligible m JOIN nmg_memory_vectors v
-        ON v.namespace=m.namespace AND v.model=? AND v.id=m.id AND v.dimensions=?
-      UNION ALL
-      SELECT m.id, m.mem_rowid, nmg_memory_cosine(c.vector) AS s
-      FROM eligible m JOIN nmg_memory_vector_chunks c
-        ON c.namespace=m.namespace AND c.model=? AND c.id=m.id AND c.dimensions=?
-    ), scores AS MATERIALIZED (
-      SELECT id, mem_rowid, (0.8 * MAX(s) + 0.2 * AVG(s)) AS recordScore
-      FROM raw_scores GROUP BY id, mem_rowid
-    ), selected AS (
-      SELECT * FROM scores
-      WHERE recordScore>0 ORDER BY recordScore DESC, id LIMIT ?
-    )
-    SELECT ${MEMORY_SELECT_COLUMNS}, selected.recordScore FROM selected
-    CROSS JOIN nmg_memories m ON m.rowid=selected.mem_rowid
-    ORDER BY selected.recordScore DESC, selected.id`,
+        `WITH eligible AS MATERIALIZED (
+          SELECT m.namespace, m.id FROM nmg_memories m WHERE ${filter.sql} AND ${INDEXABLE_MEMORY}
+        )
+        SELECT v.id, v.vector FROM eligible m CROSS JOIN nmg_memory_vectors v
+          ON v.namespace=m.namespace AND v.model=? AND v.id=m.id AND v.dimensions=?
+        UNION ALL
+        SELECT c.id, c.vector FROM eligible m CROSS JOIN nmg_memory_vector_chunks c
+          ON c.namespace=m.namespace AND c.model=? AND c.id=m.id AND c.dimensions=?`,
       )
-      .all(
+      .iterate(
         ...filter.bind,
         semantic.indexId,
         semantic.vector.length,
         semantic.indexId,
         semantic.vector.length,
-        limit,
-      );
+      ) as Iterable<StoreRow>;
+    return aggregateVectorRows(rows, cosine);
   }
 
   scoresFor(view: MemoryReadView, ids: readonly string[], semantic: MemoryVectorQuery) {
-    if (!ids.length) return new Map<string, number>();
-    const cosine = cosineScorer(semantic.vector);
-    const rows = this.reader(view)
+    return this.scoresForIds(this.reader(view), ids, semantic, candidateScorer(semantic));
+  }
+
+  private scoresForIds(
+    db: DatabaseSync,
+    ids: readonly string[],
+    semantic: MemoryVectorQuery,
+    cosine: VectorScorer,
+  ): Map<string, number> {
+    if (!ids.length) return new Map();
+    const rows = db
       .prepare(
         `SELECT v.id, v.vector FROM json_each(?) wanted
         CROSS JOIN nmg_memory_vectors v ON v.namespace=? AND v.model=?
@@ -377,7 +403,7 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
         CROSS JOIN nmg_memory_vector_chunks c ON c.namespace=? AND c.model=?
           AND c.id=wanted.value AND c.dimensions=?`,
       )
-      .all(
+      .iterate(
         JSON.stringify(ids),
         this.namespace,
         semantic.indexId,
@@ -386,24 +412,8 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
         this.namespace,
         semantic.indexId,
         semantic.vector.length,
-      ) as StoreRow[];
-    const acc = new Map<string, { max: number; sum: number; count: number }>();
-    for (const row of rows) {
-      const id = String(row.id);
-      const score = cosine(scoringVector(row));
-      if (!Number.isFinite(score)) continue;
-      const cur = acc.get(id);
-      if (!cur) {
-        acc.set(id, { max: score, sum: score, count: 1 });
-      } else {
-        cur.max = Math.max(cur.max, score);
-        cur.sum += score;
-        cur.count += 1;
-      }
-    }
-    return new Map(
-      Array.from(acc.entries(), ([id, v]) => [id, 0.8 * v.max + 0.2 * (v.sum / v.count)]),
-    );
+      ) as Iterable<StoreRow>;
+    return aggregateVectorRows(rows, cosine);
   }
 
   vectorsForIds(
@@ -430,7 +440,47 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
   }
 }
 
-const INDEXABLE_MEMORY = indexableMemory("m");
+type VectorScorer = ReturnType<typeof cosineScorer>;
+type ScoredRecord = { id: string; recordScore: number };
+
+function candidateScorer(semantic: MemoryVectorQuery, unit?: Float32Array): VectorScorer {
+  return cosineScorer(
+    semantic.vector.length < SIMD_MIN_DIMENSIONS
+      ? semantic.vector
+      : (unit ?? normalizeF32(semantic.vector)),
+  );
+}
+
+function aggregateVectorRows(rows: Iterable<StoreRow>, cosine: VectorScorer): Map<string, number> {
+  const aggregates = new Map<string, { max: number; sum: number; count: number }>();
+  for (const row of rows) {
+    const id = String(row.id);
+    const value = cosine(scoringVector(row));
+    const score = Number.isFinite(value) ? value : 0;
+    const current = aggregates.get(id);
+    if (!current) {
+      aggregates.set(id, { max: score, sum: score, count: 1 });
+      continue;
+    }
+    current.max = Math.max(current.max, score);
+    current.sum += score;
+    current.count++;
+  }
+  return new Map(
+    Array.from(aggregates, ([id, { max, sum, count }]) => [id, 0.8 * max + 0.2 * (sum / count)]),
+  );
+}
+
+function topRecordScores(scores: ReadonlyMap<string, number>, limit: number): ScoredRecord[] {
+  const positive: ScoredRecord[] = [];
+  for (const [id, recordScore] of scores) {
+    if (recordScore > 0) positive.push({ id, recordScore });
+  }
+  return positive
+    .sort((left, right) => right.recordScore - left.recordScore || (left.id < right.id ? -1 : 1))
+    .slice(0, limit);
+}
+
 const MISSING_VECTOR = `m.namespace=? AND ${INDEXABLE_MEMORY}
   AND NOT EXISTS (SELECT 1 FROM nmg_memory_vectors v
     WHERE v.namespace=m.namespace AND v.model=? AND v.id=m.id)`;

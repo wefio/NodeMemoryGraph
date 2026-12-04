@@ -31,7 +31,7 @@ new MemoryRecord
 
 拓扑提议的接受仍是一次显式语义审阅。边稳定性可以支持可逆的关系合并或降级，但它无法确立节点身份，因此不能授权节点合并。
 
-SQLite 是权威的，应当拥有事务、内容哈希、版本标记、脏队列、FTS 与崩溃恢复。NMG 决定语义分组、summary 失效与拓扑变更。一个进程内连续 `Float32` 矩阵可以缓存活动记录、节点或 leaf 的 embedding；它是可丢弃的，并且可以依据存储中的带版本二进制向量重建。
+SQLite 管理事务、内容哈希、版本标记、脏队列、FTS 与崩溃恢复。NMG 决定语义分组、summary 失效与拓扑变更。SQLite 在修改权威记录和 chunk 向量的同一事务内维护用于检索的派生 `vec0` 索引。候选聚合通过内存数值算子读取权威向量。见[事务内维护 SQLite vec0](../../decisions/implemented/2026-12-04-transactional-sqlite-vec.zh-CN.md)。
 
 每个模型的 record、node 与 leaf embedding 在 `vector_blob` 保存一份 little-endian Float32 payload；`vector_json` 是空 `[]` 兼容占位，不是另一种导出格式。旧 JSON-only 行仍可读。首次可写迁移补齐缺失二进制值，且只在二进制字节长度匹配声明的正 dimensions 时移除重复 JSON。三个表与完成标记原子提交；已完成迁移不在每次打开时重扫。preferred-vector 查询只返回一种存储形式；纯 FTS 检索不连接或解码 embedding。binary-aware 读者兼容；JSON-only 集成必须用 stored-embedding API 或解码 BLOB。迁移不改 page size、持久性，也不运行 `VACUUM`。
 

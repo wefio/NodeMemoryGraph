@@ -550,6 +550,7 @@ export function writeRelationalEntity(
 export interface CommitDerivedSyncCallbacks {
   onMemoryText: (memory: MemoryRecord) => void;
   onMemoryPurged: (memoryId: string) => void;
+  onMemoryMetadataChanged: (memoryId: string) => void;
   onTesseraText: (tessera: TesseraRecord) => void;
 }
 
@@ -562,12 +563,23 @@ export function writeRelationalCommit(
   callbacks: CommitDerivedSyncCallbacks,
 ): void {
   const w = createRelationalWriters(db);
+  const metadata = db.prepare(
+    "SELECT scope, session_id FROM nmg_memories WHERE namespace=? AND id=?",
+  );
   for (const entity of request.changes.upsert) {
+    const previous =
+      entity.kind === "memory" ? metadata.get(namespace, entity.value.id) : undefined;
     writeRelationalEntity(w, namespace, entity);
     if (entity.kind === "memory") {
       callbacks.onMemoryText(entity.value);
       if (isPurgedMemoryRecord(entity.value)) {
         callbacks.onMemoryPurged(entity.value.id);
+      } else if (
+        previous &&
+        (previous.scope !== serializeScope(entity.value.scope) ||
+          previous.session_id !== (entity.value.sessionId ?? ""))
+      ) {
+        callbacks.onMemoryMetadataChanged(entity.value.id);
       }
     } else if (entity.kind === "tessera") {
       callbacks.onTesseraText(entity.value);

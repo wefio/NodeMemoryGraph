@@ -253,7 +253,7 @@ export function buildMemoryQueryFilter(
   namespace: string,
   query: Partial<MemoryEntityQuery>,
   alias = "m",
-): SqlFilter & { additionalFilter?: SqlFilter } {
+): SqlFilter & { metadataOnly: boolean } {
   const p = alias ? `${alias}.` : "";
   const clauses = [`${p}namespace = ?`];
   const bind: (string | number)[] = [namespace];
@@ -271,21 +271,43 @@ export function buildMemoryQueryFilter(
     clauses.push(`${p}state_key = ?`);
     bind.push(query.stateKey);
   }
+  appendMemoryExtraClauses(clauses, bind, query, p);
+  const metadataOnly = clauses.length === 1;
+  appendScopeClauses(clauses, bind, query, p);
+  return {
+    sql: `${clauses.join(" AND ")} AND (${p}session_id = '' OR ${p}session_id = ?)`,
+    bind: [...bind, query.sessionId ?? ""],
+    metadataOnly,
+  };
+}
+
+function appendScopeClauses(
+  clauses: string[],
+  bind: (string | number)[],
+  query: Pick<MemoryEntityQuery, "scope" | "excludeScope">,
+  prefix: string,
+): void {
   if (query.scope !== undefined) {
-    clauses.push(`${p}scope = ?`);
+    clauses.push(`${prefix}scope = ?`);
     bind.push(serializeScope(query.scope));
   }
   if (query.excludeScope !== undefined) {
-    clauses.push(`${p}scope <> ?`);
+    clauses.push(`${prefix}scope <> ?`);
     bind.push(serializeScope(query.excludeScope));
   }
-  appendMemoryExtraClauses(clauses, bind, query, p);
-  const sql = clauses.join(" AND ");
-  return {
-    sql: `${sql} AND (${p}session_id = '' OR ${p}session_id = ?)`,
-    bind: [...bind, query.sessionId ?? ""],
-    additionalFilter: clauses.length > 1 ? { sql, bind } : undefined,
-  };
+}
+
+export function buildVecMetadataFilter(namespace: string, query: MemoryEntityQuery): SqlFilter {
+  const clauses = ["namespace = ?"];
+  const bind = [namespace];
+  if (query.sessionId) {
+    clauses.push("session_id IN ('', ?)");
+    bind.push(query.sessionId);
+  } else {
+    clauses.push("session_id = ''");
+  }
+  appendScopeClauses(clauses, bind, query, "");
+  return { sql: clauses.join(" AND "), bind };
 }
 
 function appendMemoryExtraClauses(

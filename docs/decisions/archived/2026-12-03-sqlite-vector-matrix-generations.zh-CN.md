@@ -2,7 +2,9 @@
 
 [English](2026-12-03-sqlite-vector-matrix-generations.md) · [术语](2026-12-03-sqlite-vector-matrix-generations.terms.yaml)
 
-**Status:** implemented
+**Status:** archived
+**Archived:** 2026-12-04
+**Superseded by:** [在写事务内维护 SQLite vec0](../implemented/2026-12-04-transactional-sqlite-vec.zh-CN.md)
 **Approved:** explicit
 
 ## Problem

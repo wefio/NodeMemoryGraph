@@ -2,7 +2,9 @@
 
 [中文](2026-12-03-sqlite-vector-matrix-generations.zh-CN.md) · [Terms used](2026-12-03-sqlite-vector-matrix-generations.terms.yaml)
 
-**Status:** implemented
+**Status:** archived
+**Archived:** 2026-12-04
+**Superseded by:** [Maintain SQLite vec0 in the write transaction](../implemented/2026-12-04-transactional-sqlite-vec.md)
 **Approved:** explicit
 
 ## Problem
