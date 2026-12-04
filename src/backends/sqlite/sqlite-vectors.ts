@@ -332,7 +332,7 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
     limit: number,
   ): ScoredRecord[] | undefined {
     const filter = buildVecMetadataFilter(this.namespace, query);
-    const k = Math.min(Math.max(limit * 3, 60), 512);
+    const k = Math.min(Math.max(Math.ceil((limit * 22) / 10), 60), 512);
     const hits = db
       .prepare(
         `SELECT memory_id, distance FROM ${table}
@@ -343,11 +343,12 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
     const best = topRecordScores(this.scoresForIds(db, ids, semantic, cosine), limit);
     if (hits.length < k) return best;
 
-    // A weighted mean of the max and average cannot exceed the max.
-    // Include a margin for vec0's float32 reductions. On a tie, or when
-    // candidates are crowded by chunks, score the entire eligible set.
+    // Unit vectors satisfy cosine = 1 - L2² / 2. A record cannot outscore
+    // its best vector. Allow for normalization and Float32 distance rounding
+    // before ruling out unseen rows. An ambiguous cutoff needs an exact scan.
+    const distance = Number(hits[k - 1]!.distance);
     const roundingMargin = unit.length * 2 ** -20;
-    const unseenMax = 1 - Number(hits[k - 1]!.distance) + roundingMargin;
+    const unseenMax = 1 - (distance * distance) / 2 + roundingMargin;
     if (unseenMax <= 0 || (best.length === limit && best[limit - 1]!.recordScore > unseenMax)) {
       return best;
     }

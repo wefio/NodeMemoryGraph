@@ -11,26 +11,26 @@ import { percentileNearestRank } from "./lib/stats.ts";
 
 const namespace = "matrix-benchmark";
 const indexId = "synthetic";
-const limit = 20;
-const sharedQuery: MemoryEntityQuery = { kind: "memory", limit };
-const filteredQuery = { ...sharedQuery, scope: { group: "sparse" } };
 
 function config() {
   const { values } = parseArgs({
     options: {
       cases: { type: "string", default: "5000x1024,5000x1536,10000x1024" },
       samples: { type: "string", default: "40" },
+      limit: { type: "string", default: "20" },
     },
   });
   const samples = Number(values.samples);
   assert.ok(Number.isSafeInteger(samples) && samples >= 20, "Use at least 20 samples");
+  const limit = Number(values.limit);
+  assert.ok(Number.isSafeInteger(limit) && limit >= 1 && limit <= 512, "Use a limit from 1 to 512");
   const cases = values.cases.split(",").map((shape) => {
     assert.match(shape, /^[1-9]\d*x[1-9]\d*$/);
     const [records, dimensions] = shape.split("x").map(Number) as [number, number];
     assert.ok(records >= 200 && Number.isSafeInteger(records * dimensions));
     return { records, dimensions };
   });
-  return { cases, samples };
+  return { cases, samples, limit };
 }
 
 function vectorGenerator(dimensions: number) {
@@ -257,7 +257,9 @@ async function measureCase(path: string, records: number, dimensions: number, sa
   }
 }
 
-const { cases, samples } = config();
+const { cases, samples, limit } = config();
+const sharedQuery: MemoryEntityQuery = { kind: "memory", limit };
+const filteredQuery = { ...sharedQuery, scope: { group: "sparse" } };
 const directory = mkdtempSync(join(tmpdir(), "nmg-vector-bench-"));
 try {
   console.log(

@@ -6,7 +6,7 @@
 
 Run the [vector retrieval benchmark](../../../scripts/bench-vector-matrix.ts)
 with `node --expose-gc --experimental-strip-types scripts/bench-vector-matrix.ts`.
-Measurements compare the matrix at `3bd2352f` with sqlite-vec 0.1.9 on
+Measurements compare the matrix at `3bd2352f` with the vec0 cosine index on
 Windows x64, Intel i7-12700H, and Node 26.13.0. The workload uses seeded
 synthetic vectors, chunks on 40% of records, top 20, five cold reads,
 40 warm reads, and a scope filter selecting 10% of records. The mixed phase
@@ -42,3 +42,22 @@ per-write matrix rebuilds with incremental updates.
 
 The dataset measures backend latency on this host. Production distributions,
 database file growth, and one-time migration duration were not measured.
+
+## L2 and a smaller KNN window for hybrid retrieval
+
+On the same Windows host, run the benchmark with
+`--cases 10000x1024 --samples 30 --limit 100`. The dataset includes 4,000
+chunk rows. The previous implementation at `ed9d0d3d` used cosine and a
+300-row window. The new implementation uses Float32 L2 and 220 rows. Each
+cell gives the previous result followed by the new result, in milliseconds.
+
+| Query | Backend P50 / P95 | KNN P50 | Exact rescoring P50 |
+| --- | ---: | ---: | ---: |
+| Unfiltered | 19.93 / 23.24 → 16.90 / 18.63 | 15.53 → 13.60 | 2.53 → 2.03 |
+| Scope matches 10% | 15.07 / 16.33 → 13.44 / 18.22 | 10.65 → 9.71 | 2.82 → 2.19 |
+
+The filtered backend P95 rose in this run. In the paired prototype, all 60
+queries returned the same IDs in the same order with identical scores, and
+no query needed the exhaustive fallback. A regression test covers a
+chunk-heavy query that does need it. Legacy cosine-to-L2 migration time
+is outside the benchmark.

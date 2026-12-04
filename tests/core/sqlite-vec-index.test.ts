@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import test, { type TestContext } from "node:test";
 import { load } from "sqlite-vec";
 import type {
@@ -184,7 +185,7 @@ test("crowded chunks and ties at the KNN cutoff preserve the exact top candidate
   backend.vectorIndex.save(
     model,
     [doc(crowd!), doc(winner!), ...chunks],
-    [[-1, 0], [9, 4], ...chunks.map((_, i) => [i < 70 ? 1 : -1, 0])],
+    [[-1, 0], [3, 2.6], ...chunks.map((_, i) => (i < 70 ? [4, 3] : [-1, 0]))],
   );
   const top = await current(backend, { ...query, limit: 1, scope: { fixture: "chunks" } });
   assert.equal(top[0]?.id, winner!.id);
@@ -403,5 +404,82 @@ test("drained vector backfill observes both local and external writes", async (t
     assert.equal(backend.vectorIndex.pending(model, 64)[0]?.id, external.memory.id);
   } finally {
     await other.close();
+  }
+});
+
+test("cosine indexes rebuild atomically as L2 and use 220 rows for 100 candidates", async (t) => {
+  const { backend, engine, path } = setup(t);
+  const { memory } = await engine.remember({
+    statement: "A vector with two independent directions",
+  });
+  backend.vectorIndex.save(
+    model,
+    [doc(memory), doc(memory, 0)],
+    [
+      [1, 0],
+      [0, 1],
+    ],
+  );
+  const expected = await current(backend);
+  assert.equal(expected[0]?.recordScore, 0.9);
+  await backend.close();
+
+  const db = openInspector(path);
+  try {
+    const table = tableFor(db);
+    const cosineTable = `nmg_vec_idx_${createHash("sha256").update(`${model}:2`).digest("hex").slice(0, 16)}`;
+    const definition = db.prepare("SELECT sql FROM sqlite_schema WHERE name=?");
+    db.exec(`DROP TABLE ${table};
+      CREATE VIRTUAL TABLE ${cosineTable} USING vec0(
+        vector_key TEXT PRIMARY KEY, namespace TEXT PARTITION KEY,
+        scope TEXT, session_id TEXT, memory_id TEXT, embedding float[2] distance_metric=cosine
+      );
+      DROP TABLE nmg_vec_indexes;
+      CREATE TABLE nmg_vec_indexes (
+        model TEXT NOT NULL, dimensions INTEGER NOT NULL, table_name TEXT NOT NULL UNIQUE,
+        PRIMARY KEY(model, dimensions)
+      ) WITHOUT ROWID`);
+    db.prepare("INSERT INTO nmg_vec_indexes VALUES (?, 2, ?)").run(model, cosineTable);
+    db.exec(`CREATE TRIGGER reject_index_migration BEFORE INSERT ON nmg_vec_indexes
+      BEGIN SELECT RAISE(ABORT, 'fixture migration failure'); END`);
+    assert.throws(() => {
+      const unexpected = new SqliteMemoryBackend(path, namespace);
+      void unexpected.close();
+    }, /fixture migration failure/u);
+    assert.match(String(definition.get(cosineTable)?.sql), /distance_metric=cosine/u);
+    assert.equal(tableFor(db), cosineTable);
+    db.exec("DROP TRIGGER reject_index_migration");
+
+    const reopened = new SqliteMemoryBackend(path, namespace);
+    try {
+      assert.equal(definition.get(cosineTable), undefined);
+      assert.equal(tableFor(db), table);
+      assert.match(String(definition.get(table)?.sql), /distance_metric=l2/u);
+      assert.deepEqual(indexedIds(db), [memory.id, memory.id]);
+      const native = db
+        .prepare(`SELECT distance FROM ${table} WHERE embedding MATCH ? AND k=2 ORDER BY distance`)
+        .all(new Float32Array([1, 0]));
+      assert.ok(Math.abs(Number(native[1]?.distance) - Math.SQRT2) < 1e-6);
+
+      const windows: number[] = [];
+      const prepare = DatabaseSync.prototype.prepare;
+      t.mock.method(DatabaseSync.prototype, "prepare", function (this: DatabaseSync, sql: string) {
+        const statement = prepare.call(this, sql);
+        if (sql.includes("embedding MATCH ?")) {
+          const all = statement.all.bind(statement);
+          t.mock.method(statement, "all", (...args: SQLInputValue[]) => {
+            windows.push(Number(args.at(-1)));
+            return all(...args);
+          });
+        }
+        return statement;
+      });
+      assert.deepEqual(await current(reopened, { ...query, limit: 100 }), expected);
+      assert.deepEqual(windows, [220]);
+    } finally {
+      await reopened.close();
+    }
+  } finally {
+    db.close();
   }
 });

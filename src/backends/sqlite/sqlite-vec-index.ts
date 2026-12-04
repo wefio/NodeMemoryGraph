@@ -16,6 +16,7 @@ const MMAP_BYTES = 256 * 1024 * 1024;
 
 type Index = { model: string; dimensions: number; table: string };
 type IndexTarget = { namespace: string; idsJson?: string };
+type VecMetric = "cosine" | "l2";
 
 export function openVectorDatabase(path: string, readOnly = false): DatabaseSync {
   const db = new DatabaseSync(path, { readOnly, allowExtension: true });
@@ -31,12 +32,22 @@ export function openVectorDatabase(path: string, readOnly = false): DatabaseSync
   }
 }
 
-function indexName(model: string, dimensions: number): string {
-  return `nmg_vec_idx_${createHash("sha256").update(`${model}:${dimensions}`).digest("hex").slice(0, 16)}`;
+function indexName(model: string, dimensions: number, metric: VecMetric = "l2"): string {
+  // Including the metric prevents a cosine reader from accepting an L2 table.
+  const key = `${model}:${dimensions}`;
+  const identity = metric === "cosine" ? key : `${metric}:${key}`;
+  return `nmg_vec_idx_${createHash("sha256").update(identity).digest("hex").slice(0, 16)}`;
 }
 
-function registryExists(db: DatabaseSync): boolean {
-  return !!db.prepare("SELECT 1 FROM sqlite_schema WHERE name='nmg_vec_indexes'").get();
+function registryFormat(db: DatabaseSync): "missing" | VecMetric {
+  const schema = db
+    .prepare(
+      `SELECT count(*) AS column_count, count(*) FILTER (WHERE name='distance_metric') AS l2
+       FROM pragma_table_info('nmg_vec_indexes')`,
+    )
+    .get()!;
+  if (!schema.column_count) return "missing";
+  return schema.l2 ? "l2" : "cosine";
 }
 
 export function vectorWrite<T>(db: DatabaseSync, run: () => T): T {
@@ -53,11 +64,19 @@ export function vectorWrite<T>(db: DatabaseSync, run: () => T): T {
 }
 
 export function initializeVecIndexes(db: DatabaseSync): void {
-  if (registryExists(db)) return;
+  if (registryFormat(db) === "l2") return;
   vectorWrite(db, () => {
-    if (registryExists(db)) return;
+    const format = registryFormat(db);
+    if (format === "l2") return;
+    if (format === "cosine") {
+      db.exec(`ALTER TABLE nmg_vec_indexes ADD COLUMN distance_metric TEXT NOT NULL
+        DEFAULT 'l2' CHECK(distance_metric='l2')`);
+      rebuildVecIndexes(db, format);
+      return;
+    }
     db.exec(`CREATE TABLE nmg_vec_indexes (
       model TEXT NOT NULL, dimensions INTEGER NOT NULL, table_name TEXT NOT NULL UNIQUE,
+      distance_metric TEXT NOT NULL DEFAULT 'l2' CHECK(distance_metric='l2'),
       PRIMARY KEY(model, dimensions)
     ) WITHOUT ROWID`);
     for (const table of ["nmg_memories", ...AUTHORITATIVE_TABLES]) {
@@ -84,14 +103,14 @@ export function lookupVecIndex(
   return expected;
 }
 
-function listIndexes(db: DatabaseSync): Index[] {
+function listIndexes(db: DatabaseSync, metric: VecMetric = "l2"): Index[] {
   return db
     .prepare("SELECT model, dimensions, table_name FROM nmg_vec_indexes")
     .all()
     .map((row) => {
       const model = String(row.model);
       const dimensions = Number(row.dimensions);
-      const table = indexName(model, dimensions);
+      const table = indexName(model, dimensions, metric);
       if (table !== row.table_name) throw new Error("Invalid SQLite vector index registry");
       return { model, dimensions, table };
     });
@@ -106,9 +125,13 @@ function createVecIndex(db: DatabaseSync, model: string, dimensions: number): vo
   db.exec(`CREATE VIRTUAL TABLE ${table} USING vec0(
     vector_key TEXT PRIMARY KEY,
     namespace TEXT PARTITION KEY, scope TEXT, session_id TEXT, memory_id TEXT,
-    embedding float[${dimensions}] distance_metric=cosine
+    embedding float[${dimensions}] distance_metric=l2
   )`);
-  db.prepare("INSERT INTO nmg_vec_indexes VALUES (?, ?, ?)").run(model, dimensions, table);
+  db.prepare("INSERT INTO nmg_vec_indexes (model, dimensions, table_name) VALUES (?, ?, ?)").run(
+    model,
+    dimensions,
+    table,
+  );
   populateIndex(db, { model, dimensions, table });
 }
 
@@ -255,8 +278,8 @@ export function pruneVecOrphans(db: DatabaseSync, namespace: string): void {
   }
 }
 
-export function rebuildVecIndexes(db: DatabaseSync): void {
-  for (const { table } of listIndexes(db)) db.exec(`DROP TABLE IF EXISTS ${table}`);
+export function rebuildVecIndexes(db: DatabaseSync, metric: VecMetric = "l2"): void {
+  for (const { table } of listIndexes(db, metric)) db.exec(`DROP TABLE IF EXISTS ${table}`);
   db.exec("DELETE FROM nmg_vec_indexes");
   backfillVecIndexes(db);
 }
