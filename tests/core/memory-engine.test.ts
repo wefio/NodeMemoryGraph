@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import test from "node:test";
 import { openMemoryBackend } from "../../src/backends/open.ts";
 import { MemoryEngine } from "../../src/engine/engine.ts";
@@ -44,24 +45,50 @@ test("SQLite hybrid search scores both sides of the union within the read scope"
     documents,
     documents.map(({ id }) => vectors.get(id)!),
   );
+  await engine.rememberMany(
+    Array.from({ length: 16 }, (_, i) => ({
+      statement: `orchid propagation reference ${i} from the botanical collection`,
+      supersedeScan: false,
+    })),
+  );
+
+  const prepare = DatabaseSync.prototype.prepare;
+  const crossRows: number[] = [];
+  t.mock.method(DatabaseSync.prototype, "prepare", function (this: DatabaseSync, sql: string) {
+    const statement = prepare.call(this, sql);
+    if (sql.startsWith("SELECT rowid, -rank AS score")) {
+      const iterate = statement.iterate.bind(statement);
+      t.mock.method(statement, "iterate", function* (...args: SQLInputValue[]) {
+        let count = 0;
+        for (const row of iterate(...args)) {
+          count++;
+          yield row;
+        }
+        crossRows.push(count);
+      });
+    }
+    return statement;
+  });
 
   const view = await backend.openRead();
   try {
-    const query = { kind: "memory", text: "orchid", limit: 1 } as const;
+    const query = { kind: "memory", text: '"orchid"', limit: 1 } as const;
     const page = backend.hybridCandidates!(view, query, semantic);
-    const expanded = backend.hybridCandidates!(view, { ...query, limit: 3 }, semantic);
+    assert.deepEqual(crossRows, [1, 1]);
+    const expanded = backend.hybridCandidates!(view, { ...query, limit: 32 }, semantic);
+    assert.equal(expanded.lexicalIds.length, 18);
     assert.deepEqual(page.lexicalIds, [lexical.memory.id]);
     assert.deepEqual(page.vectorIds, [vector.memory.id]);
-    const actual = new Map(
-      page.candidates.map(({ entity, bm25, recordScore }) => [
+    const expandedScores = new Map(
+      expanded.candidates.map(({ entity, bm25, recordScore }) => [
         entity.value.id,
         [bm25, recordScore],
       ]),
     );
-    assert.equal(actual.size, 2);
-    for (const { entity, bm25, recordScore } of expanded.candidates) {
+    assert.equal(page.candidates.length, 2);
+    for (const { entity, bm25, recordScore } of page.candidates) {
       assert.ok(bm25 > 0 && recordScore > 0);
-      assert.deepEqual(actual.get(entity.value.id), [bm25, recordScore]);
+      assert.deepEqual([bm25, recordScore], expandedScores.get(entity.value.id));
     }
   } finally {
     await backend.closeRead(view);

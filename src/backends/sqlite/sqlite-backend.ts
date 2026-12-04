@@ -612,11 +612,17 @@ function readCrossBm25(
       .map((row) => [row.fts_rowid, String(row.id)]),
   );
   if (!wanted.size) return scores;
+  const rowids = JSON.stringify([...wanted.keys()]);
   const accumulate = (table: string, expr: string, weight: number): void => {
     if (!expr) return;
+    // Keep one MATCH cursor per table. Plain rowid IN restarts MATCH per rowid.
     for (const row of db
-      .prepare(`SELECT rowid, -rank AS score FROM ${table} WHERE ${table} MATCH ?`)
-      .iterate(expr)) {
+      .prepare(
+        `SELECT rowid, -rank AS score FROM ${table}
+         WHERE ${table} MATCH ?
+           AND +rowid IN (SELECT CAST(value AS INTEGER) FROM json_each(?))`,
+      )
+      .iterate(expr, rowids)) {
       const id = wanted.get(row.rowid);
       if (id !== undefined) scores.set(id, (scores.get(id) ?? 0) + Number(row.score) * weight);
     }
