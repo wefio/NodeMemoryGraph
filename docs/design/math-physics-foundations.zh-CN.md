@@ -28,6 +28,6 @@
 
 ## 当前 owner 与证据
 
-当前实现契约请查阅[分层激活](hierarchical-activation.zh-CN.md)、[检索置信度控制器](retrieval-confidence-controller.zh-CN.md)、[当前链设计](temporal-logical-chains-design-2026-08-13.zh-CN.md)及 [`src/core/`](../../src/core/) 下的源码模块。性能测量请查阅相关实验记录。历史提案表不取代这些 owner，也不暗示提案已实现、已 benchmark 或已选定。
+当前实现契约请查阅[分层激活](hierarchical-activation.zh-CN.md)、[检索置信度控制器](retrieval-confidence-controller.zh-CN.md)、[当前链设计](temporal-logical-chains-design-2026-08-13.zh-CN.md)及 [`src/core/`](../../src/engine/) 下的源码模块。性能测量请查阅相关实验记录。历史提案表不取代这些 owner，也不暗示提案已实现、已 benchmark 或已选定。
 
 治理时应区分：**形式化保证**（在明确假设下）、**经验结果**（针对测量过的路径与样本）、**启发式**（没有此类保证的规则）和**类比**（仅提供解释词汇）。

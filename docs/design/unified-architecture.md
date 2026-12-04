@@ -102,7 +102,7 @@ The adapter must demonstrate either one supported atomic representation of a com
 
 SlateDB is the fallback storage foundation when a retrieval-oriented engine cannot satisfy the mutation contract. Its [single-writer/multi-reader model](https://slatedb.io/) requires an explicit writer owner; text/vector retrieval and graph indexes would need additional components. Do not combine both engines by default: two authoritative stores create another consistency boundary.
 
-The existing [cloud adapter](../../onlion/backend/memory-service.ts) and [snapshot storage](../../onlion/backend/storage.mjs) are migration sources. Snapshot export is not the native backend's format. Runtime packaging must be verified against the actual deployment target; native Node bindings do not establish Worker compatibility. A separate service/container is a deployment choice with an explicit cost, not an invisible adapter detail.
+The existing `cloud adapter` and `snapshot storage` are migration sources. Snapshot export is not the native backend's format. Runtime packaging must be verified against the actual deployment target; native Node bindings do not establish Worker compatibility. A separate service/container is a deployment choice with an explicit cost, not an invisible adapter detail.
 
 ## Local coordination
 

@@ -5,7 +5,7 @@
 ## Purpose and Scope
 
 This rolling note records concrete production use cases of NMG's composable hierarchical compute
-graph ([`compute-graph.ts`](../../../src/core/compute-graph.ts)), tracking how three core
+graph ([`compute-graph.ts`](../../../src/compute/compute-graph.ts)), tracking how three core
 primitives—**orthogonal causal band stitching**, **shared-prefix memoization**, and
 **multi-objective Pareto selection**—move from offline ablations into runtime defaults. Future
 compute-graph recipes and measurements can be appended directly to this document.
@@ -14,9 +14,9 @@ compute-graph recipes and measurements can be appended directly to this document
 
 | Component                | Symbol / Owner                                                                                                                                                               | Role in the Retrieval Loop                                                                                                                                                                     |
 | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Orthogonal Band Stitcher | `causal_band_stitch`, `DEFAULT_PIECEWISE_RERANK_GRAPH`, `createPiecewiseRerankGraph` in [`piecewise-rerank.ts`](../../../src/core/memory/piecewise-rerank.ts)                | Partitions ranking depths (`[1..5]`, `[6..20]`, `[21..100]`) into independent branches so head precision, mid diversity, and tail session recall compose additively without rank interference. |
-| Shared-Prefix Cache      | `ComputeMemoCache`, `runGraphExperiments`, `runSyncGraphExperiments`, `VALIDATED_GRAPH_CACHE`, `INPUT_SIG_CACHE` in [`compute-graph.ts`](../../../src/core/compute-graph.ts) | Hashes `(op \| params \| subgraph \| upstream signatures)` plus WeakMap topology/input caches so multi-recipe sweeps reuse upstream recall and shared branches without recomputation.          |
-| Pareto Auto-Selector     | `findParetoOptimalGraphs`, `replaceGraphNode`, `diffGraphSpecs` in [`compute-graph.ts`](../../../src/core/compute-graph.ts)                                                  | Derives candidate variants via single-node or subgraph swaps, diffs graph topology, and filters dominated variants across accuracy and latency objectives without manual scalar weights.       |
+| Orthogonal Band Stitcher | `causal_band_stitch`, `DEFAULT_PIECEWISE_RERANK_GRAPH`, `createPiecewiseRerankGraph` in [`piecewise-rerank.ts`](../../../src/engine/operators/piecewise-rerank.ts)                | Partitions ranking depths (`[1..5]`, `[6..20]`, `[21..100]`) into independent branches so head precision, mid diversity, and tail session recall compose additively without rank interference. |
+| Shared-Prefix Cache      | `ComputeMemoCache`, `runGraphExperiments`, `runSyncGraphExperiments`, `VALIDATED_GRAPH_CACHE`, `INPUT_SIG_CACHE` in [`compute-graph.ts`](../../../src/compute/compute-graph.ts) | Hashes `(op \| params \| subgraph \| upstream signatures)` plus WeakMap topology/input caches so multi-recipe sweeps reuse upstream recall and shared branches without recomputation.          |
+| Pareto Auto-Selector     | `findParetoOptimalGraphs`, `replaceGraphNode`, `diffGraphSpecs` in [`compute-graph.ts`](../../../src/compute/compute-graph.ts)                                                  | Derives candidate variants via single-node or subgraph swaps, diffs graph topology, and filters dominated variants across accuracy and latency objectives without manual scalar weights.       |
 
 ## Case 1: 3-Stage Hierarchical Retrieval and Rerank Ablation (2026-11-23)
 
@@ -52,9 +52,9 @@ compute-graph recipes and measurements can be appended directly to this document
 
 ## Case 2: HTTP Multi-Clause Fusion and Tail Assembly Graph (`DEFAULT_HTTP_SEARCH_GRAPH`)
 
-- [`http-search-graph.ts`](../../../src/integration/http-search-graph.ts) encodes multi-clause HTTP
+- [`http-search-graph.ts`](../../../src/host/http/http-search-graph.ts) encodes multi-clause HTTP
   retrieval fusion (`fuse_clause_hits -> select_supplemental_tail -> stitch_http_page`) as a
-  swappable `ComputeGraphSpec` injected into [`HttpMemoryService`](../../../src/integration/memory-http-service.ts)
+  swappable `ComputeGraphSpec` injected into [`HttpMemoryService`](../../../src/host/http/memory-http-service.ts)
   via `options.searchGraph`.
 - Node-less HTTP imports now omit synthetic `AML session` nodes and populate `sourceSessionId`,
   while `w_session_pivot` clusters candidates via `sessionId -> sourceSessionId -> aml_session ->
@@ -63,13 +63,13 @@ nodeId -> evidenceId -> id` before `stitch_http_page` caps tail context scores m
 ## Case 3: 5-Layer Relational Projection, Context-Safe Caching & BM25F + Temporal Neighborhood Promotion (2026-11-23)
 
 - **Architecture & Caching Hardening**:
-  - Replaced single-table JSON `payload` dependencies in pivot projection with a 5-layer relational SQLite schema (`nmg_sources`, `nmg_memories`, `nmg_memory_evidence`, `nmg_memory_relations`, `nmg_memory_markers` in [`sqlite-relational.ts`](../../../src/core/memory/sqlite-relational.ts)), adding `time`, `evidence`, and `actor` pivot dimensions plus implicit/explicit `semantic` edges (`memory_relation`, `supersedes`, `related_to`, `contradicts`, `shared_concept`) and node-free `engine.linkMemories`.
-  - Fixed `ComputeMemoCache` ([`compute-graph.ts`](../../../src/core/compute-graph.ts)) to fold execution `context` signatures (including function properties via source hash and cached array references) and `ComputeRegistry` per-operator registration fingerprints into node cache keys.
+  - Replaced single-table JSON `payload` dependencies in pivot projection with a 5-layer relational SQLite schema (`nmg_sources`, `nmg_memories`, `nmg_memory_evidence`, `nmg_memory_relations`, `nmg_memory_markers` in [`sqlite-relational.ts`](../../../src/backends/sqlite/sqlite-relational.ts)), adding `time`, `evidence`, and `actor` pivot dimensions plus implicit/explicit `semantic` edges (`memory_relation`, `supersedes`, `related_to`, `contradicts`, `shared_concept`) and node-free `engine.linkMemories`.
+  - Fixed `ComputeMemoCache` ([`compute-graph.ts`](../../../src/compute/compute-graph.ts)) to fold execution `context` signatures (including function properties via source hash and cached array references) and `ComputeRegistry` per-operator registration fingerprints into node cache keys.
 - **2,000-Row Relational Projection Benchmark** (800-row legacy JSON vs 5-layer SQLite):
   - **Ingest (2,000 rows, batch=100)**: `906.84 ms` (`2,205 rows/s`) with atomic synchronization into all 5 relational tables plus dual FTS5.
   - **Filtered + Paginated Pivot Query (`eventTimeFrom..To` + `sourceActor` + `memoryType`, `limit=200`, 200 matches)**: **`5.43 ms` p50 (`5.49 ms` avg)** via `nmg_memories_by_filter` vs **`8.62 ms` p50 (`8.77 ms` avg)** for full-table `JSON.parse(payload)` scan (**1.60x faster** even at 2,000 rows, scaling $O(\text{limit})$ instead of $O(N)$ with zero `JSON.parse(payload)` calls).
 - **1,867-Query Compute-Graph Experiment (`bm25f_field_score` & New Neighborhood Operators)**:
-  - Evaluated 11 compute-graph recipes derived via `replaceGraphNode` from `G4_DEFAULT_BASE` across LoCoMo (1,532), BEAM (235), and LongMemEval (100) using `RERANK_COMPUTE_REGISTRY` in [`bm25f-neighborhoods.ts`](../../../src/core/memory/bm25f-neighborhoods.ts) and [`piecewise-rerank.ts`](../../../src/core/memory/piecewise-rerank.ts):
+  - Evaluated 11 compute-graph recipes derived via `replaceGraphNode` from `G4_DEFAULT_BASE` across LoCoMo (1,532), BEAM (235), and LongMemEval (100) using `RERANK_COMPUTE_REGISTRY` in [`bm25f-neighborhoods.ts`](../../../src/engine/operators/bm25f-neighborhoods.ts) and [`piecewise-rerank.ts`](../../../src/engine/operators/piecewise-rerank.ts):
 
 | Recipe (`Pipeline`)        | Graph Delta (`replaceGraphNode`)                                            |      All@1 |     All@20 |    All@100 |     MRR@20 | Net W/L@1 | Net W/L@20 | Net W/L@100 |
 | -------------------------- | --------------------------------------------------------------------------- | ---------: | ---------: | ---------: | ---------: | --------: | ---------: | ----------: |
@@ -89,10 +89,10 @@ nodeId -> evidenceId -> id` before `stitch_http_page` caps tail context scores m
 
 ## Case 4: Turn-Adjacency Operator (`w_turn_pivot`) & PersonaMem / HaluMem Evaluation (2026-11-23)
 
-Evaluated all **2,719 queries across 5 frozen benchmarks** (`LoCoMo` 1,532 + `BEAM` 235 + `LongMemEval` 100 + `PersonaMem` 500 + `HaluMem` 352 [272 labeled / 496 golds]) to test turn-adjacency neighborhood ranking (`w_turn_pivot` in [`bm25f-neighborhoods.ts`](../../../src/core/memory/bm25f-neighborhoods.ts)) and PersonaMem context tuning (`forget` marker admission + preference `recall_trigger` indexing).
+Evaluated all **2,719 queries across 5 frozen benchmarks** (`LoCoMo` 1,532 + `BEAM` 235 + `LongMemEval` 100 + `PersonaMem` 500 + `HaluMem` 352 [272 labeled / 496 golds]) to test turn-adjacency neighborhood ranking (`w_turn_pivot` in [`bm25f-neighborhoods.ts`](../../../src/engine/operators/bm25f-neighborhoods.ts)) and PersonaMem context tuning (`forget` marker admission + preference `recall_trigger` indexing).
 
 - **Graph Delta (`replaceGraphNode`)**:
-  - Added `turnOrdinal?: number | null` on `RerankCandidate` (populated in production from `nmg_sources.ordinal` via `readSourceTurnMetadata` in [`sqlite-relational.ts`](../../../src/core/memory/sqlite-relational.ts) -> `SqliteMemoryBackend.hybridCandidates` -> [`engine.ts`](../../../src/core/memory/engine.ts)).
+  - Added `turnOrdinal?: number | null` on `RerankCandidate` (populated in production from `nmg_sources.ordinal` via `readSourceTurnMetadata` in [`sqlite-relational.ts`](../../../src/backends/sqlite/sqlite-relational.ts) -> `SqliteMemoryBackend.hybridCandidates` -> [`engine.ts`](../../../src/engine/engine.ts)).
   - Chained `w_turn_pivot` (`maxRadius: 1`, `±1` adjacent dialogue turn within the same session) in **Mid** (`weight: 0.55, anchorTopK: 5`) and **Tail** (`weight: 0.35, anchorTopK: 6`), leaving the `Head` (`[1..5]`) untouched.
 - **5-Benchmark Offline Comparison (`J1_CURRENT_DEFAULT` vs Promoted `W_055_035_R1`)**:
 
@@ -120,7 +120,7 @@ Evaluated all **2,719 queries across 5 frozen benchmarks** (`LoCoMo` 1,532 + `BE
 
 Verified the updated HTTP service (`local-memory-http.ts` wired with `createEmbeddingClientFromEnv()`, `nmg_sources` ordinal metadata, head `r5_recency_boost(0.02)`, and future-`eventTime` `defaultValidFrom` visibility fix in `model.ts`) end-to-end against `BAAI/bge-small-en-v1.5` + `http://127.0.0.1:3425/v1` (`auto/deepseek-v4-flash`, `thinking: { type: "disabled" }`, concurrency 8):
 
-- **Suite 1 — Interleaved `ADD -> Search -> ADD (Update) -> Search` State Chain**: **`10/10 (100.0%)`** across variable overrides (`A: 1 -> 2 -> 3`), city relocations (`Austin -> Seattle -> Tokyo`), DB migration (`SQLite -> PostgreSQL`), and gateway port changes (`8080 -> 9443`). Running this live test exposed and fixed a visibility bug in `timeFields` ([`model.ts`](../../../src/core/memory/model.ts)) where future `eventTime` values (`> now`) had `validFrom > now` and were hidden by `visibleMemory`.
+- **Suite 1 — Interleaved `ADD -> Search -> ADD (Update) -> Search` State Chain**: **`10/10 (100.0%)`** across variable overrides (`A: 1 -> 2 -> 3`), city relocations (`Austin -> Seattle -> Tokyo`), DB migration (`SQLite -> PostgreSQL`), and gateway port changes (`8080 -> 9443`). Running this live test exposed and fixed a visibility bug in `timeFields` ([`model.ts`](../../../src/engine/model.ts)) where future `eventTime` values (`> now`) had `validFrom > now` and were hidden by `visibleMemory`.
 - **Suite 2 — HaluMem User 1 Live HTTP End-to-End (67 sessions, 164 questions, OmniMemEval prompts & judge)**:
   - **Batch (`ADD all -> Search all`, `240` char preview / `5,500` budget)**: **`139/164 = 84.76%`** (`+3.66 pp` over historical `trial17` `81.10%`; avg `255.2 ms` search, `1,924` prompt tokens).
   - **Interleaved (`ADD session -> Search session -> ADD next`, `240` char preview / `5,500` budget)**: **`146/164 = 89.02%`** (`+7.92 pp` over `trial17`; `189.7 ms` avg search, `1,912` prompt tokens): `Memory Boundary` `97.44%`, `Basic Fact Recall` `82.50%`, `Memory Conflict` `92.31%`, `Generalization & Application` `90.32%`, `Multi-hop Inference` `88.89%`, `Dynamic Update` `50.00%` (remaining `s52-q3` `23,000` salary detail was retrieved at rank 2 `[B]` but fell after `240`-char excerpt truncation).
@@ -132,7 +132,7 @@ Verified the updated HTTP service (`local-memory-http.ts` wired with `createEmbe
 ## Case 5: Geometric Blind-Spot Vector Windows, `MaxP+AvgP`, & PersonaMem v2 Pareto Sweep (2026-11-23)
 
 - **Implementation & Configuration (`planEmbeddingWindows`, `0.8·MaxP + 0.2·AvgP`, & HTTP Config Summary)**:
-  - Added [`text-chunking.ts`](../../../src/core/text-chunking.ts) (`planEmbeddingWindows`, default `NMG_EMBED_CHUNK_CHARS=2000`, dropping window `0` already covered by the primary vector; `sentenceAlignedPreview`), companion sub-chunk table `nmg_memory_vector_chunks` + `0.8·MaxP + 0.2·AvgP` aggregation in [`sqlite-vectors.ts`](../../../src/core/memory/sqlite-vectors.ts), sentence-aligned clipping in [`search-projection.ts`](../../../src/integration/search-projection.ts), optional `sortResultsByTime` in [`local-memory-http-config.ts`](../../../src/cli/local-memory-http-config.ts) / [`local-memory-http.ts`](../../../src/cli/local-memory-http.ts), and full bilingual HTTP/embedding configuration summaries in [`onlion/README.md`](../../../onlion/README.md) & [`onlion/README.zh-CN.md`](../../../onlion/README.zh-CN.md).
+  - Added [`text-chunking.ts`](../../../src/providers/text-chunking.ts) (`planEmbeddingWindows`, default `NMG_EMBED_CHUNK_CHARS=2000`, dropping window `0` already covered by the primary vector; `sentenceAlignedPreview`), companion sub-chunk table `nmg_memory_vector_chunks` + `0.8·MaxP + 0.2·AvgP` aggregation in [`sqlite-vectors.ts`](../../../src/backends/sqlite/sqlite-vectors.ts), sentence-aligned clipping in [`search-projection.ts`](../../../src/surface/search-projection.ts), optional `sortResultsByTime` in [`local-memory-http-config.ts`](../../../src/host/http/local-memory-http-config.ts) / [`local-memory-http.ts`](../../../src/host/http/local-memory-http.ts), and full bilingual HTTP/embedding configuration summaries in [`onlion/README.md`](../../../onlion/README.md) & [`onlion/README.zh-CN.md`](../../../onlion/README.zh-CN.md).
 - **PersonaMem v2 Clean Live HTTP Comparison (`5` personas / `129q`, `NMG_EMBED_CHUNK_CONCURRENCY=1`, `proxyErrors=0`, `hybrid: 129/129`, `auto/deepseek-v4-flash`, thinking off, `preprocessMessages=false`, unclipped)**:
   - **Clean Unsplit Baseline (`W=0`)**: **`63/129 = 48.84%`** (`1,118` primary vectors, `avgTokens=4,376`, `ask_to_forget=68.00%`, `neutral_preferences=40.74%`, `anti_stereotypical_pref=37.50%`). (Separating concurrency errors proved clean `W=0` already accounts for most of the gain over the earlier noisy `24.81%` run.)
   - **1024-char Overlapping Sentence Chunks (`sortResultsByTime=false`)**: `58/129 = 44.96%` (`648` extra chunks, `avgTokens=4,901`), degraded by Max-of-K length bias toward verbose assistant replies (`sortResultsByTime=true` at `top_k=20`: `54/129 = 41.86%`; at `top_k=100`: `59/129 = 45.74%`).

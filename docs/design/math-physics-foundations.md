@@ -28,6 +28,6 @@ These are research directions, not accepted designs. In particular, a theoretica
 
 ## Current owners and evidence
 
-Use [Hierarchical activation](hierarchical-activation.md), [retrieval confidence controller](retrieval-confidence-controller.md), [current chain design](temporal-logical-chains-design-2026-08-13.md), and the source modules under [`src/core/`](../../src/core/) for current implementation contracts. Use the relevant experiment records for measured performance. The historical proposal table does not supersede those owners or imply that a proposal has been implemented, benchmarked, or selected.
+Use [Hierarchical activation](hierarchical-activation.md), [retrieval confidence controller](retrieval-confidence-controller.md), [current chain design](temporal-logical-chains-design-2026-08-13.md), and the source modules under [`src/core/`](../../src/engine/) for current implementation contracts. Use the relevant experiment records for measured performance. The historical proposal table does not supersede those owners or imply that a proposal has been implemented, benchmarked, or selected.
 
 The governing distinction is: **formal guarantee** (under stated assumptions), **empirical result** (for a measured path and sample), **heuristic** (a rule without such a guarantee), and **analogy** (explanatory vocabulary only).

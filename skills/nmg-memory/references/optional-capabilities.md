@@ -238,7 +238,7 @@ or cost savings. See the
 ### Daily work status
 
 For ongoing multi-step work, use the shared Agent protocol in
-[`memory_policy`](../../../src/prompts/nmg-prompts.yaml), not a history search
+[`memory_policy`](../../../src/surface/prompts/nmg-prompts.yaml), not a history search
 to rediscover the current step. For choosing, pruning, and correcting the
 snapshot content, use [working-state maintenance](../../working-state-maintenance/SKILL.md).
 

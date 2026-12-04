@@ -79,7 +79,7 @@ false. The stack was `SessionTaskWindow.prepare → decideMemoryLoad`, and no qu
 dropped. The independent core test also failed with `none/memory_not_needed` while expecting
 `retrieve/explicit_recall`.
 
-Two question rules were added only in the [shared gate](../../../src/core/gate.ts), with no
+Two question rules were added only in the [shared gate](../../../src/scheduler/orchestration/gate.ts), with no
 Pi-specific patch. Neither `记得` nor `来着` is matched as a bare substring; reminders to save a
 file or run tests, and `用来着色`, still return none. Behaviour is defined in
 [progressive retrieval](../../design/design/progressive-retrieval.md#progressive-retrieval),

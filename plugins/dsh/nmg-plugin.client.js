@@ -225,13 +225,6 @@ return {
       return React.createElement(CardInner, Object.assign({}, props, { nmgDark: dark }))
     }
 
-    const MemoCard = React.memo(CardInner, (prev, next) =>
-      prev.callId === next.callId &&
-      prev.toolName === next.toolName &&
-      prev.block === next.block &&
-      prev.nmgDark === next.nmgDark,
-    )
-
     const disposers = [
       ctx.on('theme/change', (snapshot) => {
         applyMode(snapshot && snapshot.active ? snapshot.active.colorScheme : 'light')

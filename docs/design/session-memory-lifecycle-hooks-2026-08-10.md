@@ -19,7 +19,7 @@ A session reasoning workspace is an optional Lab scratch surface, separate from 
 - Working-state admission and daily use: [working-state decision](../decisions/implemented/2026-10-08-ag-working-state.md) and [daily-use decision](../decisions/implemented/2026-10-12-working-state-daily-use.md).
 - Session reasoning scratch and compaction checkpoints: [reasoning workspace design](design/session-reasoning-workspace-and-compaction-checkpoint.md).
 - First-response timing: [opt-in observation decision](../decisions/implemented/2026-10-04-first-response-timing-is-opt-in.md).
-- Current hook wiring and lifecycle payload handling: [Pi NMG extension](../../plugins/pi/index.ts), [reasoning-workspace service](../../src/integration/reasoning-workspaces.ts), and [daemon service](../../src/cli/service.ts).
+- Current hook wiring and lifecycle payload handling: [Pi NMG extension](../../plugins/pi/index.ts), [reasoning-workspace service](../../src/surface/reasoning-workspaces.ts), and [daemon service](../../src/host/daemon/service.ts).
 
 ## Evidence boundary
 

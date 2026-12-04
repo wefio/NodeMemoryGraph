@@ -70,7 +70,7 @@ DAP 停在 `decideMemoryLoad()`，实际 query 为
 均为 false。调用栈为 `SessionTaskWindow.prepare → decideMemoryLoad`，没有题面丢字。
 独立核心测试的失败输出也为 `none/memory_not_needed`，预期为 `retrieve/explicit_recall`。
 
-只在 [共享 gate](../../../src/core/gate.ts) 增加两条问句规则，没有 Pi 专属修补。
+只在 [共享 gate](../../../src/scheduler/orchestration/gate.ts) 增加两条问句规则，没有 Pi 专属修补。
 不笼统匹配“记得”或“来着”子串；保存文件／跑测试的提醒与“用来着色”仍为 none。
 行为定义见 [渐进召回](../../design/design.md#11-progressive-retrieval)，
 理由沿用 [召回意图决策](../../decisions/implemented/2026-10-10-recall-intent-and-diagnostics.md)。

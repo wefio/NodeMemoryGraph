@@ -4,7 +4,7 @@
 
 Historical design record dated 2026-08-13, not the current implementation contract. Current source and the linked design owners take precedence. Numeric BEAM observations and external comparisons recorded in the original note are not linked here to a reproducible run artifact and are not treated as current reproduced evidence.
 
-This record traces the work from cross-session temporal questions to typed memory-chain structures and an optional reasoning-workspace path. The initial hypothesis that `eventTime`, `supersedes_id`, and related memories were enough was later revised: they do not express explicit ordered membership, branching, or shared membership across multiple paths. Current `MemoryChain` source defines temporal/logical chains, explicit members and DAG edges; see [`MemoryChain` types](../../src/core/types.ts), [store methods](https://github.com/wefio/NodeMemoryGraph/blob/3cf3bec2147925f49545775f2ff8aa25e00404f0/src/core/store/base.ts), and the [chain retrieval path](https://github.com/wefio/NodeMemoryGraph/blob/3cf3bec2147925f49545775f2ff8aa25e00404f0/src/core/store/retrieval.ts).
+This record traces the work from cross-session temporal questions to typed memory-chain structures and an optional reasoning-workspace path. The initial hypothesis that `eventTime`, `supersedes_id`, and related memories were enough was later revised: they do not express explicit ordered membership, branching, or shared membership across multiple paths. Current `MemoryChain` source defines temporal/logical chains, explicit members and DAG edges; see [`MemoryChain` types](../../src/engine/types.ts), [store methods](https://github.com/wefio/NodeMemoryGraph/blob/3cf3bec2147925f49545775f2ff8aa25e00404f0/src/core/store/base.ts), and the [chain retrieval path](https://github.com/wefio/NodeMemoryGraph/blob/3cf3bec2147925f49545775f2ff8aa25e00404f0/src/core/store/retrieval.ts).
 
 ## Design decision snapshots
 
@@ -22,10 +22,10 @@ The record also contains historical notes about the user assessment of the reaso
 
 ## Current source entry points
 
-- Chain types and contracts: [`src/core/types.ts`](../../src/core/types.ts).
+- Chain types and contracts: [`src/core/types.ts`](../../src/engine/types.ts).
 - Persistence, membership, edges, and cycle checks: [`src/core/store/base.ts`](https://github.com/wefio/NodeMemoryGraph/blob/3cf3bec2147925f49545775f2ff8aa25e00404f0/src/core/store/base.ts).
 - Optional chain expansion and its current bounds: [`src/core/store/retrieval.ts`](https://github.com/wefio/NodeMemoryGraph/blob/3cf3bec2147925f49545775f2ff8aa25e00404f0/src/core/store/retrieval.ts).
-- Session reasoning workspace: [`src/integration/reasoning-workspaces.ts`](../../src/integration/reasoning-workspaces.ts), [`src/lab/reasoning-workspace.ts`](../../src/lab/reasoning-workspace.ts), and [`src/cli/service.ts`](../../src/cli/service.ts).
-- Reasoner implementation and optional Lab invocation: [`src/lab/memory-graph-reasoner.ts`](../../src/lab/memory-graph-reasoner.ts), [`src/cli/service.ts`](../../src/cli/service.ts), and the Pi tool gate in [`plugins/pi/index.ts`](../../plugins/pi/index.ts).
+- Session reasoning workspace: [`src/integration/reasoning-workspaces.ts`](../../src/surface/reasoning-workspaces.ts), [`src/lab/reasoning-workspace.ts`](../../src/lab/reasoning-workspace.ts), and [`src/cli/service.ts`](../../src/host/daemon/service.ts).
+- Reasoner implementation and optional Lab invocation: [`src/lab/memory-graph-reasoner.ts`](../../src/lab/memory-graph-reasoner.ts), [`src/cli/service.ts`](../../src/host/daemon/service.ts), and the Pi tool gate in [`plugins/pi/index.ts`](../../plugins/pi/index.ts).
 
 See also the [implementation lineage](implementation-lineage.md) and the current [active-graph design](design/active-graph-activation-and-consolidation.md).

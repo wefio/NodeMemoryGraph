@@ -4,7 +4,7 @@
 
 **Status:** current
 
-**Authority:** [Deadline decision](../../decisions/implemented/2026-10-02-automatic-recall-has-a-deadline.md) and [shared budget implementation](../../../src/integration/recall-budget.ts).
+**Authority:** [Deadline decision](../../decisions/implemented/2026-10-02-automatic-recall-has-a-deadline.md) and [shared budget implementation](../../../src/scheduler/orchestration/recall-budget.ts).
 
 ## Budget and completed results
 

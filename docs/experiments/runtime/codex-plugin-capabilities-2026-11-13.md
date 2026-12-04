@@ -28,7 +28,7 @@ The probe verifies that explicit state writes and memory saves reach its private
 RPC owner. Child environment forwarding and recovery from an earlier misrouted
 fixture run are recorded in the incident owner.
 [Child environment incident](../../postmortem/0008-codex-private-home-shared-daemon.md)
-[Package use](../../../codex-plugin/README.md)
+[Package use](../../../plugins/codex/README.md)
 
 ## Native feedback and lifecycle parity
 

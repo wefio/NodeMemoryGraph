@@ -8,7 +8,7 @@
 
 基于 `e3508a37` 核查，并在 `c01d3fe` 原样重跑；未修改运行时代码，也未支付模型调用。审计问题是产品操作执行了哪些既有规则，而不是是否需要另一种执行器或规则语言。
 
-规则已经存在：[`ooo-execution.ts`](../../../src/integration/ooo-execution.ts) 中的 `acceptedDependency`/`selectableTasks`/`startableTasks` 处理已接受依赖和并发资格；`sharedSessionLegal` 与 [`nextSessionMove`](../../../src/integration/ooo-fusion-plan.ts) 处理 session 延续。普通 Pi 产品路径已通过 [extension](../../../plugins/pi/index.ts) 的 `deliverWake` 唤醒既有 Agent session；Agent 使用现有 `nmg_board` 操作来 claim 和 deliver，并由独立 judge 判定。产品路径没有调用 `dispatchPlan`，不能据此断言这些规则或执行路径不存在。
+规则已经存在：[`ooo-execution.ts`](../../../src/coordination/tasks/ooo-execution.ts) 中的 `acceptedDependency`/`selectableTasks`/`startableTasks` 处理已接受依赖和并发资格；`sharedSessionLegal` 与 [`nextSessionMove`](../../../src/coordination/tasks/ooo-fusion-plan.ts) 处理 session 延续。普通 Pi 产品路径已通过 [extension](../../../plugins/pi/index.ts) 的 `deliverWake` 唤醒既有 Agent session；Agent 使用现有 `nmg_board` 操作来 claim 和 deliver，并由独立 judge 判定。产品路径没有调用 `dispatchPlan`，不能据此断言这些规则或执行路径不存在。
 
 产品生命周期操作与依赖准入之间有一条明确边界：[`task-run-surface.test.ts`](../../../tests/cli/task-run-surface.test.ts) 的 `registerAndFreeze` 冻结 `J.dependencies = ["P"]`。用例 `a managed entry's lifecycle write goes through the run, and the run records it` 随后通过 `NmgService.invoke` 采用 J 并成功 claim，期间既未生成也未接受 P。观察到的事实是 `entry-bound` 与 `board-claim`。因此，该 managed claim 调用会执行注册、绑定和取消检查，但本身不执行依赖接受谓词。测试证明的是这一窄行为；不能据此替换既有谓词，也不能把每次普通 handoff 都当成依赖调度任务。
 

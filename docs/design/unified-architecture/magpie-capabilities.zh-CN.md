@@ -85,9 +85,9 @@ OTLP 导出需要配置 collector。当原生 transcript 追踪已覆盖某 agen
 
 ## 优先复用向量传输
 
-NMG 的 [OpenAI provider](../../../src/core/embedding-providers/openai.ts)已接受 base URL、key 和模型，可用 Magpie embeddings 路由及受限网关凭据测试，上游供应商凭据继续归 Magpie。不支持或不兼容时保留直连 NMG provider，GUI 区分两种凭据归属。
+NMG 的 [OpenAI provider](../../../src/providers/embedding-providers/openai.ts)已接受 base URL、key 和模型，可用 Magpie embeddings 路由及受限网关凭据测试，上游供应商凭据继续归 Magpie。不支持或不兼容时保留直连 NMG provider，GUI 区分两种凭据归属。
 
-逐索引固定 provider/model 和兼容的路由配置。裸模型自动分组或跨不兼容模型 fallback 可能混入不同向量空间。检查维度、文档／查询 profile、模板与[索引命名空间](../../../src/core/openai-embedding.ts)，包括换端点是否需要新 namespace，不能假设改 URL 会自动形成不同索引身份。
+逐索引固定 provider/model 和兼容的路由配置。裸模型自动分组或跨不兼容模型 fallback 可能混入不同向量空间。检查维度、文档／查询 profile、模板与[索引命名空间](../../../src/providers/openai-embedding.ts)，包括换端点是否需要新 namespace，不能假设改 URL 会自动形成不同索引身份。
 
 Magpie rerank 端点是可用上游传输，不表示 NMG 已有 reranker，也不证明 Recall@20 提升。采用时在共享检索的目标候选选择阶段接入，分别测量质量、延迟、成本和失败行为。
 

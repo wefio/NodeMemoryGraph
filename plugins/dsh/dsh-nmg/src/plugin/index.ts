@@ -761,7 +761,6 @@ export function apply(ctx: Context): (() => Promise<void>) & { ready: Promise<vo
       .split(/[\\/]/)
       .pop() || "dsh";
   const legacyAdapterId = "dsh:" + projectName;
-  const WAKE_WORLD_TASK = "default"; // the world channel is always scanned
   const WAKE_MAX_ENTRIES = 50;
   const WAKE_INTERVAL_MS = clampInt(process.env.NMG_BOARD_WAKE_INTERVAL_SEC, 5, 3600, 30) * 1000;
 
@@ -789,15 +788,6 @@ export function apply(ctx: Context): (() => Promise<void>) & { ready: Promise<vo
     const existing = wakeBatch.get(targetSessionId) || [];
     if (existing.some((e) => wakeEntryKey(e) === key)) return;
     wakeBatch.set(targetSessionId, [entry].concat(existing).slice(0, WAKE_MAX_ENTRIES));
-  }
-
-  // A resolved or claimed source leaves the display history of every session.
-  function removeWakeEntry(entryId) {
-    for (const [key, list] of wakeBatch) {
-      const next = list.filter((entry) => wakeEntryKey(entry) !== String(entryId));
-      if (next.length) wakeBatch.set(key, next);
-      else wakeBatch.delete(key);
-    }
   }
 
   async function preparePresenceOwner(signal) {

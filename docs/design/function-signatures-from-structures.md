@@ -24,4 +24,4 @@ The original note's premise was that recognizing a familiar structure can provid
 
 The current, separately reviewed analogy documents are [Structural analogies](structural-analogies.md), [State supersession and MVCC](structural-analogies/state-supersession-and-mvcc.md), [Co-retrieval and Hebbian learning](structural-analogies/co-retrieval-and-hebbian-learning.md), and [Multi-channel retrieval and ensemble stacking](structural-analogies/multi-channel-retrieval-and-ensemble-stacking.md). They explicitly distinguish explanatory comparison from product requirements and implementation evidence.
 
-For current code, consult the relevant modules under [`src/core/store/`](../../src/core/store/) and the [implementation-lineage index](implementation-lineage.md). This historical catalogue does not assert that the original “already has” or “missing” lists are still accurate.
+For current code, consult the relevant modules under [`src/core/store/`](../../src/backends/sqlite/) and the [implementation-lineage index](implementation-lineage.md). This historical catalogue does not assert that the original “already has” or “missing” lists are still accurate.

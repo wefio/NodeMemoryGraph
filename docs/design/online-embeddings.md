@@ -156,7 +156,7 @@ Float32 bytes directly.
 
 ## Core embedding interface
 
-Core's [`VectorEmbedder`](../../src/core/types.ts) is a synchronous text-to-vector
+Core's [`VectorEmbedder`](../../src/engine/types.ts) is a synchronous text-to-vector
 interface with `dimensions`, `model` and `embed(text): readonly number[]`.
 The interface alone does not select a hosted provider or establish compatibility
 between embedding spaces.

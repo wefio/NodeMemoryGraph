@@ -12,7 +12,7 @@
 
 **第一次修复尝试：**用有界 squash `s(x) = max(0,x)/(max(0,x)+10)` 替代 clamp。对于观察到的原始尺度，它将 `84 → 0.894`、`20 → 0.667`、`5 → 0.333`，恢复了分数梯度。commit `d86b658` 记录了这一中间修复。
 
-**后续修正：**审计中的 raw lexical 量纲并不适用于所有 live 路径。同一个 `combinedScore` 字段在一条路径上可能是有界 hybrid score，在另一条路径上可能是约 `84` 的 raw lexical 分数，在 `#resultsForNode` 中还可能为零。没有一个 squash 常数能同时保留这些尺度。最终实现从 `selections.scores.{lexical,vector,route}` 重算 `hybridScore`，并用其有界 `[0,1]` 值作为 strength。详见 commit `86c837f` 和当前 [`qpp.ts`](../../../src/core/qpp.ts)。
+**后续修正：**审计中的 raw lexical 量纲并不适用于所有 live 路径。同一个 `combinedScore` 字段在一条路径上可能是有界 hybrid score，在另一条路径上可能是约 `84` 的 raw lexical 分数，在 `#resultsForNode` 中还可能为零。没有一个 squash 常数能同时保留这些尺度。最终实现从 `selections.scores.{lexical,vector,route}` 重算 `hybridScore`，并用其有界 `[0,1]` 值作为 strength。详见 commit `86c837f` 和当前 [`qpp.ts`](../../../src/scheduler/orchestration/qpp.ts)。
 
 **教训：**不要从字段名推断量纲。应用 clamp、sigmoid 或 squash 前，应检查各生产路径和真实 trace。测试样本应覆盖所有可能产生不同尺度的路径，而不只是干净的 `[0,1]` fixture。
 

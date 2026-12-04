@@ -24,6 +24,6 @@
 - [Shared Task Board 边界](memory-graphs/session-runtime-graph-and-projection-revisions/shared-task-board.zh-CN.md)
 - [Task-unit 协作与产品入口](task-unit-semantics-obligations/collaboration-product-entry.zh-CN.md)
 - [NMG memory Skill：Board 操作](../../skills/nmg-memory/references/board.zh-CN.md)
-- 当前 store／integration 源码：[`src/core/store/`](../../src/core/store/) 与 [`src/integration/`](../../src/integration/)
+- 当前 store／integration 源码：[`src/core/store/`](../../src/backends/sqlite/) 与 [`src/integration/`](../../src/surface/)
 
 当前 API、持久化状态，以及产品与研究边界请查阅这些 owner。本文不重复其详细状态机。

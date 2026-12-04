@@ -104,4 +104,4 @@ Gemini 原生适配器继续用 `batchEmbedContents` 分别请求查询和文档
 
 ## Core 嵌入接口
 
-Core 的 [`VectorEmbedder`](../../src/core/types.ts) 是同步文本到向量接口，包含 `dimensions`、`model` 和 `embed(text): readonly number[]`。该接口本身不选择托管 provider，也不证明不同 embedding 空间兼容。
+Core 的 [`VectorEmbedder`](../../src/engine/types.ts) 是同步文本到向量接口，包含 `dimensions`、`model` 和 `embed(text): readonly number[]`。该接口本身不选择托管 provider，也不证明不同 embedding 空间兼容。

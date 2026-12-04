@@ -21,7 +21,7 @@ nmg_state(action="read"|"write", space="ag"|"board", operation?, ...)
 ```
 
 Read defaults to operation `read`; write requires a space-specific operation.
-[Shared state wiring](../../src/integration/state.ts) and
+[Shared state wiring](../../src/surface/state.ts) and
 [CLI declarations](../../src/cli/commands.ts) own operation sets and validation.
 Unknown space, direction or operation fails; it never redirects to another space.
 AG rejects extra board/addressing fields. Hosts must not silently discard those

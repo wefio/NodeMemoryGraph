@@ -11,8 +11,8 @@ model runs. The question is which
 existing rules a product operation enforces, not whether another executor or another rule language is needed.
 
 The rules already exist: `acceptedDependency`/`selectableTasks`/`startableTasks` in
-[`ooo-execution.ts`](../../../src/integration/ooo-execution.ts) cover accepted dependencies and eligible
-concurrency; `sharedSessionLegal` and [`nextSessionMove`](../../../src/integration/ooo-fusion-plan.ts)
+[`ooo-execution.ts`](../../../src/coordination/tasks/ooo-execution.ts) cover accepted dependencies and eligible
+concurrency; `sharedSessionLegal` and [`nextSessionMove`](../../../src/coordination/tasks/ooo-fusion-plan.ts)
 cover session continuation. The ordinary Pi product path already wakes an existing Agent session through
 `deliverWake` in [the extension](../../../plugins/pi/index.ts); the Agent uses the existing
 `nmg_board` operations to claim and deliver, with an independent judge. Absence of a product caller for

@@ -50,9 +50,9 @@ Base64 为 124.1 ms。
   原生驱动在同一连接复用关系表和全文索引写入语句。
   两组交替的合成写入中，64 条 P50 从 23.8 ms 降到 22.4 ms，128 条从 48.9 ms 降到 47.5 ms。
   不含 Embedding 时，128 条写入的 P95 仍超过 50 ms。
-  [向量队列](../../../src/core/memory/sqlite-vectors.ts)、
-  [关系表写入](../../../src/core/memory/sqlite-relational-writes.ts)、
-  [全文索引](../../../src/core/memory/sqlite-text-index.ts)。
+  [向量队列](../../../src/backends/sqlite/sqlite-vectors.ts)、
+  [关系表写入](../../../src/backends/sqlite/sqlite-relational-writes.ts)、
+  [全文索引](../../../src/backends/sqlite/sqlite-text-index.ts)。
 
 延迟目标受输入规模和模型预算限制。按实测，在这台机器上只优化 NMG 侧，
 无法让 BGE-M3 的 16 条文档编码低于 50 ms。
@@ -71,8 +71,8 @@ Base64 为 124.1 ms。
 
 80 个结果页的记录 ID、分数及资料摘要逐一一致。该测量覆盖一个快照，
 每组做两次预热，计时包含 profiler 开销。
-[协同过滤读取](../../../src/core/memory/sqlite-implicit-cf.ts)、
-[词法候选加载](../../../src/core/memory/sqlite-backend.ts)。
+[协同过滤读取](../../../src/backends/sqlite/sqlite-implicit-cf.ts)、
+[词法候选加载](../../../src/backends/sqlite/sqlite-backend.ts)。
 
 另用原 float32 模型对 28 个成功的 LoCoMo 写入请求做服务内分段计时。各阶段独立取中位数，
 总用时 166.1 ms，文档编码调用 156.9 ms，记忆引擎 8.1 ms（其中初次 SQLite 事务

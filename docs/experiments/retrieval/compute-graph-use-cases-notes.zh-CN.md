@@ -4,15 +4,15 @@
 
 ## 目标与范围
 
-本滚动笔记记录 NMG 可组合分层计算图（[`compute-graph.ts`](../../../src/core/compute-graph.ts)）的真实生产使用案例，持续追踪三大核心组件——**正交因果分段拼接**、**共享前缀缓存加速**与**多目标帕累托自动选优**——如何从离线消融直接转化为线上默认配置。后续新增的计算图方案与实测记录可直接追加在同一文档中。
+本滚动笔记记录 NMG 可组合分层计算图（[`compute-graph.ts`](../../../src/compute/compute-graph.ts)）的真实生产使用案例，持续追踪三大核心组件——**正交因果分段拼接**、**共享前缀缓存加速**与**多目标帕累托自动选优**——如何从离线消融直接转化为线上默认配置。后续新增的计算图方案与实测记录可直接追加在同一文档中。
 
 ## 计算图三大核心组件
 
 | 组件               | 核心符号 / 所属文件                                                                                                                                                            | 在检索闭环中的作用                                                                                                                                  |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 正交因果分段拼接器 | [`piecewise-rerank.ts`](../../../src/core/memory/piecewise-rerank.ts) 中的 `causal_band_stitch`、`DEFAULT_PIECEWISE_RERANK_GRAPH`、`createPiecewiseRerankGraph`                | 将排名区间切分为互不干扰的并行支路（`[1..5]`、`[6..20]`、`[21..100]`），使头部意图精度、中段去重多样性与尾部会话捞底能够无损叠加。                  |
-| 共享前缀缓存器     | [`compute-graph.ts`](../../../src/core/compute-graph.ts) 中的 `ComputeMemoCache`、`runGraphExperiments`、`runSyncGraphExperiments`、`VALIDATED_GRAPH_CACHE`、`INPUT_SIG_CACHE` | 基于 `(op \| params \| subgraph \| upstream signatures)` 拓扑签名及 WeakMap 拓扑/输入缓存，在多配方对比与生产重跑中直接复用共享上游召回与分支结果。 |
-| 帕累托自动筛选器   | [`compute-graph.ts`](../../../src/core/compute-graph.ts) 中的 `findParetoOptimalGraphs`、`replaceGraphNode`、`diffGraphSpecs`                                                  | 通过单节点或子图替换生成候选配方、比对结构差异，并在准确性与延迟多目标上自动剪除严格被支配方案，无需人工拍脑袋配权重。                              |
+| 正交因果分段拼接器 | [`piecewise-rerank.ts`](../../../src/engine/operators/piecewise-rerank.ts) 中的 `causal_band_stitch`、`DEFAULT_PIECEWISE_RERANK_GRAPH`、`createPiecewiseRerankGraph`                | 将排名区间切分为互不干扰的并行支路（`[1..5]`、`[6..20]`、`[21..100]`），使头部意图精度、中段去重多样性与尾部会话捞底能够无损叠加。                  |
+| 共享前缀缓存器     | [`compute-graph.ts`](../../../src/compute/compute-graph.ts) 中的 `ComputeMemoCache`、`runGraphExperiments`、`runSyncGraphExperiments`、`VALIDATED_GRAPH_CACHE`、`INPUT_SIG_CACHE` | 基于 `(op \| params \| subgraph \| upstream signatures)` 拓扑签名及 WeakMap 拓扑/输入缓存，在多配方对比与生产重跑中直接复用共享上游召回与分支结果。 |
+| 帕累托自动筛选器   | [`compute-graph.ts`](../../../src/compute/compute-graph.ts) 中的 `findParetoOptimalGraphs`、`replaceGraphNode`、`diffGraphSpecs`                                                  | 通过单节点或子图替换生成候选配方、比对结构差异，并在准确性与延迟多目标上自动剪除严格被支配方案，无需人工拍脑袋配权重。                              |
 
 ## 案例 1：三层嵌套检索与重排消融实验（2026-11-23）
 
@@ -37,19 +37,19 @@
 
 ## 案例 2：HTTP 多子句融合与尾部上下文拼装图（`DEFAULT_HTTP_SEARCH_GRAPH`）
 
-- [`http-search-graph.ts`](../../../src/integration/http-search-graph.ts) 将 HTTP 多子句融合与尾部邻接拼装（`fuse_clause_hits -> select_supplemental_tail -> stitch_http_page`）抽象为独立可替换的 `ComputeGraphSpec`，并通过 `options.searchGraph` 注入 [`HttpMemoryService`](../../../src/integration/memory-http-service.ts)。
+- [`http-search-graph.ts`](../../../src/host/http/http-search-graph.ts) 将 HTTP 多子句融合与尾部邻接拼装（`fuse_clause_hits -> select_supplemental_tail -> stitch_http_page`）抽象为独立可替换的 `ComputeGraphSpec`，并通过 `options.searchGraph` 注入 [`HttpMemoryService`](../../../src/host/http/memory-http-service.ts)。
 - HTTP 写入去除伪造的 `AML session` 图节点后，通过 `sourceSessionId` 保留来源会话；`w_session_pivot` 按 `sessionId -> sourceSessionId -> aml_session -> nodeId -> evidenceId -> id` 的优先级稳定聚合，`stitch_http_page` 确保补充尾部邻居分数严格低于主命中下界。
 
 ## 案例 3：五层关系库底座、上下文安全缓存与真 BM25F + 时间邻域计算图晋级（2026-11-23）
 
 - **底层架构与缓存修复**：
-  - 在 [`sqlite-relational.ts`](../../../src/core/memory/sqlite-relational.ts) 中落地以记忆为中心的 5 层关系表（`nmg_sources`、`nmg_memories`、`nmg_memory_evidence`、`nmg_memory_relations`、`nmg_memory_markers`），为透视查询提供零 `JSON.parse(payload)` 的原生索引过滤与分页；新增 `time`、`evidence`、`actor` 透视维度、隐式/显式 `semantic` 语义边及不依赖预设 `MemoryNode` 的 `engine.linkMemories`。
-  - 修复 [`compute-graph.ts`](../../../src/core/compute-graph.ts) 中 `ComputeMemoCache` 的缓存键，将执行 `context` 签名（含函数属性哈希与 `WeakMap` 数组签名缓存）及 `ComputeRegistry` 算子重注册指纹纳入节点签名。
+  - 在 [`sqlite-relational.ts`](../../../src/backends/sqlite/sqlite-relational.ts) 中落地以记忆为中心的 5 层关系表（`nmg_sources`、`nmg_memories`、`nmg_memory_evidence`、`nmg_memory_relations`、`nmg_memory_markers`），为透视查询提供零 `JSON.parse(payload)` 的原生索引过滤与分页；新增 `time`、`evidence`、`actor` 透视维度、隐式/显式 `semantic` 语义边及不依赖预设 `MemoryNode` 的 `engine.linkMemories`。
+  - 修复 [`compute-graph.ts`](../../../src/compute/compute-graph.ts) 中 `ComputeMemoCache` 的缓存键，将执行 `context` 签名（含函数属性哈希与 `WeakMap` 数组签名缓存）及 `ComputeRegistry` 算子重注册指纹纳入节点签名。
 - **2,000 条记录关系透视性能压测**：
   - **写入开销（2,000 条，batch=100）**：`906.84 ms`（`2,205 rows/s`），同一事务内同步写入 5 层关系表与双路 FTS5。
   - **带过滤分页透视查询（`eventTimeFrom..To` + `sourceActor` + `memoryType`，`limit=200`）**：5 层原生索引路径 **`p50 = 5.43 ms`（均值 `5.49 ms`）**，对比全表扫描解析 `JSON.parse(payload)` 的 **`p50 = 8.62 ms`（均值 `8.77 ms`）**，在仅 2,000 条规模下即实现 **1.60x 加速**，且随总库容量扩大保持 $O(\text{limit})$。
 - **1,867 查询 BM25F 与新邻域计算图消融实验**：
-  - 在 LoCoMo（1,532 条）、BEAM（235 条）和 LongMemEval（100 条）共 1,867 条冻结查询上，使用 [`bm25f-neighborhoods.ts`](../../../src/core/memory/bm25f-neighborhoods.ts) 与 [`piecewise-rerank.ts`](../../../src/core/memory/piecewise-rerank.ts) 对比 11 组计算图配方：
+  - 在 LoCoMo（1,532 条）、BEAM（235 条）和 LongMemEval（100 条）共 1,867 条冻结查询上，使用 [`bm25f-neighborhoods.ts`](../../../src/engine/operators/bm25f-neighborhoods.ts) 与 [`piecewise-rerank.ts`](../../../src/engine/operators/piecewise-rerank.ts) 对比 11 组计算图配方：
 
 | 配方 (`Pipeline`)          | `replaceGraphNode` 改动点                                                   |      All@1 |     All@20 |    All@100 |     MRR@20 | 净胜/负@1 | 净胜/负@20 | 净胜/负@100 |
 | -------------------------- | --------------------------------------------------------------------------- | ---------: | ---------: | ---------: | ---------: | --------: | ---------: | ----------: |
@@ -69,10 +69,10 @@
 
 ## 案例 4：轮次邻域算子（`w_turn_pivot`）与 PersonaMem / HaluMem 全量评测（2026-11-23）
 
-在 5 个冻结数据集共 **2,719 条查询**（LoCoMo 1,532 + BEAM 235 + LongMemEval 100 + PersonaMem 500 + HaluMem 352 [其中 272 题含金标，共 496 条证据]）上，验证轮次邻域算子（[`bm25f-neighborhoods.ts`](../../../src/core/memory/bm25f-neighborhoods.ts) 中的 `w_turn_pivot`）以及 PersonaMem 的上下文调优（`forget` 标记准入与偏好 `recall_trigger` 索引）。
+在 5 个冻结数据集共 **2,719 条查询**（LoCoMo 1,532 + BEAM 235 + LongMemEval 100 + PersonaMem 500 + HaluMem 352 [其中 272 题含金标，共 496 条证据]）上，验证轮次邻域算子（[`bm25f-neighborhoods.ts`](../../../src/engine/operators/bm25f-neighborhoods.ts) 中的 `w_turn_pivot`）以及 PersonaMem 的上下文调优（`forget` 标记准入与偏好 `recall_trigger` 索引）。
 
 - **图结构差异（`replaceGraphNode`）**：
-  - 在 `RerankCandidate` 上扩展 `turnOrdinal?: number | null`，并在生产链路中通过 [`sqlite-relational.ts`](../../../src/core/memory/sqlite-relational.ts) 的 `readSourceTurnMetadata` 从 `nmg_sources.ordinal` 批量注入 `SqliteMemoryBackend.hybridCandidates` 与 [`engine.ts`](../../../src/core/memory/engine.ts)。
+  - 在 `RerankCandidate` 上扩展 `turnOrdinal?: number | null`，并在生产链路中通过 [`sqlite-relational.ts`](../../../src/backends/sqlite/sqlite-relational.ts) 的 `readSourceTurnMetadata` 从 `nmg_sources.ordinal` 批量注入 `SqliteMemoryBackend.hybridCandidates` 与 [`engine.ts`](../../../src/engine/engine.ts)。
   - 在 **Mid**（`weight: 0.55, anchorTopK: 5, maxRadius: 1`）与 **Tail**（`weight: 0.35, anchorTopK: 6, maxRadius: 1`）串联 `w_turn_pivot`（提升同会话 $\pm 1$ 相邻对话轮次），保持 `Head`（`[1..5]`）不动。
 - **5 数据集离线对比（`J1_DEFAULT` vs 合入默认方案 `W_055_035_R1`）**：
 
@@ -98,9 +98,9 @@
 
 ### 端到端 HTTP + LLM 真实评测（`auto/deepseek-v4-flash`，并发 8，关闭思考）
 
-将上述改动连同 [`local-memory-http.ts`](../../../src/cli/local-memory-http.ts)（接入 `createEmbeddingClientFromEnv()` 混合检索）、`nmg_sources.ordinal` 轮次注入、Head 段 `r5_recency_boost(0.02)` 及 [`model.ts`](../../../src/core/memory/model.ts) 的未来 `eventTime` 可见性修复接入真实 HTTP 服务（`BAAI/bge-small-en-v1.5` + `http://127.0.0.1:3425/v1` `auto/deepseek-v4-flash`）：
+将上述改动连同 [`local-memory-http.ts`](../../../src/host/http/local-memory-http.ts)（接入 `createEmbeddingClientFromEnv()` 混合检索）、`nmg_sources.ordinal` 轮次注入、Head 段 `r5_recency_boost(0.02)` 及 [`model.ts`](../../../src/engine/model.ts) 的未来 `eventTime` 可见性修复接入真实 HTTP 服务（`BAAI/bge-small-en-v1.5` + `http://127.0.0.1:3425/v1` `auto/deepseek-v4-flash`）：
 
-- **Suite 1 — `ADD -> Search -> ADD 更新 -> Search` 交替状态链路**：10/10 步全部正确（**`100.0%`**，覆盖变量 `A: 1 -> 2 -> 3`、城市搬迁 `Austin -> Seattle -> Tokyo`、数据库迁移 `SQLite -> PostgreSQL`、端口变更 `8080 -> 9443`）。该真实测试暴露并修复了 [`model.ts`](../../../src/core/memory/model.ts) `timeFields` 中当写入携带未来 `eventTime` 时 `validFrom > now` 导致记录被 `visibleMemory` 屏蔽的问题。
+- **Suite 1 — `ADD -> Search -> ADD 更新 -> Search` 交替状态链路**：10/10 步全部正确（**`100.0%`**，覆盖变量 `A: 1 -> 2 -> 3`、城市搬迁 `Austin -> Seattle -> Tokyo`、数据库迁移 `SQLite -> PostgreSQL`、端口变更 `8080 -> 9443`）。该真实测试暴露并修复了 [`model.ts`](../../../src/engine/model.ts) `timeFields` 中当写入携带未来 `eventTime` 时 `validFrom > now` 导致记录被 `visibleMemory` 屏蔽的问题。
 - **Suite 2 — HaluMem User 1 真实 HTTP 端到端（67 会话 / 164 题，OmniMemEval 官方 Prompt 与 Judge）**：
   - **Batch（全量写入后统一检索，`240` 字符摘要 / `5,500` 预算）**：**`139/164 = 84.76%`**（较历史 `trial17` 的 `81.10%` 提升 `+3.66 pp`，平均检索 `255.2 ms`，均值 `1,924` prompt tokens）。
   - **Interleaved（逐会话 `ADD -> Search` 交替作答，`240` 字符摘要 / `5,500` 预算）**：**`146/164 = 89.02%`**（较 `trial17` 提升 **`+7.92 pp`**，平均检索 `189.7 ms`，均值 `1,912` prompt tokens）：`Memory Boundary` `97.44%`、`Basic Fact Recall` `82.50%`、`Memory Conflict` `92.31%`、`Generalization & Application` `90.32%`、`Multi-hop Inference` `88.89%`、`Dynamic Update` `50.00%`（未命中样本如 `s52-q3` 实为第 2 名 `[B]` 已召回原轮次，但具体薪资数字 `23,000` 位于 240 字符摘要截断之后）。
@@ -112,7 +112,7 @@
 ## 案例 5：几何盲区子块向量、`MaxP+AvgP` 聚合与 PersonaMem v2 帕累托扫参（2026-11-23）
 
 - **工程实现与配置汇总（`planEmbeddingWindows`、`0.8·MaxP + 0.2·AvgP` 与 HTTP 配置表）**：
-  - 新增 [`text-chunking.ts`](../../../src/core/text-chunking.ts)（`planEmbeddingWindows`，默认 `NMG_EMBED_CHUNK_CHARS=2000` 对齐句界并丢弃主向量已覆盖的第 `0` 窗；`sentenceAlignedPreview`）、[`sqlite-vectors.ts`](../../../src/core/memory/sqlite-vectors.ts) 的 `nmg_memory_vector_chunks` 伴随表与 `0.8·MaxP + 0.2·AvgP` 段落聚合、[`search-projection.ts`](../../../src/integration/search-projection.ts) 句界裁剪、[`local-memory-http-config.ts`](../../../src/cli/local-memory-http-config.ts) / [`local-memory-http.ts`](../../../src/cli/local-memory-http.ts) 可选 `sortResultsByTime` 时序输出，以及 [`onlion/README.md`](../../../onlion/README.md) / [`onlion/README.zh-CN.md`](../../../onlion/README.zh-CN.md) 双语配置汇总。
+  - 新增 [`text-chunking.ts`](../../../src/providers/text-chunking.ts)（`planEmbeddingWindows`，默认 `NMG_EMBED_CHUNK_CHARS=2000` 对齐句界并丢弃主向量已覆盖的第 `0` 窗；`sentenceAlignedPreview`）、[`sqlite-vectors.ts`](../../../src/backends/sqlite/sqlite-vectors.ts) 的 `nmg_memory_vector_chunks` 伴随表与 `0.8·MaxP + 0.2·AvgP` 段落聚合、[`search-projection.ts`](../../../src/surface/search-projection.ts) 句界裁剪、[`local-memory-http-config.ts`](../../../src/host/http/local-memory-http-config.ts) / [`local-memory-http.ts`](../../../src/host/http/local-memory-http.ts) 可选 `sortResultsByTime` 时序输出，以及 [`onlion/README.md`](../../../onlion/README.md) / [`onlion/README.zh-CN.md`](../../../onlion/README.zh-CN.md) 双语配置汇总。
 - **PersonaMem v2 纯净对照（5 人设 / 129 题，`NMG_EMBED_CHUNK_CONCURRENCY=1`，`proxyErrors=0`，`hybrid: 129/129`，`auto/deepseek-v4-flash` 关闭思考，`preprocessMessages=false`，不截断）**：
   - **纯净不切分基线（`W=0`）**：**`63/129 = 48.84%`**（`1,118` 条主向量，`avgTokens=4,376`，`ask_to_forget=68.00%`、`neutral_preferences=40.74%`、`anti_stereotypical_pref=37.50%`）。排查并发超时后确认，`W=0` 在纯净 100% hybrid 下已具备 `48.84%` 基线。
   - **1024 字符重叠切分（`sortResultsByTime=false`）**：`58/129 = 44.96%`（多出 `648` 块子向量，`avgTokens=4,901`），因 Max-of-K 长度偏置把长助手回复挤进前 20 而回退（开 `sortResultsByTime=true` 后 `top_k=20` 为 `54/129 = 41.86%`、`top_k=100` 为 `59/129 = 45.74%`）。
@@ -151,9 +151,9 @@
 ## 案例 8：增量 BM25+QTF、散文数字 Trigram 收紧与 176 图帕累托合入（2026-11-24）
 
 - **图结构与通道改动（`replaceGraphNode` / `surfaceAnchors`）**：
-  - 新增按查询动态重算 `N` / `avgdl` / `df` IDF 的增量倒排算子 `incremental_bm25_score`（[`incremental-bm25.ts`](../../../src/core/memory/incremental-bm25.ts)），支持标准 BM25（`k1=1.5, b=0.75`）、BM25L、BM25+、ATIRE BM25 与 BM25+QTF（`k3=8.0`），并配备 `STEM_CACHE`、纯 ASCII 跳过 CJK 扫描以及 `WeakMap` 候选词元缓存。
-  - 将 [`piecewise-rerank.ts`](../../../src/core/memory/piecewise-rerank.ts) 中 `DEFAULT_PIECEWISE_RERANK_GRAPH` 的默认头部升级为 `HEAD_QTF_R3_SUBGRAPH`（`bm25_qtf`, `weight: 0.1`），同时保留 `HEAD_BM25F_R3_SUBGRAPH` 导出以供对比与显式配置。
-  - 收紧 [`search-ranking.ts`](../../../src/core/store/search-ranking.ts) 中的 `surfaceAnchors`，使散文裸数字、序数词、年代缩写与 12 小时制时间词不再触发 `surface_fts` trigram 噪声，同时完整保留引号短语、路径、带点号版本、字母数字混合标识、错误码、驼峰符号及 3 字及以上中日韩连续片段。
+  - 新增按查询动态重算 `N` / `avgdl` / `df` IDF 的增量倒排算子 `incremental_bm25_score`（[`incremental-bm25.ts`](../../../src/engine/operators/incremental-bm25.ts)），支持标准 BM25（`k1=1.5, b=0.75`）、BM25L、BM25+、ATIRE BM25 与 BM25+QTF（`k3=8.0`），并配备 `STEM_CACHE`、纯 ASCII 跳过 CJK 扫描以及 `WeakMap` 候选词元缓存。
+  - 将 [`piecewise-rerank.ts`](../../../src/engine/operators/piecewise-rerank.ts) 中 `DEFAULT_PIECEWISE_RERANK_GRAPH` 的默认头部升级为 `HEAD_QTF_R3_SUBGRAPH`（`bm25_qtf`, `weight: 0.1`），同时保留 `HEAD_BM25F_R3_SUBGRAPH` 导出以供对比与显式配置。
+  - 收紧 [`search-ranking.ts`](../../../src/engine/operators/search-ranking.ts) 中的 `surfaceAnchors`，使散文裸数字、序数词、年代缩写与 12 小时制时间词不再触发 `surface_fts` trigram 噪声，同时完整保留引号短语、路径、带点号版本、字母数字混合标识、错误码、驼峰符号及 3 字及以上中日韩连续片段。
 - **176 组计算图 5 基准网格扫描与缓存复用（Track A 纯词法 56 组 + Track B 全链路混合 120 组，2,639 题 / 5,365 金标，总耗时 `992.13s`）**：
   - `ComputeMemoCache` 在 Track A 达到 **76.9%** 命中率（`527,800` hits / `158,340` execs），在 Track B 达到 **79.2%** 命中率（`1,955,499` hits / `514,605` execs）。
   - Track A `paretoQuality8` 全部由跨引擎分段拼包揽（代表配方 `LPW_X_l1_porter20_fqtf100`：`[0..1] inc_bm25l -> [1..20] fts5_porter -> [20..100] RRF(fts5_bm25f, inc_bm25_qtf)`，`MRR` `0.4799 -> 0.4853`，`nDCG@20` `0.4713 -> 0.4745`）；零 SQLite 的纯内存 `LPW_INC_L1_k1225_QTF100` 在 **`0.39ms`** 下取得 `MRR=0.4801`。

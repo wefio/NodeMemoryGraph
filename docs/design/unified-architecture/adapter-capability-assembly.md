@@ -16,11 +16,11 @@ remain open to adjustment.
 
 ## Executable assembly
 
-Each public entry has a [JSON capability manifest](../../../src/integration/adapter-manifests).
-[`adapter-capability-catalog.ts`](../../../src/integration/adapter-capability-catalog.ts)
+Each public entry has a `JSON capability manifest`.
+[`adapter-capability-catalog.ts`](../../../src/adapters/adapter-capability-catalog.ts)
 validates each manifest against the shared JSON Schema. The schema's capability
 IDs match the executable registry. Each entry consumes its manifest through
-[`assembleAdapterCapabilities`](../../../src/integration/adapter-capability-assembly.ts)
+[`assembleAdapterCapabilities`](../../../src/adapters/adapter-capability-assembly.ts)
 and supplies executable native bindings. This catalog describes assembly coverage;
 the [host matrix](../harness-capability-matrix.md) retains overall host coverage.
 
@@ -44,21 +44,21 @@ certificates. Endpoint methods, session ownership and writer fences are still
 checked by the existing operation paths.
 
 `state.ag` and `state.board` compose one `nmg_state` tool. The
-[`state-tool.ts`](../../../src/integration/state-tool.ts) definition owns the
+[`state-tool.ts`](../../../src/surface/state-tool.ts) definition owns the
 input schema, operation validation, bound RPC arguments, writer fence capture,
 board read effects and rendering. The native registration receives the shared
 definition once. The host supplies session identity, transport, and the board
 identity and read effects it supports. Disabling coordination omits the board
 space and its operations from the registered tool.
 `lab` uses the same native registration with the shared
-[`lab-tool.ts`](../../../src/integration/lab-tool.ts) schema, validation and
+[`lab-tool.ts`](../../../src/surface/lab-tool.ts) schema, validation and
 invocation. Its fallback arguments belong to the shared definition.
-[`get-tool.ts`](../../../src/integration/get-tool.ts) owns exact lookup, disclosure
+[`get-tool.ts`](../../../src/surface/get-tool.ts) owns exact lookup, disclosure
 folding, rendering, and CLI fallback arguments. Hosts supply project scope and
-native attribution or observation bindings. The [shared Search tool](../../../src/integration/search-tool.ts)
+native attribution or observation bindings. The [shared Search tool](../../../src/surface/search-tool.ts)
 owns explicit retrieval inputs, disclosure, diagnostics, and candidate rendering.
 Hosts bind their recall-flow and controller options and observe the output when needed.
-The [shared Remember tool](../../../src/integration/remember-tool.ts) validates
+The [shared Remember tool](../../../src/surface/remember-tool.ts) validates
 and routes saves, memory lifecycle actions, feedback, and claim outcomes.
 Pi binds exact excerpts from native session history. DSH and MCP can record
 independent task outcomes, and OpenCode omits the claim outcome action.

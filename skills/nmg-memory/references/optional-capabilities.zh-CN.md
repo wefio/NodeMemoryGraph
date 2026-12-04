@@ -137,7 +137,7 @@ Pi 通过独立的[携带合同](../../../docs/decisions/implemented/2026-10-08-
 
 ### 日常工作状态
 
-持续多步工作时，使用共享 Agent 协议 [`memory_policy`](../../../src/prompts/nmg-prompts.yaml)，不要依赖历史搜索找回当前步骤。选择、精简和修正快照内容时，使用[工作状态维护 Skill](../../working-state-maintenance/SKILL.md)。
+持续多步工作时，使用共享 Agent 协议 [`memory_policy`](../../../src/surface/prompts/nmg-prompts.yaml)，不要依赖历史搜索找回当前步骤。选择、精简和修正快照内容时，使用[工作状态维护 Skill](../../working-state-maintenance/SKILL.md)。
 
 启用 AG writer，再通过 `nmg_state` 或上面的常驻 daemon `nmg state write ag` CLI，用完整当前文本替换。文本仍是临时状态；进度事实由引用的任务／仓库证据负责。重启后缺失的状态只能根据那些证据重建，不能从缓存显示恢复。
 

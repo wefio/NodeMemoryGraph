@@ -24,4 +24,4 @@
 
 当前、单独审阅过的类比文档包括[结构类比](structural-analogies.zh-CN.md)、[State supersession 与 MVCC](structural-analogies/state-supersession-and-mvcc.zh-CN.md)、[Co-retrieval 与 Hebbian learning](structural-analogies/co-retrieval-and-hebbian-learning.zh-CN.md)和[多通道检索与 Ensemble stacking](structural-analogies/multi-channel-retrieval-and-ensemble-stacking.zh-CN.md)。这些文档明确区分解释性比较、产品要求与实现证据。
 
-当前代码请查阅 [`src/core/store/`](../../src/core/store/) 下的相关模块，以及[实现沿革索引](implementation-lineage.md)。本文不声称旧稿中的“已有”或“缺少”清单仍然准确。
+当前代码请查阅 [`src/core/store/`](../../src/backends/sqlite/) 下的相关模块，以及[实现沿革索引](implementation-lineage.md)。本文不声称旧稿中的“已有”或“缺少”清单仍然准确。

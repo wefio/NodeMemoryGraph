@@ -23,7 +23,7 @@ node docs/experiments/runtime/codex-distribution-probe.mjs --codex-bin <codex.ex
 探针检查显式状态写入及记忆保存实际到达私有 RPC owner。子进程环境传递，以及此前
 测试误路由后的恢复，记录于事故归属文档。
 [子进程环境事故](../../postmortem/0008-codex-private-home-shared-daemon.zh-CN.md)
-[插件使用](../../../codex-plugin/README.zh-CN.md)
+[插件使用](../../../plugins/codex/README.zh-CN.md)
 
 ## 原生反馈与生命周期补齐
 

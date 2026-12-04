@@ -9,7 +9,7 @@
 
 The NMG shared integration layer handles recall, disclosure, feedback and session fencing. The host Harness owns the Agent/model/tool loop and its execution lifecycle. pi durable is the selected cloud host; its NMG extension is the host binding. Selecting this host does not establish integration or deployment evidence.
 
-Compose the existing [shared session flows](../../decisions/implemented/2026-10-16-shared-session-flows.md), [Agent Surface](../../../src/integration/agent-surface.ts), [state interface](../../../src/integration/state.ts) and transport implementations rather than creating another tool schema or scheduler. Shared code accepts endpoint, identity, capabilities, deadlines and a host-owned integration-state port. Bindings translate native events, register native schemas from shared tool definitions, inject context and render host UI. They never open a memory Store.
+Compose the existing [shared session flows](../../decisions/implemented/2026-10-16-shared-session-flows.md), `Agent Surface`, [state interface](../../../src/surface/state.ts) and transport implementations rather than creating another tool schema or scheduler. Shared code accepts endpoint, identity, capabilities, deadlines and a host-owned integration-state port. Bindings translate native events, register native schemas from shared tool definitions, inject context and render host UI. They never open a memory Store.
 
 | Owner | State and operations |
 | --- | --- |
