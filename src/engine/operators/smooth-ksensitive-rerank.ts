@@ -1,13 +1,12 @@
 import type { ComputeGraphSpec, ComputeOperator } from "../../compute/compute-graph.ts";
 import {
   chronoSequencePivotOperator,
-  computeBm25fPoolScores,
   computeConceptPivotDeltas,
   lineagePivotOperator,
   temporalPivotOperator,
   turnPivotOperator,
 } from "./bm25f-neighborhoods.ts";
-import { computeIncrementalBm25PoolScores } from "./incremental-bm25.ts";
+import { fusedBm25 } from "./fused-bm25.ts";
 import { computeQueryCoverageFeatures } from "./query-coverage.ts";
 import {
   baseScored,
@@ -77,30 +76,21 @@ export const CONSERVATIVE_SMOOTH_KSENSITIVE_OPTIONS: Required<Omit<SmoothKSensit
 
 type ResolvedCurveParams = Required<Omit<SmoothKSensitiveOptions, "id">>;
 
-interface FeatureVectors {
+interface GroupedFeatures {
   readonly base: Float64Array;
-  readonly bm25Qtf: Float64Array;
-  readonly bm25f: Float64Array;
-  readonly intent: Float64Array;
-  readonly coverage: Float64Array;
-  readonly proximity: Float64Array;
+  readonly fine: Float64Array;
+  readonly precision?: Float64Array;
   readonly recency: Float64Array;
   readonly turn: Float64Array;
-  readonly chrono: Float64Array;
   readonly session: Float64Array;
-  readonly temporal: Float64Array;
-  readonly concept: Float64Array;
-  readonly lineage: Float64Array;
 }
 
 interface SlotWeights {
-  readonly wPrec: number;
-  readonly fineDecay: number;
-  readonly wRec: number;
-  readonly wTurn: number;
-  readonly wSess: number;
-  readonly wConcept: number;
-  readonly wLineage: number;
+  readonly precision: number;
+  readonly fine: number;
+  readonly recency: number;
+  readonly turn: number;
+  readonly session: number;
 }
 
 function sigmoid(x: number): number {
@@ -129,17 +119,13 @@ function resolveCurveParams(params: Readonly<Record<string, unknown>>): Resolved
 }
 
 function slotWeights(slot: number, cfg: ResolvedCurveParams): SlotWeights {
-  const fineDecay = Math.exp((-Math.LN2 * (slot - 1)) / Math.max(4, cfg.precDecayK));
-  const sTurn = sigmoid((slot - cfg.turnOnsetK) / 2.5);
-  const sSess = sigmoid((slot - cfg.sessionOnsetK) / 6);
+  const exponent = -Math.LN2 * (slot - 1);
   return {
-    wPrec: cfg.precStart * Math.exp((-Math.LN2 * (slot - 1)) / cfg.precDecayK),
-    fineDecay,
-    wRec: cfg.recencyStart + (cfg.recencyPeak - cfg.recencyStart) * sigmoid((slot - 6) / 3),
-    wTurn: cfg.turnMax * sTurn,
-    wSess: cfg.sessionMax * sSess,
-    wConcept: cfg.conceptMax * sTurn,
-    wLineage: cfg.lineageMax * sSess,
+    precision: cfg.precDecayK < 4 ? Math.exp(exponent / cfg.precDecayK) : 0,
+    fine: Math.exp(exponent / Math.max(4, cfg.precDecayK)),
+    recency: sigmoid((slot - 6) / 3),
+    turn: sigmoid((slot - cfg.turnOnsetK) / 2.5),
+    session: sigmoid((slot - cfg.sessionOnsetK) / 6),
   };
 }
 
@@ -162,35 +148,20 @@ function measureDelta(
   return out;
 }
 
-function candidateScoreAtSlot(
-  i: number,
-  f: FeatureVectors,
-  w: SlotWeights,
-  cfg: ResolvedCurveParams,
-): number {
-  const precPart = w.wPrec * (f.bm25Qtf[i]! + cfg.intentRatio * f.intent[i]!);
-  const finePart =
-    w.fineDecay *
-    (cfg.bm25fWeight * f.bm25f[i]! +
-      cfg.coverageWeight * f.coverage[i]! +
-      cfg.proximityWeight * f.proximity[i]!);
-  const turnPart = w.wTurn * (f.turn[i]! + 0.35 * f.chrono[i]!);
-  const sessPart = w.wSess * (f.session[i]! + 0.5 * f.temporal[i]!);
+function candidateScoreAtSlot(i: number, f: GroupedFeatures, w: SlotWeights): number {
   return (
     f.base[i]! +
-    precPart +
-    finePart +
-    w.wRec * f.recency[i]! +
-    turnPart +
-    sessPart +
-    w.wConcept * f.concept[i]! +
-    w.wLineage * f.lineage[i]!
+    (f.precision ? w.precision * f.precision[i]! : 0) +
+    w.fine * f.fine[i]! +
+    w.recency * f.recency[i]! +
+    w.turn * f.turn[i]! +
+    w.session * f.session[i]!
   );
 }
 
 function selectGreedyHeadSlots(
   candidates: readonly RerankCandidate[],
-  features: FeatureVectors,
+  features: GroupedFeatures,
   cfg: ResolvedCurveParams,
   used: Uint8Array,
   order: string[],
@@ -202,7 +173,7 @@ function selectGreedyHeadSlots(
     let bestScore = Number.NEGATIVE_INFINITY;
     for (let i = 0; i < candidates.length; i += 1) {
       if (used[i]) continue;
-      const score = candidateScoreAtSlot(i, features, weights, cfg);
+      const score = candidateScoreAtSlot(i, features, weights);
       if (score > bestScore) {
         bestScore = score;
         bestIdx = i;
@@ -216,7 +187,7 @@ function selectGreedyHeadSlots(
 
 function appendTailSlots(
   candidates: readonly RerankCandidate[],
-  features: FeatureVectors,
+  features: GroupedFeatures,
   cfg: ResolvedCurveParams,
   used: Uint8Array,
   order: string[],
@@ -227,7 +198,7 @@ function appendTailSlots(
   const remaining: Array<{ idx: number; score: number }> = [];
   for (let i = 0; i < candidates.length; i += 1) {
     if (!used[i]) {
-      remaining.push({ idx: i, score: candidateScoreAtSlot(i, features, tailWeights, cfg) });
+      remaining.push({ idx: i, score: candidateScoreAtSlot(i, features, tailWeights) });
     }
   }
   remaining.sort((a, b) => b.score - a.score || a.idx - b.idx);
@@ -247,102 +218,63 @@ function extractFeatures(
     readonly recencyOp: ComputeOperator<RerankContext>;
     readonly sessionOp: ComputeOperator<RerankContext>;
   },
-): FeatureVectors {
-  const base = baseScored(candidates);
+): GroupedFeatures {
+  const ranked = baseScored(candidates);
   const idToIdx = new Map(candidates.map((c, idx) => [c.id, idx]));
   const poolIndices =
-    candidates.length > 200 ? base.slice(0, 200).map((e) => idToIdx.get(e.id)!) : undefined;
-  const useCoverage = cfg.coverageWeight > 0 || cfg.proximityWeight > 0;
-  const cov = useCoverage
-    ? computeQueryCoverageFeatures(candidates, context.queryText)
-    : {
-        coverage: new Float64Array(candidates.length),
-        proximity: new Float64Array(candidates.length),
-      };
-  return {
-    base: Float64Array.from(candidates, (c) => c.combinedScore),
-    bm25Qtf:
-      cfg.precStart > 0
-        ? computeIncrementalBm25PoolScores(candidates, context.queryText, {
-            variant: "bm25_qtf",
-            k1: 1.5,
-            b: 0.75,
-            k3: 8.0,
-            poolIndices,
-          })
-        : new Float64Array(candidates.length),
-    bm25f:
-      cfg.bm25fWeight > 0
-        ? computeBm25fPoolScores(candidates, context.queryText, { poolIndices })
-        : new Float64Array(candidates.length),
-    intent: measureDelta(
-      deps.intentOp,
-      cfg.precStart > 0 && cfg.intentRatio > 0,
-      candidates,
-      base,
-      idToIdx,
-      context,
-      { weight: 1 },
-    ),
-    coverage: cov.coverage,
-    proximity: cov.proximity,
-    recency: measureDelta(
-      deps.recencyOp,
-      cfg.recencyStart > 0 || cfg.recencyPeak > 0,
-      candidates,
-      base,
-      idToIdx,
-      context,
-      { weight: 1 },
-    ),
-    turn: measureDelta(turnPivotOperator, cfg.turnMax > 0, candidates, base, idToIdx, context, {
-      weight: 1,
-      anchorTopK: 5,
-      maxRadius: 1,
-    }),
-    chrono: measureDelta(
-      chronoSequencePivotOperator,
-      cfg.turnMax > 0,
-      candidates,
-      base,
-      idToIdx,
-      context,
-      { weight: 1, anchorTopK: 5, maxSteps: 2 },
-    ),
-    session: measureDelta(deps.sessionOp, cfg.sessionMax > 0, candidates, base, idToIdx, context, {
-      weight: 1,
-    }),
-    temporal: measureDelta(
-      temporalPivotOperator,
-      cfg.sessionMax > 0,
-      candidates,
-      base,
-      idToIdx,
-      context,
-      { weight: 1, anchorTopK: 5 },
-    ),
-    concept:
-      cfg.conceptMax > 0
-        ? computeConceptPivotDeltas(
-            candidates,
-            base.slice(0, 5).map((e) => e.id),
-            1,
-            5,
-          )
-        : new Float64Array(candidates.length),
-    lineage: measureDelta(
-      lineagePivotOperator,
-      cfg.lineageMax > 0,
-      candidates,
-      base,
-      idToIdx,
-      context,
-      {
-        weight: 1,
-        anchorTopK: 5,
-      },
-    ),
-  };
+    candidates.length > 200 ? ranked.slice(0, 200).map((e) => idToIdx.get(e.id)!) : undefined;
+  const separatePrecision = cfg.precDecayK < 4;
+  const qtfWeight = Math.max(0, cfg.precStart);
+  const fine = fusedBm25(candidates, context.queryText, {
+    bm25fWeight: Math.max(0, cfg.bm25fWeight),
+    qtfWeight: separatePrecision ? 0 : qtfWeight,
+    poolIndices,
+  });
+  const precision = separatePrecision
+    ? fusedBm25(candidates, context.queryText, { bm25fWeight: 0, qtfWeight, poolIndices })
+    : undefined;
+  const cov =
+    cfg.coverageWeight > 0 || cfg.proximityWeight > 0
+      ? computeQueryCoverageFeatures(candidates, context.queryText)
+      : undefined;
+  const delta = (
+    op: ComputeOperator<RerankContext>,
+    enabled: boolean,
+    params: Readonly<Record<string, unknown>> = {},
+  ) => measureDelta(op, enabled, candidates, ranked, idToIdx, context, { weight: 1, ...params });
+  const intent = delta(deps.intentOp, cfg.precStart > 0 && cfg.intentRatio > 0);
+  const recency = delta(deps.recencyOp, cfg.recencyStart > 0 || cfg.recencyPeak > 0);
+  const turn = delta(turnPivotOperator, cfg.turnMax > 0, { anchorTopK: 5, maxRadius: 1 });
+  const chrono = delta(chronoSequencePivotOperator, cfg.turnMax > 0, {
+    anchorTopK: 5,
+    maxSteps: 2,
+  });
+  const session = delta(deps.sessionOp, cfg.sessionMax > 0);
+  const temporal = delta(temporalPivotOperator, cfg.sessionMax > 0, { anchorTopK: 5 });
+  const concept =
+    cfg.conceptMax > 0
+      ? computeConceptPivotDeltas(
+          candidates,
+          ranked.slice(0, 5).map((e) => e.id),
+          1,
+          5,
+        )
+      : new Float64Array(candidates.length);
+  const lineage = delta(lineagePivotOperator, cfg.lineageMax > 0, { anchorTopK: 5 });
+  const precisionTarget = precision ?? fine;
+  const base = new Float64Array(candidates.length);
+  for (let i = 0; i < candidates.length; i += 1) {
+    base[i] = candidates[i]!.combinedScore + cfg.recencyStart * recency[i]!;
+    recency[i] = (cfg.recencyPeak - cfg.recencyStart) * recency[i]!;
+    precisionTarget[i] = precisionTarget[i]! + cfg.precStart * (cfg.intentRatio * intent[i]!);
+    fine[i] =
+      fine[i]! +
+      cfg.coverageWeight * (cov?.coverage[i] ?? 0) +
+      cfg.proximityWeight * (cov?.proximity[i] ?? 0);
+    turn[i] = cfg.turnMax * (turn[i]! + 0.35 * chrono[i]!) + cfg.conceptMax * concept[i]!;
+    session[i] = cfg.sessionMax * (session[i]! + 0.5 * temporal[i]!) + cfg.lineageMax * lineage[i]!;
+  }
+  return { base, fine, precision, recency, turn, session };
 }
 
 /**
