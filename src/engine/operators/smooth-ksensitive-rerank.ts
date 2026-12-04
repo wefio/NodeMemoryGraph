@@ -76,6 +76,8 @@ export const CONSERVATIVE_SMOOTH_KSENSITIVE_OPTIONS: Required<Omit<SmoothKSensit
 
 type ResolvedCurveParams = Required<Omit<SmoothKSensitiveOptions, "id">>;
 
+// Each array holds the coefficient of one slot curve for every candidate.
+// See docs/decisions/implemented/2026-12-04-fused-bm25-rerank.md for the original terms.
 interface GroupedFeatures {
   readonly base: Float64Array;
   readonly fine: Float64Array;
@@ -223,6 +225,8 @@ function extractFeatures(
   const idToIdx = new Map(candidates.map((c, idx) => [c.id, idx]));
   const poolIndices =
     candidates.length > 200 ? ranked.slice(0, 200).map((e) => idToIdx.get(e.id)!) : undefined;
+  // BM25F, coverage and proximity use a half-life of at least 4. QTF and intent
+  // can use a shorter half-life, so they share the fine group only at 4 or above.
   const separatePrecision = cfg.precDecayK < 4;
   const qtfWeight = Math.max(0, cfg.precStart);
   const fine = fusedBm25(candidates, context.queryText, {
@@ -264,6 +268,7 @@ function extractFeatures(
   const precisionTarget = precision ?? fine;
   const base = new Float64Array(candidates.length);
   for (let i = 0; i < candidates.length; i += 1) {
+    // Expand recency * (start + (peak - start) * sigmoid) into a base term and a sigmoid term.
     base[i] = candidates[i]!.combinedScore + cfg.recencyStart * recency[i]!;
     recency[i] = (cfg.recencyPeak - cfg.recencyStart) * recency[i]!;
     precisionTarget[i] = precisionTarget[i]! + cfg.precStart * (cfg.intentRatio * intent[i]!);
@@ -271,6 +276,7 @@ function extractFeatures(
       fine[i]! +
       cfg.coverageWeight * (cov?.coverage[i] ?? 0) +
       cfg.proximityWeight * (cov?.proximity[i] ?? 0);
+    // These sums share their group's sigmoid. Weight them once here for all slots.
     turn[i] = cfg.turnMax * (turn[i]! + 0.35 * chrono[i]!) + cfg.conceptMax * concept[i]!;
     session[i] = cfg.sessionMax * (session[i]! + 0.5 * temporal[i]!) + cfg.lineageMax * lineage[i]!;
   }

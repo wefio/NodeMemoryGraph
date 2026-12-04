@@ -7,6 +7,8 @@ const EMPTY_LANE = { scores: new Float64Array(0), coefficient: 0 };
 
 function weightLane(raw: Bm25PoolScores | undefined, weight: number) {
   if (!raw || raw.maxScore <= 0) return EMPTY_LANE;
+  // Each lane contributes weight * (raw score / its own maximum).
+  // Share weight / maximum across candidates in this pool.
   const coefficient = weight / raw.maxScore;
   if (Number.isFinite(coefficient)) return { scores: raw.scores, coefficient };
   // Normalize first when hoisting the division would overflow.
