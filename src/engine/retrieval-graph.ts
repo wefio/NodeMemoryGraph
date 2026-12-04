@@ -13,7 +13,7 @@ import {
 } from "./graph-projection.ts";
 import { fuseDualChannelCandidates } from "./operators/page-stitch-operators.ts";
 import {
-  DEFAULT_PIECEWISE_RERANK_GRAPH,
+  CONSERVATIVE_SMOOTH_KSENSITIVE_RERANK_GRAPH,
   rerankCandidatesWithGraph,
   type RerankCandidate,
 } from "./operators/piecewise-rerank.ts";
@@ -107,7 +107,8 @@ function buildRetrievalRegistry(): ComputeRegistry<RetrievalPipelineContext> {
         (inputs.candidates as Array<RerankCandidate & { memory: MemoryRecord }> | undefined) ?? [];
       if (params.enabled === false) return candidates;
       const graph =
-        (params.graph as ComputeGraphSpec | undefined) ?? DEFAULT_PIECEWISE_RERANK_GRAPH;
+        (params.graph as ComputeGraphSpec | undefined) ??
+        CONSERVATIVE_SMOOTH_KSENSITIVE_RERANK_GRAPH;
       return rerankCandidatesWithGraph(candidates, req?.queryText ?? "", graph);
     },
     {

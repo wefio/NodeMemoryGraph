@@ -6,7 +6,9 @@ import {
 import type { ComputeGraphSpec } from "../../compute/compute-graph.ts";
 import type { MemoryEngineGraphOptions } from "../../engine/engine.ts";
 import {
+  CONSERVATIVE_SMOOTH_KSENSITIVE_RERANK_GRAPH,
   DEFAULT_PIECEWISE_RERANK_GRAPH,
+  DEFAULT_SMOOTH_KSENSITIVE_RERANK_GRAPH,
   HEAD_BM25F_R3_SUBGRAPH,
   HEAD_QTF_R3_SUBGRAPH,
   MID_DEDUP_RECENCY_SUBGRAPH,
@@ -67,7 +69,7 @@ export interface EffectiveNmgConfig extends EffectiveParameterConfig {
 
 export const NMG_L0_CONTRACT_GRAPHS: Readonly<Record<string, ComputeGraphSpec>> = {
   "memory.search": DEFAULT_ENGINE_SEARCH_GRAPH,
-  "memory.candidate_rerank": DEFAULT_PIECEWISE_RERANK_GRAPH,
+  "memory.candidate_rerank": CONSERVATIVE_SMOOTH_KSENSITIVE_RERANK_GRAPH,
   "memory.get_context": DEFAULT_GET_CONTEXT_GRAPH,
   "memory.neighborhood": DEFAULT_NEIGHBORHOOD_GRAPH,
   "memory.graph_projection": DEFAULT_PROJECT_GRAPH,
@@ -82,6 +84,8 @@ export const NMG_L0_CONTRACT_GRAPHS: Readonly<Record<string, ComputeGraphSpec>> 
 export const NMG_NAMED_RECIPES: Readonly<Record<string, ComputeGraphSpec>> = {
   "piecewise-qtf-default": DEFAULT_PIECEWISE_RERANK_GRAPH,
   "piecewise-bm25f": createPiecewiseRerankGraph({ id: "piecewise-bm25f", bm25fWeight: 0.1 }),
+  "smooth-ksensitive-v1": DEFAULT_SMOOTH_KSENSITIVE_RERANK_GRAPH,
+  "smooth-ksensitive-conservative": CONSERVATIVE_SMOOTH_KSENSITIVE_RERANK_GRAPH,
   "head-qtf-r3": HEAD_QTF_R3_SUBGRAPH,
   "head-bm25f-r3": HEAD_BM25F_R3_SUBGRAPH,
   "mid-dedup-recency": MID_DEDUP_RECENCY_SUBGRAPH,

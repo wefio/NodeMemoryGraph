@@ -17,6 +17,11 @@ import {
   turnPivotOperator,
 } from "./bm25f-neighborhoods.ts";
 import { incrementalBm25ScoreOperator } from "./incremental-bm25.ts";
+import { queryCoverageScoreOperator } from "./query-coverage.ts";
+import {
+  CONSERVATIVE_SMOOTH_KSENSITIVE_RERANK_GRAPH,
+  createSmoothKSensitiveRankOperator,
+} from "./smooth-ksensitive-rerank.ts";
 import {
   baseScored,
   compareScored,
@@ -352,14 +357,33 @@ function buildRerankRegistry(): ComputeRegistry<RerankContext> {
 
   registry.register("bm25f_field_score", bm25fFieldScoreOperator, rerankMeta());
   registry.register("incremental_bm25_score", incrementalBm25ScoreOperator, rerankMeta());
+  registry.register("query_coverage_score", queryCoverageScoreOperator, rerankMeta());
   registry.register("w_temporal_pivot", temporalPivotOperator, rerankMeta());
   registry.register("w_concept_pivot", conceptPivotOperator, rerankMeta());
   registry.register("w_lineage_pivot", lineagePivotOperator, rerankMeta());
   registry.register("w_turn_pivot", turnPivotOperator, rerankMeta());
   registry.register("w_chrono_seq_pivot", chronoSequencePivotOperator, rerankMeta());
+  registry.register(
+    "smooth_ksensitive_rank",
+    createSmoothKSensitiveRankOperator({
+      intentOp: registry.get("r3_intent_boost")!,
+      recencyOp: registry.get("r5_recency_boost")!,
+      sessionOp: registry.get("w_session_pivot")!,
+    }),
+    rerankMeta(),
+  );
 
   return registry;
 }
+
+export {
+  CONSERVATIVE_SMOOTH_KSENSITIVE_OPTIONS,
+  CONSERVATIVE_SMOOTH_KSENSITIVE_RERANK_GRAPH,
+  DEFAULT_SMOOTH_KSENSITIVE_OPTIONS,
+  DEFAULT_SMOOTH_KSENSITIVE_RERANK_GRAPH,
+  createSmoothKSensitiveRerankGraph,
+  type SmoothKSensitiveOptions,
+} from "./smooth-ksensitive-rerank.ts";
 
 export const RERANK_COMPUTE_REGISTRY = buildRerankRegistry();
 
@@ -367,10 +391,13 @@ export interface PiecewiseRerankGraphOptions {
   readonly id?: string;
   readonly qtfWeight?: number;
   readonly bm25fWeight?: number;
+  readonly coverageWeight?: number;
+  readonly proximityWeight?: number;
   readonly headWeight?: number;
   readonly recencyWeight?: number;
   readonly midTurnWeight?: number;
   readonly midChronoWeight?: number;
+  readonly conceptWeight?: number;
   readonly dedupPoolSize?: number;
   readonly dedupLimit?: number;
   readonly jaccardThresh?: number;
@@ -378,6 +405,7 @@ export interface PiecewiseRerankGraphOptions {
   readonly sessionWeight?: number;
   readonly temporalWeight?: number;
   readonly tailTurnWeight?: number;
+  readonly lineageWeight?: number;
   readonly bands?: readonly BandSpec[];
 }
 
@@ -455,56 +483,68 @@ export const TAIL_SESSION_TEMPORAL_SUBGRAPH: ComputeGraphSpec = {
   output: "wturn",
 };
 
+const HEAD_OPTION_KEYS = [
+  "qtfWeight",
+  "bm25fWeight",
+  "coverageWeight",
+  "proximityWeight",
+  "headWeight",
+] as const;
+
+function hasCustomHeadOptions(options: PiecewiseRerankGraphOptions): boolean {
+  return HEAD_OPTION_KEYS.some((key) => options[key] !== undefined);
+}
+
+function chainSerialNodes(
+  id: string,
+  nodes: readonly ComputeGraphSpec["nodes"][number][],
+): ComputeGraphSpec {
+  const edges: Array<{ from: string; to: string }> = [{ from: INPUT_NODE_ID, to: nodes[0]!.id }];
+  for (let i = 1; i < nodes.length; i += 1) {
+    edges.push({ from: nodes[i - 1]!.id, to: nodes[i]!.id });
+  }
+  return { id, nodes: [...nodes], edges, output: nodes[nodes.length - 1]!.id };
+}
+
 function resolveHeadSubgraph(options: PiecewiseRerankGraphOptions): ComputeGraphSpec {
-  if (options.bm25fWeight !== undefined) {
-    return {
-      id: `${options.id ?? "piecewise"}-head`,
-      nodes: [
-        { id: "bm25f", op: "bm25f_field_score", params: { weight: options.bm25fWeight } },
-        { id: "r3", op: "r3_intent_boost", params: { weight: options.headWeight ?? 0.12 } },
-        { id: "r5", op: "r5_recency_boost", params: { weight: 0.02 } },
-      ],
-      edges: [
-        { from: INPUT_NODE_ID, to: "bm25f" },
-        { from: "bm25f", to: "r3" },
-        { from: "r3", to: "r5" },
-      ],
-      output: "r5",
-    };
-  }
-  if (options.qtfWeight === undefined && options.headWeight === undefined) {
-    return HEAD_QTF_R3_SUBGRAPH;
-  }
-  return {
-    id: `${options.id ?? "piecewise"}-head`,
-    nodes: [
-      {
-        id: "bm25",
-        op: "incremental_bm25_score",
-        params: {
-          variant: "bm25_qtf",
-          k1: 1.5,
-          b: 0.75,
-          k3: 8.0,
-          weight: options.qtfWeight ?? 0.1,
-        },
+  if (!hasCustomHeadOptions(options)) return HEAD_QTF_R3_SUBGRAPH;
+  const primary =
+    options.bm25fWeight !== undefined && options.qtfWeight === undefined
+      ? { id: "bm25f", op: "bm25f_field_score", params: { weight: options.bm25fWeight } }
+      : {
+          id: "bm25",
+          op: "incremental_bm25_score",
+          params: {
+            variant: "bm25_qtf",
+            k1: 1.5,
+            b: 0.75,
+            k3: 8.0,
+            weight: options.qtfWeight ?? 0.1,
+          },
+        };
+  const nodes: ComputeGraphSpec["nodes"][number][] = [primary];
+  if (options.coverageWeight !== undefined || options.proximityWeight !== undefined) {
+    nodes.push({
+      id: "qcov",
+      op: "query_coverage_score",
+      params: {
+        coverageWeight: options.coverageWeight ?? 0.4,
+        proximityWeight: options.proximityWeight ?? 0.1,
       },
-      { id: "r3", op: "r3_intent_boost", params: { weight: options.headWeight ?? 0.12 } },
-      { id: "r5", op: "r5_recency_boost", params: { weight: 0.02 } },
-    ],
-    edges: [
-      { from: INPUT_NODE_ID, to: "bm25" },
-      { from: "bm25", to: "r3" },
-      { from: "r3", to: "r5" },
-    ],
-    output: "r5",
-  };
+    });
+  }
+  nodes.push(
+    { id: "r3", op: "r3_intent_boost", params: { weight: options.headWeight ?? 0.12 } },
+    { id: "r5", op: "r5_recency_boost", params: { weight: 0.02 } },
+  );
+  return chainSerialNodes(`${options.id ?? "piecewise"}-head`, nodes);
 }
 
 const MID_OPTION_KEYS = [
   "recencyWeight",
   "midTurnWeight",
   "midChronoWeight",
+  "conceptWeight",
   "dedupPoolSize",
   "jaccardThresh",
   "dupPenalty",
@@ -516,74 +556,70 @@ function hasCustomMidOptions(options: PiecewiseRerankGraphOptions): boolean {
 }
 
 function resolveMidSubgraph(options: PiecewiseRerankGraphOptions): ComputeGraphSpec {
-  if (!hasCustomMidOptions(options)) {
-    return MID_DEDUP_RECENCY_SUBGRAPH;
+  if (!hasCustomMidOptions(options)) return MID_DEDUP_RECENCY_SUBGRAPH;
+  const nodes: ComputeGraphSpec["nodes"][number][] = [
+    { id: "r5", op: "r5_recency_boost", params: { weight: options.recencyWeight ?? 0.12 } },
+    {
+      id: "wturn",
+      op: "w_turn_pivot",
+      params: { weight: options.midTurnWeight ?? 0.55, anchorTopK: 5, maxRadius: 1 },
+    },
+    {
+      id: "wchrono",
+      op: "w_chrono_seq_pivot",
+      params: { weight: options.midChronoWeight ?? 0.18, anchorTopK: 5, maxSteps: 2 },
+    },
+  ];
+  if (options.conceptWeight !== undefined) {
+    nodes.push({
+      id: "wconcept",
+      op: "w_concept_pivot",
+      params: { weight: options.conceptWeight, anchorTopK: 5 },
+    });
   }
-  return {
-    id: `${options.id ?? "piecewise"}-mid`,
-    nodes: [
-      { id: "r5", op: "r5_recency_boost", params: { weight: options.recencyWeight ?? 0.12 } },
-      {
-        id: "wturn",
-        op: "w_turn_pivot",
-        params: { weight: options.midTurnWeight ?? 0.55, anchorTopK: 5, maxRadius: 1 },
-      },
-      {
-        id: "wchrono",
-        op: "w_chrono_seq_pivot",
-        params: { weight: options.midChronoWeight ?? 0.18, anchorTopK: 5, maxSteps: 2 },
-      },
-      {
-        id: "r1",
-        op: "r1_incremental_dedup",
-        params: {
-          poolSize: options.dedupPoolSize ?? 40,
-          jaccardThresh: options.jaccardThresh ?? 0.6,
-          dupPenalty: options.dupPenalty ?? 0.5,
-          limit: options.dedupLimit ?? 25,
-        },
-      },
-    ],
-    edges: [
-      { from: INPUT_NODE_ID, to: "r5" },
-      { from: "r5", to: "wturn" },
-      { from: "wturn", to: "wchrono" },
-      { from: "wchrono", to: "r1" },
-    ],
-    output: "r1",
-  };
+  nodes.push({
+    id: "r1",
+    op: "r1_incremental_dedup",
+    params: {
+      poolSize: options.dedupPoolSize ?? 40,
+      jaccardThresh: options.jaccardThresh ?? 0.6,
+      dupPenalty: options.dupPenalty ?? 0.5,
+      limit: options.dedupLimit ?? 25,
+    },
+  });
+  return chainSerialNodes(`${options.id ?? "piecewise"}-mid`, nodes);
 }
 
 function resolveTailSubgraph(options: PiecewiseRerankGraphOptions): ComputeGraphSpec {
   if (
     options.sessionWeight === undefined &&
     options.temporalWeight === undefined &&
-    options.tailTurnWeight === undefined
+    options.tailTurnWeight === undefined &&
+    options.lineageWeight === undefined
   ) {
     return TAIL_SESSION_TEMPORAL_SUBGRAPH;
   }
-  return {
-    id: `${options.id ?? "piecewise"}-tail`,
-    nodes: [
-      { id: "ws", op: "w_session_pivot", params: { weight: options.sessionWeight ?? 0.2 } },
-      {
-        id: "wt",
-        op: "w_temporal_pivot",
-        params: { weight: options.temporalWeight ?? 0.1, anchorTopK: 5 },
-      },
-      {
-        id: "wturn",
-        op: "w_turn_pivot",
-        params: { weight: options.tailTurnWeight ?? 0.35, anchorTopK: 6, maxRadius: 1 },
-      },
-    ],
-    edges: [
-      { from: INPUT_NODE_ID, to: "ws" },
-      { from: "ws", to: "wt" },
-      { from: "wt", to: "wturn" },
-    ],
-    output: "wturn",
-  };
+  const nodes: ComputeGraphSpec["nodes"][number][] = [
+    { id: "ws", op: "w_session_pivot", params: { weight: options.sessionWeight ?? 0.2 } },
+    {
+      id: "wt",
+      op: "w_temporal_pivot",
+      params: { weight: options.temporalWeight ?? 0.1, anchorTopK: 5 },
+    },
+    {
+      id: "wturn",
+      op: "w_turn_pivot",
+      params: { weight: options.tailTurnWeight ?? 0.35, anchorTopK: 6, maxRadius: 1 },
+    },
+  ];
+  if (options.lineageWeight !== undefined) {
+    nodes.push({
+      id: "wlineage",
+      op: "w_lineage_pivot",
+      params: { weight: options.lineageWeight, anchorTopK: 5 },
+    });
+  }
+  return chainSerialNodes(`${options.id ?? "piecewise"}-tail`, nodes);
 }
 
 /** Build a parameterized 3-band piecewise rerank ComputeGraphSpec. */
@@ -644,7 +680,7 @@ interface RankRequest {
 }
 const rankIdsOp = (inputs: Readonly<Record<string, unknown>>) => {
   const { candidates, queryText } = inputs.default as RankRequest;
-  return rankIds(candidates, queryText, DEFAULT_PIECEWISE_RERANK_GRAPH);
+  return rankIds(candidates, queryText, CONSERVATIVE_SMOOTH_KSENSITIVE_RERANK_GRAPH);
 };
 defineLocalWorkerOperator(RANK_IDS_OP, rankIdsOp, import.meta.url);
 
@@ -656,11 +692,13 @@ for (const op of [
   "w_session_pivot",
   "bm25f_field_score",
   "incremental_bm25_score",
+  "query_coverage_score",
   "w_temporal_pivot",
   "w_concept_pivot",
   "w_lineage_pivot",
   "w_turn_pivot",
   "w_chrono_seq_pivot",
+  "smooth_ksensitive_rank",
 ]) {
   defineLocalWorkerOperator(
     op,
@@ -685,10 +723,10 @@ const rankingGraph: ComputeGraphSpec = {
 export async function rankCandidatesForSearch(
   candidates: readonly RerankCandidate[],
   queryText: string,
-  graph: ComputeGraphSpec = DEFAULT_PIECEWISE_RERANK_GRAPH,
+  graph: ComputeGraphSpec = CONSERVATIVE_SMOOTH_KSENSITIVE_RERANK_GRAPH,
 ): Promise<RerankCandidate[]> {
   if (
-    graph !== DEFAULT_PIECEWISE_RERANK_GRAPH ||
+    graph !== CONSERVATIVE_SMOOTH_KSENSITIVE_RERANK_GRAPH ||
     candidates.length < 2 ||
     RERANK_COMPUTE_REGISTRY.generation !== builtinRankingGeneration ||
     !getRuntimeScheduler().exceedsOffloadFloor(RANK_IDS_OP, rankCost, candidates.length)
@@ -708,11 +746,11 @@ export async function rankCandidatesForSearch(
   return applyRanks(candidates, ids);
 }
 
-/** Reorder candidates with a causal piecewise rerank ComputeGraphSpec, preserving score scale. */
+/** Reorder candidates with a causal rerank ComputeGraphSpec, preserving score scale. */
 export function rerankCandidatesWithGraph<T extends RerankCandidate>(
   candidates: readonly T[],
   queryText: string,
-  graph: ComputeGraphSpec = DEFAULT_PIECEWISE_RERANK_GRAPH,
+  graph: ComputeGraphSpec = CONSERVATIVE_SMOOTH_KSENSITIVE_RERANK_GRAPH,
 ): T[] {
   if (candidates.length < 2) return [...candidates];
   return applyRanks(candidates, rankIds(candidates, queryText, graph));

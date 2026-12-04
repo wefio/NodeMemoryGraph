@@ -1,7 +1,7 @@
 import type { ComputeOperator } from "../../compute/compute-graph.ts";
 import { eventDateIndexText, normalize } from "../memory-normalization.ts";
 import { recallTriggersFromStoredMarkers } from "../../scheduler/orchestration/recall-triggers.ts";
-import { searchTerms } from "./search-ranking.ts";
+import { searchTerms, searchTermsFromTokens } from "./search-ranking.ts";
 import {
   compareScored,
   getRerankCandidateIndex,
@@ -220,6 +220,163 @@ function computeBm25fScores(
   return rawScores;
 }
 
+function markQueryHits(
+  terms: readonly string[],
+  bit: number,
+  qIndexByTerm: ReadonlyMap<string, number>,
+  fieldMask: Uint8Array,
+  rowOffset: number,
+): number {
+  for (const term of terms) {
+    const tIdx = qIndexByTerm.get(term);
+    if (tIdx !== undefined) fieldMask[rowOffset + tIdx] = fieldMask[rowOffset + tIdx]! | bit;
+  }
+  return terms.length;
+}
+
+function scoreBm25fDocRow(
+  p: number,
+  qLen: number,
+  fieldMask: Uint8Array,
+  dlText: Int32Array,
+  dlTrig: Int32Array,
+  dlDate: Int32Array,
+  avgText: number,
+  avgTrig: number,
+  avgDate: number,
+  idf: Float64Array,
+  cfg: Bm25fParams,
+): number {
+  const rowOffset = p * qLen;
+  let total = 0;
+  for (let t = 0; t < qLen; t += 1) {
+    const mask = fieldMask[rowOffset + t]!;
+    if (mask === 0) continue;
+    let pseudoTf = 0;
+    if (mask & 1) pseudoTf += normalizedTf(1, dlText[p]!, avgText, cfg.wText, cfg.bText);
+    if (mask & 2) pseudoTf += normalizedTf(1, dlTrig[p]!, avgTrig, cfg.wTriggers, cfg.bTriggers);
+    if (mask & 4) pseudoTf += normalizedTf(1, dlDate[p]!, avgDate, cfg.wDates, cfg.bDates);
+    if (pseudoTf > 0) total += (idf[t]! * (pseudoTf * (cfg.k1 + 1))) / (cfg.k1 + pseudoTf);
+  }
+  return total;
+}
+
+function tallyBm25fPool(
+  n: number,
+  poolIndices: readonly number[] | undefined,
+  candidates: readonly RerankCandidate[],
+  qIndexByTerm: ReadonlyMap<string, number>,
+  qLen: number,
+) {
+  const index = getRerankCandidateIndex(candidates);
+  const stmtTokens = index.statementWordTokens();
+  const normTrigs = index.normalizedTriggers();
+  const normDates = index.normalizedEventDates();
+  const fieldMask = new Uint8Array(n * qLen);
+  const dlText = new Int32Array(n);
+  const dlTrig = new Int32Array(n);
+  const dlDate = new Int32Array(n);
+  const df = new Int32Array(qLen);
+  let sumText = 0;
+  let sumTrig = 0;
+  let sumDate = 0;
+
+  for (let p = 0; p < n; p += 1) {
+    const candIdx = poolIndices ? poolIndices[p]! : p;
+    const rowOffset = p * qLen;
+    const trig = normTrigs[candIdx]!;
+    const date = normDates[candIdx]!;
+    const textLen = markQueryHits(
+      searchTermsFromTokens(stmtTokens[candIdx]!),
+      1,
+      qIndexByTerm,
+      fieldMask,
+      rowOffset,
+    );
+    const trigLen = trig
+      ? markQueryHits(searchTerms(trig), 2, qIndexByTerm, fieldMask, rowOffset)
+      : 0;
+    const dateLen = date
+      ? markQueryHits(searchTerms(date), 4, qIndexByTerm, fieldMask, rowOffset)
+      : 0;
+    dlText[p] = textLen;
+    dlTrig[p] = trigLen;
+    dlDate[p] = dateLen;
+    sumText += textLen;
+    sumTrig += trigLen;
+    sumDate += dateLen;
+    for (let t = 0; t < qLen; t += 1) {
+      if (fieldMask[rowOffset + t]! !== 0) df[t] = df[t]! + 1;
+    }
+  }
+
+  return {
+    fieldMask,
+    dlText,
+    dlTrig,
+    dlDate,
+    df,
+    avgText: Math.max(1, sumText / n),
+    avgTrig: Math.max(1, sumTrig / n),
+    avgDate: Math.max(1, sumDate / n),
+  };
+}
+
+/**
+ * Compute max-normalized `[0, 1]` BM25F scores aligned to `candidates` indices without cloning or
+ * sorting `ScoredCandidateId` entries, reusing shared `RerankCandidateIndex` text/token caches.
+ */
+export function computeBm25fPoolScores(
+  candidates: readonly RerankCandidate[],
+  queryText: string,
+  options?: Partial<Bm25fParams> & { readonly poolIndices?: readonly number[] },
+): Float64Array {
+  const out = new Float64Array(candidates.length);
+  if (candidates.length < 2) return out;
+  const queryTerms = [...new Set(fieldTokens(queryText))];
+  if (!queryTerms.length) return out;
+
+  const poolIndices = options?.poolIndices;
+  const n = poolIndices ? poolIndices.length : candidates.length;
+  if (n === 0) return out;
+
+  const cfg: Bm25fParams = { ...resolveBm25fParams({}), ...options };
+  const qLen = queryTerms.length;
+  const qIndexByTerm = new Map(queryTerms.map((term, idx) => [term, idx]));
+  const stats = tallyBm25fPool(n, poolIndices, candidates, qIndexByTerm, qLen);
+
+  const idf = new Float64Array(qLen);
+  for (let t = 0; t < qLen; t += 1) {
+    idf[t] = stats.df[t]! > 0 ? Math.log(1 + (n - stats.df[t]! + 0.5) / (stats.df[t]! + 0.5)) : 0;
+  }
+
+  const rawScores = new Float64Array(n);
+  let maxScore = 0;
+  for (let p = 0; p < n; p += 1) {
+    const s = scoreBm25fDocRow(
+      p,
+      qLen,
+      stats.fieldMask,
+      stats.dlText,
+      stats.dlTrig,
+      stats.dlDate,
+      stats.avgText,
+      stats.avgTrig,
+      stats.avgDate,
+      idf,
+      cfg,
+    );
+    rawScores[p] = s;
+    if (s > maxScore) maxScore = s;
+  }
+  if (maxScore <= 0) return out;
+  for (let p = 0; p < n; p += 1) {
+    const candIdx = poolIndices ? poolIndices[p]! : p;
+    out[candIdx] = rawScores[p]! / maxScore;
+  }
+  return out;
+}
+
 /**
  * True Robertson-Zaragoza (2004) BM25F over statement, recall_triggers, and eventTime dates
  * with per-field average length normalization before non-linear k1 term saturation.
@@ -281,10 +438,91 @@ export const temporalPivotOperator: ComputeOperator<RerankContext> = (inputs, co
     .sort(compareScored);
 };
 
-function conceptTokensOf(candidate: RerankCandidate): Set<string> {
-  const raw = `${candidate.statement} ${recallTriggersFromStoredMarkers(candidate.markers ?? []).join(" ")}`;
-  const tokens = normalize(raw).match(/[\p{L}\p{N}_-]{2,}/gu) ?? [];
-  return new Set(tokens.filter((token) => !CONCEPT_STOP_WORDS.has(token) && !/^\d+$/u.test(token)));
+const CONCEPT_TOKEN_RE = /[\p{L}\p{N}_-]{2,}/gu;
+const DIGIT_ONLY_RE = /^\d+$/u;
+
+function collectConceptTokens(text: string, target: Set<string>): void {
+  if (!text) return;
+  for (const token of text.match(CONCEPT_TOKEN_RE) ?? []) {
+    if (!CONCEPT_STOP_WORDS.has(token) && !DIGIT_ONLY_RE.test(token)) target.add(token);
+  }
+}
+
+function buildConceptSetsAndDf(candidates: readonly RerankCandidate[]) {
+  const index = getRerankCandidateIndex(candidates);
+  const normStmts = index.normalizedStatements();
+  const normTrigs = index.normalizedTriggers();
+  const idxById = new Map<string, number>();
+  const concepts: Array<Set<string>> = new Array(candidates.length);
+  const df = new Map<string, number>();
+
+  for (let i = 0; i < candidates.length; i += 1) {
+    idxById.set(candidates[i]!.id, i);
+    const tokens = new Set<string>();
+    collectConceptTokens(normStmts[i]!, tokens);
+    collectConceptTokens(normTrigs[i]!, tokens);
+    concepts[i] = tokens;
+    for (const token of tokens) df.set(token, (df.get(token) ?? 0) + 1);
+  }
+  return { idxById, concepts, df };
+}
+
+function accumulateConceptHeat(
+  rankedAnchorIds: readonly string[],
+  anchorTopK: number,
+  idxById: ReadonlyMap<string, number>,
+  concepts: ReadonlyArray<ReadonlySet<string>>,
+  df: ReadonlyMap<string, number>,
+  maxDf: number,
+): Map<string, number> {
+  const conceptHeat = new Map<string, number>();
+  const anchorLimit = Math.min(anchorTopK, rankedAnchorIds.length);
+  for (let i = 0; i < anchorLimit; i += 1) {
+    const idx = idxById.get(rankedAnchorIds[i]!);
+    if (idx === undefined) continue;
+    const vote = 1 / (60 + i + 1);
+    for (const token of concepts[idx]!) {
+      const count = df.get(token) ?? 0;
+      if (count >= 2 && count <= maxDf) {
+        conceptHeat.set(token, (conceptHeat.get(token) ?? 0) + vote);
+      }
+    }
+  }
+  return conceptHeat;
+}
+
+/**
+ * Compute per-candidate concept pivot score deltas without cloning or sorting `ScoredCandidateId`
+ * entries, reusing shared `RerankCandidateIndex` normalized text caches.
+ */
+export function computeConceptPivotDeltas(
+  candidates: readonly RerankCandidate[],
+  rankedAnchorIds: readonly string[],
+  weight = 0.14,
+  anchorTopK = 5,
+): Float64Array {
+  const out = new Float64Array(candidates.length);
+  if (candidates.length < 3 || weight === 0) return out;
+  const maxDf = Math.max(3, Math.floor(candidates.length * 0.15));
+  const { idxById, concepts, df } = buildConceptSetsAndDf(candidates);
+  const conceptHeat = accumulateConceptHeat(
+    rankedAnchorIds,
+    anchorTopK,
+    idxById,
+    concepts,
+    df,
+    maxDf,
+  );
+  if (!conceptHeat.size) return out;
+
+  const maxHeat = Math.max(...conceptHeat.values());
+  if (maxHeat <= 0) return out;
+  for (let i = 0; i < candidates.length; i += 1) {
+    let sum = 0;
+    for (const token of concepts[i]!) sum += conceptHeat.get(token) ?? 0;
+    out[i] = weight * Math.min(1, sum / (2 * maxHeat));
+  }
+  return out;
 }
 
 /** 1-hop bipartite diffusion over rare concepts / recall triggers without requiring MemoryNodes. */
@@ -293,37 +531,25 @@ export const conceptPivotOperator: ComputeOperator<RerankContext> = (inputs, con
   if (context.candidates.length < 3) return base;
   const weight = numParam(params, "weight", 0.14);
   const anchorTopK = Math.max(1, Math.floor(numParam(params, "anchorTopK", 5)));
-  const maxDf = Math.max(3, Math.floor(context.candidates.length * 0.15));
-
-  const conceptsById = new Map<string, Set<string>>();
-  const df = new Map<string, number>();
-  for (const candidate of context.candidates) {
-    const tokens = conceptTokensOf(candidate);
-    conceptsById.set(candidate.id, tokens);
-    for (const token of tokens) df.set(token, (df.get(token) ?? 0) + 1);
-  }
-
-  const conceptHeat = new Map<string, number>();
-  for (let i = 0; i < Math.min(anchorTopK, base.length); i += 1) {
-    const id = base[i]!.id;
-    const vote = 1 / (60 + i + 1);
-    for (const token of conceptsById.get(id) ?? []) {
-      const count = df.get(token) ?? 0;
-      if (count >= 2 && count <= maxDf) {
-        conceptHeat.set(token, (conceptHeat.get(token) ?? 0) + vote);
-      }
+  const deltas = computeConceptPivotDeltas(
+    context.candidates,
+    base.map((entry) => entry.id),
+    weight,
+    anchorTopK,
+  );
+  let hasDelta = false;
+  for (let i = 0; i < deltas.length; i += 1) {
+    if (deltas[i]! !== 0) {
+      hasDelta = true;
+      break;
     }
   }
-  if (!conceptHeat.size) return base;
-
-  const maxHeat = Math.max(...conceptHeat.values());
+  if (!hasDelta) return base;
+  const idxById = new Map(context.candidates.map((candidate, idx) => [candidate.id, idx]));
   return base
     .map((entry) => {
-      let sum = 0;
-      for (const token of conceptsById.get(entry.id) ?? []) {
-        sum += conceptHeat.get(token) ?? 0;
-      }
-      const boost = maxHeat > 0 ? weight * Math.min(1, sum / (2 * maxHeat)) : 0;
+      const idx = idxById.get(entry.id);
+      const boost = idx === undefined ? 0 : deltas[idx]!;
       return { id: entry.id, score: entry.score + boost };
     })
     .sort(compareScored);

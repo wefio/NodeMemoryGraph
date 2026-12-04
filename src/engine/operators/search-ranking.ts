@@ -491,8 +491,10 @@ export function hierarchyWeight(row: StoreRow): number {
   return Math.max(Number.EPSILON, frequency * importance * (0.5 + recency));
 }
 
-export function searchTerms(value: string): string[] {
-  const tokens = value.match(/[\p{L}\p{N}_+.#-]+/gu) ?? [];
+const WORD_TOKEN_RE = /[\p{L}\p{N}_+.#-]+/gu;
+
+/** Derive deduplicated search terms (including CJK bigrams) from pre-split normalized word tokens. */
+export function searchTermsFromTokens(tokens: readonly string[]): string[] {
   const terms = new Set<string>();
   for (const token of tokens) {
     if (token.length >= 2 && !ENGLISH_SEARCH_STOP_WORDS.has(token)) terms.add(token);
@@ -504,6 +506,10 @@ export function searchTerms(value: string): string[] {
     }
   }
   return [...terms];
+}
+
+export function searchTerms(value: string): string[] {
+  return searchTermsFromTokens(value.match(WORD_TOKEN_RE) ?? []);
 }
 
 const ENGLISH_SEARCH_STOP_WORDS = new Set([
