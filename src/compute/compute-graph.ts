@@ -929,3 +929,13 @@ export function findParetoOptimalGraphs<TItem>(
       !eligible.some((other) => other !== candidate && dominates(other, candidate, objectives)),
   );
 }
+
+export {
+  runParetoSearch,
+  type ParetoGenerationSummary,
+  type ParetoObjectiveSpec,
+  type ParetoParameterSpec,
+  type ParetoPoint,
+  type ParetoSearchOptions,
+  type ParetoSearchResult,
+} from "./pareto-search.ts";
