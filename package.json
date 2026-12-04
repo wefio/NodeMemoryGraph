@@ -177,6 +177,7 @@
     "@modelcontextprotocol/sdk": "^1.30.0",
     "node-domexception": "^1.0.0",
     "search-query-parser": "^1.6.0",
+    "sqlite-vec": "0.1.9",
     "yaml": "^2.9.0"
   },
   "allowScripts": {

@@ -3,8 +3,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { DatabaseSync } from "node:sqlite";
-import type { FunctionOptions, SQLInputValue, SQLOutputValue } from "node:sqlite";
+import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { openMemoryBackend } from "../../src/backends/open.ts";
 import type { MemoryCommitRequest, MemoryEntity } from "../../src/backends/backend.ts";
 import { MemoryEngine } from "../../src/engine/engine.ts";
@@ -511,28 +510,21 @@ test("SQLite hybrid search restricts vector scoring to the named node and reads 
     if (args[1].kind === "history") loaded.push(...(args[1].ids ?? []));
     return load(...args);
   });
-  let evaluations = 0;
-  const register: (
-    this: DatabaseSync,
-    name: string,
-    options: FunctionOptions,
-    callback: (value: SQLOutputValue) => SQLInputValue,
-  ) => void = DatabaseSync.prototype.function;
-  t.mock.method(
-    DatabaseSync.prototype,
-    "function",
-    function (
-      this: DatabaseSync,
-      name: string,
-      options: Parameters<typeof register>[1],
-      callback: Parameters<typeof register>[2],
-    ) {
-      return register.call(this, name, options, (value) => {
-        evaluations++;
-        return callback(value);
+  const evaluated: string[] = [];
+  const prepare = DatabaseSync.prototype.prepare;
+  t.mock.method(DatabaseSync.prototype, "prepare", function (this: DatabaseSync, sql: string) {
+    const statement = prepare.call(this, sql);
+    if (sql.startsWith("WITH eligible AS MATERIALIZED") && sql.includes("nmg_memory_vectors")) {
+      const iterate = statement.iterate.bind(statement);
+      t.mock.method(statement, "iterate", function* (...args: SQLInputValue[]) {
+        for (const row of iterate(...args)) {
+          evaluated.push(String(row.id));
+          yield row;
+        }
       });
-    },
-  );
+    }
+    return statement;
+  });
   const result = await engine.search(
     "Atlas search",
     { limit: 1, nodeName: "Atlas" },
@@ -549,7 +541,7 @@ test("SQLite hybrid search restricts vector scoring to the named node and reads 
   assert.equal(result.results[0]?.vectorScore, 1);
   assert.equal(result.results[0]?.routeScore, 0);
   assert.deepEqual(loaded, [first.history.id]);
-  assert.equal(evaluations, 2);
+  assert.deepEqual(evaluated.sort(), [first.memory.id, second.memory.id].sort());
 });
 
 test("SQLite neighborhood uses adjacent source ordinals and indexed graph edges", async (t) => {

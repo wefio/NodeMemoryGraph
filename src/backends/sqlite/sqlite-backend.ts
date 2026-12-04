@@ -44,6 +44,7 @@ import {
   readSqliteLeafPeers,
 } from "./sqlite-leaves.ts";
 import { SqliteMemoryVectors } from "./sqlite-vectors.ts";
+import { openVectorDatabase } from "./sqlite-vec-index.ts";
 import { SqliteSecretStore } from "./sqlite-secrets.ts";
 import type { ImplicitCfRecordInput } from "../../engine/operators/implicit-cf-graph.ts";
 import {
@@ -127,7 +128,7 @@ export class SqliteMemoryBackend implements MemoryBackend {
     if (path === ":memory:")
       throw new Error("Snapshot reads require a file-backed memory database");
     mkdirSync(dirname(path), { recursive: true });
-    this.writer = new DatabaseSync(path);
+    this.writer = openVectorDatabase(path);
     try {
       this.initializeSchema();
       this.vectorIndex = new SqliteMemoryVectors(this.writer, namespace, (view) =>
@@ -173,7 +174,7 @@ export class SqliteMemoryBackend implements MemoryBackend {
       this.readers.set(view, this.writer);
       return view;
     }
-    const db = this.idleReaders.pop() ?? new DatabaseSync(this.path, { readOnly: true });
+    const db = this.idleReaders.pop() ?? openVectorDatabase(this.path, true);
     try {
       db.exec("PRAGMA query_only=ON; BEGIN");
       const revision = this.revision(db);
@@ -350,11 +351,11 @@ export class SqliteMemoryBackend implements MemoryBackend {
     return readSqliteLeafPeers(this.reader(view), this.namespace, seedIds, excluded, query);
   }
 
-  /** Rebuild derived FTS5 text indexes and prune orphaned vectors from authoritative relational tables. */
+  /** Rebuild the derived text and vector indexes from authoritative relational tables. */
   rebuildDerivedIndexes(): void {
     this.assertOpen();
     rebuildSqliteTextIndexes(this.writer);
-    this.vectorIndex.pruneOrphans();
+    this.vectorIndex.rebuildDerivedIndex();
   }
 
   async closeRead(view: MemoryReadView): Promise<void> {
@@ -487,6 +488,7 @@ export class SqliteMemoryBackend implements MemoryBackend {
     writeRelationalCommit(this.writer, this.namespace, request, receipt, {
       onMemoryText: (memory) => writeMemoryTextIndex(this.writer, this.namespace, memory),
       onMemoryPurged: (memoryId) => this.vectorIndex.deleteForMemory(memoryId),
+      onMemoryMetadataChanged: (memoryId) => this.vectorIndex.syncMemoryMetadata(memoryId),
       onTesseraText: (tessera) => writeTesseraTextIndex(this.writer, this.namespace, tessera),
     });
     this.writer
@@ -498,7 +500,6 @@ export class SqliteMemoryBackend implements MemoryBackend {
   async close(): Promise<void> {
     if (this.closed) return;
     for (const view of [...this.readers.keys()]) await this.closeRead(view);
-    this.vectorIndex.releaseMatrix();
     while (this.idleReaders.length > 0) this.idleReaders.pop()?.close();
     this.writer.close();
     this.closed = true;

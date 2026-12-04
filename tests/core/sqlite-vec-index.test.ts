@@ -1,0 +1,407 @@
+import assert from "node:assert/strict";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import test, { type TestContext } from "node:test";
+import { load } from "sqlite-vec";
+import type {
+  MemoryEntityQuery,
+  MemoryReadView,
+  MemoryVectorDocument,
+} from "../../src/backends/backend.ts";
+import { SqliteMemoryBackend } from "../../src/backends/sqlite/sqlite-backend.ts";
+import { MemoryEngine } from "../../src/engine/engine.ts";
+import type { MemoryRecord } from "../../src/engine/types.ts";
+import { removeTempDirectory } from "../helpers/temp-directory.ts";
+
+const model = "test-embedding";
+const namespace = "shared-vector-fixtures";
+const semantic = { indexId: model, mode: "hybrid", vector: [1, 0] } as const;
+const query = { kind: "memory", limit: 20 } as const;
+
+function setup(t: TestContext, requestScoped = false) {
+  const directory = mkdtempSync(join(tmpdir(), "nmg-sqlite-vec-"));
+  const path = join(directory, "memory.sqlite");
+  const backend = new SqliteMemoryBackend(path, namespace, requestScoped);
+  const engine = new MemoryEngine(backend);
+  t.after(async () => {
+    await backend.close();
+    removeTempDirectory(directory);
+  });
+  return { path, backend, engine };
+}
+
+function doc(memory: MemoryRecord, chunkIndex?: number): MemoryVectorDocument {
+  return { id: memory.id, statement: memory.statement, text: memory.statement, chunkIndex };
+}
+
+function result(backend: SqliteMemoryBackend, view: MemoryReadView, filter: MemoryEntityQuery) {
+  return backend.vectorIndex.candidates(view, filter, semantic).map(({ entity, recordScore }) => ({
+    id: entity.value.id,
+    recordScore,
+  }));
+}
+
+async function current(backend: SqliteMemoryBackend, filter: MemoryEntityQuery = query) {
+  const view = await backend.openRead();
+  try {
+    return result(backend, view, filter);
+  } finally {
+    await backend.closeRead(view);
+  }
+}
+
+function openInspector(path: string) {
+  const db = new DatabaseSync(path, { allowExtension: true });
+  load(db);
+  return db;
+}
+
+function tableFor(db: DatabaseSync, indexId = model, dimensions = 2): string {
+  const name = String(
+    db
+      .prepare("SELECT table_name FROM nmg_vec_indexes WHERE model=? AND dimensions=?")
+      .get(indexId, dimensions)?.table_name,
+  );
+  assert.match(name, /^nmg_vec_idx_[0-9a-f]{16}$/u);
+  return name;
+}
+
+function indexedIds(db: DatabaseSync) {
+  return db
+    .prepare(`SELECT memory_id FROM ${tableFor(db)} WHERE namespace=? ORDER BY memory_id`)
+    .all(namespace)
+    .map((row) => row.memory_id);
+}
+
+function bruteForce(docs: readonly MemoryVectorDocument[], vectors: readonly number[][]) {
+  const grouped = new Map<string, number[]>();
+  docs.forEach(({ id }, index) => {
+    const vector = vectors[index]!;
+    const norm = Math.hypot(...vector);
+    const scores = grouped.get(id) ?? [];
+    scores.push(norm ? vector[0]! / norm : 0);
+    grouped.set(id, scores);
+  });
+  return [...grouped]
+    .map(([id, scores]) => ({
+      id,
+      recordScore:
+        0.8 * Math.max(...scores) + (0.2 * scores.reduce((a, b) => a + b, 0)) / scores.length,
+    }))
+    .filter(({ recordScore }) => recordScore > 0)
+    .sort((a, b) => b.recordScore - a.recordScore || (a.id < b.id ? -1 : 1));
+}
+
+test("vec0 and relational filters match exact record scoring with chunks and session isolation", async (t) => {
+  const { backend, engine } = setup(t, true);
+  const shared = (
+    await engine.remember({
+      statement: "Shared vector",
+      nodeName: "Vector node",
+      scope: { group: "one" },
+      eventTime: "2026-01-10",
+    })
+  ).memory;
+  const other = (
+    await engine.remember({
+      statement: "Alternate vector",
+      scope: { group: "two" },
+      eventTime: "2026-01-02",
+    })
+  ).memory;
+  const visible = (
+    await engine.remember({
+      statement: "Visible session vector",
+      residence: "stg",
+      sessionId: "visible-session-1234",
+      scope: { group: "one" },
+    })
+  ).memory;
+  const hidden = (
+    await engine.remember({
+      statement: "Hidden session vector",
+      residence: "stg",
+      sessionId: "hidden-session-1234",
+      scope: { group: "one" },
+    })
+  ).memory;
+  const docs = [doc(shared), doc(shared, 0), doc(shared, 1), doc(other), doc(visible), doc(hidden)];
+  const vectors = [
+    [-1, 0],
+    [1, 0],
+    [0, 0],
+    [3, 4],
+    [1, 0],
+    [1, 0],
+  ];
+  backend.vectorIndex.save(model, docs, vectors);
+  const expected = bruteForce(docs, vectors);
+  const cases: [Partial<MemoryEntityQuery>, MemoryRecord[]][] = [
+    [{}, [shared, other]],
+    [{ scope: { group: "one" } }, [shared]],
+    [{ excludeScope: { group: "one" } }, [other]],
+    [{ sessionId: "visible-session-1234" }, [shared, other, visible]],
+    [{ sessionId: "visible-session-1234", scope: { group: "one" } }, [shared, visible]],
+    [{ eventTimeFrom: "2026-01-05T00:00:00.000Z" }, [shared]],
+    [{ nodeId: shared.nodeId }, [shared]],
+    [{ ids: [hidden.id, other.id] }, [other]],
+  ];
+  const prepare = DatabaseSync.prototype.prepare;
+  const statements = t.mock.method(
+    DatabaseSync.prototype,
+    "prepare",
+    function (this: DatabaseSync, sql: string) {
+      return prepare.call(this, sql);
+    },
+  );
+  for (const [filter, eligible] of cases) {
+    const actual = await current(backend, { ...query, ...filter });
+    const wanted = expected.filter(({ id }) => eligible.some((memory) => memory.id === id));
+    assert.deepEqual(
+      actual.map(({ id }) => id),
+      wanted.map(({ id }) => id),
+    );
+    assert.ok(
+      actual.every(({ recordScore }, i) => Math.abs(recordScore - wanted[i]!.recordScore) < 1e-6),
+    );
+  }
+  const sqls = statements.mock.calls.map(({ arguments: [sql] }) => sql);
+  assert.equal(sqls.filter((sql) => sql.includes("embedding MATCH ?")).length, 5);
+  assert.equal(sqls.filter((sql) => sql.startsWith("WITH eligible AS MATERIALIZED")).length, 3);
+});
+
+test("crowded chunks and ties at the KNN cutoff preserve the exact top candidate", async (t) => {
+  const { backend, engine } = setup(t);
+  const [crowd, winner] = (
+    await engine.rememberMany([
+      { statement: "Many high and low scoring windows", scope: { fixture: "chunks" } },
+      { statement: "Higher aggregate below the row cutoff", scope: { fixture: "chunks" } },
+    ])
+  ).map(({ memory }) => memory);
+  const chunks = Array.from({ length: 140 }, (_, i) => doc(crowd!, i));
+  backend.vectorIndex.save(
+    model,
+    [doc(crowd!), doc(winner!), ...chunks],
+    [[-1, 0], [9, 4], ...chunks.map((_, i) => [i < 70 ? 1 : -1, 0])],
+  );
+  const top = await current(backend, { ...query, limit: 1, scope: { fixture: "chunks" } });
+  assert.equal(top[0]?.id, winner!.id);
+
+  const ties = (
+    await engine.rememberMany(
+      Array.from({ length: 70 }, (_, i) => ({
+        statement: `Tied vector record ${i}`,
+        scope: { fixture: "tie" },
+        supersedeScan: false,
+      })),
+    )
+  ).map(({ memory }) => memory);
+  backend.vectorIndex.save(
+    model,
+    ties.map((memory) => doc(memory)),
+    ties.map(() => [1, 0]),
+  );
+  const tied = await current(backend, { ...query, limit: 1, scope: { fixture: "tie" } });
+  assert.deepEqual(tied, [{ id: ties.map(({ id }) => id).sort()[0], recordScore: 1 }]);
+});
+
+async function updateMemory(backend: SqliteMemoryBackend, memory: MemoryRecord) {
+  const view = await backend.openRead();
+  try {
+    const outcome = await backend.commit({
+      expectedRevision: view.revision,
+      operationId: `metadata-${memory.id}`,
+      requestHash: `metadata-${memory.id}`,
+      resultIds: [memory.id],
+      changes: { upsert: [{ kind: "memory", value: memory }] },
+    });
+    assert.equal(outcome.status, "committed");
+  } finally {
+    await backend.closeRead(view);
+  }
+}
+
+test("save, promotion and rollback keep the derived index on the same snapshot", async (t) => {
+  const { backend, engine, path } = setup(t);
+  const memory = (
+    await engine.remember({
+      statement: "A provisional vector",
+      residence: "stg",
+      sessionId: "long-private-session",
+      scope: { group: "private" },
+    })
+  ).memory;
+  const other = new SqliteMemoryBackend(path, namespace, true);
+  t.after(() => other.close());
+  const scoped = { ...query, sessionId: "long-private-session" };
+  const old = await backend.openRead();
+  try {
+    const writer = other["writer"];
+    writer.exec("BEGIN IMMEDIATE");
+    other.vectorIndex.save(model, [doc(memory)], [[1, 0]]);
+    assert.equal((await current(other, scoped))[0]?.id, memory.id);
+    writer.exec("ROLLBACK");
+    assert.deepEqual(await current(other, scoped), []);
+    other.vectorIndex.save(
+      model,
+      [doc(memory), doc(memory, 0)],
+      [
+        [1, 0],
+        [0, 1],
+      ],
+    );
+    assert.deepEqual(result(backend, old, scoped), []);
+    const before = await current(backend, scoped);
+    assert.equal(before[0]?.id, memory.id);
+    writer.exec("BEGIN IMMEDIATE");
+    other.vectorIndex.save(model, [doc(memory, 0)], [[-1, 0]]);
+    assert.ok((await current(other, scoped))[0]!.recordScore < before[0]!.recordScore);
+    writer.exec("ROLLBACK");
+    assert.deepEqual(await current(backend, scoped), before);
+    assert.deepEqual(await current(backend), []);
+    await updateMemory(other, {
+      ...memory,
+      sessionId: null,
+      residence: "ltg",
+      scope: { group: "public" },
+    });
+    assert.equal(
+      (await current(backend, { ...query, scope: { group: "public" } }))[0]?.id,
+      memory.id,
+    );
+    assert.deepEqual(await current(backend, { ...scoped, scope: { group: "private" } }), []);
+    assert.deepEqual(result(backend, old, scoped), []);
+  } finally {
+    await backend.closeRead(old);
+    await other.close();
+  }
+});
+
+test("vec0 isolates namespaces, models and dimensions, and purges closed-out records", async (t) => {
+  const { backend, engine, path } = setup(t);
+  const records = (
+    await engine.rememberMany(
+      ["withdraw", "archive", "delete", "orphan", "keep"].map((kind) => ({
+        statement: `Vector to ${kind}`,
+        supersedeScan: false,
+      })),
+    )
+  ).map(({ memory }) => memory);
+  backend.vectorIndex.save(
+    model,
+    records.map((memory) => doc(memory)),
+    records.map(() => [1, 0]),
+  );
+  const another = new SqliteMemoryBackend(path, "another-namespace");
+  try {
+    const foreign = (await new MemoryEngine(another).remember({ statement: "Foreign vector" }))
+      .memory;
+    another.vectorIndex.save(model, [doc(foreign, 0)], [[1, 0, 0]]);
+    another.vectorIndex.save("another-model", [doc(foreign)], [[1, 0]]);
+    assert.deepEqual(await current(another), []);
+    another.vectorIndex.save(model, [doc(foreign)], [[1, 0]]);
+    assert.deepEqual(await current(another), [{ id: foreign.id, recordScore: 1 }]);
+    assert.equal((await current(backend)).length, records.length);
+    const db = openInspector(path);
+    try {
+      assert.notEqual(tableFor(db), tableFor(db, model, 3));
+      assert.notEqual(tableFor(db), tableFor(db, "another-model"));
+      await engine.withdraw(records[0]!.id);
+      await engine.setStorageState(records[1]!.id, "dormant");
+      await updateMemory(backend, { ...records[2]!, status: "deleted" });
+      db.prepare("DELETE FROM nmg_memories WHERE namespace=? AND id=?").run(
+        namespace,
+        records[3]!.id,
+      );
+      backend.vectorIndex.pruneOrphans();
+      assert.deepEqual(indexedIds(db), [records[4]!.id]);
+      db.prepare(`DELETE FROM ${tableFor(db)} WHERE memory_id=?`).run(records[4]!.id);
+      db.exec(`DROP TABLE ${tableFor(db)}`);
+      backend.rebuildDerivedIndexes();
+      assert.deepEqual(indexedIds(db), [records[4]!.id]);
+      assert.deepEqual(await current(another), [{ id: foreign.id, recordScore: 1 }]);
+      assert.equal((await current(backend))[0]?.id, records[4]!.id);
+      assert.equal(backend.vectorIndex.stats(model).indexed, 1);
+    } finally {
+      db.close();
+    }
+  } finally {
+    await another.close();
+  }
+});
+
+test("opening a legacy vector store builds vec0 from original BLOB and JSON rows", async (t) => {
+  const { backend, engine, path } = setup(t);
+  const rows = await engine.rememberMany(
+    ["Binary", "JSON", "Zero", "Broken"].map((text) => ({
+      statement: `${text} legacy vector`,
+      supersedeScan: false,
+    })),
+  );
+  await backend.close();
+  const db = new DatabaseSync(path);
+  try {
+    db.exec("DROP TABLE nmg_vec_indexes; CREATE TABLE nmg_vector_generations (generation INTEGER)");
+    const insert = db.prepare("INSERT INTO nmg_memory_vectors VALUES (?, ?, ?, 2, ?)");
+    const values = [new Float32Array([1, 0]), "[0.6,0.8]", "[0,0]", new Uint8Array(1)];
+    rows.forEach(({ memory }, i) => insert.run(namespace, model, memory.id, values[i]!));
+  } finally {
+    db.close();
+  }
+  const reopened = new SqliteMemoryBackend(path, namespace);
+  try {
+    assert.deepEqual(
+      (await current(reopened)).map(({ id }) => id),
+      rows.slice(0, 2).map(({ memory }) => memory.id),
+    );
+    const inspection = openInspector(path);
+    try {
+      assert.equal(indexedIds(inspection).length, 2);
+      assert.equal(
+        inspection.prepare("SELECT 1 FROM sqlite_schema WHERE name='nmg_vector_generations'").get(),
+        undefined,
+      );
+    } finally {
+      inspection.close();
+    }
+  } finally {
+    await reopened.close();
+  }
+});
+
+test("drained vector backfill observes both local and external writes", async (t) => {
+  const { backend, engine, path } = setup(t);
+  const prepare = DatabaseSync.prototype.prepare;
+  const statements = t.mock.method(
+    DatabaseSync.prototype,
+    "prepare",
+    function (this: DatabaseSync, sql: string) {
+      return prepare.call(this, sql);
+    },
+  );
+  assert.deepEqual(backend.vectorIndex.pending(model, 64), []);
+  assert.deepEqual(backend.vectorIndex.pending(model, 20), []);
+  assert.equal(
+    statements.mock.calls.filter(({ arguments: [sql] }) => sql.includes("pending AS MATERIALIZED"))
+      .length,
+    1,
+  );
+
+  const local = (await engine.remember({ statement: "A newly unindexed local record" })).memory;
+  const [document] = backend.vectorIndex.pending(model, 64);
+  assert.equal(document?.id, local.id);
+  backend.vectorIndex.save(model, [document!], [[1, 0]]);
+  assert.deepEqual(backend.vectorIndex.pending(model, 64), []);
+
+  const other = new SqliteMemoryBackend(path, namespace);
+  try {
+    const external = await new MemoryEngine(other).remember({
+      statement: "A newly unindexed external record",
+    });
+    assert.equal(backend.vectorIndex.pending(model, 64)[0]?.id, external.memory.id);
+  } finally {
+    await other.close();
+  }
+});

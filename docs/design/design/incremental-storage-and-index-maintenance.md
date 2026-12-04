@@ -72,11 +72,12 @@ Topology proposal acceptance remains an explicit semantic review. Edge
 stability can justify reversible relation consolidation or demotion, but it
 cannot establish node identity and therefore cannot authorize a node merge.
 
-SQLite is authoritative and should own transactions, content hashes, version
-markers, dirty queues, FTS, and crash recovery. NMG decides semantic grouping,
-summary invalidation, and topology changes. A process-local contiguous
-`Float32` matrix may cache active record, node, or leaf embeddings; it is
-disposable and rebuildable from versioned binary vectors in storage.
+SQLite owns transactions, content hashes, version markers, dirty queues, FTS,
+and crash recovery. NMG decides semantic grouping, summary invalidation, and
+topology changes. SQLite record-vector retrieval uses a derived `vec0` index
+maintained in the same transaction as the authoritative record and chunk
+vectors. Candidate aggregation reads the authoritative vectors through the
+in-memory numerical kernels. See [transactional SQLite vec0](../../decisions/implemented/2026-12-04-transactional-sqlite-vec.md).
 
 Per-model record, node and leaf embeddings persist one little-endian Float32
 payload in `vector_blob`; `vector_json` is an empty `[]` compatibility placeholder,
