@@ -21,6 +21,7 @@ parser.add_argument("--root", type=Path, required=True)
 parser.add_argument("--out", type=Path, required=True)
 parser.add_argument("--sample", type=int)
 parser.add_argument("--components", action="store_true", help="also observe the terms before grouping")
+parser.add_argument("--temporal", action="store_true", help="capture query and candidate date intervals")
 args = parser.parse_args()
 repo = args.repo.resolve(strict=True)
 script = Path(__file__).with_name("replay.mts")
@@ -88,8 +89,13 @@ const RANK_IDS_OP =""")
     patch(cache, "    this.#db = new DatabaseSync(databasePath);",
           "    this.#db = new DatabaseSync(databasePath, { readOnly: this.#cacheOnly });\n    if (this.#cacheOnly) return;")
     (source / "replay.mts").write_bytes(script.read_bytes())
+    temporal = source / "evals/retrieval/scorecard-study/temporal-input.mts"
+    temporal.parent.mkdir(parents=True, exist_ok=True)
+    temporal.write_bytes(script.with_name("temporal-input.mts").read_bytes())
     command = ["node", "replay.mts", "--root", str(args.root.resolve(strict=True)), "--out",
                str(args.out.resolve()), "--revision", REVISION]
     if args.sample is not None:
         command += ["--sample", str(args.sample)]
+    if args.temporal:
+        command += ["--temporal"]
     subprocess.run(command, cwd=source, env=env, check=True)

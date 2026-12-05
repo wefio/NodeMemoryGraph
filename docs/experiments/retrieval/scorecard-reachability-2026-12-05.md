@@ -191,6 +191,29 @@ TBM25 treats normalized intervals as exact tokens, so its added input is a tempo
 
 NMG already tokenizes the structured event date for BM25F, can recall candidates from a query-derived event window, and scores neighbors of high-ranking chronological anchors. The new contrast is the relation between **the interval requested by the query** and **the interval carried by the evidence**. Compare against those existing paths. Preserve separate provenance for record time, event time, and fact validity. Missing event or validity information should remain observable as missing in the ablation. [BM25F and chronology](../../../src/engine/operators/bm25f-neighborhoods.ts) · [Temporal recall](../../../src/engine/search-compute-graph.ts)
 
+## Temporal interval ablation
+
+The [temporal replay](scorecard-temporal-2026-12-05.json) verifies the same candidate order, coefficient matrix and evidence matches for every frozen query before adding date features. One explicit absolute date, month, year or recognized range can supply a query interval. There is no guessed reference year for relative dates. Candidate intervals come from either the UTC calendar day of the structured event field or explicit intervals in the statement. Undated candidates get zero signal. A statement mention can refer to a different event. No record creation time or inferred fact validity is used as a substitute.
+
+For bounded queries, compare exact interval-token membership, membership at the query's calendar grain, a pool-local one-token TBM25 adaptation of each, endpoint proximity, and asymmetric coverage. Grain matching maps an interval to a month or year only if it fits within the bucket. The TBM25 controls preserve multiplicity, temporal length normalization, and IDF. They divide by a ceiling based only on pool size, so IDF still changes the score scale across queries. The endpoint signal is $\exp[-(|a_q-a_d|+|b_q-b_d|)/(2\max(7,|Q|))]$ in days. Coverage uses $|Q\cap D|/|Q|$ and $|Q\cap D|/|D|$ separately. Each geometric column takes the maximum across a candidate's intervals. Open queries use a separate proportion of candidate days on the requested side of the date. For “as of,” this is an occurrence cutoff. Fact validity remains unmeasured. [Rizzo, Brucato and Montesi, §§4–5](https://cris.unibo.it/bitstream/11585/895602/3/Ranking_Models_for_the_Temporal_Dimension_of_Text__Final_.pdf)
+
+Each arm adds one term $\lambda f(q,i)$ to every position, leaving the default score fixed. The shared base curve absorbs the added term, so the position-score matrix still has rank at most five. The finite replay tries weights $0,1/8,1/4,1/2,1,2,4$. Each feature's weight and the global or scope-conditioned choices use folds 0–3, then replay on the same diagnostic fold 4. The per-query maximum within this menu is a lower bound on a larger temporal model's optimum.
+
+| Fold-4 replay | Macro R@20 | Evidence hits | Added / displaced |
+| --- | ---: | ---: | ---: |
+| Default | 65.916% | 711 | 0 / 0 |
+| Structured exact-token TBM25 | 65.916% | 711 | 0 / 0 |
+| Structured grain membership | 65.964% | 712 | 2 / 1 |
+| Structured grain TBM25 | 66.011% | 713 | 2 / 0 |
+| Structured query coverage | 65.916% | 711 | 0 / 0 |
+| Structured record coverage | 65.964% | 712 | 2 / 1 |
+| Structured endpoint proximity, weight 2 | 66.058% | 714 | 3 / 0 |
+| Scope-conditioned selector / sampled oracle | 66.058% | 714 | 3 / 0 |
+
+Only **362/2,639** questions supply an interval or cutoff under this extractor, including **128** on fold 4. Only LoCoMo has structured event days in the frozen pools, and all three fold-4 gains come from it. HaluMem supplies 233 explicit query scopes, with statement intervals on 2,520 of 37,818 candidate occurrences. The statement-derived arms and cutoff arms were never chosen on discovery. The scope-conditioned selector uses the same endpoint arm for day and range queries and leaves all other scopes on the default. For a query and structured day records, exact TBM25 is a positive rescaling of membership whenever it matches, and the two overlap ratios are also proportional for a fixed query. Those arms can differ under fixed weight budgets or across queries without separating more candidates within that query.
+
+Only seven of the 243 blocked annotations have a usable query scope. Appending any one of the temporal columns removes componentwise dominance for three annotations. With the default score fixed, exact endpoint pruning and one-dimensional prefix sweeps show that **two** can reach Top-20 for a weight in $[0,4]$, both while preserving that query's default hits. The structured endpoint witness is in LoCoMo and belongs to the 94 annotations that remained blocked after widening the old split. The statement-cutoff witness is in HaluMem. Both appear in discovery. The frozen selector recovers the first in discovery and no cohort item in fold 4.
+
 ## Reproduce
 
 Reuse the frozen capture and seed-4317 `ranks.json` from the [#221 recipe](low-rank-scorecard-mixing-2026-12-04.md#reproduce). The [machine-readable result](scorecard-reachability-2026-12-05.json) records the pinned capture revision and SHA-256, packages, per-corpus counts and certificates. Certificate tuples use zero-based `[slot, selected, rival]`; `[-1, coordinate, sign]` is a box bound.
@@ -232,4 +255,13 @@ The local sweep uses the same inputs and the widened-box results to select the c
 ```powershell
 python -B "$s/local_axis.py" --capture "$run/capture.json" --components "$run/components.json" `
   --folds "$run/ranks.json" --reference "$run/widening.json" --out "$run/local-axis.json"
+```
+
+The temporal replay adds an optional offline date capture without adding raw queries or statements to the output. Run the same offline data root and use the preceding geometry and widening results:
+
+```powershell
+python -B "$s/capture.py" --repo . --root $bench --temporal --out "$run/explicit-capture.json"
+python -B "$s/temporal.py" --capture "$run/capture.json" --temporal "$run/explicit-capture.json" `
+  --folds "$run/ranks.json" --geometry "$run/geometry.json" --widening "$run/widening.json" `
+  --out "$run/temporal.json"
 ```

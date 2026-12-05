@@ -33,6 +33,11 @@ import {
   type EvalQuestion,
 } from "./evals/retrieval/datasets.ts";
 import { aggregate, normalizeText, scoreQuestion } from "./evals/retrieval/score.ts";
+import {
+  queryScope,
+  statementIntervals,
+  structuredEventDay,
+} from "./evals/retrieval/scorecard-study/temporal-input.mts";
 import { BGE_SMALL_INDEX_ID } from "./evals/associative-gnn/bge-embedder.ts";
 import { EVAL_NOW } from "./evals/associative-gnn/worlds.ts";
 import { CachedOmniEmbeddingClient } from "./evals/omnimemeval/embedding-cache.ts";
@@ -73,6 +78,7 @@ const { values } = parseArgs({
     out: { type: "string" },
     sample: { type: "string" },
     revision: { type: "string" },
+    temporal: { type: "boolean" },
   },
 });
 assert(values.root && values.out && values.revision, "Requires --root, --out, --revision");
@@ -94,6 +100,22 @@ const cache = new CachedOmniEmbeddingClient(
 );
 
 type ObservedPool = { query: string; candidates: readonly RerankCandidate[] };
+const intervalCache = new Map<string, ReturnType<typeof statementIntervals>>();
+
+function captureTemporal(query: string, pool: readonly RerankCandidate[]) {
+  return {
+    query: queryScope(query),
+    candidates: pool.map(({ eventTime, statement }) => {
+      let mentions = intervalCache.get(statement);
+      if (mentions === undefined) {
+        mentions = statementIntervals(statement);
+        intervalCache.set(statement, mentions);
+      }
+      return { event: structuredEventDay(eventTime), mentions };
+    }),
+  };
+}
+
 function group(questions: readonly EvalQuestion[]) {
   const groups = new Map<string, Array<{ question: EvalQuestion; ordinal: number }>>();
   questions.forEach((question, ordinal) => {
@@ -269,6 +291,7 @@ async function runQuestion(
     features,
     curves,
     components,
+    ...(values.temporal && { temporal: captureTemporal(query, pool) }),
     matches,
     order,
     goldCount: golds.length,
@@ -345,6 +368,7 @@ try {
       scope: "Primary hybrid candidate pool and reranker only; no subsequent search stages.",
       featureNames: ["base", "fine", "recency", "turn", "session"],
       ...(datasets[0]?.rows[0]?.components && { componentNames }),
+      ...(values.temporal && { temporalSchema: 1 }),
       completedDatasets: datasets.length,
       datasets,
     });

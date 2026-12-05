@@ -1,0 +1,4400 @@
+{
+  "measuredAt": "2026-12-05T11:09:37.517046+00:00",
+  "revision": "6dcb065c1febe6bf5caab346a25874457da8808f",
+  "captureSha256": "fb84cc5a7016d8be2c56faef7ba86c4c5084368bb5a4e6038af30ec18bda3b36",
+  "temporalCaptureSha256": "bed50a503dacee2ede9dd306136d2c491d7b32a7febbe7e2b8f867e81fe82319",
+  "geometrySha256": "a16c817d45a30f14d35fdadb4c47c28888278470380a8f5b125a1d60e4ec227f",
+  "wideningSha256": "d7d1c65e31561d1c06878ea0796e924d78fe0433f09a455fc30277710194538d",
+  "weights": [
+    0,
+    0.125,
+    0.25,
+    0.5,
+    1,
+    2,
+    4
+  ],
+  "box": [
+    0,
+    4
+  ],
+  "reservedFold": 4,
+  "supportByDataset": {
+    "locomo": {
+      "all": {
+        "queries": 1532,
+        "candidateOccurrences": 254469,
+        "withEventDay": 254469,
+        "withStatementIntervals": 181,
+        "queriesWithEventDay": 1532,
+        "queriesWithStatementIntervals": 157
+      },
+      "explicit": {
+        "queries": 129,
+        "candidateOccurrences": 22208,
+        "withEventDay": 22208,
+        "withStatementIntervals": 12,
+        "queriesWithEventDay": 129,
+        "queriesWithStatementIntervals": 9
+      }
+    },
+    "longmemeval": {
+      "all": {
+        "queries": 100,
+        "candidateOccurrences": 15466,
+        "withEventDay": 0,
+        "withStatementIntervals": 222,
+        "queriesWithEventDay": 0,
+        "queriesWithStatementIntervals": 79
+      },
+      "explicit": {}
+    },
+    "beam": {
+      "all": {
+        "queries": 235,
+        "candidateOccurrences": 34897,
+        "withEventDay": 0,
+        "withStatementIntervals": 5000,
+        "queriesWithEventDay": 0,
+        "queriesWithStatementIntervals": 234
+      },
+      "explicit": {}
+    },
+    "personamem": {
+      "all": {
+        "queries": 500,
+        "candidateOccurrences": 71640,
+        "withEventDay": 0,
+        "withStatementIntervals": 494,
+        "queriesWithEventDay": 0,
+        "queriesWithStatementIntervals": 190
+      },
+      "explicit": {}
+    },
+    "halumem": {
+      "all": {
+        "queries": 272,
+        "candidateOccurrences": 44059,
+        "withEventDay": 0,
+        "withStatementIntervals": 2775,
+        "queriesWithEventDay": 0,
+        "queriesWithStatementIntervals": 268
+      },
+      "explicit": {
+        "queries": 233,
+        "candidateOccurrences": 37818,
+        "withEventDay": 0,
+        "withStatementIntervals": 2520,
+        "queriesWithEventDay": 0,
+        "queriesWithStatementIntervals": 232
+      }
+    }
+  },
+  "policies": {
+    "event.exactMatch": [
+      "event.exactMatch",
+      0.5
+    ],
+    "event.grainMatch": [
+      "event.grainMatch",
+      1
+    ],
+    "event.tbm25": [
+      "event.tbm25",
+      2
+    ],
+    "event.tbm25Grain": [
+      "event.tbm25Grain",
+      4
+    ],
+    "event.endpoints": [
+      "event.endpoints",
+      2
+    ],
+    "event.queryCoverage": [
+      "event.queryCoverage",
+      0.5
+    ],
+    "event.recordCoverage": [
+      "event.recordCoverage",
+      1
+    ],
+    "event.cutoff": [
+      "default",
+      0
+    ],
+    "mentions.exactMatch": [
+      "default",
+      0
+    ],
+    "mentions.grainMatch": [
+      "default",
+      0
+    ],
+    "mentions.tbm25": [
+      "default",
+      0
+    ],
+    "mentions.tbm25Grain": [
+      "default",
+      0
+    ],
+    "mentions.endpoints": [
+      "default",
+      0
+    ],
+    "mentions.queryCoverage": [
+      "default",
+      0
+    ],
+    "mentions.recordCoverage": [
+      "default",
+      0
+    ],
+    "mentions.cutoff": [
+      "default",
+      0
+    ],
+    "global": [
+      "event.endpoints",
+      2
+    ],
+    "byScope": {
+      "after": [
+        "default",
+        0
+      ],
+      "asOf": [
+        "default",
+        0
+      ],
+      "before": [
+        "default",
+        0
+      ],
+      "day": [
+        "event.endpoints",
+        2
+      ],
+      "none": [
+        "default",
+        0
+      ],
+      "range": [
+        "event.endpoints",
+        2
+      ]
+    }
+  },
+  "byDataset": {
+    "locomo": {
+      "discovery": {
+        "scopeCounts": {
+          "none": {
+            "questions": 1117,
+            "golds": 1793
+          },
+          "day": {
+            "questions": 25,
+            "golds": 27
+          },
+          "range": {
+            "questions": 74,
+            "golds": 90
+          },
+          "before": {
+            "questions": 5,
+            "golds": 5
+          },
+          "asOf": {
+            "questions": 5,
+            "golds": 8
+          },
+          "after": {
+            "questions": 1,
+            "golds": 1
+          }
+        },
+        "metrics": {
+          "event.exactMatch": {
+            "hits": 1293,
+            "gains": 2,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 1924
+          },
+          "event.grainMatch": {
+            "hits": 1296,
+            "gains": 6,
+            "losses": 1,
+            "cohortHits": 0,
+            "golds": 1924
+          },
+          "event.tbm25": {
+            "hits": 1293,
+            "gains": 2,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 1924
+          },
+          "event.tbm25Grain": {
+            "hits": 1294,
+            "gains": 4,
+            "losses": 1,
+            "cohortHits": 0,
+            "golds": 1924
+          },
+          "event.endpoints": {
+            "hits": 1300,
+            "gains": 9,
+            "losses": 0,
+            "cohortHits": 1,
+            "golds": 1924
+          },
+          "event.queryCoverage": {
+            "hits": 1293,
+            "gains": 2,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 1924
+          },
+          "event.recordCoverage": {
+            "hits": 1296,
+            "gains": 6,
+            "losses": 1,
+            "cohortHits": 0,
+            "golds": 1924
+          },
+          "event.cutoff": {
+            "hits": 1291,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 1924
+          },
+          "mentions.exactMatch": {
+            "hits": 1291,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 1924
+          },
+          "mentions.grainMatch": {
+            "hits": 1291,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 1924
+          },
+          "mentions.tbm25": {
+            "hits": 1291,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 1924
+          },
+          "mentions.tbm25Grain": {
+            "hits": 1291,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 1924
+          },
+          "mentions.endpoints": {
+            "hits": 1291,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 1924
+          },
+          "mentions.queryCoverage": {
+            "hits": 1291,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 1924
+          },
+          "mentions.recordCoverage": {
+            "hits": 1291,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 1924
+          },
+          "mentions.cutoff": {
+            "hits": 1291,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 1924
+          },
+          "global": {
+            "hits": 1300,
+            "gains": 9,
+            "losses": 0,
+            "cohortHits": 1,
+            "golds": 1924
+          },
+          "byScope": {
+            "hits": 1300,
+            "gains": 9,
+            "losses": 0,
+            "cohortHits": 1,
+            "golds": 1924
+          },
+          "default": {
+            "hits": 1291,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 1924
+          },
+          "sampledOracle": {
+            "hits": 1301,
+            "gains": 10,
+            "losses": 0,
+            "cohortHits": 1,
+            "golds": 1924
+          }
+        },
+        "applicable": {
+          "arms": {
+            "event.endpoints": 98,
+            "event.grainMatch": 85,
+            "event.tbm25Grain": 85,
+            "event.queryCoverage": 85,
+            "event.recordCoverage": 85,
+            "event.cutoff": 9,
+            "event.exactMatch": 17,
+            "event.tbm25": 17,
+            "mentions.endpoints": 9,
+            "mentions.exactMatch": 1,
+            "mentions.grainMatch": 1,
+            "mentions.tbm25": 1,
+            "mentions.tbm25Grain": 1,
+            "mentions.queryCoverage": 1,
+            "mentions.recordCoverage": 1
+          },
+          "event.exactMatch": {
+            "hits": 105,
+            "gains": 2,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 131
+          },
+          "event.grainMatch": {
+            "hits": 108,
+            "gains": 6,
+            "losses": 1,
+            "cohortHits": 0,
+            "golds": 131
+          },
+          "event.tbm25": {
+            "hits": 105,
+            "gains": 2,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 131
+          },
+          "event.tbm25Grain": {
+            "hits": 106,
+            "gains": 4,
+            "losses": 1,
+            "cohortHits": 0,
+            "golds": 131
+          },
+          "event.endpoints": {
+            "hits": 112,
+            "gains": 9,
+            "losses": 0,
+            "cohortHits": 1,
+            "golds": 131
+          },
+          "event.queryCoverage": {
+            "hits": 105,
+            "gains": 2,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 131
+          },
+          "event.recordCoverage": {
+            "hits": 108,
+            "gains": 6,
+            "losses": 1,
+            "cohortHits": 0,
+            "golds": 131
+          },
+          "event.cutoff": {
+            "hits": 103,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 131
+          },
+          "mentions.exactMatch": {
+            "hits": 103,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 131
+          },
+          "mentions.grainMatch": {
+            "hits": 103,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 131
+          },
+          "mentions.tbm25": {
+            "hits": 103,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 131
+          },
+          "mentions.tbm25Grain": {
+            "hits": 103,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 131
+          },
+          "mentions.endpoints": {
+            "hits": 103,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 131
+          },
+          "mentions.queryCoverage": {
+            "hits": 103,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 131
+          },
+          "mentions.recordCoverage": {
+            "hits": 103,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 131
+          },
+          "mentions.cutoff": {
+            "hits": 103,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 131
+          },
+          "global": {
+            "hits": 112,
+            "gains": 9,
+            "losses": 0,
+            "cohortHits": 1,
+            "golds": 131
+          },
+          "byScope": {
+            "hits": 112,
+            "gains": 9,
+            "losses": 0,
+            "cohortHits": 1,
+            "golds": 131
+          },
+          "default": {
+            "hits": 103,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 131
+          },
+          "sampledOracle": {
+            "hits": 113,
+            "gains": 10,
+            "losses": 0,
+            "cohortHits": 1,
+            "golds": 131
+          }
+        }
+      },
+      "heldOut": {
+        "scopeCounts": {
+          "none": {
+            "questions": 286,
+            "golds": 401
+          },
+          "range": {
+            "questions": 14,
+            "golds": 18
+          },
+          "day": {
+            "questions": 5,
+            "golds": 5
+          }
+        },
+        "metrics": {
+          "event.exactMatch": {
+            "hits": 308,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 424
+          },
+          "event.grainMatch": {
+            "hits": 309,
+            "gains": 2,
+            "losses": 1,
+            "cohortHits": 0,
+            "golds": 424
+          },
+          "event.tbm25": {
+            "hits": 308,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 424
+          },
+          "event.tbm25Grain": {
+            "hits": 310,
+            "gains": 2,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 424
+          },
+          "event.endpoints": {
+            "hits": 311,
+            "gains": 3,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 424
+          },
+          "event.queryCoverage": {
+            "hits": 308,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 424
+          },
+          "event.recordCoverage": {
+            "hits": 309,
+            "gains": 2,
+            "losses": 1,
+            "cohortHits": 0,
+            "golds": 424
+          },
+          "event.cutoff": {
+            "hits": 308,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 424
+          },
+          "mentions.exactMatch": {
+            "hits": 308,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 424
+          },
+          "mentions.grainMatch": {
+            "hits": 308,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 424
+          },
+          "mentions.tbm25": {
+            "hits": 308,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 424
+          },
+          "mentions.tbm25Grain": {
+            "hits": 308,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 424
+          },
+          "mentions.endpoints": {
+            "hits": 308,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 424
+          },
+          "mentions.queryCoverage": {
+            "hits": 308,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 424
+          },
+          "mentions.recordCoverage": {
+            "hits": 308,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 424
+          },
+          "mentions.cutoff": {
+            "hits": 308,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 424
+          },
+          "global": {
+            "hits": 311,
+            "gains": 3,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 424
+          },
+          "byScope": {
+            "hits": 311,
+            "gains": 3,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 424
+          },
+          "default": {
+            "hits": 308,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 424
+          },
+          "sampledOracle": {
+            "hits": 311,
+            "gains": 3,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 424
+          }
+        },
+        "applicable": {
+          "arms": {
+            "event.grainMatch": 14,
+            "event.tbm25Grain": 14,
+            "event.endpoints": 17,
+            "event.queryCoverage": 14,
+            "event.recordCoverage": 14,
+            "event.exactMatch": 2,
+            "event.tbm25": 2
+          },
+          "event.exactMatch": {
+            "hits": 14,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 23
+          },
+          "event.grainMatch": {
+            "hits": 15,
+            "gains": 2,
+            "losses": 1,
+            "cohortHits": 0,
+            "golds": 23
+          },
+          "event.tbm25": {
+            "hits": 14,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 23
+          },
+          "event.tbm25Grain": {
+            "hits": 16,
+            "gains": 2,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 23
+          },
+          "event.endpoints": {
+            "hits": 17,
+            "gains": 3,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 23
+          },
+          "event.queryCoverage": {
+            "hits": 14,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 23
+          },
+          "event.recordCoverage": {
+            "hits": 15,
+            "gains": 2,
+            "losses": 1,
+            "cohortHits": 0,
+            "golds": 23
+          },
+          "event.cutoff": {
+            "hits": 14,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 23
+          },
+          "mentions.exactMatch": {
+            "hits": 14,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 23
+          },
+          "mentions.grainMatch": {
+            "hits": 14,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 23
+          },
+          "mentions.tbm25": {
+            "hits": 14,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 23
+          },
+          "mentions.tbm25Grain": {
+            "hits": 14,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 23
+          },
+          "mentions.endpoints": {
+            "hits": 14,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 23
+          },
+          "mentions.queryCoverage": {
+            "hits": 14,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 23
+          },
+          "mentions.recordCoverage": {
+            "hits": 14,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 23
+          },
+          "mentions.cutoff": {
+            "hits": 14,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 23
+          },
+          "global": {
+            "hits": 17,
+            "gains": 3,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 23
+          },
+          "byScope": {
+            "hits": 17,
+            "gains": 3,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 23
+          },
+          "default": {
+            "hits": 14,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 23
+          },
+          "sampledOracle": {
+            "hits": 17,
+            "gains": 3,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 23
+          }
+        }
+      },
+      "cohortCases": [
+        {
+          "fold": 4,
+          "scope": "none",
+          "query": "locomo_0_24",
+          "gold": 1,
+          "previouslyBlocked94": true,
+          "arms": {}
+        },
+        {
+          "fold": 2,
+          "scope": "none",
+          "query": "locomo_1_18",
+          "gold": 0,
+          "previouslyBlocked94": true,
+          "arms": {}
+        },
+        {
+          "fold": 2,
+          "scope": "none",
+          "query": "locomo_1_43",
+          "gold": 0,
+          "previouslyBlocked94": true,
+          "arms": {}
+        },
+        {
+          "fold": 3,
+          "scope": "none",
+          "query": "locomo_2_64",
+          "gold": 2,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 2,
+          "scope": "none",
+          "query": "locomo_3_50",
+          "gold": 0,
+          "previouslyBlocked94": true,
+          "arms": {}
+        },
+        {
+          "fold": 2,
+          "scope": "none",
+          "query": "locomo_3_58",
+          "gold": 3,
+          "previouslyBlocked94": true,
+          "arms": {}
+        },
+        {
+          "fold": 1,
+          "scope": "none",
+          "query": "locomo_4_4",
+          "gold": 1,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 1,
+          "scope": "none",
+          "query": "locomo_4_4",
+          "gold": 3,
+          "previouslyBlocked94": true,
+          "arms": {}
+        },
+        {
+          "fold": 1,
+          "scope": "none",
+          "query": "locomo_4_11",
+          "gold": 0,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 1,
+          "scope": "none",
+          "query": "locomo_4_14",
+          "gold": 0,
+          "previouslyBlocked94": true,
+          "arms": {}
+        },
+        {
+          "fold": 1,
+          "scope": "none",
+          "query": "locomo_4_18",
+          "gold": 1,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 1,
+          "scope": "none",
+          "query": "locomo_4_19",
+          "gold": 0,
+          "previouslyBlocked94": true,
+          "arms": {}
+        },
+        {
+          "fold": 1,
+          "scope": "none",
+          "query": "locomo_4_19",
+          "gold": 1,
+          "previouslyBlocked94": true,
+          "arms": {}
+        },
+        {
+          "fold": 1,
+          "scope": "none",
+          "query": "locomo_4_67",
+          "gold": 0,
+          "previouslyBlocked94": true,
+          "arms": {}
+        },
+        {
+          "fold": 0,
+          "scope": "none",
+          "query": "locomo_5_23",
+          "gold": 1,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 0,
+          "scope": "none",
+          "query": "locomo_5_53",
+          "gold": 1,
+          "previouslyBlocked94": true,
+          "arms": {}
+        },
+        {
+          "fold": 1,
+          "scope": "day",
+          "query": "locomo_6_1",
+          "gold": 0,
+          "previouslyBlocked94": true,
+          "arms": {
+            "event.endpoints": {
+              "dominanceEscaped": true,
+              "screenSurvived": true,
+              "witness": {
+                "weight": "603333233204676879426305521812622773800534488046943322280601091/344406443688767441166589176955617578554140314763356058597457920",
+                "rank": 20,
+                "lossless": true
+              }
+            }
+          }
+        },
+        {
+          "fold": 1,
+          "scope": "none",
+          "query": "locomo_6_19",
+          "gold": 0,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 1,
+          "scope": "none",
+          "query": "locomo_6_24",
+          "gold": 0,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 0,
+          "scope": "none",
+          "query": "locomo_7_36",
+          "gold": 8,
+          "previouslyBlocked94": true,
+          "arms": {}
+        },
+        {
+          "fold": 3,
+          "scope": "none",
+          "query": "locomo_8_10",
+          "gold": 1,
+          "previouslyBlocked94": true,
+          "arms": {}
+        },
+        {
+          "fold": 3,
+          "scope": "none",
+          "query": "locomo_8_11",
+          "gold": 1,
+          "previouslyBlocked94": true,
+          "arms": {}
+        },
+        {
+          "fold": 3,
+          "scope": "none",
+          "query": "locomo_8_19",
+          "gold": 1,
+          "previouslyBlocked94": true,
+          "arms": {}
+        },
+        {
+          "fold": 3,
+          "scope": "none",
+          "query": "locomo_8_20",
+          "gold": 1,
+          "previouslyBlocked94": true,
+          "arms": {}
+        },
+        {
+          "fold": 3,
+          "scope": "none",
+          "query": "locomo_8_20",
+          "gold": 8,
+          "previouslyBlocked94": true,
+          "arms": {}
+        },
+        {
+          "fold": 3,
+          "scope": "none",
+          "query": "locomo_8_37",
+          "gold": 0,
+          "previouslyBlocked94": true,
+          "arms": {}
+        },
+        {
+          "fold": 3,
+          "scope": "none",
+          "query": "locomo_8_37",
+          "gold": 2,
+          "previouslyBlocked94": true,
+          "arms": {}
+        },
+        {
+          "fold": 3,
+          "scope": "none",
+          "query": "locomo_8_42",
+          "gold": 2,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 3,
+          "scope": "none",
+          "query": "locomo_8_43",
+          "gold": 0,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 3,
+          "scope": "none",
+          "query": "locomo_8_49",
+          "gold": 2,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 3,
+          "scope": "none",
+          "query": "locomo_8_49",
+          "gold": 3,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 3,
+          "scope": "none",
+          "query": "locomo_8_49",
+          "gold": 5,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 3,
+          "scope": "none",
+          "query": "locomo_8_50",
+          "gold": 1,
+          "previouslyBlocked94": true,
+          "arms": {}
+        },
+        {
+          "fold": 3,
+          "scope": "none",
+          "query": "locomo_8_50",
+          "gold": 3,
+          "previouslyBlocked94": true,
+          "arms": {}
+        },
+        {
+          "fold": 3,
+          "scope": "none",
+          "query": "locomo_8_86",
+          "gold": 0,
+          "previouslyBlocked94": true,
+          "arms": {}
+        },
+        {
+          "fold": 4,
+          "scope": "none",
+          "query": "locomo_9_11",
+          "gold": 0,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 4,
+          "scope": "range",
+          "query": "locomo_9_27",
+          "gold": 0,
+          "previouslyBlocked94": true,
+          "arms": {
+            "event.grainMatch": {
+              "dominanceEscaped": true,
+              "screenSurvived": false,
+              "witness": null
+            },
+            "event.tbm25Grain": {
+              "dominanceEscaped": true,
+              "screenSurvived": false,
+              "witness": null
+            },
+            "event.endpoints": {
+              "dominanceEscaped": true,
+              "screenSurvived": false,
+              "witness": null
+            },
+            "event.queryCoverage": {
+              "dominanceEscaped": true,
+              "screenSurvived": false,
+              "witness": null
+            },
+            "event.recordCoverage": {
+              "dominanceEscaped": true,
+              "screenSurvived": false,
+              "witness": null
+            }
+          }
+        },
+        {
+          "fold": 4,
+          "scope": "none",
+          "query": "locomo_9_30",
+          "gold": 0,
+          "previouslyBlocked94": false,
+          "arms": {}
+        }
+      ]
+    },
+    "longmemeval": {
+      "discovery": {
+        "scopeCounts": {
+          "none": {
+            "questions": 80,
+            "golds": 136
+          }
+        },
+        "metrics": {
+          "event.exactMatch": {
+            "hits": 132,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 136
+          },
+          "event.grainMatch": {
+            "hits": 132,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 136
+          },
+          "event.tbm25": {
+            "hits": 132,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 136
+          },
+          "event.tbm25Grain": {
+            "hits": 132,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 136
+          },
+          "event.endpoints": {
+            "hits": 132,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 136
+          },
+          "event.queryCoverage": {
+            "hits": 132,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 136
+          },
+          "event.recordCoverage": {
+            "hits": 132,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 136
+          },
+          "event.cutoff": {
+            "hits": 132,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 136
+          },
+          "mentions.exactMatch": {
+            "hits": 132,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 136
+          },
+          "mentions.grainMatch": {
+            "hits": 132,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 136
+          },
+          "mentions.tbm25": {
+            "hits": 132,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 136
+          },
+          "mentions.tbm25Grain": {
+            "hits": 132,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 136
+          },
+          "mentions.endpoints": {
+            "hits": 132,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 136
+          },
+          "mentions.queryCoverage": {
+            "hits": 132,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 136
+          },
+          "mentions.recordCoverage": {
+            "hits": 132,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 136
+          },
+          "mentions.cutoff": {
+            "hits": 132,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 136
+          },
+          "global": {
+            "hits": 132,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 136
+          },
+          "byScope": {
+            "hits": 132,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 136
+          },
+          "default": {
+            "hits": 132,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 136
+          },
+          "sampledOracle": {
+            "hits": 132,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 136
+          }
+        },
+        "applicable": {
+          "arms": {}
+        }
+      },
+      "heldOut": {
+        "scopeCounts": {
+          "none": {
+            "questions": 20,
+            "golds": 34
+          }
+        },
+        "metrics": {
+          "event.exactMatch": {
+            "hits": 34,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 34
+          },
+          "event.grainMatch": {
+            "hits": 34,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 34
+          },
+          "event.tbm25": {
+            "hits": 34,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 34
+          },
+          "event.tbm25Grain": {
+            "hits": 34,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 34
+          },
+          "event.endpoints": {
+            "hits": 34,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 34
+          },
+          "event.queryCoverage": {
+            "hits": 34,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 34
+          },
+          "event.recordCoverage": {
+            "hits": 34,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 34
+          },
+          "event.cutoff": {
+            "hits": 34,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 34
+          },
+          "mentions.exactMatch": {
+            "hits": 34,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 34
+          },
+          "mentions.grainMatch": {
+            "hits": 34,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 34
+          },
+          "mentions.tbm25": {
+            "hits": 34,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 34
+          },
+          "mentions.tbm25Grain": {
+            "hits": 34,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 34
+          },
+          "mentions.endpoints": {
+            "hits": 34,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 34
+          },
+          "mentions.queryCoverage": {
+            "hits": 34,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 34
+          },
+          "mentions.recordCoverage": {
+            "hits": 34,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 34
+          },
+          "mentions.cutoff": {
+            "hits": 34,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 34
+          },
+          "global": {
+            "hits": 34,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 34
+          },
+          "byScope": {
+            "hits": 34,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 34
+          },
+          "default": {
+            "hits": 34,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 34
+          },
+          "sampledOracle": {
+            "hits": 34,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 34
+          }
+        },
+        "applicable": {
+          "arms": {}
+        }
+      },
+      "cohortCases": []
+    },
+    "beam": {
+      "discovery": {
+        "scopeCounts": {
+          "none": {
+            "questions": 189,
+            "golds": 697
+          }
+        },
+        "metrics": {
+          "event.exactMatch": {
+            "hits": 240,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 697
+          },
+          "event.grainMatch": {
+            "hits": 240,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 697
+          },
+          "event.tbm25": {
+            "hits": 240,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 697
+          },
+          "event.tbm25Grain": {
+            "hits": 240,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 697
+          },
+          "event.endpoints": {
+            "hits": 240,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 697
+          },
+          "event.queryCoverage": {
+            "hits": 240,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 697
+          },
+          "event.recordCoverage": {
+            "hits": 240,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 697
+          },
+          "event.cutoff": {
+            "hits": 240,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 697
+          },
+          "mentions.exactMatch": {
+            "hits": 240,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 697
+          },
+          "mentions.grainMatch": {
+            "hits": 240,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 697
+          },
+          "mentions.tbm25": {
+            "hits": 240,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 697
+          },
+          "mentions.tbm25Grain": {
+            "hits": 240,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 697
+          },
+          "mentions.endpoints": {
+            "hits": 240,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 697
+          },
+          "mentions.queryCoverage": {
+            "hits": 240,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 697
+          },
+          "mentions.recordCoverage": {
+            "hits": 240,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 697
+          },
+          "mentions.cutoff": {
+            "hits": 240,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 697
+          },
+          "global": {
+            "hits": 240,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 697
+          },
+          "byScope": {
+            "hits": 240,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 697
+          },
+          "default": {
+            "hits": 240,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 697
+          },
+          "sampledOracle": {
+            "hits": 240,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 697
+          }
+        },
+        "applicable": {
+          "arms": {}
+        }
+      },
+      "heldOut": {
+        "scopeCounts": {
+          "none": {
+            "questions": 46,
+            "golds": 136
+          }
+        },
+        "metrics": {
+          "event.exactMatch": {
+            "hits": 43,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 136
+          },
+          "event.grainMatch": {
+            "hits": 43,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 136
+          },
+          "event.tbm25": {
+            "hits": 43,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 136
+          },
+          "event.tbm25Grain": {
+            "hits": 43,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 136
+          },
+          "event.endpoints": {
+            "hits": 43,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 136
+          },
+          "event.queryCoverage": {
+            "hits": 43,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 136
+          },
+          "event.recordCoverage": {
+            "hits": 43,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 136
+          },
+          "event.cutoff": {
+            "hits": 43,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 136
+          },
+          "mentions.exactMatch": {
+            "hits": 43,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 136
+          },
+          "mentions.grainMatch": {
+            "hits": 43,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 136
+          },
+          "mentions.tbm25": {
+            "hits": 43,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 136
+          },
+          "mentions.tbm25Grain": {
+            "hits": 43,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 136
+          },
+          "mentions.endpoints": {
+            "hits": 43,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 136
+          },
+          "mentions.queryCoverage": {
+            "hits": 43,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 136
+          },
+          "mentions.recordCoverage": {
+            "hits": 43,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 136
+          },
+          "mentions.cutoff": {
+            "hits": 43,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 136
+          },
+          "global": {
+            "hits": 43,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 136
+          },
+          "byScope": {
+            "hits": 43,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 136
+          },
+          "default": {
+            "hits": 43,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 136
+          },
+          "sampledOracle": {
+            "hits": 43,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 136
+          }
+        },
+        "applicable": {
+          "arms": {}
+        }
+      },
+      "cohortCases": [
+        {
+          "fold": 1,
+          "scope": "none",
+          "query": "beam_1_5",
+          "gold": 1,
+          "previouslyBlocked94": true,
+          "arms": {}
+        },
+        {
+          "fold": 1,
+          "scope": "none",
+          "query": "beam_1_16",
+          "gold": 4,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 1,
+          "scope": "none",
+          "query": "beam_1_16",
+          "gold": 5,
+          "previouslyBlocked94": true,
+          "arms": {}
+        },
+        {
+          "fold": 1,
+          "scope": "none",
+          "query": "beam_1_16",
+          "gold": 6,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 1,
+          "scope": "none",
+          "query": "beam_1_16",
+          "gold": 7,
+          "previouslyBlocked94": true,
+          "arms": {}
+        },
+        {
+          "fold": 1,
+          "scope": "none",
+          "query": "beam_1_17",
+          "gold": 2,
+          "previouslyBlocked94": true,
+          "arms": {}
+        },
+        {
+          "fold": 1,
+          "scope": "none",
+          "query": "beam_1_17",
+          "gold": 3,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 1,
+          "scope": "none",
+          "query": "beam_1_17",
+          "gold": 7,
+          "previouslyBlocked94": true,
+          "arms": {}
+        },
+        {
+          "fold": 1,
+          "scope": "none",
+          "query": "beam_1_17",
+          "gold": 8,
+          "previouslyBlocked94": true,
+          "arms": {}
+        },
+        {
+          "fold": 1,
+          "scope": "none",
+          "query": "beam_1_17",
+          "gold": 9,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 1,
+          "scope": "none",
+          "query": "beam_1_17",
+          "gold": 10,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 3,
+          "scope": "none",
+          "query": "beam_2_4",
+          "gold": 2,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 3,
+          "scope": "none",
+          "query": "beam_2_17",
+          "gold": 3,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 3,
+          "scope": "none",
+          "query": "beam_3_4",
+          "gold": 1,
+          "previouslyBlocked94": true,
+          "arms": {}
+        },
+        {
+          "fold": 3,
+          "scope": "none",
+          "query": "beam_3_4",
+          "gold": 2,
+          "previouslyBlocked94": true,
+          "arms": {}
+        },
+        {
+          "fold": 3,
+          "scope": "none",
+          "query": "beam_3_16",
+          "gold": 6,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 3,
+          "scope": "none",
+          "query": "beam_3_16",
+          "gold": 7,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 3,
+          "scope": "none",
+          "query": "beam_3_16",
+          "gold": 10,
+          "previouslyBlocked94": true,
+          "arms": {}
+        },
+        {
+          "fold": 3,
+          "scope": "none",
+          "query": "beam_3_16",
+          "gold": 13,
+          "previouslyBlocked94": true,
+          "arms": {}
+        },
+        {
+          "fold": 3,
+          "scope": "none",
+          "query": "beam_3_17",
+          "gold": 3,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 3,
+          "scope": "none",
+          "query": "beam_3_17",
+          "gold": 6,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 3,
+          "scope": "none",
+          "query": "beam_3_17",
+          "gold": 9,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 3,
+          "scope": "none",
+          "query": "beam_3_17",
+          "gold": 11,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 1,
+          "scope": "none",
+          "query": "beam_4_5",
+          "gold": 0,
+          "previouslyBlocked94": true,
+          "arms": {}
+        },
+        {
+          "fold": 1,
+          "scope": "none",
+          "query": "beam_4_17",
+          "gold": 3,
+          "previouslyBlocked94": true,
+          "arms": {}
+        },
+        {
+          "fold": 3,
+          "scope": "none",
+          "query": "beam_5_4",
+          "gold": 8,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 3,
+          "scope": "none",
+          "query": "beam_5_17",
+          "gold": 3,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 3,
+          "scope": "none",
+          "query": "beam_5_17",
+          "gold": 7,
+          "previouslyBlocked94": true,
+          "arms": {}
+        },
+        {
+          "fold": 3,
+          "scope": "none",
+          "query": "beam_5_17",
+          "gold": 9,
+          "previouslyBlocked94": true,
+          "arms": {}
+        },
+        {
+          "fold": 1,
+          "scope": "none",
+          "query": "beam_6_4",
+          "gold": 0,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 1,
+          "scope": "none",
+          "query": "beam_6_4",
+          "gold": 2,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 1,
+          "scope": "none",
+          "query": "beam_6_5",
+          "gold": 1,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 1,
+          "scope": "none",
+          "query": "beam_6_5",
+          "gold": 3,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 1,
+          "scope": "none",
+          "query": "beam_6_12",
+          "gold": 2,
+          "previouslyBlocked94": true,
+          "arms": {}
+        },
+        {
+          "fold": 1,
+          "scope": "none",
+          "query": "beam_6_17",
+          "gold": 2,
+          "previouslyBlocked94": true,
+          "arms": {}
+        },
+        {
+          "fold": 1,
+          "scope": "none",
+          "query": "beam_6_17",
+          "gold": 5,
+          "previouslyBlocked94": true,
+          "arms": {}
+        },
+        {
+          "fold": 4,
+          "scope": "none",
+          "query": "beam_7_5",
+          "gold": 3,
+          "previouslyBlocked94": true,
+          "arms": {}
+        },
+        {
+          "fold": 4,
+          "scope": "none",
+          "query": "beam_7_5",
+          "gold": 4,
+          "previouslyBlocked94": true,
+          "arms": {}
+        },
+        {
+          "fold": 4,
+          "scope": "none",
+          "query": "beam_7_16",
+          "gold": 3,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 4,
+          "scope": "none",
+          "query": "beam_7_17",
+          "gold": 2,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 2,
+          "scope": "none",
+          "query": "beam_8_5",
+          "gold": 1,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 2,
+          "scope": "none",
+          "query": "beam_8_5",
+          "gold": 3,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 2,
+          "scope": "none",
+          "query": "beam_8_5",
+          "gold": 4,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 2,
+          "scope": "none",
+          "query": "beam_8_13",
+          "gold": 0,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 2,
+          "scope": "none",
+          "query": "beam_8_17",
+          "gold": 6,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 2,
+          "scope": "none",
+          "query": "beam_8_17",
+          "gold": 7,
+          "previouslyBlocked94": true,
+          "arms": {}
+        },
+        {
+          "fold": 2,
+          "scope": "none",
+          "query": "beam_9_7",
+          "gold": 0,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 1,
+          "scope": "none",
+          "query": "beam_10_4",
+          "gold": 0,
+          "previouslyBlocked94": true,
+          "arms": {}
+        },
+        {
+          "fold": 1,
+          "scope": "none",
+          "query": "beam_10_4",
+          "gold": 2,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 1,
+          "scope": "none",
+          "query": "beam_10_4",
+          "gold": 4,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 1,
+          "scope": "none",
+          "query": "beam_10_5",
+          "gold": 2,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 1,
+          "scope": "none",
+          "query": "beam_10_5",
+          "gold": 3,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 1,
+          "scope": "none",
+          "query": "beam_10_14",
+          "gold": 0,
+          "previouslyBlocked94": true,
+          "arms": {}
+        },
+        {
+          "fold": 1,
+          "scope": "none",
+          "query": "beam_10_17",
+          "gold": 0,
+          "previouslyBlocked94": true,
+          "arms": {}
+        },
+        {
+          "fold": 1,
+          "scope": "none",
+          "query": "beam_10_17",
+          "gold": 2,
+          "previouslyBlocked94": true,
+          "arms": {}
+        },
+        {
+          "fold": 1,
+          "scope": "none",
+          "query": "beam_10_17",
+          "gold": 10,
+          "previouslyBlocked94": true,
+          "arms": {}
+        },
+        {
+          "fold": 0,
+          "scope": "none",
+          "query": "beam_11_5",
+          "gold": 1,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 0,
+          "scope": "none",
+          "query": "beam_11_13",
+          "gold": 3,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 0,
+          "scope": "none",
+          "query": "beam_12_5",
+          "gold": 2,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 0,
+          "scope": "none",
+          "query": "beam_12_5",
+          "gold": 3,
+          "previouslyBlocked94": true,
+          "arms": {}
+        },
+        {
+          "fold": 0,
+          "scope": "none",
+          "query": "beam_12_15",
+          "gold": 0,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 0,
+          "scope": "none",
+          "query": "beam_12_17",
+          "gold": 1,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 0,
+          "scope": "none",
+          "query": "beam_12_17",
+          "gold": 9,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 0,
+          "scope": "none",
+          "query": "beam_12_17",
+          "gold": 11,
+          "previouslyBlocked94": true,
+          "arms": {}
+        },
+        {
+          "fold": 4,
+          "scope": "none",
+          "query": "beam_13_4",
+          "gold": 2,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 2,
+          "scope": "none",
+          "query": "beam_14_4",
+          "gold": 3,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 2,
+          "scope": "none",
+          "query": "beam_14_5",
+          "gold": 0,
+          "previouslyBlocked94": true,
+          "arms": {}
+        },
+        {
+          "fold": 2,
+          "scope": "none",
+          "query": "beam_14_14",
+          "gold": 0,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 2,
+          "scope": "none",
+          "query": "beam_14_16",
+          "gold": 0,
+          "previouslyBlocked94": true,
+          "arms": {}
+        },
+        {
+          "fold": 4,
+          "scope": "none",
+          "query": "beam_15_4",
+          "gold": 1,
+          "previouslyBlocked94": true,
+          "arms": {}
+        },
+        {
+          "fold": 4,
+          "scope": "none",
+          "query": "beam_15_5",
+          "gold": 3,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 4,
+          "scope": "none",
+          "query": "beam_15_16",
+          "gold": 0,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 0,
+          "scope": "none",
+          "query": "beam_16_13",
+          "gold": 1,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 0,
+          "scope": "none",
+          "query": "beam_16_13",
+          "gold": 3,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 0,
+          "scope": "none",
+          "query": "beam_16_13",
+          "gold": 5,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 0,
+          "scope": "none",
+          "query": "beam_16_16",
+          "gold": 4,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 0,
+          "scope": "none",
+          "query": "beam_17_4",
+          "gold": 2,
+          "previouslyBlocked94": true,
+          "arms": {}
+        },
+        {
+          "fold": 0,
+          "scope": "none",
+          "query": "beam_17_5",
+          "gold": 5,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 0,
+          "scope": "none",
+          "query": "beam_17_15",
+          "gold": 0,
+          "previouslyBlocked94": true,
+          "arms": {}
+        },
+        {
+          "fold": 0,
+          "scope": "none",
+          "query": "beam_17_17",
+          "gold": 5,
+          "previouslyBlocked94": true,
+          "arms": {}
+        },
+        {
+          "fold": 3,
+          "scope": "none",
+          "query": "beam_18_5",
+          "gold": 0,
+          "previouslyBlocked94": true,
+          "arms": {}
+        },
+        {
+          "fold": 2,
+          "scope": "none",
+          "query": "beam_19_5",
+          "gold": 5,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 2,
+          "scope": "none",
+          "query": "beam_19_16",
+          "gold": 2,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 4,
+          "scope": "none",
+          "query": "beam_20_4",
+          "gold": 4,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 4,
+          "scope": "none",
+          "query": "beam_20_5",
+          "gold": 3,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 4,
+          "scope": "none",
+          "query": "beam_20_12",
+          "gold": 0,
+          "previouslyBlocked94": true,
+          "arms": {}
+        },
+        {
+          "fold": 4,
+          "scope": "none",
+          "query": "beam_20_15",
+          "gold": 0,
+          "previouslyBlocked94": true,
+          "arms": {}
+        }
+      ]
+    },
+    "personamem": {
+      "discovery": {
+        "scopeCounts": {
+          "none": {
+            "questions": 395,
+            "golds": 1196
+          }
+        },
+        "metrics": {
+          "event.exactMatch": {
+            "hits": 480,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 1196
+          },
+          "event.grainMatch": {
+            "hits": 480,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 1196
+          },
+          "event.tbm25": {
+            "hits": 480,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 1196
+          },
+          "event.tbm25Grain": {
+            "hits": 480,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 1196
+          },
+          "event.endpoints": {
+            "hits": 480,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 1196
+          },
+          "event.queryCoverage": {
+            "hits": 480,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 1196
+          },
+          "event.recordCoverage": {
+            "hits": 480,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 1196
+          },
+          "event.cutoff": {
+            "hits": 480,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 1196
+          },
+          "mentions.exactMatch": {
+            "hits": 480,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 1196
+          },
+          "mentions.grainMatch": {
+            "hits": 480,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 1196
+          },
+          "mentions.tbm25": {
+            "hits": 480,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 1196
+          },
+          "mentions.tbm25Grain": {
+            "hits": 480,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 1196
+          },
+          "mentions.endpoints": {
+            "hits": 480,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 1196
+          },
+          "mentions.queryCoverage": {
+            "hits": 480,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 1196
+          },
+          "mentions.recordCoverage": {
+            "hits": 480,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 1196
+          },
+          "mentions.cutoff": {
+            "hits": 480,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 1196
+          },
+          "global": {
+            "hits": 480,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 1196
+          },
+          "byScope": {
+            "hits": 480,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 1196
+          },
+          "default": {
+            "hits": 480,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 1196
+          },
+          "sampledOracle": {
+            "hits": 480,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 1196
+          }
+        },
+        "applicable": {
+          "arms": {}
+        }
+      },
+      "heldOut": {
+        "scopeCounts": {
+          "none": {
+            "questions": 105,
+            "golds": 322
+          }
+        },
+        "metrics": {
+          "event.exactMatch": {
+            "hits": 123,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 322
+          },
+          "event.grainMatch": {
+            "hits": 123,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 322
+          },
+          "event.tbm25": {
+            "hits": 123,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 322
+          },
+          "event.tbm25Grain": {
+            "hits": 123,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 322
+          },
+          "event.endpoints": {
+            "hits": 123,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 322
+          },
+          "event.queryCoverage": {
+            "hits": 123,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 322
+          },
+          "event.recordCoverage": {
+            "hits": 123,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 322
+          },
+          "event.cutoff": {
+            "hits": 123,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 322
+          },
+          "mentions.exactMatch": {
+            "hits": 123,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 322
+          },
+          "mentions.grainMatch": {
+            "hits": 123,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 322
+          },
+          "mentions.tbm25": {
+            "hits": 123,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 322
+          },
+          "mentions.tbm25Grain": {
+            "hits": 123,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 322
+          },
+          "mentions.endpoints": {
+            "hits": 123,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 322
+          },
+          "mentions.queryCoverage": {
+            "hits": 123,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 322
+          },
+          "mentions.recordCoverage": {
+            "hits": 123,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 322
+          },
+          "mentions.cutoff": {
+            "hits": 123,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 322
+          },
+          "global": {
+            "hits": 123,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 322
+          },
+          "byScope": {
+            "hits": 123,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 322
+          },
+          "default": {
+            "hits": 123,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 322
+          },
+          "sampledOracle": {
+            "hits": 123,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 322
+          }
+        },
+        "applicable": {
+          "arms": {}
+        }
+      },
+      "cohortCases": [
+        {
+          "fold": 2,
+          "scope": "none",
+          "query": "personamem:521:7",
+          "gold": 0,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 2,
+          "scope": "none",
+          "query": "personamem:521:7",
+          "gold": 1,
+          "previouslyBlocked94": true,
+          "arms": {}
+        },
+        {
+          "fold": 2,
+          "scope": "none",
+          "query": "personamem:521:14",
+          "gold": 0,
+          "previouslyBlocked94": true,
+          "arms": {}
+        },
+        {
+          "fold": 2,
+          "scope": "none",
+          "query": "personamem:521:18",
+          "gold": 0,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 2,
+          "scope": "none",
+          "query": "personamem:521:20",
+          "gold": 0,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 3,
+          "scope": "none",
+          "query": "personamem:737:31",
+          "gold": 0,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 3,
+          "scope": "none",
+          "query": "personamem:737:37",
+          "gold": 3,
+          "previouslyBlocked94": true,
+          "arms": {}
+        },
+        {
+          "fold": 3,
+          "scope": "none",
+          "query": "personamem:737:37",
+          "gold": 4,
+          "previouslyBlocked94": true,
+          "arms": {}
+        },
+        {
+          "fold": 3,
+          "scope": "none",
+          "query": "personamem:737:39",
+          "gold": 0,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 3,
+          "scope": "none",
+          "query": "personamem:737:39",
+          "gold": 1,
+          "previouslyBlocked94": true,
+          "arms": {}
+        },
+        {
+          "fold": 3,
+          "scope": "none",
+          "query": "personamem:737:42",
+          "gold": 3,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 3,
+          "scope": "none",
+          "query": "personamem:737:49",
+          "gold": 0,
+          "previouslyBlocked94": true,
+          "arms": {}
+        },
+        {
+          "fold": 3,
+          "scope": "none",
+          "query": "personamem:740:64",
+          "gold": 2,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 3,
+          "scope": "none",
+          "query": "personamem:740:77",
+          "gold": 0,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 3,
+          "scope": "none",
+          "query": "personamem:740:77",
+          "gold": 1,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 0,
+          "scope": "none",
+          "query": "personamem:660:86",
+          "gold": 2,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 0,
+          "scope": "none",
+          "query": "personamem:660:87",
+          "gold": 0,
+          "previouslyBlocked94": true,
+          "arms": {}
+        },
+        {
+          "fold": 0,
+          "scope": "none",
+          "query": "personamem:660:90",
+          "gold": 1,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 0,
+          "scope": "none",
+          "query": "personamem:660:95",
+          "gold": 0,
+          "previouslyBlocked94": true,
+          "arms": {}
+        },
+        {
+          "fold": 0,
+          "scope": "none",
+          "query": "personamem:660:99",
+          "gold": 1,
+          "previouslyBlocked94": true,
+          "arms": {}
+        },
+        {
+          "fold": 0,
+          "scope": "none",
+          "query": "personamem:660:102",
+          "gold": 2,
+          "previouslyBlocked94": true,
+          "arms": {}
+        },
+        {
+          "fold": 0,
+          "scope": "none",
+          "query": "personamem:660:103",
+          "gold": 2,
+          "previouslyBlocked94": true,
+          "arms": {}
+        },
+        {
+          "fold": 0,
+          "scope": "none",
+          "query": "personamem:660:103",
+          "gold": 3,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 4,
+          "scope": "none",
+          "query": "personamem:411:111",
+          "gold": 2,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 4,
+          "scope": "none",
+          "query": "personamem:411:117",
+          "gold": 2,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 4,
+          "scope": "none",
+          "query": "personamem:411:122",
+          "gold": 0,
+          "previouslyBlocked94": true,
+          "arms": {}
+        },
+        {
+          "fold": 4,
+          "scope": "none",
+          "query": "personamem:411:124",
+          "gold": 0,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 4,
+          "scope": "none",
+          "query": "personamem:411:128",
+          "gold": 0,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 0,
+          "scope": "none",
+          "query": "personamem:678:145",
+          "gold": 0,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 0,
+          "scope": "none",
+          "query": "personamem:678:151",
+          "gold": 0,
+          "previouslyBlocked94": true,
+          "arms": {}
+        },
+        {
+          "fold": 0,
+          "scope": "none",
+          "query": "personamem:626:157",
+          "gold": 2,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 0,
+          "scope": "none",
+          "query": "personamem:626:159",
+          "gold": 0,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 0,
+          "scope": "none",
+          "query": "personamem:626:159",
+          "gold": 2,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 0,
+          "scope": "none",
+          "query": "personamem:626:159",
+          "gold": 3,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 0,
+          "scope": "none",
+          "query": "personamem:626:164",
+          "gold": 0,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 0,
+          "scope": "none",
+          "query": "personamem:626:166",
+          "gold": 2,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 0,
+          "scope": "none",
+          "query": "personamem:626:172",
+          "gold": 1,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 0,
+          "scope": "none",
+          "query": "personamem:626:179",
+          "gold": 3,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 4,
+          "scope": "none",
+          "query": "personamem:513:181",
+          "gold": 1,
+          "previouslyBlocked94": true,
+          "arms": {}
+        },
+        {
+          "fold": 4,
+          "scope": "none",
+          "query": "personamem:513:181",
+          "gold": 2,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 2,
+          "scope": "none",
+          "query": "personamem:859:206",
+          "gold": 0,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 2,
+          "scope": "none",
+          "query": "personamem:859:220",
+          "gold": 1,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 2,
+          "scope": "none",
+          "query": "personamem:859:224",
+          "gold": 0,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 3,
+          "scope": "none",
+          "query": "personamem:136:239",
+          "gold": 0,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 3,
+          "scope": "none",
+          "query": "personamem:136:240",
+          "gold": 2,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 3,
+          "scope": "none",
+          "query": "personamem:136:240",
+          "gold": 3,
+          "previouslyBlocked94": true,
+          "arms": {}
+        },
+        {
+          "fold": 3,
+          "scope": "none",
+          "query": "personamem:136:243",
+          "gold": 2,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 3,
+          "scope": "none",
+          "query": "personamem:136:243",
+          "gold": 3,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 3,
+          "scope": "none",
+          "query": "personamem:136:244",
+          "gold": 0,
+          "previouslyBlocked94": true,
+          "arms": {}
+        },
+        {
+          "fold": 3,
+          "scope": "none",
+          "query": "personamem:136:244",
+          "gold": 1,
+          "previouslyBlocked94": true,
+          "arms": {}
+        },
+        {
+          "fold": 3,
+          "scope": "none",
+          "query": "personamem:136:251",
+          "gold": 2,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 1,
+          "scope": "none",
+          "query": "personamem:811:256",
+          "gold": 0,
+          "previouslyBlocked94": true,
+          "arms": {}
+        },
+        {
+          "fold": 1,
+          "scope": "none",
+          "query": "personamem:811:257",
+          "gold": 2,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 1,
+          "scope": "none",
+          "query": "personamem:811:257",
+          "gold": 3,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 1,
+          "scope": "none",
+          "query": "personamem:811:273",
+          "gold": 0,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 1,
+          "scope": "none",
+          "query": "personamem:811:280",
+          "gold": 1,
+          "previouslyBlocked94": true,
+          "arms": {}
+        },
+        {
+          "fold": 1,
+          "scope": "none",
+          "query": "personamem:811:280",
+          "gold": 2,
+          "previouslyBlocked94": true,
+          "arms": {}
+        },
+        {
+          "fold": 1,
+          "scope": "none",
+          "query": "personamem:76:286",
+          "gold": 0,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 1,
+          "scope": "none",
+          "query": "personamem:76:286",
+          "gold": 2,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 1,
+          "scope": "none",
+          "query": "personamem:76:286",
+          "gold": 3,
+          "previouslyBlocked94": true,
+          "arms": {}
+        },
+        {
+          "fold": 1,
+          "scope": "none",
+          "query": "personamem:76:287",
+          "gold": 0,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 1,
+          "scope": "none",
+          "query": "personamem:76:294",
+          "gold": 0,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 1,
+          "scope": "none",
+          "query": "personamem:76:299",
+          "gold": 2,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 1,
+          "scope": "none",
+          "query": "personamem:76:307",
+          "gold": 0,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 1,
+          "scope": "none",
+          "query": "personamem:76:307",
+          "gold": 2,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 1,
+          "scope": "none",
+          "query": "personamem:76:308",
+          "gold": 1,
+          "previouslyBlocked94": true,
+          "arms": {}
+        },
+        {
+          "fold": 1,
+          "scope": "none",
+          "query": "personamem:76:311",
+          "gold": 0,
+          "previouslyBlocked94": true,
+          "arms": {}
+        },
+        {
+          "fold": 4,
+          "scope": "none",
+          "query": "personamem:636:313",
+          "gold": 2,
+          "previouslyBlocked94": true,
+          "arms": {}
+        },
+        {
+          "fold": 4,
+          "scope": "none",
+          "query": "personamem:636:317",
+          "gold": 0,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 4,
+          "scope": "none",
+          "query": "personamem:636:317",
+          "gold": 1,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 4,
+          "scope": "none",
+          "query": "personamem:636:342",
+          "gold": 0,
+          "previouslyBlocked94": true,
+          "arms": {}
+        },
+        {
+          "fold": 0,
+          "scope": "none",
+          "query": "personamem:973:347",
+          "gold": 0,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 0,
+          "scope": "none",
+          "query": "personamem:973:347",
+          "gold": 3,
+          "previouslyBlocked94": true,
+          "arms": {}
+        },
+        {
+          "fold": 0,
+          "scope": "none",
+          "query": "personamem:973:356",
+          "gold": 2,
+          "previouslyBlocked94": true,
+          "arms": {}
+        },
+        {
+          "fold": 0,
+          "scope": "none",
+          "query": "personamem:973:357",
+          "gold": 2,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 0,
+          "scope": "none",
+          "query": "personamem:973:370",
+          "gold": 0,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 4,
+          "scope": "none",
+          "query": "personamem:938:376",
+          "gold": 0,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 4,
+          "scope": "none",
+          "query": "personamem:938:376",
+          "gold": 1,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 4,
+          "scope": "none",
+          "query": "personamem:938:383",
+          "gold": 0,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 4,
+          "scope": "none",
+          "query": "personamem:938:383",
+          "gold": 1,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 4,
+          "scope": "none",
+          "query": "personamem:938:384",
+          "gold": 1,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 4,
+          "scope": "none",
+          "query": "personamem:938:384",
+          "gold": 2,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 4,
+          "scope": "none",
+          "query": "personamem:938:395",
+          "gold": 0,
+          "previouslyBlocked94": true,
+          "arms": {}
+        },
+        {
+          "fold": 1,
+          "scope": "none",
+          "query": "personamem:899:410",
+          "gold": 1,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 1,
+          "scope": "none",
+          "query": "personamem:899:413",
+          "gold": 0,
+          "previouslyBlocked94": true,
+          "arms": {}
+        },
+        {
+          "fold": 1,
+          "scope": "none",
+          "query": "personamem:899:413",
+          "gold": 1,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 1,
+          "scope": "none",
+          "query": "personamem:899:415",
+          "gold": 1,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 1,
+          "scope": "none",
+          "query": "personamem:899:415",
+          "gold": 2,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 1,
+          "scope": "none",
+          "query": "personamem:899:415",
+          "gold": 3,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 1,
+          "scope": "none",
+          "query": "personamem:899:421",
+          "gold": 0,
+          "previouslyBlocked94": true,
+          "arms": {}
+        },
+        {
+          "fold": 1,
+          "scope": "none",
+          "query": "personamem:899:421",
+          "gold": 2,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 1,
+          "scope": "none",
+          "query": "personamem:899:421",
+          "gold": 3,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 1,
+          "scope": "none",
+          "query": "personamem:899:423",
+          "gold": 0,
+          "previouslyBlocked94": true,
+          "arms": {}
+        },
+        {
+          "fold": 1,
+          "scope": "none",
+          "query": "personamem:899:424",
+          "gold": 0,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 1,
+          "scope": "none",
+          "query": "personamem:899:427",
+          "gold": 0,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 1,
+          "scope": "none",
+          "query": "personamem:899:431",
+          "gold": 0,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 1,
+          "scope": "none",
+          "query": "personamem:280:440",
+          "gold": 0,
+          "previouslyBlocked94": true,
+          "arms": {}
+        },
+        {
+          "fold": 1,
+          "scope": "none",
+          "query": "personamem:280:440",
+          "gold": 2,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 1,
+          "scope": "none",
+          "query": "personamem:280:440",
+          "gold": 3,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 2,
+          "scope": "none",
+          "query": "personamem:883:458",
+          "gold": 2,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 2,
+          "scope": "none",
+          "query": "personamem:883:468",
+          "gold": 3,
+          "previouslyBlocked94": true,
+          "arms": {}
+        },
+        {
+          "fold": 2,
+          "scope": "none",
+          "query": "personamem:883:477",
+          "gold": 1,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 2,
+          "scope": "none",
+          "query": "personamem:883:477",
+          "gold": 3,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 2,
+          "scope": "none",
+          "query": "personamem:761:482",
+          "gold": 0,
+          "previouslyBlocked94": true,
+          "arms": {}
+        },
+        {
+          "fold": 2,
+          "scope": "none",
+          "query": "personamem:761:485",
+          "gold": 0,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 2,
+          "scope": "none",
+          "query": "personamem:761:485",
+          "gold": 2,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 2,
+          "scope": "none",
+          "query": "personamem:761:493",
+          "gold": 0,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 2,
+          "scope": "none",
+          "query": "personamem:761:494",
+          "gold": 0,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 2,
+          "scope": "none",
+          "query": "personamem:761:497",
+          "gold": 1,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 2,
+          "scope": "none",
+          "query": "personamem:761:497",
+          "gold": 2,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 2,
+          "scope": "none",
+          "query": "personamem:761:499",
+          "gold": 1,
+          "previouslyBlocked94": false,
+          "arms": {}
+        }
+      ]
+    },
+    "halumem": {
+      "discovery": {
+        "scopeCounts": {
+          "none": {
+            "questions": 23,
+            "golds": 44
+          },
+          "asOf": {
+            "questions": 42,
+            "golds": 70
+          },
+          "day": {
+            "questions": 45,
+            "golds": 64
+          },
+          "after": {
+            "questions": 25,
+            "golds": 60
+          },
+          "range": {
+            "questions": 11,
+            "golds": 24
+          },
+          "before": {
+            "questions": 1,
+            "golds": 1
+          }
+        },
+        "metrics": {
+          "event.exactMatch": {
+            "hits": 208,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 263
+          },
+          "event.grainMatch": {
+            "hits": 208,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 263
+          },
+          "event.tbm25": {
+            "hits": 208,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 263
+          },
+          "event.tbm25Grain": {
+            "hits": 208,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 263
+          },
+          "event.endpoints": {
+            "hits": 208,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 263
+          },
+          "event.queryCoverage": {
+            "hits": 208,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 263
+          },
+          "event.recordCoverage": {
+            "hits": 208,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 263
+          },
+          "event.cutoff": {
+            "hits": 208,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 263
+          },
+          "mentions.exactMatch": {
+            "hits": 208,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 263
+          },
+          "mentions.grainMatch": {
+            "hits": 208,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 263
+          },
+          "mentions.tbm25": {
+            "hits": 208,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 263
+          },
+          "mentions.tbm25Grain": {
+            "hits": 208,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 263
+          },
+          "mentions.endpoints": {
+            "hits": 208,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 263
+          },
+          "mentions.queryCoverage": {
+            "hits": 208,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 263
+          },
+          "mentions.recordCoverage": {
+            "hits": 208,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 263
+          },
+          "mentions.cutoff": {
+            "hits": 208,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 263
+          },
+          "global": {
+            "hits": 208,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 263
+          },
+          "byScope": {
+            "hits": 208,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 263
+          },
+          "default": {
+            "hits": 208,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 263
+          },
+          "sampledOracle": {
+            "hits": 209,
+            "gains": 1,
+            "losses": 0,
+            "cohortHits": 1,
+            "golds": 263
+          }
+        },
+        "applicable": {
+          "arms": {
+            "mentions.cutoff": 66,
+            "mentions.endpoints": 56,
+            "mentions.exactMatch": 19,
+            "mentions.grainMatch": 24,
+            "mentions.tbm25": 19,
+            "mentions.tbm25Grain": 24,
+            "mentions.queryCoverage": 24,
+            "mentions.recordCoverage": 24
+          },
+          "event.exactMatch": {
+            "hits": 173,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 219
+          },
+          "event.grainMatch": {
+            "hits": 173,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 219
+          },
+          "event.tbm25": {
+            "hits": 173,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 219
+          },
+          "event.tbm25Grain": {
+            "hits": 173,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 219
+          },
+          "event.endpoints": {
+            "hits": 173,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 219
+          },
+          "event.queryCoverage": {
+            "hits": 173,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 219
+          },
+          "event.recordCoverage": {
+            "hits": 173,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 219
+          },
+          "event.cutoff": {
+            "hits": 173,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 219
+          },
+          "mentions.exactMatch": {
+            "hits": 173,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 219
+          },
+          "mentions.grainMatch": {
+            "hits": 173,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 219
+          },
+          "mentions.tbm25": {
+            "hits": 173,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 219
+          },
+          "mentions.tbm25Grain": {
+            "hits": 173,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 219
+          },
+          "mentions.endpoints": {
+            "hits": 173,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 219
+          },
+          "mentions.queryCoverage": {
+            "hits": 173,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 219
+          },
+          "mentions.recordCoverage": {
+            "hits": 173,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 219
+          },
+          "mentions.cutoff": {
+            "hits": 173,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 219
+          },
+          "global": {
+            "hits": 173,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 219
+          },
+          "byScope": {
+            "hits": 173,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 219
+          },
+          "default": {
+            "hits": 173,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 219
+          },
+          "sampledOracle": {
+            "hits": 174,
+            "gains": 1,
+            "losses": 0,
+            "cohortHits": 1,
+            "golds": 219
+          }
+        }
+      },
+      "heldOut": {
+        "scopeCounts": {
+          "none": {
+            "questions": 16,
+            "golds": 30
+          },
+          "range": {
+            "questions": 12,
+            "golds": 29
+          },
+          "day": {
+            "questions": 54,
+            "golds": 91
+          },
+          "asOf": {
+            "questions": 25,
+            "golds": 43
+          },
+          "after": {
+            "questions": 17,
+            "golds": 38
+          },
+          "before": {
+            "questions": 1,
+            "golds": 2
+          }
+        },
+        "metrics": {
+          "event.exactMatch": {
+            "hits": 203,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 233
+          },
+          "event.grainMatch": {
+            "hits": 203,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 233
+          },
+          "event.tbm25": {
+            "hits": 203,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 233
+          },
+          "event.tbm25Grain": {
+            "hits": 203,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 233
+          },
+          "event.endpoints": {
+            "hits": 203,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 233
+          },
+          "event.queryCoverage": {
+            "hits": 203,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 233
+          },
+          "event.recordCoverage": {
+            "hits": 203,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 233
+          },
+          "event.cutoff": {
+            "hits": 203,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 233
+          },
+          "mentions.exactMatch": {
+            "hits": 203,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 233
+          },
+          "mentions.grainMatch": {
+            "hits": 203,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 233
+          },
+          "mentions.tbm25": {
+            "hits": 203,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 233
+          },
+          "mentions.tbm25Grain": {
+            "hits": 203,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 233
+          },
+          "mentions.endpoints": {
+            "hits": 203,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 233
+          },
+          "mentions.queryCoverage": {
+            "hits": 203,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 233
+          },
+          "mentions.recordCoverage": {
+            "hits": 203,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 233
+          },
+          "mentions.cutoff": {
+            "hits": 203,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 233
+          },
+          "global": {
+            "hits": 203,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 233
+          },
+          "byScope": {
+            "hits": 203,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 233
+          },
+          "default": {
+            "hits": 203,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 233
+          },
+          "sampledOracle": {
+            "hits": 203,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 233
+          }
+        },
+        "applicable": {
+          "arms": {
+            "mentions.grainMatch": 11,
+            "mentions.tbm25Grain": 11,
+            "mentions.endpoints": 66,
+            "mentions.queryCoverage": 18,
+            "mentions.recordCoverage": 18,
+            "mentions.cutoff": 41,
+            "mentions.exactMatch": 8,
+            "mentions.tbm25": 8
+          },
+          "event.exactMatch": {
+            "hits": 181,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 203
+          },
+          "event.grainMatch": {
+            "hits": 181,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 203
+          },
+          "event.tbm25": {
+            "hits": 181,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 203
+          },
+          "event.tbm25Grain": {
+            "hits": 181,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 203
+          },
+          "event.endpoints": {
+            "hits": 181,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 203
+          },
+          "event.queryCoverage": {
+            "hits": 181,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 203
+          },
+          "event.recordCoverage": {
+            "hits": 181,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 203
+          },
+          "event.cutoff": {
+            "hits": 181,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 203
+          },
+          "mentions.exactMatch": {
+            "hits": 181,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 203
+          },
+          "mentions.grainMatch": {
+            "hits": 181,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 203
+          },
+          "mentions.tbm25": {
+            "hits": 181,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 203
+          },
+          "mentions.tbm25Grain": {
+            "hits": 181,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 203
+          },
+          "mentions.endpoints": {
+            "hits": 181,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 203
+          },
+          "mentions.queryCoverage": {
+            "hits": 181,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 203
+          },
+          "mentions.recordCoverage": {
+            "hits": 181,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 203
+          },
+          "mentions.cutoff": {
+            "hits": 181,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 203
+          },
+          "global": {
+            "hits": 181,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 203
+          },
+          "byScope": {
+            "hits": 181,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 203
+          },
+          "default": {
+            "hits": 181,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 203
+          },
+          "sampledOracle": {
+            "hits": 181,
+            "gains": 0,
+            "losses": 0,
+            "cohortHits": 0,
+            "golds": 203
+          }
+        }
+      },
+      "cohortCases": [
+        {
+          "fold": 4,
+          "scope": "before",
+          "query": "halumem:2f1f897e-d67f-dbc5-6a7b-b7634a9e294f:session-29:5",
+          "gold": 0,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 4,
+          "scope": "none",
+          "query": "halumem:2f1f897e-d67f-dbc5-6a7b-b7634a9e294f:session-52:0",
+          "gold": 1,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 3,
+          "scope": "asOf",
+          "query": "halumem:8ece194a-885c-8e0c-359e-93a97220252c:session-8:3",
+          "gold": 2,
+          "previouslyBlocked94": false,
+          "arms": {
+            "mentions.cutoff": {
+              "dominanceEscaped": true,
+              "screenSurvived": true,
+              "witness": {
+                "weight": "697912103327344522301765219345027179/332306998946228968225951765070086144",
+                "rank": 20,
+                "lossless": true
+              }
+            }
+          }
+        },
+        {
+          "fold": 3,
+          "scope": "none",
+          "query": "halumem:8ece194a-885c-8e0c-359e-93a97220252c:session-8:5",
+          "gold": 2,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 3,
+          "scope": "asOf",
+          "query": "halumem:8ece194a-885c-8e0c-359e-93a97220252c:session-15:0",
+          "gold": 1,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 3,
+          "scope": "after",
+          "query": "halumem:8ece194a-885c-8e0c-359e-93a97220252c:session-61:6",
+          "gold": 1,
+          "previouslyBlocked94": false,
+          "arms": {}
+        },
+        {
+          "fold": 3,
+          "scope": "after",
+          "query": "halumem:8ece194a-885c-8e0c-359e-93a97220252c:session-61:6",
+          "gold": 2,
+          "previouslyBlocked94": false,
+          "arms": {}
+        }
+      ]
+    }
+  }
+}
