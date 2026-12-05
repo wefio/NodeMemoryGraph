@@ -1,0 +1,4232 @@
+{
+  "measuredAt": "2026-12-05T09:55:41.516656+00:00",
+  "revision": "6dcb065c1febe6bf5caab346a25874457da8808f",
+  "captureSha256": "fb84cc5a7016d8be2c56faef7ba86c4c5084368bb5a4e6038af30ec18bda3b36",
+  "indexId": "bge-small-en-v1.5@1e9807091681",
+  "cutoff": 20,
+  "box": [
+    0.5,
+    1.5
+  ],
+  "gridSize": 81,
+  "sobolSize": 256,
+  "sobolSeed": 221,
+  "caseSelection": {
+    "discoveryFolds": [
+      0,
+      1,
+      2,
+      3
+    ],
+    "reservedFold": 4,
+    "perCorpusAndStratum": 3
+  },
+  "runtime": {
+    "python": "3.14.7",
+    "numpy": "2.5.2",
+    "scipy": "1.18.0",
+    "sympy": "1.14.0"
+  },
+  "numericalRank": {
+    "relativeThreshold": 1e-06,
+    "basisRank20": 5,
+    "basisRank100": 5,
+    "basisSpectrum20": [
+      6.540752153246399,
+      2.075039761701992,
+      0.23343382971219795,
+      0.08319682042194548,
+      0.00045794045572308166
+    ],
+    "basisSpectrum100": [
+      17.256582627331827,
+      3.359247362647039,
+      1.517640834963244,
+      0.2352238572438727,
+      0.133869498788133
+    ]
+  },
+  "macro": {
+    "actual": 0.6446147654329335,
+    "gridFloat64": 0.6574975811035859,
+    "gridWitness": 0.6574975811035859,
+    "sobolFloat64": 0.6575827599792248,
+    "modelLower": 0.6575827599792248,
+    "modelUpper": 0.662338970391487,
+    "pool": 0.871023540614304
+  },
+  "byDataset": {
+    "locomo": {
+      "golds": 2348,
+      "actual": 1599,
+      "pool": 2096,
+      "gridFloat64": 1641,
+      "gridWitness": 1641,
+      "sobolFloat64": 1642,
+      "modelLower": 1642,
+      "modelUpper": 1655,
+      "missingInPool": 252,
+      "capacityLoss": 0,
+      "provenUnreachable": 441,
+      "unreachableWithAnyPositiveCurves": 38,
+      "exactModelOptimum": 1519,
+      "identityPrefixMismatch": 0,
+      "identityCoverageMismatch": 0,
+      "gridCoverageMismatch": 0,
+      "sobolCoverageMismatch": 0,
+      "zero_base": 0,
+      "zero_fine": 0,
+      "pearsonValid_base_fine": 1532,
+      "pearsonAbsGt95_base_fine": 0,
+      "zero_recency": 200,
+      "pearsonValid_base_recency": 1332,
+      "pearsonAbsGt95_base_recency": 0,
+      "pearsonValid_fine_recency": 1332,
+      "pearsonAbsGt95_fine_recency": 0,
+      "zero_turn": 0,
+      "pearsonValid_base_turn": 1532,
+      "pearsonAbsGt95_base_turn": 0,
+      "pearsonValid_fine_turn": 1532,
+      "pearsonAbsGt95_fine_turn": 0,
+      "pearsonValid_recency_turn": 1332,
+      "pearsonAbsGt95_recency_turn": 0,
+      "zero_session": 0,
+      "pearsonValid_base_session": 1532,
+      "pearsonAbsGt95_base_session": 0,
+      "pearsonValid_fine_session": 1532,
+      "pearsonAbsGt95_fine_session": 0,
+      "pearsonValid_recency_session": 1332,
+      "pearsonAbsGt95_recency_session": 0,
+      "pearsonValid_turn_session": 1532,
+      "pearsonAbsGt95_turn_session": 0,
+      "questions": 1532,
+      "maxPoolGoldsPerQuestion": 17,
+      "rankA": {
+        "4": 200,
+        "5": 1332
+      },
+      "rankS20": {
+        "4": 200,
+        "5": 1332
+      }
+    },
+    "longmemeval": {
+      "golds": 170,
+      "actual": 166,
+      "pool": 170,
+      "gridFloat64": 167,
+      "gridWitness": 167,
+      "sobolFloat64": 167,
+      "modelLower": 167,
+      "modelUpper": 168,
+      "missingInPool": 0,
+      "capacityLoss": 0,
+      "provenUnreachable": 2,
+      "unreachableWithAnyPositiveCurves": 0,
+      "exactModelOptimum": 99,
+      "identityPrefixMismatch": 0,
+      "identityCoverageMismatch": 0,
+      "gridCoverageMismatch": 0,
+      "sobolCoverageMismatch": 0,
+      "zero_base": 0,
+      "zero_fine": 0,
+      "pearsonValid_base_fine": 100,
+      "pearsonAbsGt95_base_fine": 0,
+      "zero_recency": 4,
+      "pearsonValid_base_recency": 96,
+      "pearsonAbsGt95_base_recency": 0,
+      "pearsonValid_fine_recency": 96,
+      "pearsonAbsGt95_fine_recency": 0,
+      "zero_turn": 0,
+      "pearsonValid_base_turn": 100,
+      "pearsonAbsGt95_base_turn": 0,
+      "pearsonValid_fine_turn": 100,
+      "pearsonAbsGt95_fine_turn": 0,
+      "pearsonValid_recency_turn": 96,
+      "pearsonAbsGt95_recency_turn": 0,
+      "zero_session": 0,
+      "pearsonValid_base_session": 100,
+      "pearsonAbsGt95_base_session": 0,
+      "pearsonValid_fine_session": 100,
+      "pearsonAbsGt95_fine_session": 0,
+      "pearsonValid_recency_session": 96,
+      "pearsonAbsGt95_recency_session": 0,
+      "pearsonValid_turn_session": 100,
+      "pearsonAbsGt95_turn_session": 0,
+      "questions": 100,
+      "maxPoolGoldsPerQuestion": 5,
+      "rankA": {
+        "4": 4,
+        "5": 96
+      },
+      "rankS20": {
+        "4": 4,
+        "5": 96
+      }
+    },
+    "beam": {
+      "golds": 833,
+      "actual": 283,
+      "pool": 654,
+      "gridFloat64": 298,
+      "gridWitness": 298,
+      "sobolFloat64": 298,
+      "modelLower": 298,
+      "modelUpper": 300,
+      "missingInPool": 179,
+      "capacityLoss": 0,
+      "provenUnreachable": 354,
+      "unreachableWithAnyPositiveCurves": 87,
+      "exactModelOptimum": 233,
+      "identityPrefixMismatch": 0,
+      "identityCoverageMismatch": 0,
+      "gridCoverageMismatch": 0,
+      "sobolCoverageMismatch": 0,
+      "zero_base": 0,
+      "zero_fine": 0,
+      "pearsonValid_base_fine": 235,
+      "pearsonAbsGt95_base_fine": 0,
+      "zero_recency": 0,
+      "pearsonValid_base_recency": 235,
+      "pearsonAbsGt95_base_recency": 0,
+      "pearsonValid_fine_recency": 235,
+      "pearsonAbsGt95_fine_recency": 0,
+      "zero_turn": 0,
+      "pearsonValid_base_turn": 235,
+      "pearsonAbsGt95_base_turn": 0,
+      "pearsonValid_fine_turn": 235,
+      "pearsonAbsGt95_fine_turn": 0,
+      "pearsonValid_recency_turn": 235,
+      "pearsonAbsGt95_recency_turn": 0,
+      "zero_session": 0,
+      "pearsonValid_base_session": 235,
+      "pearsonAbsGt95_base_session": 0,
+      "pearsonValid_fine_session": 235,
+      "pearsonAbsGt95_fine_session": 0,
+      "pearsonValid_recency_session": 235,
+      "pearsonAbsGt95_recency_session": 0,
+      "pearsonValid_turn_session": 235,
+      "pearsonAbsGt95_turn_session": 0,
+      "questions": 235,
+      "maxPoolGoldsPerQuestion": 15,
+      "rankA": {
+        "5": 235
+      },
+      "rankS20": {
+        "5": 235
+      }
+    },
+    "personamem": {
+      "golds": 1518,
+      "actual": 603,
+      "pool": 1120,
+      "gridFloat64": 619,
+      "gridWitness": 619,
+      "sobolFloat64": 619,
+      "modelLower": 619,
+      "modelUpper": 628,
+      "missingInPool": 398,
+      "capacityLoss": 0,
+      "provenUnreachable": 492,
+      "unreachableWithAnyPositiveCurves": 111,
+      "exactModelOptimum": 492,
+      "identityPrefixMismatch": 0,
+      "identityCoverageMismatch": 0,
+      "gridCoverageMismatch": 0,
+      "sobolCoverageMismatch": 0,
+      "zero_base": 0,
+      "zero_fine": 0,
+      "pearsonValid_base_fine": 500,
+      "pearsonAbsGt95_base_fine": 0,
+      "zero_recency": 0,
+      "pearsonValid_base_recency": 500,
+      "pearsonAbsGt95_base_recency": 0,
+      "pearsonValid_fine_recency": 500,
+      "pearsonAbsGt95_fine_recency": 0,
+      "zero_turn": 0,
+      "pearsonValid_base_turn": 500,
+      "pearsonAbsGt95_base_turn": 0,
+      "pearsonValid_fine_turn": 500,
+      "pearsonAbsGt95_fine_turn": 0,
+      "pearsonValid_recency_turn": 500,
+      "pearsonAbsGt95_recency_turn": 0,
+      "zero_session": 0,
+      "pearsonValid_base_session": 0,
+      "pearsonAbsGt95_base_session": 0,
+      "pearsonValid_fine_session": 0,
+      "pearsonAbsGt95_fine_session": 0,
+      "pearsonValid_recency_session": 0,
+      "pearsonAbsGt95_recency_session": 0,
+      "pearsonValid_turn_session": 0,
+      "pearsonAbsGt95_turn_session": 0,
+      "questions": 500,
+      "maxPoolGoldsPerQuestion": 6,
+      "rankA": {
+        "4": 500
+      },
+      "rankS20": {
+        "4": 500
+      }
+    },
+    "halumem": {
+      "golds": 496,
+      "actual": 411,
+      "pool": 466,
+      "gridFloat64": 417,
+      "gridWitness": 417,
+      "sobolFloat64": 417,
+      "modelLower": 417,
+      "modelUpper": 419,
+      "missingInPool": 30,
+      "capacityLoss": 0,
+      "provenUnreachable": 47,
+      "unreachableWithAnyPositiveCurves": 7,
+      "exactModelOptimum": 270,
+      "identityPrefixMismatch": 0,
+      "identityCoverageMismatch": 0,
+      "gridCoverageMismatch": 0,
+      "sobolCoverageMismatch": 0,
+      "zero_base": 0,
+      "zero_fine": 0,
+      "pearsonValid_base_fine": 272,
+      "pearsonAbsGt95_base_fine": 0,
+      "zero_recency": 237,
+      "pearsonValid_base_recency": 35,
+      "pearsonAbsGt95_base_recency": 0,
+      "pearsonValid_fine_recency": 35,
+      "pearsonAbsGt95_fine_recency": 0,
+      "zero_turn": 0,
+      "pearsonValid_base_turn": 272,
+      "pearsonAbsGt95_base_turn": 0,
+      "pearsonValid_fine_turn": 272,
+      "pearsonAbsGt95_fine_turn": 0,
+      "pearsonValid_recency_turn": 35,
+      "pearsonAbsGt95_recency_turn": 0,
+      "zero_session": 0,
+      "pearsonValid_base_session": 272,
+      "pearsonAbsGt95_base_session": 0,
+      "pearsonValid_fine_session": 272,
+      "pearsonAbsGt95_fine_session": 0,
+      "pearsonValid_recency_session": 35,
+      "pearsonAbsGt95_recency_session": 0,
+      "pearsonValid_turn_session": 272,
+      "pearsonAbsGt95_turn_session": 0,
+      "questions": 272,
+      "maxPoolGoldsPerQuestion": 5,
+      "rankA": {
+        "4": 237,
+        "5": 35
+      },
+      "rankS20": {
+        "4": 237,
+        "5": 35
+      }
+    }
+  },
+  "cases": [
+    {
+      "dataset": "locomo",
+      "id": "locomo_8_44",
+      "category": "1",
+      "fold": 3,
+      "type": "box-blocked",
+      "target": 85,
+      "productionRank": 67,
+      "gold": 3,
+      "baseline": "feasible",
+      "slotOnly": {
+        "status": "infeasible",
+        "certificate": {
+          "kind": "closed-farkas",
+          "rhs": "-166871199672288230103954529511964031/83076749736557242056487941267521536",
+          "marginCoefficient": null,
+          "irreducibleClosedSupport": true,
+          "support": [
+            {
+              "row": [
+                19,
+                85,
+                15
+              ],
+              "strict": true,
+              "multiplier": "1",
+              "coefficients": [
+                "9965832475410146849659561126179/324518553658426726783156020576256",
+                "529980216636352372942969995/1298074214633706907132624082305024",
+                "-157087583838286884370904444325175/649037107316853453566312041152512",
+                "-7703516932903947/41538374868278621028243970633760768"
+              ],
+              "rhs": "-42447896814921055/18014398509481984"
+            },
+            {
+              "row": [
+                -1,
+                0,
+                -1
+              ],
+              "strict": false,
+              "multiplier": "9965832475410146849659561126179/324518553658426726783156020576256",
+              "coefficients": [
+                "-1",
+                "0",
+                "0",
+                "0"
+              ],
+              "rhs": "-1/2"
+            },
+            {
+              "row": [
+                -1,
+                1,
+                -1
+              ],
+              "strict": false,
+              "multiplier": "529980216636352372942969995/1298074214633706907132624082305024",
+              "coefficients": [
+                "0",
+                "-1",
+                "0",
+                "0"
+              ],
+              "rhs": "-1/2"
+            },
+            {
+              "row": [
+                -1,
+                2,
+                1
+              ],
+              "strict": false,
+              "multiplier": "157087583838286884370904444325175/649037107316853453566312041152512",
+              "coefficients": [
+                "0",
+                "0",
+                "1",
+                "0"
+              ],
+              "rhs": "3/2"
+            },
+            {
+              "row": [
+                -1,
+                3,
+                1
+              ],
+              "strict": false,
+              "multiplier": "7703516932903947/41538374868278621028243970633760768",
+              "coefficients": [
+                "0",
+                "0",
+                "0",
+                "1"
+              ],
+              "rhs": "3/2"
+            }
+          ]
+        }
+      },
+      "fullPrefix": {
+        "status": "infeasible",
+        "certificate": {
+          "kind": "closed-farkas",
+          "rhs": "-166871199672288230103954529511964031/83076749736557242056487941267521536",
+          "marginCoefficient": null,
+          "irreducibleClosedSupport": true,
+          "support": [
+            {
+              "row": [
+                19,
+                85,
+                15
+              ],
+              "strict": true,
+              "multiplier": "1",
+              "coefficients": [
+                "9965832475410146849659561126179/324518553658426726783156020576256",
+                "529980216636352372942969995/1298074214633706907132624082305024",
+                "-157087583838286884370904444325175/649037107316853453566312041152512",
+                "-7703516932903947/41538374868278621028243970633760768"
+              ],
+              "rhs": "-42447896814921055/18014398509481984"
+            },
+            {
+              "row": [
+                -1,
+                0,
+                -1
+              ],
+              "strict": false,
+              "multiplier": "9965832475410146849659561126179/324518553658426726783156020576256",
+              "coefficients": [
+                "-1",
+                "0",
+                "0",
+                "0"
+              ],
+              "rhs": "-1/2"
+            },
+            {
+              "row": [
+                -1,
+                1,
+                -1
+              ],
+              "strict": false,
+              "multiplier": "529980216636352372942969995/1298074214633706907132624082305024",
+              "coefficients": [
+                "0",
+                "-1",
+                "0",
+                "0"
+              ],
+              "rhs": "-1/2"
+            },
+            {
+              "row": [
+                -1,
+                2,
+                1
+              ],
+              "strict": false,
+              "multiplier": "157087583838286884370904444325175/649037107316853453566312041152512",
+              "coefficients": [
+                "0",
+                "0",
+                "1",
+                "0"
+              ],
+              "rhs": "3/2"
+            },
+            {
+              "row": [
+                -1,
+                3,
+                1
+              ],
+              "strict": false,
+              "multiplier": "7703516932903947/41538374868278621028243970633760768",
+              "coefficients": [
+                "0",
+                "0",
+                "0",
+                "1"
+              ],
+              "rhs": "3/2"
+            }
+          ]
+        }
+      },
+      "coverageDeltaIfReached": 1
+    },
+    {
+      "dataset": "locomo",
+      "id": "locomo_7_36",
+      "category": "3",
+      "fold": 0,
+      "type": "box-blocked",
+      "target": 81,
+      "productionRank": 91,
+      "gold": 2,
+      "baseline": "feasible",
+      "slotOnly": {
+        "status": "infeasible",
+        "certificate": {
+          "kind": "closed-farkas",
+          "rhs": "-597572279242333611814606943883135249/664613997892457936451903530140172288",
+          "marginCoefficient": null,
+          "irreducibleClosedSupport": true,
+          "support": [
+            {
+              "row": [
+                19,
+                81,
+                18
+              ],
+              "strict": true,
+              "multiplier": "1",
+              "coefficients": [
+                "-18993544580438072031371344785999/324518553658426726783156020576256",
+                "-43106792711526103072607370619695/5192296858534827628530496329220096",
+                "3126098178256723978279734781315/81129638414606681695789005144064",
+                "160578430021506797349846148214865/332306998946228968225951765070086144"
+              ],
+              "rhs": "-17651675364056041/18014398509481984"
+            },
+            {
+              "row": [
+                -1,
+                0,
+                1
+              ],
+              "strict": false,
+              "multiplier": "18993544580438072031371344785999/324518553658426726783156020576256",
+              "coefficients": [
+                "1",
+                "0",
+                "0",
+                "0"
+              ],
+              "rhs": "3/2"
+            },
+            {
+              "row": [
+                -1,
+                1,
+                1
+              ],
+              "strict": false,
+              "multiplier": "43106792711526103072607370619695/5192296858534827628530496329220096",
+              "coefficients": [
+                "0",
+                "1",
+                "0",
+                "0"
+              ],
+              "rhs": "3/2"
+            },
+            {
+              "row": [
+                -1,
+                2,
+                -1
+              ],
+              "strict": false,
+              "multiplier": "3126098178256723978279734781315/81129638414606681695789005144064",
+              "coefficients": [
+                "0",
+                "0",
+                "-1",
+                "0"
+              ],
+              "rhs": "-1/2"
+            },
+            {
+              "row": [
+                -1,
+                3,
+                -1
+              ],
+              "strict": false,
+              "multiplier": "160578430021506797349846148214865/332306998946228968225951765070086144",
+              "coefficients": [
+                "0",
+                "0",
+                "0",
+                "-1"
+              ],
+              "rhs": "-1/2"
+            }
+          ]
+        }
+      },
+      "fullPrefix": {
+        "status": "infeasible",
+        "certificate": {
+          "kind": "closed-farkas",
+          "rhs": "-597572279242333611814606943883135249/664613997892457936451903530140172288",
+          "marginCoefficient": null,
+          "irreducibleClosedSupport": true,
+          "support": [
+            {
+              "row": [
+                19,
+                81,
+                18
+              ],
+              "strict": true,
+              "multiplier": "1",
+              "coefficients": [
+                "-18993544580438072031371344785999/324518553658426726783156020576256",
+                "-43106792711526103072607370619695/5192296858534827628530496329220096",
+                "3126098178256723978279734781315/81129638414606681695789005144064",
+                "160578430021506797349846148214865/332306998946228968225951765070086144"
+              ],
+              "rhs": "-17651675364056041/18014398509481984"
+            },
+            {
+              "row": [
+                -1,
+                0,
+                1
+              ],
+              "strict": false,
+              "multiplier": "18993544580438072031371344785999/324518553658426726783156020576256",
+              "coefficients": [
+                "1",
+                "0",
+                "0",
+                "0"
+              ],
+              "rhs": "3/2"
+            },
+            {
+              "row": [
+                -1,
+                1,
+                1
+              ],
+              "strict": false,
+              "multiplier": "43106792711526103072607370619695/5192296858534827628530496329220096",
+              "coefficients": [
+                "0",
+                "1",
+                "0",
+                "0"
+              ],
+              "rhs": "3/2"
+            },
+            {
+              "row": [
+                -1,
+                2,
+                -1
+              ],
+              "strict": false,
+              "multiplier": "3126098178256723978279734781315/81129638414606681695789005144064",
+              "coefficients": [
+                "0",
+                "0",
+                "-1",
+                "0"
+              ],
+              "rhs": "-1/2"
+            },
+            {
+              "row": [
+                -1,
+                3,
+                -1
+              ],
+              "strict": false,
+              "multiplier": "160578430021506797349846148214865/332306998946228968225951765070086144",
+              "coefficients": [
+                "0",
+                "0",
+                "0",
+                "-1"
+              ],
+              "rhs": "-1/2"
+            }
+          ]
+        }
+      },
+      "coverageDeltaIfReached": 1
+    },
+    {
+      "dataset": "locomo",
+      "id": "locomo_8_64",
+      "category": "1",
+      "fold": 3,
+      "type": "box-blocked",
+      "target": 23,
+      "productionRank": 21,
+      "gold": 3,
+      "baseline": "feasible",
+      "slotOnly": {
+        "status": "infeasible",
+        "certificate": {
+          "kind": "closed-farkas",
+          "rhs": "-2871052723660307250936427823112477/166153499473114484112975882535043072",
+          "marginCoefficient": null,
+          "irreducibleClosedSupport": true,
+          "support": [
+            {
+              "row": [
+                19,
+                23,
+                21
+              ],
+              "strict": true,
+              "multiplier": "1",
+              "coefficients": [
+                "6337157001532314820527121938621/649037107316853453566312041152512",
+                "-5867569805961189688257776278695/2596148429267413814265248164610048",
+                "0",
+                "55598000451338462335518492098877/83076749736557242056487941267521536"
+              ],
+              "rhs": "-34797269888463/2251799813685248"
+            },
+            {
+              "row": [
+                -1,
+                0,
+                -1
+              ],
+              "strict": false,
+              "multiplier": "6337157001532314820527121938621/649037107316853453566312041152512",
+              "coefficients": [
+                "-1",
+                "0",
+                "0",
+                "0"
+              ],
+              "rhs": "-1/2"
+            },
+            {
+              "row": [
+                -1,
+                1,
+                1
+              ],
+              "strict": false,
+              "multiplier": "5867569805961189688257776278695/2596148429267413814265248164610048",
+              "coefficients": [
+                "0",
+                "1",
+                "0",
+                "0"
+              ],
+              "rhs": "3/2"
+            },
+            {
+              "row": [
+                -1,
+                3,
+                -1
+              ],
+              "strict": false,
+              "multiplier": "55598000451338462335518492098877/83076749736557242056487941267521536",
+              "coefficients": [
+                "0",
+                "0",
+                "0",
+                "-1"
+              ],
+              "rhs": "-1/2"
+            }
+          ]
+        }
+      },
+      "fullPrefix": {
+        "status": "infeasible",
+        "certificate": {
+          "kind": "closed-farkas",
+          "rhs": "-2871052723660307250936427823112477/166153499473114484112975882535043072",
+          "marginCoefficient": null,
+          "irreducibleClosedSupport": true,
+          "support": [
+            {
+              "row": [
+                19,
+                23,
+                21
+              ],
+              "strict": true,
+              "multiplier": "1",
+              "coefficients": [
+                "6337157001532314820527121938621/649037107316853453566312041152512",
+                "-5867569805961189688257776278695/2596148429267413814265248164610048",
+                "0",
+                "55598000451338462335518492098877/83076749736557242056487941267521536"
+              ],
+              "rhs": "-34797269888463/2251799813685248"
+            },
+            {
+              "row": [
+                -1,
+                0,
+                -1
+              ],
+              "strict": false,
+              "multiplier": "6337157001532314820527121938621/649037107316853453566312041152512",
+              "coefficients": [
+                "-1",
+                "0",
+                "0",
+                "0"
+              ],
+              "rhs": "-1/2"
+            },
+            {
+              "row": [
+                -1,
+                1,
+                1
+              ],
+              "strict": false,
+              "multiplier": "5867569805961189688257776278695/2596148429267413814265248164610048",
+              "coefficients": [
+                "0",
+                "1",
+                "0",
+                "0"
+              ],
+              "rhs": "3/2"
+            },
+            {
+              "row": [
+                -1,
+                3,
+                -1
+              ],
+              "strict": false,
+              "multiplier": "55598000451338462335518492098877/83076749736557242056487941267521536",
+              "coefficients": [
+                "0",
+                "0",
+                "0",
+                "-1"
+              ],
+              "rhs": "-1/2"
+            }
+          ]
+        }
+      },
+      "coverageDeltaIfReached": 0
+    },
+    {
+      "dataset": "locomo",
+      "id": "locomo_3_101",
+      "category": "4",
+      "fold": 2,
+      "type": "screen-survivor",
+      "target": 20,
+      "productionRank": 23,
+      "gold": 0,
+      "baseline": "feasible",
+      "slotOnly": {
+        "status": "infeasible",
+        "certificate": {
+          "kind": "closed-farkas",
+          "rhs": "-8907662175664140252468875952383293354511726181499/477144821201850956316099372968572851513533100751406",
+          "marginCoefficient": null,
+          "irreducibleClosedSupport": true,
+          "support": [
+            {
+              "row": [
+                -1,
+                3,
+                1
+              ],
+              "strict": false,
+              "multiplier": "32521271316243840515429644463484643289888944167/238572410600925478158049686484286425756766550375703",
+              "coefficients": [
+                "0",
+                "0",
+                "0",
+                "1"
+              ],
+              "rhs": "3/2"
+            },
+            {
+              "row": [
+                -1,
+                0,
+                -1
+              ],
+              "strict": false,
+              "multiplier": "6405452225641992684497013713993527628817077057760/238572410600925478158049686484286425756766550375703",
+              "coefficients": [
+                "-1",
+                "0",
+                "0",
+                "0"
+              ],
+              "rhs": "-1/2"
+            },
+            {
+              "row": [
+                -1,
+                1,
+                -1
+              ],
+              "strict": false,
+              "multiplier": "848338198074385236290086542156078701489934930960/238572410600925478158049686484286425756766550375703",
+              "coefficients": [
+                "0",
+                "-1",
+                "0",
+                "0"
+              ],
+              "rhs": "-1/2"
+            },
+            {
+              "row": [
+                19,
+                20,
+                18
+              ],
+              "strict": true,
+              "multiplier": "130005969382901991757828236412967109926064595402752/238572410600925478158049686484286425756766550375703",
+              "coefficients": [
+                "146642817725507164902443494353/1298074214633706907132624082305024",
+                "28901951095444865503114362449235/5192296858534827628530496329220096",
+                "-65030303137972119696047223309495/649037107316853453566312041152512",
+                "-2986949963197675328907887639283/41538374868278621028243970633760768"
+              ],
+              "rhs": "-433739484799981/4503599627370496"
+            },
+            {
+              "row": [
+                19,
+                20,
+                23
+              ],
+              "strict": false,
+              "multiplier": "101280129522990864638918920170706224857105054040064/238572410600925478158049686484286425756766550375703",
+              "coefficients": [
+                "81908346331837689373540427504481/1298074214633706907132624082305024",
+                "3196074070330004567897449506855/2596148429267413814265248164610048",
+                "2608584119157377315299447277505/20282409603651670423947251286016",
+                "-9503931701083505406964248939585/41538374868278621028243970633760768"
+              ],
+              "rhs": "517819636952473/4503599627370496"
+            }
+          ]
+        }
+      },
+      "fullPrefix": {
+        "status": "infeasible",
+        "certificate": {
+          "kind": "closed-farkas",
+          "rhs": "-8907662175664140252468875952383293354511726181499/477144821201850956316099372968572851513533100751406",
+          "marginCoefficient": null,
+          "irreducibleClosedSupport": true,
+          "support": [
+            {
+              "row": [
+                -1,
+                3,
+                1
+              ],
+              "strict": false,
+              "multiplier": "32521271316243840515429644463484643289888944167/238572410600925478158049686484286425756766550375703",
+              "coefficients": [
+                "0",
+                "0",
+                "0",
+                "1"
+              ],
+              "rhs": "3/2"
+            },
+            {
+              "row": [
+                -1,
+                0,
+                -1
+              ],
+              "strict": false,
+              "multiplier": "6405452225641992684497013713993527628817077057760/238572410600925478158049686484286425756766550375703",
+              "coefficients": [
+                "-1",
+                "0",
+                "0",
+                "0"
+              ],
+              "rhs": "-1/2"
+            },
+            {
+              "row": [
+                -1,
+                1,
+                -1
+              ],
+              "strict": false,
+              "multiplier": "848338198074385236290086542156078701489934930960/238572410600925478158049686484286425756766550375703",
+              "coefficients": [
+                "0",
+                "-1",
+                "0",
+                "0"
+              ],
+              "rhs": "-1/2"
+            },
+            {
+              "row": [
+                19,
+                20,
+                18
+              ],
+              "strict": true,
+              "multiplier": "130005969382901991757828236412967109926064595402752/238572410600925478158049686484286425756766550375703",
+              "coefficients": [
+                "146642817725507164902443494353/1298074214633706907132624082305024",
+                "28901951095444865503114362449235/5192296858534827628530496329220096",
+                "-65030303137972119696047223309495/649037107316853453566312041152512",
+                "-2986949963197675328907887639283/41538374868278621028243970633760768"
+              ],
+              "rhs": "-433739484799981/4503599627370496"
+            },
+            {
+              "row": [
+                19,
+                20,
+                23
+              ],
+              "strict": false,
+              "multiplier": "101280129522990864638918920170706224857105054040064/238572410600925478158049686484286425756766550375703",
+              "coefficients": [
+                "81908346331837689373540427504481/1298074214633706907132624082305024",
+                "3196074070330004567897449506855/2596148429267413814265248164610048",
+                "2608584119157377315299447277505/20282409603651670423947251286016",
+                "-9503931701083505406964248939585/41538374868278621028243970633760768"
+              ],
+              "rhs": "517819636952473/4503599627370496"
+            }
+          ]
+        }
+      },
+      "coverageDeltaIfReached": 1
+    },
+    {
+      "dataset": "locomo",
+      "id": "locomo_4_36",
+      "category": "1",
+      "fold": 1,
+      "type": "screen-survivor",
+      "target": 18,
+      "productionRank": 23,
+      "gold": 2,
+      "baseline": "feasible",
+      "slotOnly": {
+        "status": "infeasible",
+        "certificate": {
+          "kind": "closed-farkas",
+          "rhs": "-3696003559447308881329520783815789/83076749736557242056487941267521536",
+          "marginCoefficient": null,
+          "irreducibleClosedSupport": true,
+          "support": [
+            {
+              "row": [
+                19,
+                18,
+                11
+              ],
+              "strict": true,
+              "multiplier": "1",
+              "coefficients": [
+                "88663235558513829359638734112311/1298074214633706907132624082305024",
+                "-5639341483640149634130277876215/2596148429267413814265248164610048",
+                "-140776086956424859890350590447565/1298074214633706907132624082305024",
+                "-11947799852790693612114617653185/41538374868278621028243970633760768"
+              ],
+              "rhs": "-397897214313461/2251799813685248"
+            },
+            {
+              "row": [
+                -1,
+                0,
+                -1
+              ],
+              "strict": false,
+              "multiplier": "88663235558513829359638734112311/1298074214633706907132624082305024",
+              "coefficients": [
+                "-1",
+                "0",
+                "0",
+                "0"
+              ],
+              "rhs": "-1/2"
+            },
+            {
+              "row": [
+                -1,
+                1,
+                1
+              ],
+              "strict": false,
+              "multiplier": "5639341483640149634130277876215/2596148429267413814265248164610048",
+              "coefficients": [
+                "0",
+                "1",
+                "0",
+                "0"
+              ],
+              "rhs": "3/2"
+            },
+            {
+              "row": [
+                -1,
+                2,
+                1
+              ],
+              "strict": false,
+              "multiplier": "140776086956424859890350590447565/1298074214633706907132624082305024",
+              "coefficients": [
+                "0",
+                "0",
+                "1",
+                "0"
+              ],
+              "rhs": "3/2"
+            },
+            {
+              "row": [
+                -1,
+                3,
+                1
+              ],
+              "strict": false,
+              "multiplier": "11947799852790693612114617653185/41538374868278621028243970633760768",
+              "coefficients": [
+                "0",
+                "0",
+                "0",
+                "1"
+              ],
+              "rhs": "3/2"
+            }
+          ]
+        }
+      },
+      "fullPrefix": {
+        "status": "infeasible",
+        "certificate": {
+          "kind": "closed-farkas",
+          "rhs": "-3696003559447308881329520783815789/83076749736557242056487941267521536",
+          "marginCoefficient": null,
+          "irreducibleClosedSupport": true,
+          "support": [
+            {
+              "row": [
+                19,
+                18,
+                11
+              ],
+              "strict": true,
+              "multiplier": "1",
+              "coefficients": [
+                "88663235558513829359638734112311/1298074214633706907132624082305024",
+                "-5639341483640149634130277876215/2596148429267413814265248164610048",
+                "-140776086956424859890350590447565/1298074214633706907132624082305024",
+                "-11947799852790693612114617653185/41538374868278621028243970633760768"
+              ],
+              "rhs": "-397897214313461/2251799813685248"
+            },
+            {
+              "row": [
+                -1,
+                0,
+                -1
+              ],
+              "strict": false,
+              "multiplier": "88663235558513829359638734112311/1298074214633706907132624082305024",
+              "coefficients": [
+                "-1",
+                "0",
+                "0",
+                "0"
+              ],
+              "rhs": "-1/2"
+            },
+            {
+              "row": [
+                -1,
+                1,
+                1
+              ],
+              "strict": false,
+              "multiplier": "5639341483640149634130277876215/2596148429267413814265248164610048",
+              "coefficients": [
+                "0",
+                "1",
+                "0",
+                "0"
+              ],
+              "rhs": "3/2"
+            },
+            {
+              "row": [
+                -1,
+                2,
+                1
+              ],
+              "strict": false,
+              "multiplier": "140776086956424859890350590447565/1298074214633706907132624082305024",
+              "coefficients": [
+                "0",
+                "0",
+                "1",
+                "0"
+              ],
+              "rhs": "3/2"
+            },
+            {
+              "row": [
+                -1,
+                3,
+                1
+              ],
+              "strict": false,
+              "multiplier": "11947799852790693612114617653185/41538374868278621028243970633760768",
+              "coefficients": [
+                "0",
+                "0",
+                "0",
+                "1"
+              ],
+              "rhs": "3/2"
+            }
+          ]
+        }
+      },
+      "coverageDeltaIfReached": 1
+    },
+    {
+      "dataset": "locomo",
+      "id": "locomo_5_36",
+      "category": "1",
+      "fold": 0,
+      "type": "screen-survivor",
+      "target": 17,
+      "productionRank": 23,
+      "gold": 2,
+      "baseline": "feasible",
+      "slotOnly": {
+        "status": "infeasible",
+        "certificate": {
+          "kind": "closed-farkas",
+          "rhs": "-186785151544059291947631592000087/2596148429267413814265248164610048",
+          "marginCoefficient": null,
+          "irreducibleClosedSupport": true,
+          "support": [
+            {
+              "row": [
+                19,
+                17,
+                12
+              ],
+              "strict": true,
+              "multiplier": "1",
+              "coefficients": [
+                "-85492195615942084618153295679/324518553658426726783156020576256",
+                "-106642360665039957141847815/1298074214633706907132624082305024",
+                "107317460495599543371368667635/40564819207303340847894502572032",
+                "0"
+              ],
+              "rhs": "-639686980756065/9007199254740992"
+            },
+            {
+              "row": [
+                -1,
+                0,
+                1
+              ],
+              "strict": false,
+              "multiplier": "85492195615942084618153295679/324518553658426726783156020576256",
+              "coefficients": [
+                "1",
+                "0",
+                "0",
+                "0"
+              ],
+              "rhs": "3/2"
+            },
+            {
+              "row": [
+                -1,
+                1,
+                1
+              ],
+              "strict": false,
+              "multiplier": "106642360665039957141847815/1298074214633706907132624082305024",
+              "coefficients": [
+                "0",
+                "1",
+                "0",
+                "0"
+              ],
+              "rhs": "3/2"
+            },
+            {
+              "row": [
+                -1,
+                2,
+                -1
+              ],
+              "strict": false,
+              "multiplier": "107317460495599543371368667635/40564819207303340847894502572032",
+              "coefficients": [
+                "0",
+                "0",
+                "-1",
+                "0"
+              ],
+              "rhs": "-1/2"
+            }
+          ]
+        }
+      },
+      "fullPrefix": {
+        "status": "infeasible",
+        "certificate": {
+          "kind": "closed-farkas",
+          "rhs": "-186785151544059291947631592000087/2596148429267413814265248164610048",
+          "marginCoefficient": null,
+          "irreducibleClosedSupport": true,
+          "support": [
+            {
+              "row": [
+                19,
+                17,
+                12
+              ],
+              "strict": true,
+              "multiplier": "1",
+              "coefficients": [
+                "-85492195615942084618153295679/324518553658426726783156020576256",
+                "-106642360665039957141847815/1298074214633706907132624082305024",
+                "107317460495599543371368667635/40564819207303340847894502572032",
+                "0"
+              ],
+              "rhs": "-639686980756065/9007199254740992"
+            },
+            {
+              "row": [
+                -1,
+                0,
+                1
+              ],
+              "strict": false,
+              "multiplier": "85492195615942084618153295679/324518553658426726783156020576256",
+              "coefficients": [
+                "1",
+                "0",
+                "0",
+                "0"
+              ],
+              "rhs": "3/2"
+            },
+            {
+              "row": [
+                -1,
+                1,
+                1
+              ],
+              "strict": false,
+              "multiplier": "106642360665039957141847815/1298074214633706907132624082305024",
+              "coefficients": [
+                "0",
+                "1",
+                "0",
+                "0"
+              ],
+              "rhs": "3/2"
+            },
+            {
+              "row": [
+                -1,
+                2,
+                -1
+              ],
+              "strict": false,
+              "multiplier": "107317460495599543371368667635/40564819207303340847894502572032",
+              "coefficients": [
+                "0",
+                "0",
+                "-1",
+                "0"
+              ],
+              "rhs": "-1/2"
+            }
+          ]
+        }
+      },
+      "coverageDeltaIfReached": 1
+    },
+    {
+      "dataset": "longmemeval",
+      "id": "6d550036",
+      "category": "multi-session",
+      "fold": 3,
+      "type": "box-blocked",
+      "target": 27,
+      "productionRank": 28,
+      "gold": 0,
+      "baseline": "feasible",
+      "slotOnly": {
+        "status": "infeasible",
+        "certificate": {
+          "kind": "closed-farkas",
+          "rhs": "-17871199337068022472503361817265941/41538374868278621028243970633760768",
+          "marginCoefficient": null,
+          "irreducibleClosedSupport": true,
+          "support": [
+            {
+              "row": [
+                19,
+                27,
+                18
+              ],
+              "strict": true,
+              "multiplier": "1",
+              "coefficients": [
+                "-169805452352151464890942509672777/2596148429267413814265248164610048",
+                "70130229720457965864231082635/81129638414606681695789005144064",
+                "-1281910685986238626639070254285/162259276829213363391578010288128",
+                "1045432487119185209590220738157/20769187434139310514121985316880384"
+              ],
+              "rhs": "-1215378986994007/2251799813685248"
+            },
+            {
+              "row": [
+                -1,
+                0,
+                1
+              ],
+              "strict": false,
+              "multiplier": "169805452352151464890942509672777/2596148429267413814265248164610048",
+              "coefficients": [
+                "1",
+                "0",
+                "0",
+                "0"
+              ],
+              "rhs": "3/2"
+            },
+            {
+              "row": [
+                -1,
+                1,
+                -1
+              ],
+              "strict": false,
+              "multiplier": "70130229720457965864231082635/81129638414606681695789005144064",
+              "coefficients": [
+                "0",
+                "-1",
+                "0",
+                "0"
+              ],
+              "rhs": "-1/2"
+            },
+            {
+              "row": [
+                -1,
+                2,
+                1
+              ],
+              "strict": false,
+              "multiplier": "1281910685986238626639070254285/162259276829213363391578010288128",
+              "coefficients": [
+                "0",
+                "0",
+                "1",
+                "0"
+              ],
+              "rhs": "3/2"
+            },
+            {
+              "row": [
+                -1,
+                3,
+                -1
+              ],
+              "strict": false,
+              "multiplier": "1045432487119185209590220738157/20769187434139310514121985316880384",
+              "coefficients": [
+                "0",
+                "0",
+                "0",
+                "-1"
+              ],
+              "rhs": "-1/2"
+            }
+          ]
+        }
+      },
+      "fullPrefix": {
+        "status": "infeasible",
+        "certificate": {
+          "kind": "closed-farkas",
+          "rhs": "-17871199337068022472503361817265941/41538374868278621028243970633760768",
+          "marginCoefficient": null,
+          "irreducibleClosedSupport": true,
+          "support": [
+            {
+              "row": [
+                19,
+                27,
+                18
+              ],
+              "strict": true,
+              "multiplier": "1",
+              "coefficients": [
+                "-169805452352151464890942509672777/2596148429267413814265248164610048",
+                "70130229720457965864231082635/81129638414606681695789005144064",
+                "-1281910685986238626639070254285/162259276829213363391578010288128",
+                "1045432487119185209590220738157/20769187434139310514121985316880384"
+              ],
+              "rhs": "-1215378986994007/2251799813685248"
+            },
+            {
+              "row": [
+                -1,
+                0,
+                1
+              ],
+              "strict": false,
+              "multiplier": "169805452352151464890942509672777/2596148429267413814265248164610048",
+              "coefficients": [
+                "1",
+                "0",
+                "0",
+                "0"
+              ],
+              "rhs": "3/2"
+            },
+            {
+              "row": [
+                -1,
+                1,
+                -1
+              ],
+              "strict": false,
+              "multiplier": "70130229720457965864231082635/81129638414606681695789005144064",
+              "coefficients": [
+                "0",
+                "-1",
+                "0",
+                "0"
+              ],
+              "rhs": "-1/2"
+            },
+            {
+              "row": [
+                -1,
+                2,
+                1
+              ],
+              "strict": false,
+              "multiplier": "1281910685986238626639070254285/162259276829213363391578010288128",
+              "coefficients": [
+                "0",
+                "0",
+                "1",
+                "0"
+              ],
+              "rhs": "3/2"
+            },
+            {
+              "row": [
+                -1,
+                3,
+                -1
+              ],
+              "strict": false,
+              "multiplier": "1045432487119185209590220738157/20769187434139310514121985316880384",
+              "coefficients": [
+                "0",
+                "0",
+                "0",
+                "-1"
+              ],
+              "rhs": "-1/2"
+            }
+          ]
+        }
+      },
+      "coverageDeltaIfReached": 1
+    },
+    {
+      "dataset": "longmemeval",
+      "id": "6d550036",
+      "category": "multi-session",
+      "fold": 3,
+      "type": "screen-survivor",
+      "target": 19,
+      "productionRank": 21,
+      "gold": 3,
+      "baseline": "feasible",
+      "slotOnly": {
+        "status": "infeasible",
+        "certificate": {
+          "kind": "closed-farkas",
+          "rhs": "-3927621883557466388470651237154467/166153499473114484112975882535043072",
+          "marginCoefficient": null,
+          "irreducibleClosedSupport": true,
+          "support": [
+            {
+              "row": [
+                19,
+                19,
+                18
+              ],
+              "strict": true,
+              "multiplier": "1",
+              "coefficients": [
+                "-25089533710295953255525792857555/2596148429267413814265248164610048",
+                "-260457462269810470423966394385/649037107316853453566312041152512",
+                "-1281910685986238626639070254285/162259276829213363391578010288128",
+                "14337359823348824631020608279875/83076749736557242056487941267521536"
+              ],
+              "rhs": "-227436077759321/4503599627370496"
+            },
+            {
+              "row": [
+                -1,
+                0,
+                1
+              ],
+              "strict": false,
+              "multiplier": "25089533710295953255525792857555/2596148429267413814265248164610048",
+              "coefficients": [
+                "1",
+                "0",
+                "0",
+                "0"
+              ],
+              "rhs": "3/2"
+            },
+            {
+              "row": [
+                -1,
+                1,
+                1
+              ],
+              "strict": false,
+              "multiplier": "260457462269810470423966394385/649037107316853453566312041152512",
+              "coefficients": [
+                "0",
+                "1",
+                "0",
+                "0"
+              ],
+              "rhs": "3/2"
+            },
+            {
+              "row": [
+                -1,
+                2,
+                1
+              ],
+              "strict": false,
+              "multiplier": "1281910685986238626639070254285/162259276829213363391578010288128",
+              "coefficients": [
+                "0",
+                "0",
+                "1",
+                "0"
+              ],
+              "rhs": "3/2"
+            },
+            {
+              "row": [
+                -1,
+                3,
+                -1
+              ],
+              "strict": false,
+              "multiplier": "14337359823348824631020608279875/83076749736557242056487941267521536",
+              "coefficients": [
+                "0",
+                "0",
+                "0",
+                "-1"
+              ],
+              "rhs": "-1/2"
+            }
+          ]
+        }
+      },
+      "fullPrefix": {
+        "status": "infeasible",
+        "certificate": {
+          "kind": "closed-farkas",
+          "rhs": "-3927621883557466388470651237154467/166153499473114484112975882535043072",
+          "marginCoefficient": null,
+          "irreducibleClosedSupport": true,
+          "support": [
+            {
+              "row": [
+                19,
+                19,
+                18
+              ],
+              "strict": true,
+              "multiplier": "1",
+              "coefficients": [
+                "-25089533710295953255525792857555/2596148429267413814265248164610048",
+                "-260457462269810470423966394385/649037107316853453566312041152512",
+                "-1281910685986238626639070254285/162259276829213363391578010288128",
+                "14337359823348824631020608279875/83076749736557242056487941267521536"
+              ],
+              "rhs": "-227436077759321/4503599627370496"
+            },
+            {
+              "row": [
+                -1,
+                0,
+                1
+              ],
+              "strict": false,
+              "multiplier": "25089533710295953255525792857555/2596148429267413814265248164610048",
+              "coefficients": [
+                "1",
+                "0",
+                "0",
+                "0"
+              ],
+              "rhs": "3/2"
+            },
+            {
+              "row": [
+                -1,
+                1,
+                1
+              ],
+              "strict": false,
+              "multiplier": "260457462269810470423966394385/649037107316853453566312041152512",
+              "coefficients": [
+                "0",
+                "1",
+                "0",
+                "0"
+              ],
+              "rhs": "3/2"
+            },
+            {
+              "row": [
+                -1,
+                2,
+                1
+              ],
+              "strict": false,
+              "multiplier": "1281910685986238626639070254285/162259276829213363391578010288128",
+              "coefficients": [
+                "0",
+                "0",
+                "1",
+                "0"
+              ],
+              "rhs": "3/2"
+            },
+            {
+              "row": [
+                -1,
+                3,
+                -1
+              ],
+              "strict": false,
+              "multiplier": "14337359823348824631020608279875/83076749736557242056487941267521536",
+              "coefficients": [
+                "0",
+                "0",
+                "0",
+                "-1"
+              ],
+              "rhs": "-1/2"
+            }
+          ]
+        }
+      },
+      "coverageDeltaIfReached": 1
+    },
+    {
+      "dataset": "beam",
+      "id": "beam_12_13",
+      "category": "multi_session_reasoning",
+      "fold": 0,
+      "type": "box-blocked",
+      "target": 70,
+      "productionRank": 72,
+      "gold": 3,
+      "baseline": "feasible",
+      "slotOnly": {
+        "status": "infeasible",
+        "certificate": {
+          "kind": "closed-farkas",
+          "rhs": "-436547191510459960993618932606361125/332306998946228968225951765070086144",
+          "marginCoefficient": null,
+          "irreducibleClosedSupport": true,
+          "support": [
+            {
+              "row": [
+                19,
+                70,
+                15
+              ],
+              "strict": true,
+              "multiplier": "1",
+              "coefficients": [
+                "17174126252177655094100011102515/649037107316853453566312041152512",
+                "-25465797480941355563998995/324518553658426726783156020576256",
+                "-43602553107780440653934285455235/649037107316853453566312041152512",
+                "-37635569536290659841731013669705/166153499473114484112975882535043072"
+              ],
+              "rhs": "-50496751073219775/36028797018963968"
+            },
+            {
+              "row": [
+                -1,
+                0,
+                -1
+              ],
+              "strict": false,
+              "multiplier": "17174126252177655094100011102515/649037107316853453566312041152512",
+              "coefficients": [
+                "-1",
+                "0",
+                "0",
+                "0"
+              ],
+              "rhs": "-1/2"
+            },
+            {
+              "row": [
+                -1,
+                1,
+                1
+              ],
+              "strict": false,
+              "multiplier": "25465797480941355563998995/324518553658426726783156020576256",
+              "coefficients": [
+                "0",
+                "1",
+                "0",
+                "0"
+              ],
+              "rhs": "3/2"
+            },
+            {
+              "row": [
+                -1,
+                2,
+                1
+              ],
+              "strict": false,
+              "multiplier": "43602553107780440653934285455235/649037107316853453566312041152512",
+              "coefficients": [
+                "0",
+                "0",
+                "1",
+                "0"
+              ],
+              "rhs": "3/2"
+            },
+            {
+              "row": [
+                -1,
+                3,
+                1
+              ],
+              "strict": false,
+              "multiplier": "37635569536290659841731013669705/166153499473114484112975882535043072",
+              "coefficients": [
+                "0",
+                "0",
+                "0",
+                "1"
+              ],
+              "rhs": "3/2"
+            }
+          ]
+        }
+      },
+      "fullPrefix": {
+        "status": "infeasible",
+        "certificate": {
+          "kind": "closed-farkas",
+          "rhs": "-436547191510459960993618932606361125/332306998946228968225951765070086144",
+          "marginCoefficient": null,
+          "irreducibleClosedSupport": true,
+          "support": [
+            {
+              "row": [
+                19,
+                70,
+                15
+              ],
+              "strict": true,
+              "multiplier": "1",
+              "coefficients": [
+                "17174126252177655094100011102515/649037107316853453566312041152512",
+                "-25465797480941355563998995/324518553658426726783156020576256",
+                "-43602553107780440653934285455235/649037107316853453566312041152512",
+                "-37635569536290659841731013669705/166153499473114484112975882535043072"
+              ],
+              "rhs": "-50496751073219775/36028797018963968"
+            },
+            {
+              "row": [
+                -1,
+                0,
+                -1
+              ],
+              "strict": false,
+              "multiplier": "17174126252177655094100011102515/649037107316853453566312041152512",
+              "coefficients": [
+                "-1",
+                "0",
+                "0",
+                "0"
+              ],
+              "rhs": "-1/2"
+            },
+            {
+              "row": [
+                -1,
+                1,
+                1
+              ],
+              "strict": false,
+              "multiplier": "25465797480941355563998995/324518553658426726783156020576256",
+              "coefficients": [
+                "0",
+                "1",
+                "0",
+                "0"
+              ],
+              "rhs": "3/2"
+            },
+            {
+              "row": [
+                -1,
+                2,
+                1
+              ],
+              "strict": false,
+              "multiplier": "43602553107780440653934285455235/649037107316853453566312041152512",
+              "coefficients": [
+                "0",
+                "0",
+                "1",
+                "0"
+              ],
+              "rhs": "3/2"
+            },
+            {
+              "row": [
+                -1,
+                3,
+                1
+              ],
+              "strict": false,
+              "multiplier": "37635569536290659841731013669705/166153499473114484112975882535043072",
+              "coefficients": [
+                "0",
+                "0",
+                "0",
+                "1"
+              ],
+              "rhs": "3/2"
+            }
+          ]
+        }
+      },
+      "coverageDeltaIfReached": 1
+    },
+    {
+      "dataset": "beam",
+      "id": "beam_1_13",
+      "category": "multi_session_reasoning",
+      "fold": 1,
+      "type": "box-blocked",
+      "target": 39,
+      "productionRank": 39,
+      "gold": 2,
+      "baseline": "feasible",
+      "slotOnly": {
+        "status": "infeasible",
+        "certificate": {
+          "kind": "closed-farkas",
+          "rhs": "-115955404756651602393107755738935701/166153499473114484112975882535043072",
+          "marginCoefficient": null,
+          "irreducibleClosedSupport": true,
+          "support": [
+            {
+              "row": [
+                19,
+                39,
+                16
+              ],
+              "strict": true,
+              "multiplier": "1",
+              "coefficients": [
+                "171632897330686429756902341481/10141204801825835211973625643008",
+                "189377961723210782310969015/324518553658426726783156020576256",
+                "0",
+                "-20908649742383696488287481859193/83076749736557242056487941267521536"
+              ],
+              "rhs": "-3106566261022009/4503599627370496"
+            },
+            {
+              "row": [
+                -1,
+                0,
+                -1
+              ],
+              "strict": false,
+              "multiplier": "171632897330686429756902341481/10141204801825835211973625643008",
+              "coefficients": [
+                "-1",
+                "0",
+                "0",
+                "0"
+              ],
+              "rhs": "-1/2"
+            },
+            {
+              "row": [
+                -1,
+                1,
+                -1
+              ],
+              "strict": false,
+              "multiplier": "189377961723210782310969015/324518553658426726783156020576256",
+              "coefficients": [
+                "0",
+                "-1",
+                "0",
+                "0"
+              ],
+              "rhs": "-1/2"
+            },
+            {
+              "row": [
+                -1,
+                3,
+                1
+              ],
+              "strict": false,
+              "multiplier": "20908649742383696488287481859193/83076749736557242056487941267521536",
+              "coefficients": [
+                "0",
+                "0",
+                "0",
+                "1"
+              ],
+              "rhs": "3/2"
+            }
+          ]
+        }
+      },
+      "fullPrefix": {
+        "status": "infeasible",
+        "certificate": {
+          "kind": "closed-farkas",
+          "rhs": "-115955404756651602393107755738935701/166153499473114484112975882535043072",
+          "marginCoefficient": null,
+          "irreducibleClosedSupport": true,
+          "support": [
+            {
+              "row": [
+                19,
+                39,
+                16
+              ],
+              "strict": true,
+              "multiplier": "1",
+              "coefficients": [
+                "171632897330686429756902341481/10141204801825835211973625643008",
+                "189377961723210782310969015/324518553658426726783156020576256",
+                "0",
+                "-20908649742383696488287481859193/83076749736557242056487941267521536"
+              ],
+              "rhs": "-3106566261022009/4503599627370496"
+            },
+            {
+              "row": [
+                -1,
+                0,
+                -1
+              ],
+              "strict": false,
+              "multiplier": "171632897330686429756902341481/10141204801825835211973625643008",
+              "coefficients": [
+                "-1",
+                "0",
+                "0",
+                "0"
+              ],
+              "rhs": "-1/2"
+            },
+            {
+              "row": [
+                -1,
+                1,
+                -1
+              ],
+              "strict": false,
+              "multiplier": "189377961723210782310969015/324518553658426726783156020576256",
+              "coefficients": [
+                "0",
+                "-1",
+                "0",
+                "0"
+              ],
+              "rhs": "-1/2"
+            },
+            {
+              "row": [
+                -1,
+                3,
+                1
+              ],
+              "strict": false,
+              "multiplier": "20908649742383696488287481859193/83076749736557242056487941267521536",
+              "coefficients": [
+                "0",
+                "0",
+                "0",
+                "1"
+              ],
+              "rhs": "3/2"
+            }
+          ]
+        }
+      },
+      "coverageDeltaIfReached": 1
+    },
+    {
+      "dataset": "beam",
+      "id": "beam_16_16",
+      "category": "summarization",
+      "fold": 0,
+      "type": "box-blocked",
+      "target": 67,
+      "productionRank": 69,
+      "gold": 4,
+      "baseline": "feasible",
+      "slotOnly": {
+        "status": "infeasible",
+        "certificate": {
+          "kind": "closed-farkas",
+          "rhs": "-238244052648740745651070532792609467/166153499473114484112975882535043072",
+          "marginCoefficient": null,
+          "irreducibleClosedSupport": true,
+          "support": [
+            {
+              "row": [
+                19,
+                67,
+                15
+              ],
+              "strict": true,
+              "multiplier": "1",
+              "coefficients": [
+                "1080877116381386933372772300201/162259276829213363391578010288128",
+                "-6000647087706707190904875/81129638414606681695789005144064",
+                "0",
+                "31362974613575548584189689240763/83076749736557242056487941267521536"
+              ],
+              "rhs": "-51534145662755023/36028797018963968"
+            },
+            {
+              "row": [
+                -1,
+                0,
+                -1
+              ],
+              "strict": false,
+              "multiplier": "1080877116381386933372772300201/162259276829213363391578010288128",
+              "coefficients": [
+                "-1",
+                "0",
+                "0",
+                "0"
+              ],
+              "rhs": "-1/2"
+            },
+            {
+              "row": [
+                -1,
+                1,
+                1
+              ],
+              "strict": false,
+              "multiplier": "6000647087706707190904875/81129638414606681695789005144064",
+              "coefficients": [
+                "0",
+                "1",
+                "0",
+                "0"
+              ],
+              "rhs": "3/2"
+            },
+            {
+              "row": [
+                -1,
+                3,
+                -1
+              ],
+              "strict": false,
+              "multiplier": "31362974613575548584189689240763/83076749736557242056487941267521536",
+              "coefficients": [
+                "0",
+                "0",
+                "0",
+                "-1"
+              ],
+              "rhs": "-1/2"
+            }
+          ]
+        }
+      },
+      "fullPrefix": {
+        "status": "infeasible",
+        "certificate": {
+          "kind": "closed-farkas",
+          "rhs": "-238244052648740745651070532792609467/166153499473114484112975882535043072",
+          "marginCoefficient": null,
+          "irreducibleClosedSupport": true,
+          "support": [
+            {
+              "row": [
+                19,
+                67,
+                15
+              ],
+              "strict": true,
+              "multiplier": "1",
+              "coefficients": [
+                "1080877116381386933372772300201/162259276829213363391578010288128",
+                "-6000647087706707190904875/81129638414606681695789005144064",
+                "0",
+                "31362974613575548584189689240763/83076749736557242056487941267521536"
+              ],
+              "rhs": "-51534145662755023/36028797018963968"
+            },
+            {
+              "row": [
+                -1,
+                0,
+                -1
+              ],
+              "strict": false,
+              "multiplier": "1080877116381386933372772300201/162259276829213363391578010288128",
+              "coefficients": [
+                "-1",
+                "0",
+                "0",
+                "0"
+              ],
+              "rhs": "-1/2"
+            },
+            {
+              "row": [
+                -1,
+                1,
+                1
+              ],
+              "strict": false,
+              "multiplier": "6000647087706707190904875/81129638414606681695789005144064",
+              "coefficients": [
+                "0",
+                "1",
+                "0",
+                "0"
+              ],
+              "rhs": "3/2"
+            },
+            {
+              "row": [
+                -1,
+                3,
+                -1
+              ],
+              "strict": false,
+              "multiplier": "31362974613575548584189689240763/83076749736557242056487941267521536",
+              "coefficients": [
+                "0",
+                "0",
+                "0",
+                "-1"
+              ],
+              "rhs": "-1/2"
+            }
+          ]
+        }
+      },
+      "coverageDeltaIfReached": 1
+    },
+    {
+      "dataset": "beam",
+      "id": "beam_9_17",
+      "category": "summarization",
+      "fold": 2,
+      "type": "screen-survivor",
+      "target": 29,
+      "productionRank": 26,
+      "gold": 0,
+      "baseline": "feasible",
+      "slotOnly": {
+        "status": "infeasible",
+        "certificate": {
+          "kind": "closed-farkas",
+          "rhs": "-13743687629846183711676717689871883/166153499473114484112975882535043072",
+          "marginCoefficient": null,
+          "irreducibleClosedSupport": true,
+          "support": [
+            {
+              "row": [
+                19,
+                29,
+                18
+              ],
+              "strict": true,
+              "multiplier": "1",
+              "coefficients": [
+                "177826057137310361324225445765/20282409603651670423947251286016",
+                "9424106056948264880434335/40564819207303340847894502572032",
+                "-32765505256121490642854641648885/162259276829213363391578010288128",
+                "7703516932903947/83076749736557242056487941267521536"
+              ],
+              "rhs": "-1716918406292693/4503599627370496"
+            },
+            {
+              "row": [
+                -1,
+                0,
+                -1
+              ],
+              "strict": false,
+              "multiplier": "177826057137310361324225445765/20282409603651670423947251286016",
+              "coefficients": [
+                "-1",
+                "0",
+                "0",
+                "0"
+              ],
+              "rhs": "-1/2"
+            },
+            {
+              "row": [
+                -1,
+                1,
+                -1
+              ],
+              "strict": false,
+              "multiplier": "9424106056948264880434335/40564819207303340847894502572032",
+              "coefficients": [
+                "0",
+                "-1",
+                "0",
+                "0"
+              ],
+              "rhs": "-1/2"
+            },
+            {
+              "row": [
+                -1,
+                2,
+                1
+              ],
+              "strict": false,
+              "multiplier": "32765505256121490642854641648885/162259276829213363391578010288128",
+              "coefficients": [
+                "0",
+                "0",
+                "1",
+                "0"
+              ],
+              "rhs": "3/2"
+            },
+            {
+              "row": [
+                -1,
+                3,
+                -1
+              ],
+              "strict": false,
+              "multiplier": "7703516932903947/83076749736557242056487941267521536",
+              "coefficients": [
+                "0",
+                "0",
+                "0",
+                "-1"
+              ],
+              "rhs": "-1/2"
+            }
+          ]
+        }
+      },
+      "fullPrefix": {
+        "status": "infeasible",
+        "certificate": {
+          "kind": "closed-farkas",
+          "rhs": "-13743687629846183711676717689871883/166153499473114484112975882535043072",
+          "marginCoefficient": null,
+          "irreducibleClosedSupport": true,
+          "support": [
+            {
+              "row": [
+                19,
+                29,
+                18
+              ],
+              "strict": true,
+              "multiplier": "1",
+              "coefficients": [
+                "177826057137310361324225445765/20282409603651670423947251286016",
+                "9424106056948264880434335/40564819207303340847894502572032",
+                "-32765505256121490642854641648885/162259276829213363391578010288128",
+                "7703516932903947/83076749736557242056487941267521536"
+              ],
+              "rhs": "-1716918406292693/4503599627370496"
+            },
+            {
+              "row": [
+                -1,
+                0,
+                -1
+              ],
+              "strict": false,
+              "multiplier": "177826057137310361324225445765/20282409603651670423947251286016",
+              "coefficients": [
+                "-1",
+                "0",
+                "0",
+                "0"
+              ],
+              "rhs": "-1/2"
+            },
+            {
+              "row": [
+                -1,
+                1,
+                -1
+              ],
+              "strict": false,
+              "multiplier": "9424106056948264880434335/40564819207303340847894502572032",
+              "coefficients": [
+                "0",
+                "-1",
+                "0",
+                "0"
+              ],
+              "rhs": "-1/2"
+            },
+            {
+              "row": [
+                -1,
+                2,
+                1
+              ],
+              "strict": false,
+              "multiplier": "32765505256121490642854641648885/162259276829213363391578010288128",
+              "coefficients": [
+                "0",
+                "0",
+                "1",
+                "0"
+              ],
+              "rhs": "3/2"
+            },
+            {
+              "row": [
+                -1,
+                3,
+                -1
+              ],
+              "strict": false,
+              "multiplier": "7703516932903947/83076749736557242056487941267521536",
+              "coefficients": [
+                "0",
+                "0",
+                "0",
+                "-1"
+              ],
+              "rhs": "-1/2"
+            }
+          ]
+        }
+      },
+      "coverageDeltaIfReached": 1
+    },
+    {
+      "dataset": "personamem",
+      "id": "personamem:737:26",
+      "category": "anti_stereotypical_pref",
+      "fold": 3,
+      "type": "box-blocked",
+      "target": 95,
+      "productionRank": 90,
+      "gold": 1,
+      "baseline": "feasible",
+      "slotOnly": {
+        "status": "infeasible",
+        "certificate": {
+          "kind": "closed-farkas",
+          "rhs": "-113196783994597071062791134263314271/83076749736557242056487941267521536",
+          "marginCoefficient": null,
+          "irreducibleClosedSupport": true,
+          "support": [
+            {
+              "row": [
+                19,
+                95,
+                14
+              ],
+              "strict": true,
+              "multiplier": "1",
+              "coefficients": [
+                "-1381261956956554941545767224273/40564819207303340847894502572032",
+                "22692152515044268366242495/649037107316853453566312041152512",
+                "-179042805968306945151820947238955/649037107316853453566312041152512",
+                "-7703516932903947/41538374868278621028243970633760768"
+              ],
+              "rhs": "-32919899015968787/18014398509481984"
+            },
+            {
+              "row": [
+                -1,
+                0,
+                1
+              ],
+              "strict": false,
+              "multiplier": "1381261956956554941545767224273/40564819207303340847894502572032",
+              "coefficients": [
+                "1",
+                "0",
+                "0",
+                "0"
+              ],
+              "rhs": "3/2"
+            },
+            {
+              "row": [
+                -1,
+                1,
+                -1
+              ],
+              "strict": false,
+              "multiplier": "22692152515044268366242495/649037107316853453566312041152512",
+              "coefficients": [
+                "0",
+                "-1",
+                "0",
+                "0"
+              ],
+              "rhs": "-1/2"
+            },
+            {
+              "row": [
+                -1,
+                2,
+                1
+              ],
+              "strict": false,
+              "multiplier": "179042805968306945151820947238955/649037107316853453566312041152512",
+              "coefficients": [
+                "0",
+                "0",
+                "1",
+                "0"
+              ],
+              "rhs": "3/2"
+            },
+            {
+              "row": [
+                -1,
+                3,
+                1
+              ],
+              "strict": false,
+              "multiplier": "7703516932903947/41538374868278621028243970633760768",
+              "coefficients": [
+                "0",
+                "0",
+                "0",
+                "1"
+              ],
+              "rhs": "3/2"
+            }
+          ]
+        }
+      },
+      "fullPrefix": {
+        "status": "infeasible",
+        "certificate": {
+          "kind": "closed-farkas",
+          "rhs": "-113196783994597071062791134263314271/83076749736557242056487941267521536",
+          "marginCoefficient": null,
+          "irreducibleClosedSupport": true,
+          "support": [
+            {
+              "row": [
+                19,
+                95,
+                14
+              ],
+              "strict": true,
+              "multiplier": "1",
+              "coefficients": [
+                "-1381261956956554941545767224273/40564819207303340847894502572032",
+                "22692152515044268366242495/649037107316853453566312041152512",
+                "-179042805968306945151820947238955/649037107316853453566312041152512",
+                "-7703516932903947/41538374868278621028243970633760768"
+              ],
+              "rhs": "-32919899015968787/18014398509481984"
+            },
+            {
+              "row": [
+                -1,
+                0,
+                1
+              ],
+              "strict": false,
+              "multiplier": "1381261956956554941545767224273/40564819207303340847894502572032",
+              "coefficients": [
+                "1",
+                "0",
+                "0",
+                "0"
+              ],
+              "rhs": "3/2"
+            },
+            {
+              "row": [
+                -1,
+                1,
+                -1
+              ],
+              "strict": false,
+              "multiplier": "22692152515044268366242495/649037107316853453566312041152512",
+              "coefficients": [
+                "0",
+                "-1",
+                "0",
+                "0"
+              ],
+              "rhs": "-1/2"
+            },
+            {
+              "row": [
+                -1,
+                2,
+                1
+              ],
+              "strict": false,
+              "multiplier": "179042805968306945151820947238955/649037107316853453566312041152512",
+              "coefficients": [
+                "0",
+                "0",
+                "1",
+                "0"
+              ],
+              "rhs": "3/2"
+            },
+            {
+              "row": [
+                -1,
+                3,
+                1
+              ],
+              "strict": false,
+              "multiplier": "7703516932903947/41538374868278621028243970633760768",
+              "coefficients": [
+                "0",
+                "0",
+                "0",
+                "1"
+              ],
+              "rhs": "3/2"
+            }
+          ]
+        }
+      },
+      "coverageDeltaIfReached": 1
+    },
+    {
+      "dataset": "personamem",
+      "id": "personamem:737:36",
+      "category": "ask_to_forget",
+      "fold": 3,
+      "type": "box-blocked",
+      "target": 67,
+      "productionRank": 52,
+      "gold": 3,
+      "baseline": "feasible",
+      "slotOnly": {
+        "status": "infeasible",
+        "certificate": {
+          "kind": "closed-farkas",
+          "rhs": "-1007370205740549830315001172231627/1298074214633706907132624082305024",
+          "marginCoefficient": null,
+          "irreducibleClosedSupport": true,
+          "support": [
+            {
+              "row": [
+                19,
+                67,
+                19
+              ],
+              "strict": true,
+              "multiplier": "1",
+              "coefficients": [
+                "7361981243080160502154820150169/324518553658426726783156020576256",
+                "-190680149776769041815239385/649037107316853453566312041152512",
+                "-49148257884182240409466360547005/162259276829213363391578010288128",
+                "0"
+              ],
+              "rhs": "-85783480465819/70368744177664"
+            },
+            {
+              "row": [
+                -1,
+                0,
+                -1
+              ],
+              "strict": false,
+              "multiplier": "7361981243080160502154820150169/324518553658426726783156020576256",
+              "coefficients": [
+                "-1",
+                "0",
+                "0",
+                "0"
+              ],
+              "rhs": "-1/2"
+            },
+            {
+              "row": [
+                -1,
+                1,
+                1
+              ],
+              "strict": false,
+              "multiplier": "190680149776769041815239385/649037107316853453566312041152512",
+              "coefficients": [
+                "0",
+                "1",
+                "0",
+                "0"
+              ],
+              "rhs": "3/2"
+            },
+            {
+              "row": [
+                -1,
+                2,
+                1
+              ],
+              "strict": false,
+              "multiplier": "49148257884182240409466360547005/162259276829213363391578010288128",
+              "coefficients": [
+                "0",
+                "0",
+                "1",
+                "0"
+              ],
+              "rhs": "3/2"
+            }
+          ]
+        }
+      },
+      "fullPrefix": {
+        "status": "infeasible",
+        "certificate": {
+          "kind": "closed-farkas",
+          "rhs": "-1007370205740549830315001172231627/1298074214633706907132624082305024",
+          "marginCoefficient": null,
+          "irreducibleClosedSupport": true,
+          "support": [
+            {
+              "row": [
+                19,
+                67,
+                19
+              ],
+              "strict": true,
+              "multiplier": "1",
+              "coefficients": [
+                "7361981243080160502154820150169/324518553658426726783156020576256",
+                "-190680149776769041815239385/649037107316853453566312041152512",
+                "-49148257884182240409466360547005/162259276829213363391578010288128",
+                "0"
+              ],
+              "rhs": "-85783480465819/70368744177664"
+            },
+            {
+              "row": [
+                -1,
+                0,
+                -1
+              ],
+              "strict": false,
+              "multiplier": "7361981243080160502154820150169/324518553658426726783156020576256",
+              "coefficients": [
+                "-1",
+                "0",
+                "0",
+                "0"
+              ],
+              "rhs": "-1/2"
+            },
+            {
+              "row": [
+                -1,
+                1,
+                1
+              ],
+              "strict": false,
+              "multiplier": "190680149776769041815239385/649037107316853453566312041152512",
+              "coefficients": [
+                "0",
+                "1",
+                "0",
+                "0"
+              ],
+              "rhs": "3/2"
+            },
+            {
+              "row": [
+                -1,
+                2,
+                1
+              ],
+              "strict": false,
+              "multiplier": "49148257884182240409466360547005/162259276829213363391578010288128",
+              "coefficients": [
+                "0",
+                "0",
+                "1",
+                "0"
+              ],
+              "rhs": "3/2"
+            }
+          ]
+        }
+      },
+      "coverageDeltaIfReached": 1
+    },
+    {
+      "dataset": "personamem",
+      "id": "personamem:521:12",
+      "category": "therapy_background",
+      "fold": 2,
+      "type": "box-blocked",
+      "target": 65,
+      "productionRank": 67,
+      "gold": 2,
+      "baseline": "feasible",
+      "slotOnly": {
+        "status": "infeasible",
+        "certificate": {
+          "kind": "closed-farkas",
+          "rhs": "-162418821429904508352540719606814347/166153499473114484112975882535043072",
+          "marginCoefficient": null,
+          "irreducibleClosedSupport": true,
+          "support": [
+            {
+              "row": [
+                19,
+                65,
+                14
+              ],
+              "strict": true,
+              "multiplier": "1",
+              "coefficients": [
+                "-2476789619532246231558877752885/162259276829213363391578010288128",
+                "209567023867594171591219605/324518553658426726783156020576256",
+                "-79087352729359455808192527231075/649037107316853453566312041152512",
+                "7703516932903947/83076749736557242056487941267521536"
+              ],
+              "rhs": "-5328654728955865/4503599627370496"
+            },
+            {
+              "row": [
+                -1,
+                0,
+                1
+              ],
+              "strict": false,
+              "multiplier": "2476789619532246231558877752885/162259276829213363391578010288128",
+              "coefficients": [
+                "1",
+                "0",
+                "0",
+                "0"
+              ],
+              "rhs": "3/2"
+            },
+            {
+              "row": [
+                -1,
+                1,
+                -1
+              ],
+              "strict": false,
+              "multiplier": "209567023867594171591219605/324518553658426726783156020576256",
+              "coefficients": [
+                "0",
+                "-1",
+                "0",
+                "0"
+              ],
+              "rhs": "-1/2"
+            },
+            {
+              "row": [
+                -1,
+                2,
+                1
+              ],
+              "strict": false,
+              "multiplier": "79087352729359455808192527231075/649037107316853453566312041152512",
+              "coefficients": [
+                "0",
+                "0",
+                "1",
+                "0"
+              ],
+              "rhs": "3/2"
+            },
+            {
+              "row": [
+                -1,
+                3,
+                -1
+              ],
+              "strict": false,
+              "multiplier": "7703516932903947/83076749736557242056487941267521536",
+              "coefficients": [
+                "0",
+                "0",
+                "0",
+                "-1"
+              ],
+              "rhs": "-1/2"
+            }
+          ]
+        }
+      },
+      "fullPrefix": {
+        "status": "infeasible",
+        "certificate": {
+          "kind": "closed-farkas",
+          "rhs": "-162418821429904508352540719606814347/166153499473114484112975882535043072",
+          "marginCoefficient": null,
+          "irreducibleClosedSupport": true,
+          "support": [
+            {
+              "row": [
+                19,
+                65,
+                14
+              ],
+              "strict": true,
+              "multiplier": "1",
+              "coefficients": [
+                "-2476789619532246231558877752885/162259276829213363391578010288128",
+                "209567023867594171591219605/324518553658426726783156020576256",
+                "-79087352729359455808192527231075/649037107316853453566312041152512",
+                "7703516932903947/83076749736557242056487941267521536"
+              ],
+              "rhs": "-5328654728955865/4503599627370496"
+            },
+            {
+              "row": [
+                -1,
+                0,
+                1
+              ],
+              "strict": false,
+              "multiplier": "2476789619532246231558877752885/162259276829213363391578010288128",
+              "coefficients": [
+                "1",
+                "0",
+                "0",
+                "0"
+              ],
+              "rhs": "3/2"
+            },
+            {
+              "row": [
+                -1,
+                1,
+                -1
+              ],
+              "strict": false,
+              "multiplier": "209567023867594171591219605/324518553658426726783156020576256",
+              "coefficients": [
+                "0",
+                "-1",
+                "0",
+                "0"
+              ],
+              "rhs": "-1/2"
+            },
+            {
+              "row": [
+                -1,
+                2,
+                1
+              ],
+              "strict": false,
+              "multiplier": "79087352729359455808192527231075/649037107316853453566312041152512",
+              "coefficients": [
+                "0",
+                "0",
+                "1",
+                "0"
+              ],
+              "rhs": "3/2"
+            },
+            {
+              "row": [
+                -1,
+                3,
+                -1
+              ],
+              "strict": false,
+              "multiplier": "7703516932903947/83076749736557242056487941267521536",
+              "coefficients": [
+                "0",
+                "0",
+                "0",
+                "-1"
+              ],
+              "rhs": "-1/2"
+            }
+          ]
+        }
+      },
+      "coverageDeltaIfReached": 1
+    },
+    {
+      "dataset": "personamem",
+      "id": "personamem:660:92",
+      "category": "therapy_background",
+      "fold": 0,
+      "type": "screen-survivor",
+      "target": 21,
+      "productionRank": 24,
+      "gold": 0,
+      "baseline": "feasible",
+      "slotOnly": {
+        "status": "unresolved",
+        "solverStatus": 0
+      },
+      "fullPrefix": {
+        "status": "unresolved",
+        "solverStatus": 0
+      },
+      "coverageDeltaIfReached": 1
+    },
+    {
+      "dataset": "personamem",
+      "id": "personamem:737:54",
+      "category": "anti_stereotypical_pref",
+      "fold": 3,
+      "type": "screen-survivor",
+      "target": 28,
+      "productionRank": 22,
+      "gold": 1,
+      "baseline": "feasible",
+      "slotOnly": {
+        "status": "infeasible",
+        "certificate": {
+          "kind": "closed-farkas",
+          "rhs": "-7093339695252511464904378130937/40564819207303340847894502572032",
+          "marginCoefficient": null,
+          "irreducibleClosedSupport": true,
+          "support": [
+            {
+              "row": [
+                19,
+                28,
+                18
+              ],
+              "strict": true,
+              "multiplier": "1",
+              "coefficients": [
+                "14562492472272819111324827464953/324518553658426726783156020576256",
+                "-104433101626889893237850085/324518553658426726783156020576256",
+                "-20478440785075928317895852475295/162259276829213363391578010288128",
+                "0"
+              ],
+              "rhs": "-96191241023457/281474976710656"
+            },
+            {
+              "row": [
+                -1,
+                0,
+                -1
+              ],
+              "strict": false,
+              "multiplier": "14562492472272819111324827464953/324518553658426726783156020576256",
+              "coefficients": [
+                "-1",
+                "0",
+                "0",
+                "0"
+              ],
+              "rhs": "-1/2"
+            },
+            {
+              "row": [
+                -1,
+                1,
+                1
+              ],
+              "strict": false,
+              "multiplier": "104433101626889893237850085/324518553658426726783156020576256",
+              "coefficients": [
+                "0",
+                "1",
+                "0",
+                "0"
+              ],
+              "rhs": "3/2"
+            },
+            {
+              "row": [
+                -1,
+                2,
+                1
+              ],
+              "strict": false,
+              "multiplier": "20478440785075928317895852475295/162259276829213363391578010288128",
+              "coefficients": [
+                "0",
+                "0",
+                "1",
+                "0"
+              ],
+              "rhs": "3/2"
+            }
+          ]
+        }
+      },
+      "fullPrefix": {
+        "status": "infeasible",
+        "certificate": {
+          "kind": "closed-farkas",
+          "rhs": "-7093339695252511464904378130937/40564819207303340847894502572032",
+          "marginCoefficient": null,
+          "irreducibleClosedSupport": true,
+          "support": [
+            {
+              "row": [
+                19,
+                28,
+                18
+              ],
+              "strict": true,
+              "multiplier": "1",
+              "coefficients": [
+                "14562492472272819111324827464953/324518553658426726783156020576256",
+                "-104433101626889893237850085/324518553658426726783156020576256",
+                "-20478440785075928317895852475295/162259276829213363391578010288128",
+                "0"
+              ],
+              "rhs": "-96191241023457/281474976710656"
+            },
+            {
+              "row": [
+                -1,
+                0,
+                -1
+              ],
+              "strict": false,
+              "multiplier": "14562492472272819111324827464953/324518553658426726783156020576256",
+              "coefficients": [
+                "-1",
+                "0",
+                "0",
+                "0"
+              ],
+              "rhs": "-1/2"
+            },
+            {
+              "row": [
+                -1,
+                1,
+                1
+              ],
+              "strict": false,
+              "multiplier": "104433101626889893237850085/324518553658426726783156020576256",
+              "coefficients": [
+                "0",
+                "1",
+                "0",
+                "0"
+              ],
+              "rhs": "3/2"
+            },
+            {
+              "row": [
+                -1,
+                2,
+                1
+              ],
+              "strict": false,
+              "multiplier": "20478440785075928317895852475295/162259276829213363391578010288128",
+              "coefficients": [
+                "0",
+                "0",
+                "1",
+                "0"
+              ],
+              "rhs": "3/2"
+            }
+          ]
+        }
+      },
+      "coverageDeltaIfReached": 1
+    },
+    {
+      "dataset": "personamem",
+      "id": "personamem:678:141",
+      "category": "anti_stereotypical_pref",
+      "fold": 0,
+      "type": "screen-survivor",
+      "target": 21,
+      "productionRank": 21,
+      "gold": 2,
+      "baseline": "feasible",
+      "slotOnly": {
+        "status": "infeasible",
+        "certificate": {
+          "kind": "closed-farkas",
+          "rhs": "-59524732544902530973049715133311/2596148429267413814265248164610048",
+          "marginCoefficient": null,
+          "irreducibleClosedSupport": true,
+          "support": [
+            {
+              "row": [
+                19,
+                21,
+                20
+              ],
+              "strict": true,
+              "multiplier": "1",
+              "coefficients": [
+                "-396469494330570187492050860733/324518553658426726783156020576256",
+                "-830512676452000228506365535/1298074214633706907132624082305024",
+                "-574267308385793499301694383195/162259276829213363391578010288128",
+                "0"
+              ],
+              "rhs": "-135425131900509/4503599627370496"
+            },
+            {
+              "row": [
+                -1,
+                0,
+                1
+              ],
+              "strict": false,
+              "multiplier": "396469494330570187492050860733/324518553658426726783156020576256",
+              "coefficients": [
+                "1",
+                "0",
+                "0",
+                "0"
+              ],
+              "rhs": "3/2"
+            },
+            {
+              "row": [
+                -1,
+                1,
+                1
+              ],
+              "strict": false,
+              "multiplier": "830512676452000228506365535/1298074214633706907132624082305024",
+              "coefficients": [
+                "0",
+                "1",
+                "0",
+                "0"
+              ],
+              "rhs": "3/2"
+            },
+            {
+              "row": [
+                -1,
+                2,
+                1
+              ],
+              "strict": false,
+              "multiplier": "574267308385793499301694383195/162259276829213363391578010288128",
+              "coefficients": [
+                "0",
+                "0",
+                "1",
+                "0"
+              ],
+              "rhs": "3/2"
+            }
+          ]
+        }
+      },
+      "fullPrefix": {
+        "status": "infeasible",
+        "certificate": {
+          "kind": "closed-farkas",
+          "rhs": "-59524732544902530973049715133311/2596148429267413814265248164610048",
+          "marginCoefficient": null,
+          "irreducibleClosedSupport": true,
+          "support": [
+            {
+              "row": [
+                19,
+                21,
+                20
+              ],
+              "strict": true,
+              "multiplier": "1",
+              "coefficients": [
+                "-396469494330570187492050860733/324518553658426726783156020576256",
+                "-830512676452000228506365535/1298074214633706907132624082305024",
+                "-574267308385793499301694383195/162259276829213363391578010288128",
+                "0"
+              ],
+              "rhs": "-135425131900509/4503599627370496"
+            },
+            {
+              "row": [
+                -1,
+                0,
+                1
+              ],
+              "strict": false,
+              "multiplier": "396469494330570187492050860733/324518553658426726783156020576256",
+              "coefficients": [
+                "1",
+                "0",
+                "0",
+                "0"
+              ],
+              "rhs": "3/2"
+            },
+            {
+              "row": [
+                -1,
+                1,
+                1
+              ],
+              "strict": false,
+              "multiplier": "830512676452000228506365535/1298074214633706907132624082305024",
+              "coefficients": [
+                "0",
+                "1",
+                "0",
+                "0"
+              ],
+              "rhs": "3/2"
+            },
+            {
+              "row": [
+                -1,
+                2,
+                1
+              ],
+              "strict": false,
+              "multiplier": "574267308385793499301694383195/162259276829213363391578010288128",
+              "coefficients": [
+                "0",
+                "0",
+                "1",
+                "0"
+              ],
+              "rhs": "3/2"
+            }
+          ]
+        }
+      },
+      "coverageDeltaIfReached": 1
+    },
+    {
+      "dataset": "halumem",
+      "id": "halumem:8ece194a-885c-8e0c-359e-93a97220252c:session-27:0",
+      "category": "Generalization & Application",
+      "fold": 3,
+      "type": "box-blocked",
+      "target": 86,
+      "productionRank": 83,
+      "gold": 0,
+      "baseline": "feasible",
+      "slotOnly": {
+        "status": "infeasible",
+        "certificate": {
+          "kind": "closed-farkas",
+          "rhs": "-316279973218320965078495400999389125/332306998946228968225951765070086144",
+          "marginCoefficient": null,
+          "irreducibleClosedSupport": true,
+          "support": [
+            {
+              "row": [
+                19,
+                86,
+                19
+              ],
+              "strict": true,
+              "multiplier": "1",
+              "coefficients": [
+                "210342550863758995519029336879/20282409603651670423947251286016",
+                "0",
+                "0",
+                "-60825162886934396086986528693609/166153499473114484112975882535043072"
+              ],
+              "rhs": "-8531026431349337/9007199254740992"
+            },
+            {
+              "row": [
+                -1,
+                0,
+                -1
+              ],
+              "strict": false,
+              "multiplier": "210342550863758995519029336879/20282409603651670423947251286016",
+              "coefficients": [
+                "-1",
+                "0",
+                "0",
+                "0"
+              ],
+              "rhs": "-1/2"
+            },
+            {
+              "row": [
+                -1,
+                3,
+                1
+              ],
+              "strict": false,
+              "multiplier": "60825162886934396086986528693609/166153499473114484112975882535043072",
+              "coefficients": [
+                "0",
+                "0",
+                "0",
+                "1"
+              ],
+              "rhs": "3/2"
+            }
+          ]
+        }
+      },
+      "fullPrefix": {
+        "status": "infeasible",
+        "certificate": {
+          "kind": "closed-farkas",
+          "rhs": "-316279973218320965078495400999389125/332306998946228968225951765070086144",
+          "marginCoefficient": null,
+          "irreducibleClosedSupport": true,
+          "support": [
+            {
+              "row": [
+                19,
+                86,
+                19
+              ],
+              "strict": true,
+              "multiplier": "1",
+              "coefficients": [
+                "210342550863758995519029336879/20282409603651670423947251286016",
+                "0",
+                "0",
+                "-60825162886934396086986528693609/166153499473114484112975882535043072"
+              ],
+              "rhs": "-8531026431349337/9007199254740992"
+            },
+            {
+              "row": [
+                -1,
+                0,
+                -1
+              ],
+              "strict": false,
+              "multiplier": "210342550863758995519029336879/20282409603651670423947251286016",
+              "coefficients": [
+                "-1",
+                "0",
+                "0",
+                "0"
+              ],
+              "rhs": "-1/2"
+            },
+            {
+              "row": [
+                -1,
+                3,
+                1
+              ],
+              "strict": false,
+              "multiplier": "60825162886934396086986528693609/166153499473114484112975882535043072",
+              "coefficients": [
+                "0",
+                "0",
+                "0",
+                "1"
+              ],
+              "rhs": "3/2"
+            }
+          ]
+        }
+      },
+      "coverageDeltaIfReached": 1
+    },
+    {
+      "dataset": "halumem",
+      "id": "halumem:8ece194a-885c-8e0c-359e-93a97220252c:session-67:0",
+      "category": "Generalization & Application",
+      "fold": 3,
+      "type": "box-blocked",
+      "target": 37,
+      "productionRank": 45,
+      "gold": 1,
+      "baseline": "feasible",
+      "slotOnly": {
+        "status": "infeasible",
+        "certificate": {
+          "kind": "closed-farkas",
+          "rhs": "-138025091777551570499653546421560535/332306998946228968225951765070086144",
+          "marginCoefficient": null,
+          "irreducibleClosedSupport": true,
+          "support": [
+            {
+              "row": [
+                19,
+                37,
+                16
+              ],
+              "strict": true,
+              "multiplier": "1",
+              "coefficients": [
+                "1710616583070633640423139316009/162259276829213363391578010288128",
+                "195169006558491164785729935/324518553658426726783156020576256",
+                "-5082468947852891924781140280405/40564819207303340847894502572032",
+                "-20908649742383681081253616051299/166153499473114484112975882535043072"
+              ],
+              "rhs": "-5388198157248673/9007199254740992"
+            },
+            {
+              "row": [
+                -1,
+                0,
+                -1
+              ],
+              "strict": false,
+              "multiplier": "1710616583070633640423139316009/162259276829213363391578010288128",
+              "coefficients": [
+                "-1",
+                "0",
+                "0",
+                "0"
+              ],
+              "rhs": "-1/2"
+            },
+            {
+              "row": [
+                -1,
+                1,
+                -1
+              ],
+              "strict": false,
+              "multiplier": "195169006558491164785729935/324518553658426726783156020576256",
+              "coefficients": [
+                "0",
+                "-1",
+                "0",
+                "0"
+              ],
+              "rhs": "-1/2"
+            },
+            {
+              "row": [
+                -1,
+                2,
+                1
+              ],
+              "strict": false,
+              "multiplier": "5082468947852891924781140280405/40564819207303340847894502572032",
+              "coefficients": [
+                "0",
+                "0",
+                "1",
+                "0"
+              ],
+              "rhs": "3/2"
+            },
+            {
+              "row": [
+                -1,
+                3,
+                1
+              ],
+              "strict": false,
+              "multiplier": "20908649742383681081253616051299/166153499473114484112975882535043072",
+              "coefficients": [
+                "0",
+                "0",
+                "0",
+                "1"
+              ],
+              "rhs": "3/2"
+            }
+          ]
+        }
+      },
+      "fullPrefix": {
+        "status": "infeasible",
+        "certificate": {
+          "kind": "closed-farkas",
+          "rhs": "-138025091777551570499653546421560535/332306998946228968225951765070086144",
+          "marginCoefficient": null,
+          "irreducibleClosedSupport": true,
+          "support": [
+            {
+              "row": [
+                19,
+                37,
+                16
+              ],
+              "strict": true,
+              "multiplier": "1",
+              "coefficients": [
+                "1710616583070633640423139316009/162259276829213363391578010288128",
+                "195169006558491164785729935/324518553658426726783156020576256",
+                "-5082468947852891924781140280405/40564819207303340847894502572032",
+                "-20908649742383681081253616051299/166153499473114484112975882535043072"
+              ],
+              "rhs": "-5388198157248673/9007199254740992"
+            },
+            {
+              "row": [
+                -1,
+                0,
+                -1
+              ],
+              "strict": false,
+              "multiplier": "1710616583070633640423139316009/162259276829213363391578010288128",
+              "coefficients": [
+                "-1",
+                "0",
+                "0",
+                "0"
+              ],
+              "rhs": "-1/2"
+            },
+            {
+              "row": [
+                -1,
+                1,
+                -1
+              ],
+              "strict": false,
+              "multiplier": "195169006558491164785729935/324518553658426726783156020576256",
+              "coefficients": [
+                "0",
+                "-1",
+                "0",
+                "0"
+              ],
+              "rhs": "-1/2"
+            },
+            {
+              "row": [
+                -1,
+                2,
+                1
+              ],
+              "strict": false,
+              "multiplier": "5082468947852891924781140280405/40564819207303340847894502572032",
+              "coefficients": [
+                "0",
+                "0",
+                "1",
+                "0"
+              ],
+              "rhs": "3/2"
+            },
+            {
+              "row": [
+                -1,
+                3,
+                1
+              ],
+              "strict": false,
+              "multiplier": "20908649742383681081253616051299/166153499473114484112975882535043072",
+              "coefficients": [
+                "0",
+                "0",
+                "0",
+                "1"
+              ],
+              "rhs": "3/2"
+            }
+          ]
+        }
+      },
+      "coverageDeltaIfReached": 1
+    },
+    {
+      "dataset": "halumem",
+      "id": "halumem:8ece194a-885c-8e0c-359e-93a97220252c:session-8:4",
+      "category": "Multi-hop Inference",
+      "fold": 3,
+      "type": "box-blocked",
+      "target": 44,
+      "productionRank": 50,
+      "gold": 0,
+      "baseline": "feasible",
+      "slotOnly": {
+        "status": "infeasible",
+        "certificate": {
+          "kind": "closed-farkas",
+          "rhs": "-175592843843553781660967354587799439/332306998946228968225951765070086144",
+          "marginCoefficient": null,
+          "irreducibleClosedSupport": true,
+          "support": [
+            {
+              "row": [
+                19,
+                44,
+                13
+              ],
+              "strict": true,
+              "multiplier": "1",
+              "coefficients": [
+                "1321230638539601304355721625885/162259276829213363391578010288128",
+                "0",
+                "-38106801164604628668261595600835/649037107316853453566312041152512",
+                "20908649742383711895321347667087/166153499473114484112975882535043072"
+              ],
+              "rhs": "-5515472473117131/9007199254740992"
+            },
+            {
+              "row": [
+                -1,
+                0,
+                -1
+              ],
+              "strict": false,
+              "multiplier": "1321230638539601304355721625885/162259276829213363391578010288128",
+              "coefficients": [
+                "-1",
+                "0",
+                "0",
+                "0"
+              ],
+              "rhs": "-1/2"
+            },
+            {
+              "row": [
+                -1,
+                2,
+                1
+              ],
+              "strict": false,
+              "multiplier": "38106801164604628668261595600835/649037107316853453566312041152512",
+              "coefficients": [
+                "0",
+                "0",
+                "1",
+                "0"
+              ],
+              "rhs": "3/2"
+            },
+            {
+              "row": [
+                -1,
+                3,
+                -1
+              ],
+              "strict": false,
+              "multiplier": "20908649742383711895321347667087/166153499473114484112975882535043072",
+              "coefficients": [
+                "0",
+                "0",
+                "0",
+                "-1"
+              ],
+              "rhs": "-1/2"
+            }
+          ]
+        }
+      },
+      "fullPrefix": {
+        "status": "infeasible",
+        "certificate": {
+          "kind": "closed-farkas",
+          "rhs": "-175592843843553781660967354587799439/332306998946228968225951765070086144",
+          "marginCoefficient": null,
+          "irreducibleClosedSupport": true,
+          "support": [
+            {
+              "row": [
+                19,
+                44,
+                13
+              ],
+              "strict": true,
+              "multiplier": "1",
+              "coefficients": [
+                "1321230638539601304355721625885/162259276829213363391578010288128",
+                "0",
+                "-38106801164604628668261595600835/649037107316853453566312041152512",
+                "20908649742383711895321347667087/166153499473114484112975882535043072"
+              ],
+              "rhs": "-5515472473117131/9007199254740992"
+            },
+            {
+              "row": [
+                -1,
+                0,
+                -1
+              ],
+              "strict": false,
+              "multiplier": "1321230638539601304355721625885/162259276829213363391578010288128",
+              "coefficients": [
+                "-1",
+                "0",
+                "0",
+                "0"
+              ],
+              "rhs": "-1/2"
+            },
+            {
+              "row": [
+                -1,
+                2,
+                1
+              ],
+              "strict": false,
+              "multiplier": "38106801164604628668261595600835/649037107316853453566312041152512",
+              "coefficients": [
+                "0",
+                "0",
+                "1",
+                "0"
+              ],
+              "rhs": "3/2"
+            },
+            {
+              "row": [
+                -1,
+                3,
+                -1
+              ],
+              "strict": false,
+              "multiplier": "20908649742383711895321347667087/166153499473114484112975882535043072",
+              "coefficients": [
+                "0",
+                "0",
+                "0",
+                "-1"
+              ],
+              "rhs": "-1/2"
+            }
+          ]
+        }
+      },
+      "coverageDeltaIfReached": 1
+    },
+    {
+      "dataset": "halumem",
+      "id": "halumem:8ece194a-885c-8e0c-359e-93a97220252c:session-29:1",
+      "category": "Multi-hop Inference",
+      "fold": 3,
+      "type": "screen-survivor",
+      "target": 26,
+      "productionRank": 30,
+      "gold": 1,
+      "baseline": "feasible",
+      "slotOnly": {
+        "status": "infeasible",
+        "certificate": {
+          "kind": "closed-farkas",
+          "rhs": "-2502871817816837699736561515013171/332306998946228968225951765070086144",
+          "marginCoefficient": null,
+          "irreducibleClosedSupport": true,
+          "support": [
+            {
+              "row": [
+                19,
+                26,
+                23
+              ],
+              "strict": true,
+              "multiplier": "1",
+              "coefficients": [
+                "-5692540266196646191936788404853/324518553658426726783156020576256",
+                "0",
+                "-34137763989151562333721550565285/324518553658426726783156020576256",
+                "69695499141278980590774673293363/166153499473114484112975882535043072"
+              ],
+              "rhs": "-1724220908597943/9007199254740992"
+            },
+            {
+              "row": [
+                -1,
+                0,
+                1
+              ],
+              "strict": false,
+              "multiplier": "5692540266196646191936788404853/324518553658426726783156020576256",
+              "coefficients": [
+                "1",
+                "0",
+                "0",
+                "0"
+              ],
+              "rhs": "3/2"
+            },
+            {
+              "row": [
+                -1,
+                2,
+                1
+              ],
+              "strict": false,
+              "multiplier": "34137763989151562333721550565285/324518553658426726783156020576256",
+              "coefficients": [
+                "0",
+                "0",
+                "1",
+                "0"
+              ],
+              "rhs": "3/2"
+            },
+            {
+              "row": [
+                -1,
+                3,
+                -1
+              ],
+              "strict": false,
+              "multiplier": "69695499141278980590774673293363/166153499473114484112975882535043072",
+              "coefficients": [
+                "0",
+                "0",
+                "0",
+                "-1"
+              ],
+              "rhs": "-1/2"
+            }
+          ]
+        }
+      },
+      "fullPrefix": {
+        "status": "infeasible",
+        "certificate": {
+          "kind": "closed-farkas",
+          "rhs": "-2502871817816837699736561515013171/332306998946228968225951765070086144",
+          "marginCoefficient": null,
+          "irreducibleClosedSupport": true,
+          "support": [
+            {
+              "row": [
+                19,
+                26,
+                23
+              ],
+              "strict": true,
+              "multiplier": "1",
+              "coefficients": [
+                "-5692540266196646191936788404853/324518553658426726783156020576256",
+                "0",
+                "-34137763989151562333721550565285/324518553658426726783156020576256",
+                "69695499141278980590774673293363/166153499473114484112975882535043072"
+              ],
+              "rhs": "-1724220908597943/9007199254740992"
+            },
+            {
+              "row": [
+                -1,
+                0,
+                1
+              ],
+              "strict": false,
+              "multiplier": "5692540266196646191936788404853/324518553658426726783156020576256",
+              "coefficients": [
+                "1",
+                "0",
+                "0",
+                "0"
+              ],
+              "rhs": "3/2"
+            },
+            {
+              "row": [
+                -1,
+                2,
+                1
+              ],
+              "strict": false,
+              "multiplier": "34137763989151562333721550565285/324518553658426726783156020576256",
+              "coefficients": [
+                "0",
+                "0",
+                "1",
+                "0"
+              ],
+              "rhs": "3/2"
+            },
+            {
+              "row": [
+                -1,
+                3,
+                -1
+              ],
+              "strict": false,
+              "multiplier": "69695499141278980590774673293363/166153499473114484112975882535043072",
+              "coefficients": [
+                "0",
+                "0",
+                "0",
+                "-1"
+              ],
+              "rhs": "-1/2"
+            }
+          ]
+        }
+      },
+      "coverageDeltaIfReached": 1
+    },
+    {
+      "dataset": "halumem",
+      "id": "halumem:8ece194a-885c-8e0c-359e-93a97220252c:session-67:6",
+      "category": "Memory Conflict",
+      "fold": 3,
+      "type": "screen-survivor",
+      "target": 28,
+      "productionRank": 23,
+      "gold": 0,
+      "baseline": "feasible",
+      "slotOnly": {
+        "status": "infeasible",
+        "certificate": {
+          "kind": "closed-farkas",
+          "rhs": "-362083865732813895003112075378355065771978523482071/8276482133652272753052458825428233750458674185498542",
+          "marginCoefficient": null,
+          "irreducibleClosedSupport": true,
+          "support": [
+            {
+              "row": [
+                -1,
+                0,
+                1
+              ],
+              "strict": false,
+              "multiplier": "126548496780128748655008425181015874048024446449664/4138241066826136376526229412714116875229337092749271",
+              "coefficients": [
+                "1",
+                "0",
+                "0",
+                "0"
+              ],
+              "rhs": "3/2"
+            },
+            {
+              "row": [
+                -1,
+                3,
+                -1
+              ],
+              "strict": false,
+              "multiplier": "864396686063892125445386128294061993872999497687/4138241066826136376526229412714116875229337092749271",
+              "coefficients": [
+                "0",
+                "0",
+                "0",
+                "-1"
+              ],
+              "rhs": "-1/2"
+            },
+            {
+              "row": [
+                19,
+                28,
+                11
+              ],
+              "strict": true,
+              "multiplier": "2052786072979498715290940417788905692756313431343104/4138241066826136376526229412714116875229337092749271",
+              "coefficients": [
+                "-5125260448201536333637265661489/162259276829213363391578010288128",
+                "0",
+                "-26192220515918024458063582963235/162259276829213363391578010288128",
+                "22521518937097730466532543672449/664613997892457936451903530140172288"
+              ],
+              "rhs": "-1281253762581535/4503599627370496"
+            },
+            {
+              "row": [
+                19,
+                28,
+                35
+              ],
+              "strict": false,
+              "multiplier": "1958042100380445020454835183615901246431126215458816/4138241066826136376526229412714116875229337092749271",
+              "coefficients": [
+                "-10227159365941634660892960457167/324518553658426726783156020576256",
+                "0",
+                "3432448253094095785808092192105/20282409603651670423947251286016",
+                "269789028933983119611398199426135/664613997892457936451903530140172288"
+              ],
+              "rhs": "1964943046074823/18014398509481984"
+            }
+          ]
+        }
+      },
+      "fullPrefix": {
+        "status": "infeasible",
+        "certificate": {
+          "kind": "closed-farkas",
+          "rhs": "-181923572997327239410160068980978588745022586458594103703774471341708257718762493824709695903861/3380067729188414841752546634109918390330864878088329299820115926302601785609377686908135644082410",
+          "marginCoefficient": null,
+          "irreducibleClosedSupport": true,
+          "support": [
+            {
+              "row": [
+                -1,
+                3,
+                -1
+              ],
+              "strict": false,
+              "multiplier": "143862906906754500969064650683032323753373028796012431292380577087890350235819628886954874997/1690033864594207420876273317054959195165432439044164649910057963151300892804688843454067822041205",
+              "coefficients": [
+                "0",
+                "0",
+                "0",
+                "-1"
+              ],
+              "rhs": "-1/2"
+            },
+            {
+              "row": [
+                10,
+                10,
+                20
+              ],
+              "strict": false,
+              "multiplier": "474160720641429813269638611391499572970192449762436830454678587018125903186275680366287982166016/1690033864594207420876273317054959195165432439044164649910057963151300892804688843454067822041205",
+              "coefficients": [
+                "13134334741186200000665624095783/162259276829213363391578010288128",
+                "0",
+                "36704142333507116035495357600445/162259276829213363391578010288128",
+                "3559171430943756441238796337763/664613997892457936451903530140172288"
+              ],
+              "rhs": "2831558004238001/9007199254740992"
+            },
+            {
+              "row": [
+                19,
+                28,
+                11
+              ],
+              "strict": true,
+              "multiplier": "946605317317173319160125269688753142153547362748759042508824070174215244264944517927569480220672/1690033864594207420876273317054959195165432439044164649910057963151300892804688843454067822041205",
+              "coefficients": [
+                "-5125260448201536333637265661489/162259276829213363391578010288128",
+                "0",
+                "-26192220515918024458063582963235/162259276829213363391578010288128",
+                "22521518937097730466532543672449/664613997892457936451903530140172288"
+              ],
+              "rhs": "-1281253762581535/4503599627370496"
+            },
+            {
+              "row": [
+                19,
+                28,
+                35
+              ],
+              "strict": false,
+              "multiplier": "53824792745739506789108074264804689543587850700834552903052585076374371000646565106264680955904/338006772918841484175254663410991839033086487808832929982011592630260178560937768690813564408241",
+              "coefficients": [
+                "-10227159365941634660892960457167/324518553658426726783156020576256",
+                "0",
+                "3432448253094095785808092192105/20282409603651670423947251286016",
+                "269789028933983119611398199426135/664613997892457936451903530140172288"
+              ],
+              "rhs": "1964943046074823/18014398509481984"
+            }
+          ]
+        }
+      },
+      "coverageDeltaIfReached": 1
+    }
+  ]
+}
