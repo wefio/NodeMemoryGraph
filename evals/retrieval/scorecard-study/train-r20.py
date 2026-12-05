@@ -2,38 +2,22 @@
 import argparse
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
-from itertools import product
 import json
 from pathlib import Path
-import sys
 
 import numpy as np
 import torch
 from torch import nn
 
-CUTOFF = 20
-SCALES = (0.5, 1.0, 1.5)
-PROFILES = np.array(sorted(product(SCALES, repeat=4),
-                           key=lambda xs: (sum((x - 1)**2 for x in xs), xs)))
-assert np.all(PROFILES[0] == 1)
+from scorecards import CUTOFF, PROFILES, SCALES, evidence_matrix, profile_prefixes
+
 EPOCHS = 35
 
 def profile_hits(row, curves):
     """Evaluate all profiles using the same greedy choices as production."""
     a = np.asarray(row["features"], dtype=np.float64)
-    relevant = np.zeros((len(a), row["goldCount"]), dtype=bool)
-    for i, labels in enumerate(row["matches"]):
-        relevant[i, labels] = True
-    scaled = [PROFILES[:, j, None] * a[None, :, j+1] for j in range(4)]
-    selected = np.zeros((len(PROFILES), min(CUTOFF, len(a))), dtype=np.int32)
-    used = np.zeros((len(PROFILES), len(a)), dtype=bool)
-    all_profiles = np.arange(len(PROFILES))
-    for k, w in enumerate(curves[:selected.shape[1]]):
-        score = a[None, :, 0] + w[1]*scaled[0] + w[2]*scaled[1] + w[3]*scaled[2] + w[4]*scaled[3]
-        score[used] = -np.inf
-        winner = np.argmax(score, axis=1)
-        used[all_profiles, winner] = True
-        selected[:, k] = winner
+    relevant = evidence_matrix(row)
+    selected = profile_prefixes(a, curves)
     assert selected[0].tolist() == row["order"][:CUTOFF], ("Fixed score parity", row["dataset"], row["id"])
     per_profile = relevant[selected].any(axis=1).sum(axis=1)
     assert per_profile[0] == sum(rank is not None and rank <= CUTOFF for rank in row["scored"]["goldRanks"])
@@ -161,7 +145,6 @@ if __name__ == "__main__":
     parser.add_argument("--seeds", type=int, nargs="+", default=[4317, 4318, 4319])
     parser.add_argument("--smoke", action="store_true")
     args = parser.parse_args()
-    sys.dont_write_bytecode = True
     import train as shared
     torch.set_num_threads(4)
     main(args, shared)

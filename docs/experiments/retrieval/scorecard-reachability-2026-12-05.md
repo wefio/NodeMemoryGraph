@@ -1,0 +1,104 @@
+# Reachability of position-sensitive reranking
+
+[中文](scorecard-reachability-2026-12-05.zh-CN.md) · [Terms used](scorecard-reachability-2026-12-05.terms.yaml)
+
+The four scorecard multipliers in [#221](https://github.com/wefio/NodeMemoryGraph/pull/221) give a per-query optimum in **[65.758%, 66.234%] R@20** over the continuous box `[0.5, 1.5]^4`. The original grid achieves 65.750%. Free selection from the same pools achieves 87.102%. The interval establishes the limit of this weight box on the frozen benchmark. Each query receives its own oracle weights.
+
+## Scoring map and rank
+
+Fix a query, its ordered pool of $n$ candidates, and pool statistics. Let $A=[a_0,a_f,a_r,a_t,a_s]\in\mathbb R^{n\times5}$ be the captured coefficients. The fine coefficient combines separately normalized BM25F and BM25 QTF, query coverage, proximity, and intent. The base includes the retrieval score and fixed recency intercept. The last three columns combine recency amplitude, turn with concept, and session with temporal and lineage signals. $A=XM_0$ describes the grouping after producing $X\in\mathbb R^{n\times p}$ from term counts and positions, pool document frequencies, timestamps, and structural relations. See the [fused BM25 decision](../../decisions/implemented/2026-12-04-fused-bm25-rerank.md) and [the #221 experiment](low-rank-scorecard-mixing-2026-12-04.md).
+
+Let $B\in\mathbb R^{5\times K}$ have one row per position curve, with $B_{0k}=1$. With $D(\lambda)=\operatorname{diag}(1,\lambda_f,\lambda_r,\lambda_t,\lambda_s)$, the frozen scoring map is
+
+$$
+S(\lambda)=AD(\lambda)B,\qquad
+i_k=\arg\max_{i\notin\{i_1,\ldots,i_{k-1}\}} S_{ik}(\lambda).
+$$
+
+Ties go to the earlier candidate in input order. The query determines $A$ and may determine $\lambda$. Curves are shared across queries. Their grouping gives the algebraic rank bound of five independently of correlation. At relative SVD threshold $10^{-6}$ both $A$ and $S_{1:20}(\mathbf{1})$ had rank four on 941 questions and five on 1,698. Some pools have zero recency amplitude. In PersonaMem each session column varies by less than $5\times10^{-16}$ within its pool. The spectra are
+
+$$
+\sigma(B_{20})\simeq(6.54,2.08,.233,.0832,.000458),\qquad
+\sigma(B_{100})\simeq(17.3,3.36,1.52,.235,.134).
+$$
+
+The fifth-to-first ratio at the head is about $7\times10^{-5}$ in the captured scaling. No within-pool pair of grouped columns had $|\rho_{\mathrm{Pearson}}|>.95$ when the product of their centered norms exceeded $10^{-12}$. This leaves raw-feature correlation open. Removing directions and measuring retrieval tests the task-effective dimension.
+
+## Fixed-prefix reachability
+
+For a proposed prefix $p_1,\ldots,p_K$, let $p_{<k}=\{p_1,\ldots,p_{k-1}\}$. Each rival $j\notin p_{<k}\cup\{p_k\}$ contributes one constraint. Write $a_{i,1:4}$ for the four tunable coefficients:
+
+$$
+\bigl[(a_{j,1:4}-a_{p_k,1:4})\odot B_{1:4,k}\bigr]^\top\lambda
+\le a_{p_k,0}-a_{j,0}.
+$$
+
+Require $<$ when $j$ precedes $p_k$ in the input. Together with the box, these halfspaces characterize the prefix exactly. The region of each remaining winner in weight space comes from intersecting its pairwise support inequalities. Equivalently the winner maximizes a linear functional in augmented feature space with normal $(1,B_{1:4,k}\odot\lambda)$ on the convex hull of the remaining candidates. The same $\lambda$ must satisfy every slot in the prefix.
+
+For strict comparisons let $s$ mark their rows. Maximize $\epsilon$ subject to $C\lambda+s\epsilon\le b$ and require $\epsilon>0$. With no strict rows, solve closed feasibility directly. An inconsistent closed system has a Farkas certificate $y\ge0$, $C^\top y=0$, $y^\top b<0$. A strict-only obstruction can use $y^\top b\le0$ and $y^\top s>0$ in place of $y^\top b<0$. Positive closed-certificate weights on $m$ rows of rank $m-1$ certify an irreducible infeasible subsystem (IIS). Every proper subset has linearly independent normals and can satisfy its right-hand sides with equality.
+
+SciPy/HiGHS proposes primal witnesses and dual supports. Witnesses and certificates are checked with exact rationals using the captured binary64 entries as their exact inputs. A numerical result without a verified witness or certificate is unresolved. The criterion is exact for the real-valued linear form with this tie order. Production evaluates the form with rounded operations. The identity prefix agreed on all 2,639 questions, and the best sampled witnesses agreed with the rounded replay on coverage. [SciPy HiGHS](https://docs.scipy.org/doc/scipy/reference/generated/scipy.optimize.linprog.html) · [MOSEK Modeling Cookbook](https://docs.mosek.com/modeling-cookbook/linear.html)
+
+## Coverage, bounds, and loss
+
+For query $q$, let $G_q$ be the existing gold annotations and $E_q(i)\subseteq G_q$ the annotations matched by candidate $i$ under the unchanged #221 evaluator. Coverage of a prefix is $|\bigcup_{i\in p}E_q(i)|$. Sum each numerator and denominator within corpus and average the five corpus recalls equally.
+
+For a weight space $\Lambda$, compute $R_{\mathrm{model}}(\Lambda)$ by maximizing coverage separately per query. Specifying only a desired gold coverage level leaves a union of prefix regions and a combinatorial search. It does not produce a single LP. If candidates can be selected freely, the problem is maximum coverage. Its MILP assigns $z_i,y_e\in\{0,1\}$, with $\sum_i z_i\le K$, $y_e\le\sum_{i:e\in E_q(i)}z_i$, and objective $\max\sum_e y_e$. Here the union of the pool matches at most 17 gold annotations per question. Picking one witness candidate for each of those annotations gives the exact free-selection optimum at $K=20$ without a solve. [SciPy MILP](https://docs.scipy.org/doc/scipy/reference/generated/scipy.optimize.milp.html)
+
+The discrete arm exhausts $\{0.5,1,1.5\}^4$ in the original rounded replay. The continuous lower bound adds 256 scrambled Sobol points (seed 221) in the same box and verifies the winning witnesses. For the upper bound, a candidate cannot occupy slot $k$ if at least $k$ other candidates each have a strictly greater score throughout the box at that slot. At most $k-1$ can already have been removed. The minimum of each affine score difference over the box is at an endpoint in each coordinate. Outward-rounded interval arithmetic certifies positive minima. Evidence is ruled out when every candidate matching it is ruled out at every slot. The remaining evidence count is an upper bound; some surviving items may be mutually incompatible. On 2,613 questions the upper and lower hit counts agree.
+
+| Frozen setting | Macro R@20 | Evidence hits summed across corpora |
+| --- | ---: | ---: |
+| Actual default | 64.461% | 3,062 |
+| Best per query on the original 81-point grid | 65.750% | 3,142 |
+| Continuous box, witnessed lower bound | 65.758% | 3,143 |
+| Continuous box, proved upper bound | 66.234% | 3,170 |
+| Free selection from the same pools | 87.102% | 4,506 |
+| All annotated evidence | 100% | 5,365 |
+
+The strategy gap $R_{\mathrm{model}}-R_{\mathrm{actual}}$ is **[1.297, 1.772] pp**; the expression gap $R_{\mathrm{pool}}-R_{\mathrm{model}}$ is **[20.868, 21.344] pp**. The fixed-pool gap $1-R_{\mathrm{pool}}$ is **12.898 pp**. Of 5,365 annotations, 859 have no pool match and zero are lost to the Top-20 capacity within the pool. Across corpora 1,336 pool-present annotations are proved unreachable in the box; another 27 lie between the two bounds. These are optimization bounds for the recorded benchmark, so they quantify neither sampling error nor the recall of an implementable weight chooser.
+
+## Failure cases and the first expansion
+
+The case sample uses seed-4317 user/conversation folds 0–3. It selects up to three cases per corpus and stratum by deterministic hash. The two strata contain missed annotations ruled out by the box and missed annotations surviving the upper-bound screen. The probe preserves the first 19 production picks and inserts the highest production-ranked candidate for an eligible missed annotation at slot 20. A companion probe fixes those removals and tests only slot 20. Fold 4 has no case selection or hypothesis development. It remains available for validation of feature changes.
+
+Of 23 proposals, 22 have closed Farkas certificates and one is unresolved. All 22 have a blocker at slot 20 even when the first 19 removals are given. For `locomo_8_44`, rival 15 beats proposed candidate 85 throughout the box after those removals. Its comparison plus the four endpoint rows yields $0\le-2.0098\ldots$. In `locomo_4_36` the proposed evidence survives the global screen, but rival 11 blocks candidate 18 with the production removals ($0\le-0.04449\ldots$). The certificate leaves alternate prefixes open. In `locomo_8_64` the proposed swap would replace the last witness of another annotation, so the coverage change is zero. This distinguishes a local ordering conflict from a coverage improvement.
+
+Across the full replay, **243 evidence annotations** have at least 20 componentwise dominators for every matching candidate. Each dominator is at least as strong in all five captured scores and strictly stronger in at least one. Even arbitrary strictly positive position weights, including a tunable base, leave these annotations out. This obstruction holds with the captured grouping and a candidate-independent linear score at each slot. Separate pre-fusion features may break it; a positive monotone transformation of the same five coordinates preserves it.
+
+First separate pre-fusion scores under the current curves, then expose the constituents of the base score. Record which rival differences acquire separating directions, compare coverage bounds, and validate on fold 4 under the same matching rule.
+
+| Expansion | Inclusion and diagnostic |
+| --- | --- |
+| Grid to continuous box | Exact inclusion. Both keep base and curves fixed. Measured here. |
+| Independent pre-fusion weights | Tie the independent weights back to the four groups to embed the box; leave the base fixed. Detects interference inside each group. |
+| Adjustable base | Include the fixed base as a feasible choice. Distinguish changing its magnitude from separating lexical and semantic inputs. |
+| Independent position weights | Include the preceding tied curves as feasible columns of the weight matrix. The five-card positive-dominance result bounds the grouped version. Free coefficients introduce a larger family of prefixes. |
+| More general transforms | An invertible linear change of coordinates alone preserves the column span and reachable scores when weights transform inversely. Extra retained directions in $X$, genuinely new statistics, nonlinear projections, or dependence on the selected set can change the space. A rank cap can remove score matrices. |
+
+## Candidate statistics from information retrieval
+
+The first literature pass suggests three distinct ablations. Their published results concern their own collections and objectives.
+
+1. Reuse a per-term saturation function $h_k(x)=(k+1)x/(k+x)$ with normalized term frequency $x$. BM25F pools weighted normalized field counts before saturation. BM25L shifts the normalized input on matched terms; BM25+ changes the matched-term lower bound outside saturation. These reuse term counts, length and document frequencies. They can add nonlinear candidate columns relative to the current aggregates while reusing the same raw information. BM25T fits term-specific saturation from corpus term-frequency statistics, and BM25-adpt fits it from information gain over frequency thresholds. Preserve the constituent TF/length/IDF signals before trying variants. [BM25F](https://doi.org/10.1145/1031171.1031181) · [BM25L](https://lintool.github.io/robust04-analysis-papers/p1103-lv.pdf) · [BM25+](https://www.cse.cuhk.edu.hk/irwin.king/_media/presentations/2011_cikm_lower-bounding_term_frequency_normalization.pdf) · [BM25T](https://lintool.github.io/robust04-analysis-papers/Lv-Zhai2012_Chapter_ALog-LogisticModel-BasedInterp.pdf) · [BM25-adpt](https://doi.org/10.1145/2063576.2063871) · [Comparative reproduction](https://pmc.ncbi.nlm.nih.gov/articles/PMC7148026/)
+2. Compare ordered term spans and phrase/field matches against the existing proximity score. These retain positional distinctions that bags of terms cannot recover. Axiomatic checks such as the effect of adding an otherwise missing query term can isolate which inputs or normalizations change a desired ordering. [Tao and Zhai](https://timan.cs.illinois.edu/czhai/pub/sigir07-prox.pdf) · [Fang, Tao and Zhai](https://www.eecis.udel.edu/~hfang/pubs/sigir04-formal.pdf)
+3. To test redundancy among picks, use a label-free proxy for marginal query-aspect coverage conditioned on the already selected set. xQuAD supplies an established comparison. Frozen benchmark gold can measure coverage after ranking. The production signal must be available from the query and candidates alone. [Santos, Macdonald and Ounis](https://ra.ethz.ch/cdstore/www2010/www/p881.pdf)
+
+After these comparisons, estimate position curves using freely varying or lightly regularized columns on discovery data. Compare held-out retrieval under the unrestricted and compressed matrices. SVD diagnoses energy and spectrum; nonnegative factors require a nonnegative model, and sparse dictionaries or symbolic regression can offer alternative descriptions. Basis vectors are non-unique under suitable coordinate changes. An approximation $\widehat S$ preserves a given greedy choice when its entrywise errors on the remaining candidates are smaller than half that slot's winning margin. Small reconstruction error alone supplies no recall guarantee.
+
+## Reproduce
+
+Reuse the frozen capture and seed-4317 `ranks.json` from the [#221 recipe](low-rank-scorecard-mixing-2026-12-04.md#reproduce). The [machine-readable result](scorecard-reachability-2026-12-05.json) records the pinned capture revision and SHA-256, packages, per-corpus counts and certificates. Certificate tuples use zero-based `[slot, selected, rival]`; `[-1, coordinate, sign]` is a box bound.
+
+```powershell
+$s = 'evals/retrieval/scorecard-study'
+$d = 'docs/experiments/retrieval'
+$run = 'D:/Github/.benchmarks/results/nmg-learned-scorecards-20261204'
+python -m pip install numpy==2.5.2 scipy==1.18.0 sympy==1.14.0
+python -B -m unittest discover -s $s -p test_reachability.py -v
+python -B "$s/reachability.py" --capture "$run/capture.json" --folds "$run/ranks.json" `
+  --reference "$d/low-rank-scorecard-mixing-2026-12-04.json" --out "$run/reachability.json" `
+  --verify-original-capture
+```
+
+Omit `--verify-original-capture` for a freshly generated capture. The runner still checks the code revision, embedding index, dataset hashes, fold identities and reproduction of the grid and default metrics. The exact oracle, feature diagnostics and all cases are offline experiments.

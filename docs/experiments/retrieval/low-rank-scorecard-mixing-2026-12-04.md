@@ -127,6 +127,10 @@ curves can isolate which restriction limits the gains. Profiling missed
 evidence already in the pool can then guide the addition of a candidate
 signal.
 
+The [reachability follow-up](scorecard-reachability-2026-12-05.md) compares
+the grid with continuous weights, certifies order constraints, and
+decomposes the missed evidence on the same capture.
+
 The [aggregate result](low-rank-scorecard-mixing-2026-12-04.json) includes
 the earlier lexical ablation, the rank-parity check, per-dataset metrics,
 and seed-level comparisons.
