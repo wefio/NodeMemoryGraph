@@ -5,6 +5,7 @@ import unittest
 import numpy as np
 
 from geometry import geometry_counts, ranks_from_scores
+from local_axis import affine_scores, rank_affine, sweep
 from scorecards import profile_prefixes
 from widening import measure_cohort, profile_sets
 from prefix_lp import decide, prefix_region
@@ -12,6 +13,53 @@ from reachability import componentwise_blocked, exact_order, possible_candidates
 
 
 class ReachabilityTest(unittest.TestCase):
+    def test_axis_sweep_visits_evidence_only_selected_at_an_exact_tie(self):
+        atoms = list(sweep([[0, -1, 1]], [[1, 2, 0]], Fraction(0), Fraction(2)))
+        self.assertEqual(
+            [(a.lower, a.upper, a.prefix) for a in atoms],
+            [(0, 0, [2]), (0, 1, [2]), (1, 1, [0]), (1, 2, [1]), (2, 2, [1])],
+        )
+        self.assertEqual(atoms[2].entering_tie, [1, 2, 0])
+
+    def test_axis_sweep_tracks_a_change_after_earlier_winner_removal(self):
+        a = np.array([[9, 0], [1, 0], [0, 1]], dtype=float)
+        curves = np.ones((2, 2))
+        intercepts, slopes = affine_scores(a, curves, coordinate=0)
+        atoms = list(sweep(intercepts, slopes, Fraction(0), Fraction(2)))
+        self.assertEqual(atoms[2].entering_tie, [2, 1, 2])
+        self.assertEqual(rank_affine(intercepts, slopes, Fraction(1)), [0, 1])
+        self.assertEqual(atoms[3].prefix, [0, 2])
+
+    def test_axis_prefix_cells_match_an_exhaustive_pairwise_arrangement(self):
+        rng = np.random.default_rng(921)
+        lo, hi = Fraction(1, 4), Fraction(4)
+        for _ in range(8):
+            a, b = rng.integers(-3, 4, size=(2, 3, 4)).tolist()
+            cuts = {lo, hi}
+            for offsets, slopes in zip(a, b):
+                for i in range(4):
+                    for j in range(i):
+                        if slopes[i] != slopes[j]:
+                            crossing = Fraction(offsets[i] - offsets[j], slopes[j] - slopes[i])
+                            if lo < crossing < hi:
+                                cuts.add(crossing)
+            ordered = sorted(cuts)
+            atoms = list(sweep(a, b, lo, hi))
+            for x in ordered + [(l + h) / 2 for l, h in zip(ordered, ordered[1:])]:
+                actual = [atom.prefix for atom in atoms
+                          if atom.lower < x < atom.upper or atom.lower == atom.upper == x]
+                self.assertEqual(actual, [rank_affine(a, b, x)])
+
+    def test_prefix_solver_accepts_independent_component_box(self):
+        a = np.zeros((2, 13))
+        a[0, 0] = 2
+        a[1, 12] = 1
+        curves = np.ones((1, 13))
+        self.assertEqual(decide(prefix_region(a, curves, [1], box=(0.25, 4)))["status"], "feasible")
+        proof = decide(prefix_region(a, curves, [1], box=(0.5, 1.5)))
+        self.assertEqual(proof["status"], "infeasible")
+        self.assertTrue(proof["certificate"]["irreducibleClosedSupport"])
+
     def test_wider_positive_box_can_turn_a_blocked_direction_into_a_witness(self):
         components = np.tile([1.0, 1.0, 0.0], (21, 1))
         components[-1] = [0.8, 0.0, 0.3]

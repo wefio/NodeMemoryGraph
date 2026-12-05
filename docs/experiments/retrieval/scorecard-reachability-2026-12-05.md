@@ -166,6 +166,31 @@ The two witnessed fold-4 items can both be recovered by a fixed profile, with a 
 
 To refine an unresolved case, the equality $S_{ik}(\lambda)=S_{jk}(\lambda)$ at slot $k$ defines a hyperplane. Within an open cell of the arrangement over all slots, pairwise orders and the greedy prefix are fixed. A bounded box and deterministic ties additionally require checking feasible faces. Demirović et al. use transition hyperplanes to enumerate ranking outcomes in their predict-and-optimize setting. The greedy position-dependent problem here has a separate family of hyperplanes at each slot; their result does not make unrestricted enumeration cheap. The dominance screen prunes at the evidence level, and the earlier exact prefix LP can examine specific surviving prefixes or their conflicts. [Demirović et al., IJCAI 2019, §§4.1–4.3](https://ijcai.org/proceedings/2019/151)
 
+## Exact local analysis along the chronology axis
+
+Fix every multiplier except chronology at one and write $s_{ki}(t)=a_{ki}+t b_{ki}$. At any current boundary, compute the prefix just to its right, using larger slope to resolve tied lines. While that prefix holds, a challenger can replace its winner at slot $k$ only by crossing with a larger slope. The next boundary is the earliest such crossing over the available rivals at each slot. Recompute the prefix after every crossing and evaluate the point itself with the original input-order tie rule. This visits every open greedy-prefix cell of the slice and its endpoints. Scores and crossings use exact dyadic inputs and rational comparisons.
+
+The [local result](scorecard-local-axis-2026-12-05.json) records 851 open cells across the nine queries whose ten annotations survived the widest-box proof. The 233 ruled out even in that full box cannot appear on this slice. A lossless hit preserves all annotations matched by the corresponding query's default Top-20.
+
+| Multiplier box | Exactly reachable along chronology | Reachable along chronology with no original evidence displaced | Full independent model, lower–upper |
+| --- | ---: | ---: | ---: |
+| $[0.5,1.5]$ | 0 | 0 | 0 |
+| $[1/4,4]$ | 1 | 1 | 1 |
+| $[1/16,16]$ | 5 | 4 | 6–8 |
+| $[1/64,64]$ | 10 | 8 | 10 |
+
+On this frozen cohort, a **common** chronology multiplier reaches all ten precisely from just above $23.310951$ through 64. Of these, eight preserve all their original evidence on a common interval from just above $23.310951$ through $25.720168$. The decimals approximate rational endpoints in the artifact. For `personamem:521:18`, the first change near $21.710754$ switches the winner at slot 5 from candidate 2 to 22. Candidate 66 then enters at slot 20. Altering the early removal changes the attainable later prefix.
+
+In the three cases unresolved at ×16, the fixed-prefix LP finds one new witness. The chronology-only threshold of `personamem:136:240` is just above $16.638139$. Independently weighting the terms inside $[1/16,16]$ makes that ordered prefix feasible. In another probe for the same query, a comparison at slot 11 rules out the sampled prefix, yet the last-slot LP witness reaches the annotation at rank 19 under a different prefix when replayed from the beginning. The two witnesses also reach ranks 20 and 19 in the rounded split-score replay. For the other two queries, the tested prefixes have exact infeasibility certificates, leaving alternate prefixes unresolved. The wider experiment's $[5,8]$ therefore tightens to **[6,8]**.
+
+### Expressible orders and query-conditioned selection
+
+For a feature family $\mathcal F$ and the same per-query weight space $\Lambda$, compare the oracle $R^*_{\mathcal F}$ over $\Lambda$ with the replay $R_{\pi,\mathcal F}$ of a frozen selector $\pi(q)\in\Lambda$ on independent queries. An increase in $R^*_{\mathcal F}$ measures added capacity. The gap $R^*_{\mathcal F}-R_{\pi,\mathcal F}$ measures the selection opportunity within that capacity. Oracle bounds $[L,U]$ give the selection-gap interval $[\max(0,L-R_{\pi,\mathcal F}),U-R_{\pi,\mathcal F}]$. The local chronology intervals were selected with annotations and measure capacity. A selector experiment would use observable query or pool features, with label-based tuning confined to discovery data. The existing fold-4 replay remains a diagnostic; a fresh split would give an independent test of a temporal policy.
+
+TBM25 treats normalized intervals as exact tokens, so its added input is a temporal frequency distribution. TMSM instead aggregates distances from pairs of query and document intervals and converts the aggregate distance to similarity. The paper compares different granularities and distances, including asymmetric coverage. The proposed NMG controls are interval-token TBM25 and separate endpoint-distance and asymmetric-coverage features. Keep query-relative before/after as a separate, intent-conditioned contrast. Measure their effect on local constraints and oracle coverage before evaluating a selector. [Rizzo, Brucato and Montesi, §§4–5, 8](https://cris.unibo.it/bitstream/11585/895602/3/Ranking_Models_for_the_Temporal_Dimension_of_Text__Final_.pdf) · [Piryani et al., survey](https://arxiv.org/abs/2505.20243)
+
+NMG already tokenizes the structured event date for BM25F, can recall candidates from a query-derived event window, and scores neighbors of high-ranking chronological anchors. The new contrast is the relation between **the interval requested by the query** and **the interval carried by the evidence**. Compare against those existing paths. Preserve separate provenance for record time, event time, and fact validity. Missing event or validity information should remain observable as missing in the ablation. [BM25F and chronology](../../../src/engine/operators/bm25f-neighborhoods.ts) · [Temporal recall](../../../src/engine/search-compute-graph.ts)
+
 ## Reproduce
 
 Reuse the frozen capture and seed-4317 `ranks.json` from the [#221 recipe](low-rank-scorecard-mixing-2026-12-04.md#reproduce). The [machine-readable result](scorecard-reachability-2026-12-05.json) records the pinned capture revision and SHA-256, packages, per-corpus counts and certificates. Certificate tuples use zero-based `[slot, selected, rival]`; `[-1, coordinate, sign]` is a box bound.
@@ -200,4 +225,11 @@ $env:OPENBLAS_NUM_THREADS = '1'
 python -B "$s/widening.py" --capture "$run/capture.json" --components "$run/components.json" `
   --folds "$run/ranks.json" --reference "$d/scorecard-geometry-2026-12-05.json" `
   --out "$run/widening.json"
+```
+
+The local sweep uses the same inputs and the widened-box results to select the candidate evidence:
+
+```powershell
+python -B "$s/local_axis.py" --capture "$run/capture.json" --components "$run/components.json" `
+  --folds "$run/ranks.json" --reference "$run/widening.json" --out "$run/local-axis.json"
 ```
