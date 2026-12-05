@@ -374,3 +374,134 @@ python -B "$s/dynamic_selection.py" --neighborhood "$run/neighborhood-capture.js
   --redundancy "$run/redundancy-capture.json" --folds "$run/ranks.json" `
   --reference "$run/neighborhood.json" --out "$run/dynamic-selection.json"
 ```
+
+## Retrieval-effective rank under joint ablation
+
+For each frozen query, collect 39 static columns in $X_q$ and augment them with
+two columns evaluated after each greedy pick. For candidate $i$, slot $k$,
+and the already selected set $D$, the row used for scoring is
+
+$$
+\Phi_q(i,k,D)=\Big[
+   (X_{q,ij} B_{g(j),k})_{j=1}^{39},\
+   \max_{d\in D}\mathrm{edge}(i,d),\
+   -\max_{d\in D}\mathrm{Jaccard}(i,d)
+\Big],\qquad
+s_{q,\theta}(i,k,D)=a^{\mathrm{retrieval}}_{q,i}+\Phi_q(i,k,D)\theta .
+$$
+
+Both set-dependent terms start at zero. The 39 static columns comprise 13
+separable incumbent terms, 16 explicit interval features, and 10 neighborhood
+features, including the two Arnoldi residuals. They retain their captured
+scales. Incumbent terms keep their original position curves. The 26 added
+static terms use $B_{0k}=1$. The retrieval anchor has fixed coefficient one
+and sits outside the 41 selectable directions. Hard neighbor insertion changes
+the selection rule and is outside this column ablation.
+
+Let $\mathcal M$ be the replayed coefficient menu, and let $A_{qp}$ be the
+support of profile $p$ after projecting away columns that are identically zero
+for this query. Each such projection is a feasible profile with the same score
+for every candidate and selection state. Let $h_{qp}$ count the annotations
+covered by its single Top-20 output. For corpus $c$, let $g_c$ be its total annotation count.
+The equal-corpus macro oracle is
+
+$$
+R^*_{\mathcal M}(G)=\frac{1}{|C|}\sum_{c\in C}\frac{1}{g_c}
+   \sum_{q\in c}\max_{p:\ A_{qp}\subseteq G}h_{qp}.
+$$
+
+Deleting a column removes every profile that uses it. Each query picks again
+among all surviving joint profiles. A separate diagnostic counts annotations
+that were reachable by at least one profile and become unreachable. This union
+counts identities across possible outputs and is distinct from the oracle
+over a single output per query.
+
+The base menu includes the original 81 profiles, anchor-only single and pair
+controls, one added direction at a time on the default, and the full grid for
+both dynamic terms atop the default. The expanded menu adds a fixed Sobol
+sample with support sizes 3, 5, 8, 13, 21 and 41, and four dense profiles
+together with their matched single deletions. Menu construction uses only
+column identities and a fixed seed. The oracle uses gold labels independently
+for each query, so its recall is a measure of the menu's capacity.
+
+### Minimum support
+
+For each query and each threshold $t$ above its anchor-only hit count, let
+$\mathcal A_{qt}$ contain the inclusion-minimal profile supports that achieve
+$h_{qp}\ge t$. The optimization introduces $z_j\in\{0,1\}$ to retain a
+direction, $y_A\in[0,1]$ to enable a support, and $u_{qt}\in[0,1]$ to mark a
+missed threshold. Minimize $\sum_jz_j$ with
+
+$$
+y_A\le z_j\quad (j\in A),\qquad
+u_{qt}+\sum_{A\in\mathcal A_{qt}}y_A\ge1,\qquad
+\sum_{q,t}\frac{u_{qt}}{|C|g_{c(q)}}\le\varepsilon .
+$$
+
+Given integral $z$, all contained supports can be enabled simultaneously.
+The minimum possible $u_{qt}$ is exactly the indicator that no contained
+support reaches $t$. Across thresholds, these indicators sum to the query's
+oracle hit-count deficit. The run uses downward-rounded integer costs for a
+solver lower bound and checks every reported feasible subset against exact
+rational recall. Matching cardinality bounds give the exact minimum for the
+replayed menu. A larger or continuous coefficient space has its own oracle
+and can change both the target and the feature dependencies.
+
+### Measured effective rank
+
+The default prefix matched all 2,639 scored queries, with 5,365 gold
+annotations across the five corpora. Default R@20 is 64.461%, and the fixed
+retrieval anchor alone reaches 62.696%. The base menu (1,242 profiles) gives
+$R^*_{\mathcal M}(F)=71.984\%$. The expanded menu (1,666 profiles) raises it to
+73.933%. All reported cardinality bounds meet. The anchor is present in every
+column of the table and does not count toward the cardinalities.
+
+| Allowable loss (percentage points) | Base $r_{\mathrm{eff}}$ | Expanded $r_{\mathrm{eff}}$ | Expanded witness R@20 |
+| ---: | ---: | ---: | ---: |
+| 0 | 21 | 27 | 73.933% |
+| 0.25 | 14 | 24 | 73.775% |
+| 0.5 | 13 | 22 | 73.450% |
+| 1 | 12 | 17 | 73.005% |
+| 2 | 4 | 8 | 71.937% |
+
+In the base menu, 19 directions have $\Delta_i>0$, yet preserving its oracle
+exactly requires 21 directions. Testing each deletion in isolation would miss
+this joint constraint. In the expanded menu, 27 directions have
+$\Delta_i>0$. The largest losses are dynamic link ($3.855$ pp), dynamic
+redundancy ($0.955$), concept ($0.818$), one-hop propagation ($0.625$), and
+the first Arnoldi residual ($0.608$). Removing both dynamic terms costs
+$4.702$ pp, and removing all static neighborhood features costs $1.861$ pp.
+Removing all 16 explicit interval columns costs $0.157$ pp. These are separate
+reoptimizations, so the losses cannot be added.
+
+The expanded 17-column witness keeps seven incumbent terms, eight static
+neighborhood terms, and both dynamic terms. It loses 0.928 pp of macro R@20
+and removes 75 annotations from the set reachable by at least one profile.
+The 8-column witness keeps BM25F, concept, single-record neighborhood BM25,
+one-hop propagation, separate one-hop aggregation, the second Arnoldi
+residual, and both dynamic terms. Its reachable annotation set shrinks by
+129. These witnesses preserve a scalar oracle target to their stated
+tolerance. A feature subset for deployment still needs a query-time
+coefficient policy and held-out evaluation.
+
+Both menus evaluate the same frozen feature columns and evidence labels.
+The expanded menu exposes matches that raise its own reference optimum.
+The change from 21 to 27 at zero loss therefore measures sensitivity to
+the explored policy family, including its higher target. It gives neither
+an intrinsic dimension of the feature geometry nor a certified bound on the
+effective rank over continuous weights. In particular,
+$\mathrm{jointHop1}=(\mathrm{joint}+\mathrm{hop1})/2$ algebraically, but its
+substitution may require a combination absent from the menu. The artifact
+records every single-column loss and concrete feasible subsets.
+[Machine-readable results](scorecard-effective-rank-2026-12-05.json)
+
+Reproduce from the three captures prepared above. The optional cache stores
+per-profile hit counts, packed evidence matches, and query-local active column
+masks. The result artifact records the input hashes.
+
+```powershell
+$env:OPENBLAS_NUM_THREADS = '1'
+python -B "$s/effective_rank.py" --components "$run/components.json" `
+  --temporal "$run/explicit-capture.json" --redundancy "$run/redundancy-capture.json" `
+  --cache "$run/effective-rank-replay.npz" --out "$run/effective-rank.json"
+```
