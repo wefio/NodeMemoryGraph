@@ -264,6 +264,47 @@ The fold-4 per-query sampled maxima for direct BM25, the joint family, propagati
 
 Of the 243 blocked annotations, 201 have a matching candidate linked to at least one neighbor. Adding $J$ removes componentwise dominance for 99, and adding $Ps$ removes it for 151. With a $10^{-12}$ allowance in near-tie comparisons these counts are 86 and 137. Exact single-axis replay at weights in $[0,4]$ finds zero rescues for all score arms with the old score fixed. Budgeted evidence return recovers five distinct annotations, including one of the 94 previously scale-blocked items. All five are in discovery. This is a change to which available records are returned and has a consequence different from changing scores within the old selector.
 
+## State-conditioned selection at a fixed output budget
+
+The [dynamic replay](scorecard-dynamic-selection-2026-12-05.json) checks all 2,639 candidate pools and edges against the neighborhood capture. The candidate universe, gold matching, base score and 20-slot budget are shared with that experiment. The new trace stores anonymous statement term sets using the same BM25 tokenizer. It supplies a lexical proxy for redundancy without inferring duplicates from the benchmark labels.
+
+Let $W_{ij}$ mark recorded one-turn adjacency, and $J_{ij}$ be the Jaccard overlap of the two statement term sets, with self-overlap zero. For a selected set $D$, define $A(i,D)=\max_{j\in D} W_{ij}$ and $U(i,D)=\max_{j\in D}J_{ij}$, both zero at the empty set. Reuse the original score matrix and choose greedily by
+
+$$
+S_\gamma(i,k\mid D)=S_0(i,k)+\gamma_+ A(i,D)-\gamma_- U(i,D).
+$$
+
+The dynamic arm uses its own actual prefix for $D$. The matched frozen arm uses the default ranking's first $k-1$ candidates as its reference at slot $k$. It computes the same two functions and uses the same weight grid. This controls for dependence on rank and on a growing reference set. It removes feedback from the experimental arm's choices. Both arms cover association only, redundancy only and both terms. The previous one-neighbor return rule is the separate output control.
+
+### Replay and capacity
+
+The 49-point grid uses $\gamma_+,\gamma_-\in\{0,1/8,1/4,1/2,1,2,4\}$. Folds 0–3 select a fixed configuration in each arm, with the default eligible. The rows below use the same repeatedly examined diagnostic fold 4. The reported overlap is the corpus-equal mean of per-query mean pairwise Jaccard among the returned records.
+
+| Fold-4 control | Macro R@20 | Evidence hits | Added / displaced | Mean pairwise overlap |
+| --- | ---: | ---: | ---: | ---: |
+| Default | 65.916% | 711 | 0 / 0 | 0.10025 |
+| Frozen association | 65.948% | 712 | 8 / 7 | 0.10038 |
+| Frozen redundancy | 65.325% | 702 | 4 / 13 | 0.09638 |
+| Frozen association and redundancy | 65.909% | 712 | 8 / 7 | 0.09990 |
+| Dynamic association | 65.978% | 714 | 34 / 31 | 0.09844 |
+| Dynamic redundancy | 65.177% | 700 | 4 / 15 | 0.09642 |
+| Dynamic association and redundancy | 66.078% | 714 | 33 / 30 | 0.09816 |
+| Return a neighbor, ten anchors | 66.058% | 707 | 25 / 29 | 0.09606 |
+
+Discovery selects association alone at $(1,0)$ when choosing among all dynamic configurations. The joint arm's own discovery configuration is $(1,0.125)$. The lexical redundancy term reduces overlap on fold 4, with an evidence cost when used alone. The previous separately tuned neighborhood scorer reached 66.470%, and the first propagation innovation reached 66.561% in that diagnostic.
+
+The fold-4 per-query sampled maxima are **72.094%** for dynamic feedback and **71.082%** for the frozen reference. The dynamic discovery choice realizes 65.978%, leaving **6.116 points** between that policy and the finite-menu oracle. The oracle uses labels to choose weights for each query. It supplies a witnessed lower bound for the continuous model and does not measure transfer of a selector to new queries.
+
+### Exact prefix diagnostics
+
+Each proposed prefix fixes every $D_{k-1}$ along its path. Its winner comparisons are therefore linear in $(\gamma_+,\gamma_-)$. The LP encloses the captured binary64 base scores and overlap values as exact rationals, preserves input-order ties, and verifies primal or dual certificates with the same solver-independent checks as the earlier fixed-prefix experiment.
+
+For arbitrary selected sets, a difference between maxima can be bounded by the largest allowed single-anchor difference. For a pair of unselected candidates $i,j$, use anchors $v\ne i,j$ and allow zero for the empty set. With each coefficient at most four, the base advantage of $j$ over $i$ can decrease by at most four times the sum of the adverse association and overlap gaps. If at least $k$ rivals keep a strict advantage at slot $k$, at most $k-1$ can have been removed. This screens out a target regardless of its prior history. It leaves **204 of 243** annotations as possible under the two-term model, so it gives an upper bound, not an exact maximum.
+
+The grid supplies exact per-annotation witnesses for **23** dynamic and **25** frozen items from the 243-item cohort. Nine are shared. The dynamic and frozen models have lossless witnesses for 19 and 12 respectively, where lossless preserves all evidence from the query's default Top-20. For each of the 14 dynamic-only and 16 frozen-only items within the sampled menu, the experiment tested one witnessed prefix in the opposite continuous model. Every tested transfer has an exact infeasibility certificate throughout $[0,4]^2$. Both models can express some prefixes the other cannot. An alternate prefix for the same annotation remains possible.
+
+The five previously observed expanded outputs also yield an infeasible target prefix in both continuous models when truncated at the first desired hit. Four of those annotations have another dynamic grid witness, and all five have another frozen witness. The distinction is between reproducing the output rule's order and retrieving the same annotation. The frozen association reference and the actual selection state generate different sets of reachable orders.
+
 ## Reproduce
 
 Reuse the frozen capture and seed-4317 `ranks.json` from the [#221 recipe](low-rank-scorecard-mixing-2026-12-04.md#reproduce). The [machine-readable result](scorecard-reachability-2026-12-05.json) records the pinned capture revision and SHA-256, packages, per-corpus counts and certificates. Certificate tuples use zero-based `[slot, selected, rival]`; `[-1, coordinate, sign]` is a box bound.
@@ -323,4 +364,13 @@ python -B "$s/capture.py" --repo . --root $bench --neighborhood --out "$run/neig
 python -B "$s/neighborhood.py" --capture "$run/capture.json" --neighborhood "$run/neighborhood-capture.json" `
   --folds "$run/ranks.json" --geometry "$run/geometry.json" --widening "$run/widening.json" `
   --out "$run/neighborhood.json"
+```
+
+The dynamic replay uses that exact neighborhood trace and the anonymous statement-term trace:
+
+```powershell
+python -B "$s/capture.py" --repo . --root $bench --redundancy --out "$run/redundancy-capture.json"
+python -B "$s/dynamic_selection.py" --neighborhood "$run/neighborhood-capture.json" `
+  --redundancy "$run/redundancy-capture.json" --folds "$run/ranks.json" `
+  --reference "$run/neighborhood.json" --out "$run/dynamic-selection.json"
 ```

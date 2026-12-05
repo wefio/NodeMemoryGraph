@@ -33,7 +33,10 @@ import {
   type EvalQuestion,
 } from "./evals/retrieval/datasets.ts";
 import { aggregate, normalizeText, scoreQuestion } from "./evals/retrieval/score.ts";
-import { neighborhoodInput } from "./evals/retrieval/scorecard-study/neighborhood-input.mts";
+import {
+  createStatementCatalogue,
+  neighborhoodInput,
+} from "./evals/retrieval/scorecard-study/neighborhood-input.mts";
 import {
   queryScope,
   statementIntervals,
@@ -81,6 +84,7 @@ const { values } = parseArgs({
     revision: { type: "string" },
     temporal: { type: "boolean" },
     neighborhood: { type: "boolean" },
+    redundancy: { type: "boolean" },
   },
 });
 assert(values.root && values.out && values.revision, "Requires --root, --out, --revision");
@@ -165,6 +169,7 @@ async function runQuestion(
   question: EvalQuestion,
   vector: readonly number[],
   direction: DatasetSpec["direction"],
+  catalogue?: ReturnType<typeof createStatementCatalogue>,
 ) {
   assert(vector.length === 384 && vector.every(Number.isFinite), "Invalid vector " + question.id);
   const observed: ObservedPool[] = [];
@@ -294,7 +299,10 @@ async function runQuestion(
     curves,
     components,
     ...(values.temporal && { temporal: captureTemporal(query, pool) }),
-    ...(values.neighborhood && { neighborhood: neighborhoodInput(query, pool) }),
+    ...((values.neighborhood || values.redundancy) && {
+      neighborhood: neighborhoodInput(query, pool),
+    }),
+    ...(catalogue && { statementRows: catalogue.register(pool) }),
     matches,
     order,
     goldCount: golds.length,
@@ -319,13 +327,16 @@ async function runDataset(dataset: DatasetSpec) {
   assert(questions.length > 0, "No scored questions " + dataset.name);
   const vectors = await cache.embedQueries(questions.map(({ query }) => query));
   const rows: ReplayRow[] = [];
+  const catalogue = values.redundancy ? createStatementCatalogue() : undefined;
   for (const [userId, items] of group(questions)) {
     const filename = createHash("sha256").update(userId).digest("hex").slice(0, 24) + ".sqlite";
     const snapshot = join(snapshots, filename);
     const backend = await openSnapshot(join(store, dataset.name, filename), snapshot);
     try {
       for (const { question, ordinal } of items) {
-        rows.push(await runQuestion(backend, question, vectors[ordinal]!, dataset.direction));
+        rows.push(
+          await runQuestion(backend, question, vectors[ordinal]!, dataset.direction, catalogue),
+        );
         if (rows.length % 100 === 0) {
           process.stdout.write(`${dataset.name} ${rows.length}/${questions.length}\n`);
         }
@@ -350,6 +361,7 @@ async function runDataset(dataset: DatasetSpec) {
     sha256: dataset.sha256,
     metrics,
     rows,
+    ...(catalogue && { statementTermRows: catalogue.records }),
   };
 }
 
@@ -372,7 +384,8 @@ try {
       featureNames: ["base", "fine", "recency", "turn", "session"],
       ...(datasets[0]?.rows[0]?.components && { componentNames }),
       ...(values.temporal && { temporalSchema: 1 }),
-      ...(values.neighborhood && { neighborhoodSchema: 1 }),
+      ...((values.neighborhood || values.redundancy) && { neighborhoodSchema: 1 }),
+      ...(values.redundancy && { redundancySchema: 1 }),
       completedDatasets: datasets.length,
       datasets,
     });

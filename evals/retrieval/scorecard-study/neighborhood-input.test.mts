@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { adjacentTurns, neighborhoodInput } from "./neighborhood-input.mts";
+import {
+  adjacentTurns,
+  createStatementCatalogue,
+  neighborhoodInput,
+} from "./neighborhood-input.mts";
 
 test("only exact adjacent turns within a known session are linked", () => {
   assert.deepEqual(
@@ -33,4 +37,17 @@ test("the capture retains document multiplicities without storing query or state
       neighbors: [[1], [0]],
     },
   );
+});
+
+test("the redundancy catalogue reuses anonymous term and statement identifiers", () => {
+  const catalogue = createStatementCatalogue();
+  assert.deepEqual(
+    catalogue.register([{ statement: "apples apples banana" }, { statement: "banana carrot" }]),
+    [0, 1],
+  );
+  assert.deepEqual(catalogue.register([{ statement: "apples apples banana" }]), [0]);
+  assert.deepEqual(catalogue.records, [
+    [0, 1],
+    [1, 2],
+  ]);
 });

@@ -43,3 +43,28 @@ export function neighborhoodInput(query: string, pool: readonly RerankCandidate[
     neighbors: adjacentTurns(pool),
   };
 }
+
+/** One dataset-local dictionary of anonymous statement term sets. */
+export function createStatementCatalogue() {
+  const words = new Map<string, number>();
+  const statements = new Map<string, number>();
+  const records: number[][] = [];
+  return {
+    records,
+    register(pool: readonly Pick<RerankCandidate, "statement">[]) {
+      return pool.map(({ statement }) => {
+        const prior = statements.get(statement);
+        if (prior !== undefined) return prior;
+        const terms = Array.from(statementTerms(statement).tf.keys(), (term) => {
+          const id = words.get(term) ?? words.size;
+          words.set(term, id);
+          return id;
+        });
+        const index = records.length;
+        records.push(terms);
+        statements.set(statement, index);
+        return index;
+      });
+    },
+  };
+}

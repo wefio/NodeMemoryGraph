@@ -1,4 +1,5 @@
 """Exact certificates for the fixed-prefix LP over frozen binary64 scorecards."""
+from collections.abc import Callable
 from dataclasses import dataclass
 from fractions import Fraction
 
@@ -9,13 +10,12 @@ from sympy import Matrix
 
 @dataclass
 class Region:
-    features: np.ndarray
-    curves: np.ndarray
     coefficients: np.ndarray
     rhs: np.ndarray
     strict: np.ndarray
     rows: list[tuple[int, int, int]]
     box: tuple[float, float]
+    exact_comparison: Callable[[int, int, int], tuple[list[Fraction], Fraction]]
 
     @property
     def dimensions(self):
@@ -26,36 +26,55 @@ class Region:
         if slot == -1:
             endpoint = self.box[1] if rival > 0 else -self.box[0]
             return [Fraction(rival if j == selected else 0) for j in range(self.dimensions)], Fraction(endpoint)
-        left = self.features[selected]
-        right = self.features[rival]
-        weights = self.curves[slot]
-        v = [(Fraction(float(right[j])) - Fraction(float(left[j]))) * Fraction(float(weights[j]))
-             for j in range(1, self.dimensions + 1)]
-        return v, Fraction(float(left[0])) - Fraction(float(right[0]))
+        return self.exact_comparison(slot, selected, rival)
 
 
-def prefix_region(a, curves, prefix, last_only=False, box=(0.5, 1.5)):
+def comparison_region(size, dimensions, prefix, compare, exact, last_only, box):
     """Use opponent minus selected ≤ 0, strict for opponents earlier in input order."""
     assert 0 < len(prefix) <= 25 and len(prefix) == len(set(prefix))
-    assert all(0 <= i < len(a) for i in prefix)
-    dimensions = a.shape[1] - 1
+    assert all(0 <= i < size for i in prefix)
     coefficients = [np.eye(dimensions), -np.eye(dimensions)]
     rhs = [np.full(dimensions, box[1]), np.full(dimensions, -box[0])]
     strict = [np.zeros(2 * dimensions, dtype=bool)]
     rows = [(-1, j, sign) for sign in (1, -1) for j in range(dimensions)]
-    available = np.ones(len(a), dtype=bool)
+    available = np.ones(size, dtype=bool)
     for k, i in enumerate(prefix):
         available[i] = False
         if last_only and k != len(prefix) - 1:
             continue
         opponents = np.flatnonzero(available)
-        difference = a[opponents] - a[i]
-        coefficients.append(difference[:, 1:] * curves[k, 1:])
-        rhs.append(-difference[:, 0])
+        c, bound = compare(k, i, opponents)
+        coefficients.append(c)
+        rhs.append(bound)
         strict.append(opponents < i)
         rows.extend((k, i, int(j)) for j in opponents)
-    return Region(a, curves, np.vstack(coefficients), np.concatenate(rhs),
-                  np.concatenate(strict), rows, box)
+    return Region(np.vstack(coefficients), np.concatenate(rhs), np.concatenate(strict), rows, box, exact)
+
+
+def prefix_region(a, curves, prefix, last_only=False, box=(0.5, 1.5)):
+    def compare(k, i, opponents):
+        difference = a[opponents] - a[i]
+        return difference[:, 1:] * curves[k, 1:], -difference[:, 0]
+
+    def exact(k, i, j):
+        left, right, weights = a[i], a[j], curves[k]
+        coefficients = [(Fraction(float(right[t])) - Fraction(float(left[t]))) * Fraction(float(weights[t]))
+                        for t in range(1, a.shape[1])]
+        return coefficients, Fraction(float(left[0])) - Fraction(float(right[0]))
+
+    return comparison_region(len(a), a.shape[1] - 1, prefix, compare, exact, last_only, box)
+
+
+def slot_prefix_region(base, terms, prefix, box):
+    """Use the affine scores captured along the proposed selection history."""
+    def compare(k, i, opponents):
+        return terms[k, opponents] - terms[k, i], base[k, i] - base[k, opponents]
+
+    def exact(k, i, j):
+        coefficients = [Fraction(float(r)) - Fraction(float(l)) for l, r in zip(terms[k, i], terms[k, j])]
+        return coefficients, Fraction(float(base[k, i])) - Fraction(float(base[k, j]))
+
+    return comparison_region(base.shape[1], terms.shape[2], prefix, compare, exact, False, box)
 
 
 def verify_witness(region, weights):

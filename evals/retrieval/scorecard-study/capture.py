@@ -23,6 +23,7 @@ parser.add_argument("--sample", type=int)
 parser.add_argument("--components", action="store_true", help="also observe the terms before grouping")
 parser.add_argument("--temporal", action="store_true", help="capture query and candidate date intervals")
 parser.add_argument("--neighborhood", action="store_true", help="capture matched neighborhood inputs")
+parser.add_argument("--redundancy", action="store_true", help="capture graph and anonymous statement term sets")
 args = parser.parse_args()
 repo = args.repo.resolve(strict=True)
 script = Path(__file__).with_name("replay.mts")
@@ -102,4 +103,6 @@ const RANK_IDS_OP =""")
         command += ["--temporal"]
     if args.neighborhood:
         command += ["--neighborhood"]
+    if args.redundancy:
+        command += ["--redundancy"]
     subprocess.run(command, cwd=source, env=env, check=True)
