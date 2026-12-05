@@ -138,6 +138,34 @@ Both split global profiles selected the same tied turn multiplier of 1.5, alread
 
 The next diagnostic is to test wider relative coefficients and separate the existing retrieval inputs on the same cohort. A widened positive space can only admit annotations that have escaped coordinate dominance. Stable failures after those controls are candidates for positional statistics, feature interactions, or selection-dependent signals. Compare compression after a larger model quantifies which separating directions can be kept in a compact score space.
 
+## How far the newly separating directions reach
+
+The [widening experiment](scorecard-widening-2026-12-05.json) holds the original base and position curves fixed and expands the allowed positive multipliers for the other terms. It compares the five grouped scores with the independent terms on the same 243 annotations. Each multiplier is shared across rank positions. The split search includes the tied grouped profiles, the previous grid and draws, 256 additional log-Sobol draws per wider box (seed 223), and single-coordinate endpoint changes. The search verifies greedy Top-20 witnesses with exact rational comparisons. The per-slot dominance screen rules out annotations over an entire box, including unsampled weights.
+
+| Multiplier box | Grouped: reachable | Split: witnessed lower bound | Split: proved upper bound |
+| --- | ---: | ---: | ---: |
+| $[0.5,1.5]$ | 0 | 0 | 0 |
+| $[1/4,4]$ | 0 | 1 | 1 |
+| $[1/16,16]$ | 0 | 5 | 8 |
+| $[1/64,64]$ | 0 | 10 | 10 |
+
+The widest box therefore admits exactly **10 of 243** annotations, including **10 of the 104** that escaped componentwise dominance upon splitting. The 10 consist of three BEAM and seven PersonaMem annotations, and two belong to fold 4. The grouped positive model remains blocked even beyond these boxes by the original componentwise certificates. For the split model, the result of ten is exact on this box and leaves larger scales open. Summing the best verified cohort coverage of one profile per query also yields ten. The replay keeps the same five position curves, so the additional reachability uses a change of directions within a rank-at-most-five scoring matrix.
+
+All ten annotations have a single-coordinate witness that raises `chronology`, keeping the other multipliers at one. No other coordinate produced a verified witness by itself in the endpoint probes. This existing component scores temporal neighbors of top-ranked anchors within state, node or session groups, using absolute step distance. The probe isolates a useful separation from the existing turn and concept terms. It does not establish that the signal identifies the time relation requested by the query. [Chronological neighbor operator](../../../src/engine/operators/bm25f-neighborhoods.ts)
+
+In the same fold-4 diagnostic, global profiles are selected on folds 0–3 once per box and representation. The first objective maximizes macro R@20. The second maximizes cohort hits and breaks ties with macro R@20. The widest box has 1,129 grouped and 2,219 split sampled profiles. The same held-out fold was used in prior comparisons.
+
+| Fold-4 replay in the widest box | Macro R@20 | All evidence hits | Blocked-cohort hits |
+| --- | ---: | ---: | ---: |
+| Default | 65.916% | 711 | 0 |
+| Grouped, selected for macro recall | 66.065% | 713 | 0 |
+| Split, selected for macro recall | 64.912% | 695 | 1 |
+| Split, selected for cohort hits | 63.858% | 683 | 2 |
+
+The two witnessed fold-4 items can both be recovered by a fixed profile, with a net loss of 28 hits at that cohort-targeted operating point. The single-coordinate control at `chronology ×16` also recovers both, with R@20 of 64.557% and 692 hits (a net loss of 19). At ×64 it still recovers two, with R@20 of 63.482% and 677 hits. The per-query sampled oracle reaches 72.228% grouped and 73.894% split on fold 4. Those label-informed maxima are empirical lower bounds on the overall model optimum, distinct from the exact ten-item result on the blocked cohort. The single-coordinate control measures the trade-off from applying this direction to all queries.
+
+To refine an unresolved case, the equality $S_{ik}(\lambda)=S_{jk}(\lambda)$ at slot $k$ defines a hyperplane. Within an open cell of the arrangement over all slots, pairwise orders and the greedy prefix are fixed. A bounded box and deterministic ties additionally require checking feasible faces. Demirović et al. use transition hyperplanes to enumerate ranking outcomes in their predict-and-optimize setting. The greedy position-dependent problem here has a separate family of hyperplanes at each slot; their result does not make unrestricted enumeration cheap. The dominance screen prunes at the evidence level, and the earlier exact prefix LP can examine specific surviving prefixes or their conflicts. [Demirović et al., IJCAI 2019, §§4.1–4.3](https://ijcai.org/proceedings/2019/151)
+
 ## Reproduce
 
 Reuse the frozen capture and seed-4317 `ranks.json` from the [#221 recipe](low-rank-scorecard-mixing-2026-12-04.md#reproduce). The [machine-readable result](scorecard-reachability-2026-12-05.json) records the pinned capture revision and SHA-256, packages, per-corpus counts and certificates. Certificate tuples use zero-based `[slot, selected, rival]`; `[-1, coordinate, sign]` is a box bound.
@@ -163,4 +191,13 @@ python -B "$s/capture.py" --repo . --root $bench --components --out "$run/compon
 python -B "$s/geometry.py" --capture "$run/capture.json" --components "$run/components.json" `
   --folds "$run/ranks.json" --reference "$d/scorecard-reachability-2026-12-05.json" `
   --out "$run/geometry.json"
+```
+
+The widening replay takes the cohort manifest above and the same two captures. Pass `--verify-original-captures` when using the original capture files. Setting `OPENBLAS_NUM_THREADS=1` avoids extra threading for the small matrix products.
+
+```powershell
+$env:OPENBLAS_NUM_THREADS = '1'
+python -B "$s/widening.py" --capture "$run/capture.json" --components "$run/components.json" `
+  --folds "$run/ranks.json" --reference "$d/scorecard-geometry-2026-12-05.json" `
+  --out "$run/widening.json"
 ```

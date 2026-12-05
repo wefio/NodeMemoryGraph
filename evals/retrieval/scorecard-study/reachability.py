@@ -50,7 +50,7 @@ def exact_order(a, curves, profile):
     return order
 
 
-def possible_candidates(a, curves, targets):
+def possible_candidates(a, curves, targets, box=(0.5, 1.5)):
     """Return candidates surviving the necessary all-weights dominance screen."""
     if not len(targets):
         return np.empty(0, dtype=bool)
@@ -60,7 +60,7 @@ def possible_candidates(a, curves, targets):
         margin = d[:, :, 0].copy()
         for j in range(1, a.shape[1]):
             term = np.nextafter(d[:, :, j] * b[j], -np.inf)
-            term = np.nextafter(term * np.where(term < 0, 1.5, 0.5), -np.inf)
+            term = np.nextafter(term * np.where(term < 0, box[1], box[0]), -np.inf)
             margin = np.nextafter(margin + term, -np.inf)
         outrankers = (margin > 0).sum(axis=0)
         possible |= outrankers <= k

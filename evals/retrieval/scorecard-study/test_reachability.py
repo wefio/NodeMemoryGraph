@@ -5,11 +5,32 @@ import unittest
 import numpy as np
 
 from geometry import geometry_counts, ranks_from_scores
+from scorecards import profile_prefixes
+from widening import measure_cohort, profile_sets
 from prefix_lp import decide, prefix_region
 from reachability import componentwise_blocked, exact_order, possible_candidates
 
 
 class ReachabilityTest(unittest.TestCase):
+    def test_wider_positive_box_can_turn_a_blocked_direction_into_a_witness(self):
+        components = np.tile([1.0, 1.0, 0.0], (21, 1))
+        components[-1] = [0.8, 0.0, 0.3]
+        curves = np.ones((20, 3))
+        profiles = np.array([[1.0, 1.0], [0.25, 4.0], [1.0, 16.0]])
+        frame = curves, profiles, [np.arange(n) for n in (1, 2, 3, 3)]
+        gold = np.zeros((21, 1), dtype=bool)
+        gold[-1, 0] = True
+        hits = gold[profile_prefixes(components, curves, profiles)].any(axis=1)
+        np.testing.assert_array_equal(
+            hits, gold[profile_prefixes(components, curves, profiles, groups=np.array([0, 1, 1]))].any(axis=1),
+        )
+        levels, axis = measure_cohort(components, frame, hits, gold, np.array([True]))
+        self.assertEqual([len(witnessed) for _, witnessed, _ in levels], [0, 1, 1, 1])
+        self.assertEqual([int(upper.sum()) for upper, _, _ in levels], [0, 1, 1, 1])
+        self.assertEqual(axis.tolist(), [[False], [True]])
+        layouts = profile_sets(np.ones((20, 5)))
+        self.assertTrue(all(np.all(frame[1][ids[0]] == 1) for frame in layouts.values() for ids in frame[2]))
+
     def test_split_terms_can_lift_dominance_and_supply_replay_witness(self):
         components = np.tile([1.0, 0.75, 0.25], (21, 1))
         components[-1] = [1, 0.1, 0.8]
