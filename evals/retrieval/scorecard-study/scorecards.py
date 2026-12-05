@@ -20,12 +20,14 @@ def evidence_matrix(row):
 def profile_prefixes(a, curves, profiles=PROFILES, cutoff=CUTOFF):
     """Replay the production head arithmetic and input-order tie break."""
     assert 0 < cutoff <= 25
-    scaled = [profiles[:, j, None] * a[None, :, j + 1] for j in range(4)]
+    scaled = [profiles[:, j, None] * a[None, :, j + 1] for j in range(a.shape[1] - 1)]
     selected = np.zeros((len(profiles), min(cutoff, len(a))), dtype=np.int32)
     used = np.zeros((len(profiles), len(a)), dtype=bool)
     profile_ids = np.arange(len(profiles))
     for k, w in enumerate(curves[:selected.shape[1]]):
-        score = a[None, :, 0] + w[1]*scaled[0] + w[2]*scaled[1] + w[3]*scaled[2] + w[4]*scaled[3]
+        score = a[None, :, 0]
+        for weight, coefficients in zip(w[1:], scaled):
+            score = score + weight * coefficients
         score[used] = -np.inf
         winner = np.argmax(score, axis=1)
         used[profile_ids, winner] = True

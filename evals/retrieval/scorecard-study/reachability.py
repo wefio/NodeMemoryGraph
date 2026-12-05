@@ -27,7 +27,7 @@ def exact_order(a, curves, profile):
     limit = min(CUTOFF, len(a))
     low = np.repeat(a[None, :, 0], limit, axis=0)
     high = low.copy()
-    for j in range(1, 5):
+    for j in range(1, a.shape[1]):
         # Weights and curves are nonnegative. Each rounded operation is enclosed.
         product = profile[j - 1] * a[:, j]
         b = curves[:limit, j, None]
@@ -41,7 +41,7 @@ def exact_order(a, curves, profile):
             winner = int(contenders[0])
         else:
             multipliers = (Fraction(1), *(Fraction(float(curves[k, j])) * Fraction(float(profile[j - 1]))
-                                          for j in range(1, 5)))
+                                          for j in range(1, a.shape[1])))
             winner = int(max(contenders, key=lambda i: sum(
                 Fraction(float(value)) * weight for value, weight in zip(a[i], multipliers)
             )))
@@ -58,7 +58,7 @@ def possible_candidates(a, curves, targets):
     possible = np.zeros(len(targets), dtype=bool)
     for k, b in enumerate(curves[:CUTOFF]):
         margin = d[:, :, 0].copy()
-        for j in range(1, 5):
+        for j in range(1, a.shape[1]):
             term = np.nextafter(d[:, :, j] * b[j], -np.inf)
             term = np.nextafter(term * np.where(term < 0, 1.5, 0.5), -np.inf)
             margin = np.nextafter(margin + term, -np.inf)
@@ -72,12 +72,17 @@ def numerical_rank(matrix):
     return int(np.count_nonzero(values > RELATIVE_RANK * values[0])), values
 
 
-def componentwise_blocked(a, targets):
-    """Necessary top-K test even when all five positive coefficients vary by slot."""
+def dominance_counts(a, targets, tolerance=0):
+    """Count strict dominators, optionally admitting near-ties in the weak comparisons."""
     lower = a[None, targets, :]
     upper = a[:, None, :]
-    dominates = np.all(upper >= lower, axis=2) & np.any(upper > lower, axis=2)
-    return dominates.sum(axis=0) >= CUTOFF
+    dominates = np.all(upper >= lower - tolerance, axis=2) & np.any(upper > lower, axis=2)
+    return dominates.sum(axis=0)
+
+
+def componentwise_blocked(a, targets):
+    """Necessary top-K test even when all positive coefficients vary by slot."""
+    return dominance_counts(a, targets) >= CUTOFF
 
 
 def card_statistics(a, names):

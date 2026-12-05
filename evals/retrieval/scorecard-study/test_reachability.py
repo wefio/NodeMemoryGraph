@@ -4,11 +4,32 @@ import unittest
 
 import numpy as np
 
+from geometry import geometry_counts, ranks_from_scores
 from prefix_lp import decide, prefix_region
 from reachability import componentwise_blocked, exact_order, possible_candidates
 
 
 class ReachabilityTest(unittest.TestCase):
+    def test_split_terms_can_lift_dominance_and_supply_replay_witness(self):
+        components = np.tile([1.0, 0.75, 0.25], (21, 1))
+        components[-1] = [1, 0.1, 0.8]
+        gold = np.zeros((21, 1), dtype=bool)
+        gold[-1, 0] = True
+        curves = np.ones((20, 3))
+        grouped = np.column_stack((components[:, 0], components[:, 1:].sum(axis=1)))
+        self.assertTrue(componentwise_blocked(grouped, np.array([20]))[0])
+        profiles = np.array([[0.5, 1.5]])
+        prefix = ranks_from_scores(components @ (curves * [1, 0.5, 1.5]).T)
+        self.assertEqual(prefix[0], 20)
+        counts, cases = geometry_counts(
+            components, curves, profiles, np.array([prefix]), gold, np.array([True]),
+        )
+        self.assertEqual(counts, {
+            "cohort": 1, "dominanceEscaped": 1, "stableDominanceEscaped": 1,
+            "boxScreenSurvivors": 1, "witnessedEvidence": 1,
+        })
+        self.assertEqual(cases[0]["witnessProfile"], 0)
+
     def test_exact_tie_uses_input_order(self):
         a = np.zeros((21, 5))
         b = np.ones((20, 5))

@@ -20,6 +20,7 @@ parser.add_argument("--repo", type=Path, required=True)
 parser.add_argument("--root", type=Path, required=True)
 parser.add_argument("--out", type=Path, required=True)
 parser.add_argument("--sample", type=int)
+parser.add_argument("--components", action="store_true", help="also observe the terms before grouping")
 args = parser.parse_args()
 repo = args.repo.resolve(strict=True)
 script = Path(__file__).with_name("replay.mts")
@@ -44,6 +45,27 @@ with tempfile.TemporaryDirectory(prefix="nmg-scorecard-study-") as temporary:
 
     # Install observers only in the archived source. Ranking and feature extraction keep their production code.
     smooth = source / "src/engine/operators/smooth-ksensitive-rerank.ts"
+    patch(smooth, "interface GroupedFeatures {",
+          "interface GroupedFeatures {\n  readonly components?: readonly number[][];")
+    if args.components:
+        patch(smooth, "  const precisionTarget = precision ?? fine;", """  const precisionTarget = precision ?? fine;
+  const fields = fusedBm25(candidates, context.queryText, {
+    bm25fWeight: Math.max(0, cfg.bm25fWeight), qtfWeight: 0, poolIndices,
+  });
+  const qtf = fusedBm25(candidates, context.queryText, {
+    bm25fWeight: 0, qtfWeight, poolIndices,
+  });
+  const components = candidates.map((candidate, i) => [
+    candidate.combinedScore,
+    cfg.recencyStart * recency[i]!,
+    fields[i]!, qtf[i]!, cfg.precStart * (cfg.intentRatio * intent[i]!),
+    cfg.coverageWeight * (cov?.coverage[i] ?? 0), cfg.proximityWeight * (cov?.proximity[i] ?? 0),
+    (cfg.recencyPeak - cfg.recencyStart) * recency[i]!,
+    cfg.turnMax * turn[i]!, cfg.turnMax * 0.35 * chrono[i]!, cfg.conceptMax * concept[i]!,
+    cfg.sessionMax * session[i]!, cfg.sessionMax * 0.5 * temporal[i]!, cfg.lineageMax * lineage[i]!,
+  ]);""")
+        patch(smooth, "return { base, fine, precision, recency, turn, session };",
+              "return { base, fine, precision, recency, turn, session, components };")
     patch(smooth, 'function slotWeights(', """export let captureScorecards: undefined | ((features: GroupedFeatures, slots: SlotWeights[]) => void);
 export function setScorecardObserver(observer: typeof captureScorecards): void {
   captureScorecards = observer;

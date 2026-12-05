@@ -40,6 +40,22 @@ import { writeJsonAtomic } from "./scripts/lib/fs.ts";
 
 const window = 100;
 const cutoffs = [1, 5, 10, 20, window];
+const componentNames = [
+  "retrieval",
+  "recencyIntercept",
+  "bm25f",
+  "bm25Qtf",
+  "intent",
+  "coverage",
+  "proximity",
+  "recencyAmplitude",
+  "turn",
+  "chronology",
+  "concept",
+  "session",
+  "temporal",
+  "lineage",
+];
 // Capture the initial hybrid pool before temporal recall and neighborhood expansion.
 const recallGraph: ComputeGraphSpec = {
   id: "scorecard-capture-primary-recall",
@@ -184,6 +200,7 @@ async function runQuestion(
   assert.equal(byId.size, pool.length, "Duplicate ID in candidate pool " + question.id);
   let features: number[][] | undefined;
   let curves: number[][] | undefined;
+  let components: readonly number[][] | undefined;
   setScorecardObserver((f, slots) => {
     assert(f.precision === undefined, "Default precision curve must be shared");
     features = pool.map((_, i) => [
@@ -194,6 +211,7 @@ async function runQuestion(
       f.session[i]!,
     ]);
     curves = slots.map((slot) => [1, slot.fine, slot.recency, slot.turn, slot.session]);
+    components = f.components;
   });
   let ranked: RerankCandidate[];
   try {
@@ -206,6 +224,12 @@ async function runQuestion(
     features.every((row) => row.every(Number.isFinite)),
     "Non-finite coefficients " + question.id,
   );
+  if (components) {
+    assert.equal(components.length, pool.length);
+    assert(
+      components.every((row) => row.length === componentNames.length && row.every(Number.isFinite)),
+    );
+  }
   assert.deepEqual(
     ranked.slice(0, window).map(({ id }) => id),
     es.map(({ memory }) => memory.id),
@@ -244,6 +268,7 @@ async function runQuestion(
     category: question.category,
     features,
     curves,
+    components,
     matches,
     order,
     goldCount: golds.length,
@@ -319,6 +344,7 @@ try {
       sample,
       scope: "Primary hybrid candidate pool and reranker only; no subsequent search stages.",
       featureNames: ["base", "fine", "recency", "turn", "session"],
+      ...(datasets[0]?.rows[0]?.components && { componentNames }),
       completedDatasets: datasets.length,
       datasets,
     });

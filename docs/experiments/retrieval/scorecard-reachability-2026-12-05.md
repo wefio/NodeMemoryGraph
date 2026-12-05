@@ -86,6 +86,58 @@ The first literature pass suggests three distinct ablations. Their published res
 
 After these comparisons, estimate position curves using freely varying or lightly regularized columns on discovery data. Compare held-out retrieval under the unrestricted and compressed matrices. SVD diagnoses energy and spectrum; nonnegative factors require a nonnegative model, and sparse dictionaries or symbolic regression can offer alternative descriptions. Basis vectors are non-unique under suitable coordinate changes. An approximation $\widehat S$ preserves a given greedy choice when its entrywise errors on the remaining candidates are smaller than half that slot's winning margin. Small reconstruction error alone supplies no recall guarantee.
 
+## Cutoff and feature-split follow-up
+
+The follow-up captures the existing terms before grouping and verifies that the grouped coefficients, candidate order, exact matching and scores reproduce the frozen inputs on all 2,639 queries. The identity profile for both splits reproduces every original Top-20 prefix. The [results and cohort manifest](scorecard-geometry-2026-12-05.json) list the 243 blocked annotations by corpus, question and gold index. Contracts and code in the production reranker remain unchanged.
+
+### Rank-four replay
+
+For each $K$, the first rank-four replay uses $A_q(B_K)_4$. The second uses $(H_qA_qB_K)_4$, where $H_q=I-\mathbf{1}\mathbf{1}^\top/n_q$ subtracts each score column's mean. Column offsets leave the ranking invariant. The subscript 4 denotes truncated SVD. The candidate-score implementation factors $H_qA_q=Q_qR_q$ and truncates the smaller $R_qB_K$. These are approximations of the default scoring surface adapted to the given cutoff. The baseline is the actual frozen ranking.
+
+| Cutoff | Macro recall, all three arms | Questions with changed prefix, curve truncation | Questions with changed prefix, score truncation |
+| --- | ---: | ---: | ---: |
+| 5 | 46.750% | 0 | 0 |
+| 10 | 56.668% | 0 | 0 |
+| 20 | 64.461% | 6 | 5 |
+| 100 | 83.076% | 1,673 | 35 |
+
+The three arms recover the same gold annotations on every question at all four cutoffs. At $K=20$, the ranking-margin check clears 52,751 of 52,780 slots after curve truncation and 52,759 after score truncation. On held-out fold 4, both truncations preserve all Top-20 prefixes. Curve truncation yields one negative coefficient at $K=20$ and twelve at $K=100$. Neither SVD arm enforces the original positive weight cone. Rank four was enough to preserve measured evidence coverage for the current default on these pools. Preserving its ordering is more demanding, especially when compressing curves through slot 100. The experiment does not establish a minimum dimension or evaluate rank four after adding further useful signals.
+
+### Splitting the existing terms
+
+Write $C_q\in\mathbb R^{n_q\times14}$ for the default weighted contributions before grouping, with separate columns for the base retrieval score, recency intercept, five fine terms, recency amplitude, three turn terms and three session terms. This gives 13 distinct underlying signals because two columns use the same recency delta. Let $G$ map each column to its original curve. Independently weighting terms changes the selected directions in candidate space while retaining the original position functions:
+
+$$
+S_q(\lambda)=C_q\operatorname{diag}(\lambda)G B_K,
+\qquad \operatorname{rank} S_q(\lambda)\le5.
+$$
+
+The first split keeps the original combined base fixed. The second separates and independently scales the recency intercept, with the combined retrieval score still fixed. The experiment leaves the lexical and semantic constituents of the retrieval score fused.
+
+An annotation escapes positive dominance if at least one matching candidate has fewer than 20 strict componentwise dominators. The sensitivity count also admits possible dominators with up to $10^{-12}$ of deficit in a weak comparison, and still requires a strict advantage on some coordinate. This gives a conservative check against tiny differences in the captured scores. The box screen applies the same outward-rounded dominance proof as before using each term's original curve and multiplier in $[0.5,1.5]$. A surviving annotation would still need a reachability witness.
+
+| Score representation | Escapes positive dominance | Escapes with near-tie sensitivity | Survives the box screen | Verified Top-20 witness |
+| --- | ---: | ---: | ---: | ---: |
+| Five grouped scores | 0 / 243 | 0 / 243 | 0 / 243 | 0 / 243 |
+| Split terms, fixed original base | 104 / 243 | 90 / 243 | 0 / 243 | 0 / 243 |
+| Also split the recency intercept | 104 / 243 | 90 / 243 | 0 / 243 | 0 / 243 |
+
+On held-out fold 4, both splits clear the first screen for 14 of 36 annotations, or 13 with near-tie sensitivity. The second screen certifies that **all** cohort annotations remain out of Top-20 throughout the tested box. Thus the grouping accounts for part of the coordinate dominance, and the observed change in dominance is insufficient at the existing weight scale.
+
+The profile search adds 256 scrambled Sobol points per space (seed 222) to the 81 original or tied profiles. Choose one profile by macro recall on folds 0–3 and replay it on fold 4. For comparison the per-query oracle chooses among the same 337 profiles using the known labels.
+
+| Fold-4 replay | Macro R@20 | Evidence hits |
+| --- | ---: | ---: |
+| Default | 65.916% | 711 |
+| Grouped global profile | 66.088% | 713 |
+| Split global profile, either split | 66.198% | 715 |
+| Grouped sampled oracle | 67.497% | 733 |
+| Split sampled oracle, either split | 67.753% | 736 |
+
+Both split global profiles selected the same tied turn multiplier of 1.5, already expressible by the grouped model. The empirical oracle difference shows that the independent terms can change coverage outside the blocked cohort. On the full capture the best sampled grouped, split, and split-intercept values are 65.758%, 66.031%, and 66.061%. These maxima concern the sampled profiles. The global result supplies no evidence that independent weights improve deployable recall on their own.
+
+The next diagnostic is to test wider relative coefficients and separate the existing retrieval inputs on the same cohort. A widened positive space can only admit annotations that have escaped coordinate dominance. Stable failures after those controls are candidates for positional statistics, feature interactions, or selection-dependent signals. Compare compression after a larger model quantifies which separating directions can be kept in a compact score space.
+
 ## Reproduce
 
 Reuse the frozen capture and seed-4317 `ranks.json` from the [#221 recipe](low-rank-scorecard-mixing-2026-12-04.md#reproduce). The [machine-readable result](scorecard-reachability-2026-12-05.json) records the pinned capture revision and SHA-256, packages, per-corpus counts and certificates. Certificate tuples use zero-based `[slot, selected, rival]`; `[-1, coordinate, sign]` is a box bound.
@@ -102,3 +154,13 @@ python -B "$s/reachability.py" --capture "$run/capture.json" --folds "$run/ranks
 ```
 
 Omit `--verify-original-capture` for a freshly generated capture. The runner still checks the code revision, embedding index, dataset hashes, fold identities and reproduction of the grid and default metrics. The exact oracle, feature diagnostics and all cases are offline experiments.
+
+To reproduce the rank and split diagnostics, use the same cached embedding and database snapshots, capture the pre-group terms into a separate file, then run the matched replay. Add `--verify-original-capture` to the second command when using the original frozen capture bytes.
+
+```powershell
+$bench = 'D:/Github/.benchmarks'
+python -B "$s/capture.py" --repo . --root $bench --components --out "$run/components.json"
+python -B "$s/geometry.py" --capture "$run/capture.json" --components "$run/components.json" `
+  --folds "$run/ranks.json" --reference "$d/scorecard-reachability-2026-12-05.json" `
+  --out "$run/geometry.json"
+```
