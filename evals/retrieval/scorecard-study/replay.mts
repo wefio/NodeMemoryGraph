@@ -33,6 +33,7 @@ import {
   type EvalQuestion,
 } from "./evals/retrieval/datasets.ts";
 import { aggregate, normalizeText, scoreQuestion } from "./evals/retrieval/score.ts";
+import { neighborhoodInput } from "./evals/retrieval/scorecard-study/neighborhood-input.mts";
 import {
   queryScope,
   statementIntervals,
@@ -79,6 +80,7 @@ const { values } = parseArgs({
     sample: { type: "string" },
     revision: { type: "string" },
     temporal: { type: "boolean" },
+    neighborhood: { type: "boolean" },
   },
 });
 assert(values.root && values.out && values.revision, "Requires --root, --out, --revision");
@@ -292,6 +294,7 @@ async function runQuestion(
     curves,
     components,
     ...(values.temporal && { temporal: captureTemporal(query, pool) }),
+    ...(values.neighborhood && { neighborhood: neighborhoodInput(query, pool) }),
     matches,
     order,
     goldCount: golds.length,
@@ -369,6 +372,7 @@ try {
       featureNames: ["base", "fine", "recency", "turn", "session"],
       ...(datasets[0]?.rows[0]?.components && { componentNames }),
       ...(values.temporal && { temporalSchema: 1 }),
+      ...(values.neighborhood && { neighborhoodSchema: 1 }),
       completedDatasets: datasets.length,
       datasets,
     });

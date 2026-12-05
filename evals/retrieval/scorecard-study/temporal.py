@@ -2,22 +2,20 @@
 import argparse
 from collections import Counter, defaultdict
 from datetime import date, datetime, timezone
-from fractions import Fraction
 import json
 from math import exp, log1p
 from pathlib import Path
 
 import numpy as np
 
-from geometry import cohort_labels, covered, digest, read_json
-from local_axis import affine_scores, rank_affine, sweep
+from geometry import assert_frozen_row, cohort_labels, covered, digest, prior_cases, read_json
+from local_axis import bounded_axis_cohort
 from reachability import dominance_counts
-from scorecards import CUTOFF, evidence_matrix, profile_prefixes
+from scorecards import ADDITIVE_WEIGHTS as WEIGHTS, CUTOFF, evidence_matrix, profile_prefixes
 
 SOURCES = ("event", "mentions")
 BOUNDED = ("exactMatch", "grainMatch", "tbm25", "tbm25Grain", "endpoints", "queryCoverage", "recordCoverage")
 ARMS = tuple(f"{source}.{feature}" for source in SOURCES for feature in (*BOUNDED, "cutoff"))
-WEIGHTS = (0, 0.125, 0.25, 0.5, 1, 2, 4)
 CONFIGS = [("default", 0)] + [(arm, w) for arm in ARMS for w in WEIGHTS[1:]]
 DAY_ZERO = date(1970, 1, 1).toordinal()
 
@@ -108,44 +106,6 @@ def temporal_columns(temporal):
     return query_type, columns
 
 
-def sweepable_labels(intercepts, slopes, gold):
-    """At both endpoint weights, at least k guaranteed rivals exclude a slot k."""
-    targets = np.flatnonzero(gold.any(axis=1))
-    valid = np.zeros(len(targets), dtype=bool)
-    base, slope = np.asarray(intercepts, dtype=object), np.asarray(slopes, dtype=object)
-    end = base + WEIGHTS[-1] * slope
-    for k, (at_zero, at_max) in enumerate(zip(base, end)):
-        guaranteed = (at_zero[:, None] > at_zero[None, targets]) & (at_max[:, None] > at_max[None, targets])
-        valid |= guaranteed.sum(axis=0) <= k
-    return gold[targets[valid]].any(axis=0)
-
-
-def exact_temporal_cohort(a, b, values, gold, labels, baseline, expected):
-    evidence = gold[:, labels]
-    # The same fifth/base curve is reused: the new term is an offset at every slot.
-    matrix = np.column_stack((a, values))
-    curves = np.column_stack((b, np.ones(len(b))))
-    intercepts, slopes = affine_scores(matrix, curves, coordinate=a.shape[1] - 1)
-    admissible = sweepable_labels(intercepts, slopes, evidence)
-    if not admissible.any():
-        return admissible, {}
-    assert rank_affine(intercepts, slopes, Fraction(0)) == expected
-    results = {}
-    for atom in sweep(intercepts, slopes, Fraction(0), Fraction(WEIGHTS[-1])):
-        matches = covered(evidence, atom.prefix)
-        assert np.all(~matches | admissible)
-        lossless = not np.any(baseline & ~covered(gold, atom.prefix))
-        for j in np.flatnonzero(matches):
-            label = int(labels[j])
-            prior = results.get(label)
-            if prior and (prior["lossless"] or not lossless):
-                continue
-            t = (atom.lower + atom.upper) / 2
-            rank = next(k for k, i in enumerate(atom.prefix, 1) if gold[i, label])
-            results[label] = {"weight": str(t), "rank": rank, "lossless": lossless}
-    return admissible, results
-
-
 def evaluate_row(row, temporal, previous):
     scope, columns = temporal_columns(temporal)
     gold = evidence_matrix(row)
@@ -176,7 +136,7 @@ def evaluate_row(row, temporal, previous):
             targets = np.flatnonzero(gold[:, labels].any(axis=1))
             safe = dominance_counts(np.column_stack((a, values)), targets) < CUTOFF
             geometry = gold[targets[safe]][:, labels].any(axis=0)
-            bounds, witnesses = exact_temporal_cohort(a, b, values, gold, labels, baseline, expected)
+            bounds, witnesses = bounded_axis_cohort(a, b, values, gold, labels, baseline, expected, WEIGHTS[-1])
             cache[key] = masks[1:], geometry, bounds, witnesses
         masks, geometry, bounds, witnesses = cache[key]
         hits.extend(masks)
@@ -195,24 +155,12 @@ def evaluate_row(row, temporal, previous):
         values[:, labels].sum(axis=1)), metrics, case_results
 
 
-def prior_cases(geometry, widening, name, folds):
-    hits = {(row["query"], row["gold"]): row["bySpace"]["splitFineTurnSession"][-1][0]
-            for row in widening["byDataset"][name]["cohortCases"]}
-    rows = defaultdict(dict)
-    for row in geometry["byDataset"][name]["cohortCases"]:
-        key = (row["query"], row["gold"])
-        assert row["fold"] == folds[row["query"]][1]
-        rows[key[0]][key[1]] = row["spaces"]["splitFineTurnSession"]["minDominators"] < CUTOFF and not hits[key]
-    return rows
-
-
 def measure_dataset(before, after, folds, prior):
     rows = []
     cases = []
     assert before["dataset"] == after["dataset"] and before["sha256"] == after["sha256"]
     for original, observed in zip(before["rows"], after["rows"], strict=True):
-        for key in ("id", "userId", "features", "curves", "matches", "order", "goldCount"):
-            assert original[key] == observed[key], (before["dataset"], original["id"], key)
+        assert_frozen_row(original, observed)
         user, fold = folds[original["id"]]
         assert user == original["userId"] and 0 <= fold <= 4
         scope, hits, new, lost, cohort, active, detail = evaluate_row(

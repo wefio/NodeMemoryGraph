@@ -4,6 +4,7 @@ from itertools import product
 import numpy as np
 
 CUTOFF = 20
+ADDITIVE_WEIGHTS = (0, 0.125, 0.25, 0.5, 1, 2, 4)
 SCALES = (0.5, 1.0, 1.5)
 PROFILES = np.array(sorted(product(SCALES, repeat=4),
                            key=lambda xs: (sum((x - 1)**2 for x in xs), xs)))

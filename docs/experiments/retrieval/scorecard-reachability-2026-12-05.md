@@ -214,6 +214,56 @@ Only **362/2,639** questions supply an interval or cutoff under this extractor, 
 
 Only seven of the 243 blocked annotations have a usable query scope. Appending any one of the temporal columns removes componentwise dominance for three annotations. With the default score fixed, exact endpoint pruning and one-dimensional prefix sweeps show that **two** can reach Top-20 for a weight in $[0,4]$, both while preserving that query's default hits. The structured endpoint witness is in LoCoMo and belongs to the 94 annotations that remained blocked after widening the old split. The statement-cutoff witness is in HaluMem. Both appear in discovery. The frozen selector recovers the first in discovery and no cohort item in fold 4.
 
+## Neighborhood scoring, propagation, and evidence return
+
+The [matched neighborhood replay](scorecard-neighborhood-2026-12-05.json) checks the same ordered candidate pools, coefficients and gold matches for all 2,639 questions. An undirected edge connects two candidates only when they have the same recorded session and the absolute difference of their integer turn ordinals is one. A missing candidate cannot bridge a gap. All queries have edges in this capture, with 358,100 directed edge occurrences. The graph, BM25 tokenizer, candidate pool, and output budget are shared across arms. One evidence record consumes one of the 20 slots.
+
+### Score controls
+
+Use the statement tokenizer from incremental BM25. For candidate $i$ let $x_{it}=\mathrm{tf}_{it}/(1-b+b\ell_i/\bar\ell)$, with $k_1=1.5$, $b=.75$, fixed query terms and pool DF. Let $F_q(x)$ sum the IDF-weighted saturation $h(x)=(k_1+1)x/(k_1+x)$, divided by a common ceiling for the sum of two fields. Let $P$ average the neighbors of each non-isolated vertex and keep isolated scores via self-loops. Let $N$ be $P$ with its isolated rows zeroed. With neighbor field $y=Nx$, the score controls are
+
+$$
+s=F_q(x),\qquad L=s+F_q(y),\qquad J=F_q(x+y),\qquad R=J-L.
+$$
+
+$L$ independently saturates the anchor and the aggregate neighbor field. $J$ uses BM25F-style field pooling before saturation. The strictly post-score control is $s+Ns$, which saturates each neighbor separately. For one term, the exact joint residual is
+
+$$
+h(x+y)-h(x)-h(y)=
+-\frac{(k_1+1)xy(2k_1+x+y)}{(k_1+x)(k_1+y)(k_1+x+y)}.
+$$
+
+Thus the residual discounts shared terms. Complementary disjoint terms can raise the joint score over the single-record score, but their contribution already appears additively in $L$. To test positive interactions between different terms requires a separate feature, such as a cross-record phrase or a condition that requires multiple query aspects.
+
+Replay $Ps$, $P^2s$, and the fixed mixture $(J+Ps)/2$. $P^2$ counts walks and can return to the starting vertex. To measure independent directions, form $H[s,Ps,\ldots,P^4s]$ where $H$ removes candidate means. Because $P\mathbf 1=\mathbf 1$, $(HPH)^jHs=HP^js$. Modified Gram–Schmidt with reorthogonalization yields the corresponding orthogonal Krylov directions. Replay the first and second innovations at their native residual scale. Orthogonalization preserves the unrestricted span and can change the directions accessible under the sampled, single-arm coefficient constraints.
+
+Each score arm adds one position-independent term with a coefficient from the temporal study's grid. For evidence return, keep the default ranking and let each of its first 1, 3, 5, or 10 anchors add at most one unselected neighbor, chosen by the same frozen rank. Each addition consumes a slot. The added neighbor does not become an anchor. Choose a configuration for each arm and one global configuration on folds 0–3. Fold 4 remains a repeated diagnostic holdout.
+
+### Results at a budget of 20
+
+| Fold-4 arm | Macro R@20 | Evidence hits | Added / displaced |
+| --- | ---: | ---: | ---: |
+| Default | 65.916% | 711 | 0 / 0 |
+| Single-record BM25 addition, discovery chose zero | 65.916% | 711 | 0 / 0 |
+| Independent field saturation $L$ | 66.509% | 719 | 14 / 6 |
+| Joint field saturation $J$ | 66.470% | 719 | 13 / 5 |
+| Joint residual $R$ | 65.822% | 709 | 2 / 4 |
+| One-hop propagation $Ps$ | 66.475% | 718 | 12 / 5 |
+| Two-hop propagation $P^2s$ | 66.073% | 714 | 5 / 2 |
+| Separate scores $s+Ns$ | 66.461% | 718 | 13 / 6 |
+| Fixed joint / one-hop mixture | 66.352% | 717 | 11 / 5 |
+| First orthogonal innovation | 66.561% | 719 | 13 / 5 |
+| Second orthogonal innovation | 65.964% | 712 | 1 / 0 |
+| Return a neighbor, ten anchors | 66.058% | 707 | 25 / 29 |
+
+The global discovery choice is $J$ at weight 4. Among the standalone lexical ranks, $s$, $L$, $J$, and $s+Ns$ achieve 54.756%, 57.545%, 57.317%, and 56.927% on fold 4. At additive weight one, $L$, $J$, and $s+Ns$ all reach 66.182%. Both comparisons support a neighborhood signal, with little evidence here that the joint saturation correction improves over independent scoring. The fixed mixture also leaves room to test other combinations. The increase in macro recall for the ten-anchor arm comes with four fewer hits overall because each corpus has equal weight. It gains five net BEAM hits while losing hits on LoCoMo, PersonaMem, and HaluMem.
+
+The first and second centered propagation steps give a numerically new direction on 2,638 and 2,637 queries respectively. Mean innovation size relative to the centered hop column drops from 85.0% at hop one to 35.1%, 13.7%, and 6.5% at hops two through four. At relative SVD threshold $10^{-8}$, the five-column matrix has rank five on 2,592 questions. Independent directions persist as their ranking benefit becomes smaller in this replay.
+
+The fold-4 per-query sampled maxima for direct BM25, the joint family, propagation, the fixed mixture, and evidence return are 66.400%, 67.093%, 67.108%, 66.866%, and 67.944%. The union of configurations reaches 68.670%. These are finite-menu oracle results. Evidence return has the largest individual oracle, yet its discovery-selected fixed policy misses much of that capacity. This separates the potential of showing a neighbor from knowing which query and anchor justify the slot.
+
+Of the 243 blocked annotations, 201 have a matching candidate linked to at least one neighbor. Adding $J$ removes componentwise dominance for 99, and adding $Ps$ removes it for 151. With a $10^{-12}$ allowance in near-tie comparisons these counts are 86 and 137. Exact single-axis replay at weights in $[0,4]$ finds zero rescues for all score arms with the old score fixed. Budgeted evidence return recovers five distinct annotations, including one of the 94 previously scale-blocked items. All five are in discovery. This is a change to which available records are returned and has a consequence different from changing scores within the old selector.
+
 ## Reproduce
 
 Reuse the frozen capture and seed-4317 `ranks.json` from the [#221 recipe](low-rank-scorecard-mixing-2026-12-04.md#reproduce). The [machine-readable result](scorecard-reachability-2026-12-05.json) records the pinned capture revision and SHA-256, packages, per-corpus counts and certificates. Certificate tuples use zero-based `[slot, selected, rival]`; `[-1, coordinate, sign]` is a box bound.
@@ -264,4 +314,13 @@ python -B "$s/capture.py" --repo . --root $bench --temporal --out "$run/explicit
 python -B "$s/temporal.py" --capture "$run/capture.json" --temporal "$run/explicit-capture.json" `
   --folds "$run/ranks.json" --geometry "$run/geometry.json" --widening "$run/widening.json" `
   --out "$run/temporal.json"
+```
+
+The neighborhood trace adds only statement lengths, query-term counts, and adjacent candidate indices, without adding raw statements or queries:
+
+```powershell
+python -B "$s/capture.py" --repo . --root $bench --neighborhood --out "$run/neighborhood-capture.json"
+python -B "$s/neighborhood.py" --capture "$run/capture.json" --neighborhood "$run/neighborhood-capture.json" `
+  --folds "$run/ranks.json" --geometry "$run/geometry.json" --widening "$run/widening.json" `
+  --out "$run/neighborhood.json"
 ```

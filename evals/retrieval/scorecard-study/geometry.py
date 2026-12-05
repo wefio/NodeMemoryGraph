@@ -115,6 +115,18 @@ def cohort_labels(a, gold):
     return gold.any(axis=0) & ~gold[targets[~blocked]].any(axis=0)
 
 
+def prior_cases(geometry, widening, name, folds):
+    """Index the frozen 243-annotation cohort and mark the 94 scale-blocked cases."""
+    hits = {(row["query"], row["gold"]): row["bySpace"]["splitFineTurnSession"][-1][0]
+            for row in widening["byDataset"][name]["cohortCases"]}
+    rows = defaultdict(dict)
+    for row in geometry["byDataset"][name]["cohortCases"]:
+        key = (row["query"], row["gold"])
+        assert row["fold"] == folds[row["query"]][1]
+        rows[key[0]][key[1]] = row["spaces"]["splitFineTurnSession"]["minDominators"] < CUTOFF and not hits[key]
+    return rows
+
+
 def geometry_counts(a, curves, profiles, prefixes, gold, cohort):
     evidence = gold[:, cohort]
     targets = np.flatnonzero(evidence.any(axis=1))
@@ -150,9 +162,13 @@ def geometry_counts(a, curves, profiles, prefixes, gold, cohort):
     return metrics, cases
 
 
-def assert_capture_row(original, observed):
+def assert_frozen_row(original, observed):
     for key in ("id", "userId", "features", "curves", "matches", "order", "goldCount", "scored"):
         assert original[key] == observed[key], (key, original["id"])
+
+
+def assert_capture_row(original, observed):
+    assert_frozen_row(original, observed)
     components = np.asarray(observed["components"], dtype=np.float64)
     a = np.asarray(original["features"], dtype=np.float64)
     assert components.shape == (len(a), len(COMPONENTS)) and np.all(np.isfinite(components))

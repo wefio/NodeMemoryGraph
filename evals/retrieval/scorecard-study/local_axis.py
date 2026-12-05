@@ -96,6 +96,44 @@ def sweep(intercepts, slopes, start, end):
         start, tie = stop, next_tie
 
 
+def sweepable_labels(intercepts, slopes, gold, upper):
+    """At both endpoint weights, at least k guaranteed rivals exclude a slot k."""
+    targets = np.flatnonzero(gold.any(axis=1))
+    valid = np.zeros(len(targets), dtype=bool)
+    base, slope = np.asarray(intercepts, dtype=object), np.asarray(slopes, dtype=object)
+    end = base + upper * slope
+    for k, (at_zero, at_max) in enumerate(zip(base, end)):
+        guaranteed = (at_zero[:, None] > at_zero[None, targets]) & (at_max[:, None] > at_max[None, targets])
+        valid |= guaranteed.sum(axis=0) <= k
+    return gold[targets[valid]].any(axis=0)
+
+
+def bounded_axis_cohort(a, b, values, gold, labels, baseline, expected, upper):
+    """Exact cohort reachability when adding one position-independent score to the default."""
+    evidence = gold[:, labels]
+    matrix = np.column_stack((a, values))
+    curves = np.column_stack((b, np.ones(len(b))))
+    intercepts, slopes = affine_scores(matrix, curves, coordinate=a.shape[1] - 1)
+    admissible = sweepable_labels(intercepts, slopes, evidence, upper)
+    if not admissible.any():
+        return admissible, {}
+    assert rank_affine(intercepts, slopes, Fraction(0)) == expected
+    results = {}
+    for atom in sweep(intercepts, slopes, Fraction(0), Fraction(upper)):
+        matches = covered(evidence, atom.prefix)
+        assert np.all(~matches | admissible)
+        lossless = not np.any(baseline & ~covered(gold, atom.prefix))
+        for j in np.flatnonzero(matches):
+            label = int(labels[j])
+            prior = results.get(label)
+            if prior and (prior["lossless"] or not lossless):
+                continue
+            t = (atom.lower + atom.upper) / 2
+            rank = next(k for k, i in enumerate(atom.prefix, 1) if gold[i, label])
+            results[label] = {"weight": str(t), "rank": rank, "lossless": lossless}
+    return admissible, results
+
+
 def append_range(ranges, lower, upper, point, **details):
     if ranges and ranges[-1]["upper"] == str(lower) and (ranges[-1]["upperClosed"] or point):
         ranges[-1]["upper"] = str(upper)
