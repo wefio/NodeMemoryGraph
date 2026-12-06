@@ -69,6 +69,15 @@ class EffectiveRankTests(unittest.TestCase):
         self.assertEqual(study.solve(Fraction(0), packed, 10)["lower"], 2)
         self.assertEqual(study.solve(Fraction(1, 2), packed, 10)["upper"], 1)
 
+    def test_budget_just_below_a_rational_threshold(self):
+        hits = np.column_stack((np.zeros(3, dtype=int), np.eye(3, dtype=int)))
+        masks = np.array([0, 1, 2, 4], dtype=np.uint64)
+        study = Study(hits, masks, np.zeros(3, dtype=int), np.ones(3, dtype=int), ("a", "b", "c"))
+        packed = np.packbits(hits[:, :, None], axis=2)
+        epsilon = Fraction(2, 3) - Fraction(1, 100_000_000)
+        result = study.solve(epsilon, packed, 10)
+        self.assertEqual((result["lower"], result["upper"]), (2, 2))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -505,3 +505,101 @@ python -B "$s/effective_rank.py" --components "$run/components.json" `
   --temporal "$run/explicit-capture.json" --redundancy "$run/redundancy-capture.json" `
   --cache "$run/effective-rank-replay.npz" --out "$run/effective-rank.json"
 ```
+
+## Exhaustive candidate scoring with 44 directions
+
+The exhaustive replay removes both the vector candidate cap and the two FTS
+result caps in the disposable capture backend. It scores every indexable
+record within each query's own benchmark user store. The existing eligibility
+filters, evidence hydration, source ordering metadata and gold matching apply.
+Vectors and chunks use the authoritative exact scorer. Each FTS5 table
+returns its full match set and contributes zero on a miss. Both captures
+use the same frozen queries and evaluate at most 20 returned records.
+
+The 41 fine directions are joined by three independently weighted coarse
+columns. Let $v$ be the exact vector record score, $b$ the term FTS score and
+$t$ the trigram FTS score including the production factor $0.35$. Let $V$
+and $L$ be the production median and deviation calibrations of $v$ and
+$\ell=b+t$ on the exhaustive eligible population. For $\ell>0$, the three
+columns are
+
+$$
+\begin{aligned}
+C_v &= \sqrt 2\,0.75\,V(v),\\
+C_b &= \sqrt 2\,0.25\,L(\ell)\frac{b}{\ell},\\
+C_t &= \sqrt 2\,0.25\,L(\ell)\frac{t}{\ell}.
+\end{aligned}
+$$
+
+For $\ell=0$, they are $(V(v),0,0)$. This allocates the centered lexical
+contribution proportionally to each table's raw mass. With each coefficient
+at one, the sum equals the production fusion on this population. The replay
+freezes the calibration and all fine features. In particular the original
+BM25F reference statistics can still use the up-to-200 fused-score sample,
+so deleting a coarse column tests its direct score contribution. It does not
+remove the column's influence on feature construction. Equal scores break
+by memory ID. The full set of 44 columns can be ablated and has no fixed
+retrieval anchor.
+
+The coefficient menu reuses the 41-column configurations with all three
+coarse weights at one. It adds matched coarse masks on anchor-free, default,
+single-direction and dense references and independent coarse weight tilts
+on a smaller set of reference profiles. The subset solver and the
+query-local zero-column projection follow the 41-direction experiment.
+The full-corpus coverage ceiling uses the union of matches subject to the
+same Top-20 budget. A query with at most 20 matched annotations can choose
+one witness record per annotation, which certifies that upper bound.
+
+### Where the coarse cutoff matters
+
+The exhaustive capture scored 1,350,180 query–memory pairs for the same
+2,639 queries and 5,365 annotations. Removing the candidate caps exposed
+622 additional annotations and preserved all 4,506 originally available
+ones. The free-selection R@20 ceiling rose from 87.102% to 96.877%.
+Applying the default scoring to the larger population yielded 64.574%
+R@20, compared with 64.461% on the original candidate pool. The remaining
+237 unavailable annotations are all in the PersonaMem sample under this
+store and matching protocol.
+
+### Joint oracle and direction ablation
+
+The 2,648 joint profiles give an exhaustive-pool oracle of **82.952% R@20**.
+The score can reach 69.069% using the coarse columns alone and 79.027%
+with all three coarse columns zeroed and the remaining profiles reoptimized.
+The three single-column losses are 2.962 percentage points for the exact
+vector channel, 0.837 for term FTS, and 0.316 for trigram FTS.
+
+Of the 622 newly available annotations, the exhaustive default returns one.
+Across all profiles, 394 can reach Top-20. Selecting the most newly available
+annotations among the recall-maximizing outputs for each query returns 314
+while maintaining the 82.952% oracle. The first count across profiles measures
+individual reachability, so the two counts answer different questions.
+
+The zero-loss minimum is 34 directions. Five directions with zero ablation
+loss in the frozen narrow-pool experiment have positive loss here:
+`event.grainMatch`, `event.tbm25Grain`, `event.queryCoverage`,
+`event.recordCoverage`, and `mentions.endpoints`. Each has a macro effect
+between 0.009 and 0.040 percentage points. The pool, calibration and joint
+profile family all change between these two experiments, so the comparison
+does not identify which change caused the new contributions.
+
+| Allowed oracle R@20 loss (percentage points) | Minimum number of directions |
+| ---: | ---: |
+| 0 | 34 |
+| 0.25 | 27 |
+| 0.5 | 26 |
+| 1 | 25 |
+| 2 | 17 |
+
+The solver used exact common-denominator integer recall costs for this
+benchmark. All cardinality bounds meet. The reported sizes apply to the
+replayed coefficient menu on the full pool.
+[Machine-readable results](scorecard-full-corpus-2026-12-06.json)
+
+```powershell
+# The full capture creates a new JSONL file and uses the local embedding cache.
+python -B "$s/capture.py" --repo . --root $bench --full-corpus --out "$run/full-corpus.jsonl"
+$env:OPENBLAS_NUM_THREADS = '1'
+python -B "$s/full_corpus.py" --trace "$run/full-corpus.jsonl" --frozen "$run/capture.json" `
+  --cache "$run/full-corpus-replay.npz" --out "$run/full-corpus-results.json" --workers 8
+```

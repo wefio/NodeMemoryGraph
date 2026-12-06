@@ -7,7 +7,8 @@ import numpy as np
 from scipy.optimize import Bounds, LinearConstraint, milp
 from scipy.sparse import coo_array
 
-LOSS_SCALE = 1_000_000
+LOSS_SCALE = 1_000_000_000_000
+EXACT_COST_LIMIT = 1 << 50
 
 
 def minimal_alternatives(masks):
@@ -29,6 +30,7 @@ class Study:
         common = lcm(*self.denominators)
         self.unit = np.asarray([common // self.denominators[i] for i in corp_id], dtype=np.int64)
         self.denominator = common * len(self.denominators)
+        self.exact_costs = self.denominator <= EXACT_COST_LIMIT
         assert (self.masks[:, 0] == 0).all()
         self.reference = hits.max(axis=1)
         self.ref_total = self.total(self.reference)
@@ -77,7 +79,7 @@ class Study:
 
     @cached_property
     def requirements(self):
-        """Aggregate equal threshold clauses, keeping exact and relaxed recall costs."""
+        """Aggregate equal threshold clauses with integer recall costs."""
         costs = defaultdict(int)
         denominator_by_unit = dict(zip(
             (self.denominator // (len(self.denominators) * d) for d in self.denominators),
@@ -89,7 +91,7 @@ class Study:
                 alternatives = minimal_alternatives(masks[outcomes >= needed])
                 if alternatives == (0,):
                     continue
-                costs[alternatives] += LOSS_SCALE // denominator_by_unit[unit]
+                costs[alternatives] += int(unit) if self.exact_costs else LOSS_SCALE // denominator_by_unit[unit]
         return costs
 
     def solve(self, epsilon, packed, seconds):
@@ -100,7 +102,7 @@ class Study:
         low = mandatory.bit_count()
         status = "forced directions match witness"
         if low < witness.bit_count():
-            cap = int(epsilon * len(self.denominators) * LOSS_SCALE)
+            cap = budget if self.exact_costs else int(epsilon * len(self.denominators) * LOSS_SCALE)
             result = optimize(size, self.requirements, mandatory, cap, witness.bit_count(), seconds)
             status = result.message
             bound = getattr(result, "mip_dual_bound", None)
@@ -151,7 +153,9 @@ def optimize(size, costs, mandatory, cap, upper, seconds):
             next_var += 1
         constraint(columns, [-1] * len(columns), -1)
     if missed:
-        constraint(list(missed), list(missed.values()), cap)
+        # Exact binary scaling keeps the integer relaxation numerically tame.
+        divisor = 1 << max(0, cap.bit_length() - 20)
+        constraint(list(missed), [cost / divisor for cost in missed.values()], cap / divisor)
     constraint(list(range(size)), [1] * size, upper)
     matrix = coo_array((values, (rows, indices)), shape=(len(limits), next_var)).tocsc()
     integral = np.r_[np.ones(size), np.zeros(next_var - size)]

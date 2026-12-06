@@ -24,6 +24,7 @@ parser.add_argument("--components", action="store_true", help="also observe the 
 parser.add_argument("--temporal", action="store_true", help="capture query and candidate date intervals")
 parser.add_argument("--neighborhood", action="store_true", help="capture matched neighborhood inputs")
 parser.add_argument("--redundancy", action="store_true", help="capture graph and anonymous statement term sets")
+parser.add_argument("--full-corpus", action="store_true", help="bypass coarse truncation and stream all 44 columns")
 args = parser.parse_args()
 repo = args.repo.resolve(strict=True)
 script = Path(__file__).with_name("replay.mts")
@@ -50,7 +51,7 @@ with tempfile.TemporaryDirectory(prefix="nmg-scorecard-study-") as temporary:
     smooth = source / "src/engine/operators/smooth-ksensitive-rerank.ts"
     patch(smooth, "interface GroupedFeatures {",
           "interface GroupedFeatures {\n  readonly components?: readonly number[][];")
-    if args.components:
+    if args.components or args.full_corpus:
         patch(smooth, "  const precisionTarget = precision ?? fine;", """  const precisionTarget = precision ?? fine;
   const fields = fusedBm25(candidates, context.queryText, {
     bm25fWeight: Math.max(0, cfg.bm25fWeight), qtfWeight: 0, poolIndices,
@@ -90,10 +91,31 @@ const RANK_IDS_OP =""")
     cache = source / "evals/omnimemeval/embedding-cache.ts"
     patch(cache, "    this.#db = new DatabaseSync(databasePath);",
           "    this.#db = new DatabaseSync(databasePath, { readOnly: this.#cacheOnly });\n    if (this.#cacheOnly) return;")
+    fusion = source / "src/engine/operators/local-log-odds.ts"
+    patch(fusion, "function calibrate(", "export function calibrate(")
+    if args.full_corpus:
+        sqlite = source / "src/backends/sqlite/sqlite-backend.ts"
+        patch(sqlite, "const LOCAL_MEMORY_TABLE", """import { fullCorpusInput } from "../../../evals/retrieval/scorecard-study/full-corpus-input.mts";
+
+const LOCAL_MEMORY_TABLE""")
+        patch(sqlite, "    const vector = this.vectorIndex.candidates(view, query, semantic);", """    const db = this.reader(view);
+    const candidates = fullCorpusInput(
+      db, this.namespace, query, ftsExpression(query.text), surfaceTrigramExpression(query.text),
+      SURFACE_TRIGRAM_WEIGHT, (ids) => this.vectorIndex.scoresFor(view, ids, semantic),
+    );
+    return { vectorIds: [], lexicalIds: [], candidates: withSourceTurnMetadata(db, this.namespace, candidates) };
+  }
+
+  boundedHybridCandidates(
+    view: MemoryReadView,
+    query: MemoryEntityQuery & { text: string },
+    semantic: MemoryVectorQuery,
+  ): MemoryHybridPage {
+    const vector = this.vectorIndex.candidates(view, query, semantic);""")
     (source / "replay.mts").write_bytes(script.read_bytes())
     input_dir = source / "evals/retrieval/scorecard-study"
     input_dir.mkdir(parents=True, exist_ok=True)
-    for name in ("temporal-input.mts", "neighborhood-input.mts"):
+    for name in ("temporal-input.mts", "neighborhood-input.mts", "full-corpus-input.mts"):
         (input_dir / name).write_bytes(script.with_name(name).read_bytes())
     command = ["node", "replay.mts", "--root", str(args.root.resolve(strict=True)), "--out",
                str(args.out.resolve()), "--revision", REVISION]
@@ -105,4 +127,6 @@ const RANK_IDS_OP =""")
         command += ["--neighborhood"]
     if args.redundancy:
         command += ["--redundancy"]
+    if args.full_corpus:
+        command += ["--full-corpus", "--temporal", "--redundancy"]
     subprocess.run(command, cwd=source, env=env, check=True)

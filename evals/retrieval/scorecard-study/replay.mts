@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import {
+  appendFileSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+} from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { backup, DatabaseSync } from "node:sqlite";
 import { parseArgs } from "node:util";
@@ -11,6 +18,7 @@ import {
 } from "./src/backends/sqlite/sqlite-backend.ts";
 import { INPUT_NODE_ID, type ComputeGraphSpec } from "./src/compute/compute-graph.ts";
 import { createSnapshotPort, readHistoriesBatch } from "./src/engine/hydration.ts";
+import { calibrate } from "./src/engine/operators/local-log-odds.ts";
 import {
   DEFAULT_ENGINE_SEARCH_GRAPH,
   executeEngineSearchGraph,
@@ -37,6 +45,10 @@ import {
   createStatementCatalogue,
   neighborhoodInput,
 } from "./evals/retrieval/scorecard-study/neighborhood-input.mts";
+import {
+  coarseComponents,
+  fullScores,
+} from "./evals/retrieval/scorecard-study/full-corpus-input.mts";
 import {
   queryScope,
   statementIntervals,
@@ -85,11 +97,13 @@ const { values } = parseArgs({
     temporal: { type: "boolean" },
     neighborhood: { type: "boolean" },
     redundancy: { type: "boolean" },
+    "full-corpus": { type: "boolean" },
   },
 });
 assert(values.root && values.out && values.revision, "Requires --root, --out, --revision");
 const root = resolve(values.root);
 const out = resolve(values.out);
+const fullCorpus = values["full-corpus"] ?? false;
 assert(existsSync(dirname(out)), "Output directory must exist");
 const sample = values.sample === undefined ? undefined : Number(values.sample);
 assert(sample === undefined || (Number.isInteger(sample) && sample > 0));
@@ -298,6 +312,14 @@ async function runQuestion(
     features,
     curves,
     components,
+    ...(fullCorpus && {
+      coarse: coarseComponents(pool, calibrate),
+      idOrder: pool
+        .map(({ id }, i) => ({ id, i }))
+        .sort((a, b) => (a.id < b.id ? -1 : 1))
+        .map(({ i }) => i),
+      scanned: fullScores.size,
+    }),
     ...(values.temporal && { temporal: captureTemporal(query, pool) }),
     ...((values.neighborhood || values.redundancy) && {
       neighborhood: neighborhoodInput(query, pool),
@@ -327,18 +349,27 @@ async function runDataset(dataset: DatasetSpec) {
   assert(questions.length > 0, "No scored questions " + dataset.name);
   const vectors = await cache.embedQueries(questions.map(({ query }) => query));
   const rows: ReplayRow[] = [];
+  const scores: ReplayRow["scored"][] = [];
   const catalogue = values.redundancy ? createStatementCatalogue() : undefined;
+  if (fullCorpus) appendFileSync(out, JSON.stringify({ dataset: dataset.name }) + "\n");
   for (const [userId, items] of group(questions)) {
     const filename = createHash("sha256").update(userId).digest("hex").slice(0, 24) + ".sqlite";
     const snapshot = join(snapshots, filename);
     const backend = await openSnapshot(join(store, dataset.name, filename), snapshot);
     try {
       for (const { question, ordinal } of items) {
-        rows.push(
-          await runQuestion(backend, question, vectors[ordinal]!, dataset.direction, catalogue),
+        const row = await runQuestion(
+          backend,
+          question,
+          vectors[ordinal]!,
+          dataset.direction,
+          catalogue,
         );
-        if (rows.length % 100 === 0) {
-          process.stdout.write(`${dataset.name} ${rows.length}/${questions.length}\n`);
+        scores.push(row.scored);
+        if (fullCorpus) appendFileSync(out, JSON.stringify({ row }) + "\n");
+        else rows.push(row);
+        if (scores.length % 100 === 0) {
+          process.stdout.write(`${dataset.name} ${scores.length}/${questions.length}\n`);
         }
       }
     } finally {
@@ -346,13 +377,12 @@ async function runDataset(dataset: DatasetSpec) {
       rmSync(snapshot, { maxRetries: 5, retryDelay: 100 });
     }
   }
-  assert.equal(rows.length, questions.length);
-  const metrics = aggregate(
-    rows.map((row) => row.scored),
-    cutoffs,
-  );
+  assert.equal(scores.length, questions.length);
+  const metrics = aggregate(scores, cutoffs);
   assert.equal(metrics.questionsWithGolds, questions.length);
-  process.stdout.write(`${dataset.name} complete ${rows.length}\n`);
+  process.stdout.write(`${dataset.name} complete ${scores.length}\n`);
+  if (fullCorpus)
+    appendFileSync(out, JSON.stringify({ statementTermRows: catalogue!.records }) + "\n");
   return {
     dataset: dataset.name,
     path: dataset.dataPath,
@@ -367,9 +397,21 @@ async function runDataset(dataset: DatasetSpec) {
 
 const datasets: Awaited<ReturnType<typeof runDataset>>[] = [];
 try {
+  if (fullCorpus) {
+    assert(!existsSync(out), "Exhaustive capture output must be new");
+    appendFileSync(
+      out,
+      JSON.stringify({
+        revision: values.revision,
+        componentNames,
+        coarseNames: ["vector", "termFts", "trigramFts"],
+      }) + "\n",
+    );
+  }
   for (const name of DATASET_NAMES) {
     const dataset = loadDataset(name, {}, join(root, "official/OmniMemEval/data"));
     datasets.push(await runDataset(dataset));
+    if (fullCorpus) continue;
     writeJsonAtomic(out, {
       measuredAt: new Date().toISOString(),
       revision: values.revision,
