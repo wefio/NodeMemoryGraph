@@ -45,7 +45,7 @@ class ReachabilityTest(unittest.TestCase):
                                 cuts.add(crossing)
             ordered = sorted(cuts)
             atoms = list(sweep(a, b, lo, hi))
-            for x in ordered + [(l + h) / 2 for l, h in zip(ordered, ordered[1:])]:
+            for x in ordered + [(low + high) / 2 for low, high in zip(ordered, ordered[1:])]:
                 actual = [atom.prefix for atom in atoms
                           if atom.lower < x < atom.upper or atom.lower == atom.upper == x]
                 self.assertEqual(actual, [rank_affine(a, b, x)])

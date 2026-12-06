@@ -71,7 +71,7 @@ def slot_prefix_region(base, terms, prefix, box):
         return terms[k, opponents] - terms[k, i], base[k, i] - base[k, opponents]
 
     def exact(k, i, j):
-        coefficients = [Fraction(float(r)) - Fraction(float(l)) for l, r in zip(terms[k, i], terms[k, j])]
+        coefficients = [Fraction(float(right)) - Fraction(float(left)) for left, right in zip(terms[k, i], terms[k, j])]
         return coefficients, Fraction(float(base[k, i])) - Fraction(float(base[k, j]))
 
     return comparison_region(base.shape[1], terms.shape[2], prefix, compare, exact, False, box)

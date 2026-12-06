@@ -47,22 +47,44 @@ class Expr:
     params: tuple = ()
 
 
+def _validate_input_params(params):
+    if len(params) != 1 or params[0] not in NAMES + NEW or params[0].startswith("dynamic."):
+        raise ValueError("A static candidate response is required")
+
+
+def _validate_offset_params(params):
+    if (len(params) != 3 or params[0] not in ("past", "future", "signed")
+            or params[1] not in (4, 16, "full") or type(params[2]) is not bool):
+        raise ValueError("Invalid offset kernel")
+
+
+def _validate_relation_params(params):
+    if params not in (("turn",), ("time",), ("node",), ("session",)):
+        raise ValueError("Unknown relation")
+
+
+def _validate_saturate_params(params):
+    if len(params) != 1 or not np.isfinite(params[0]) or params[0] <= 0:
+        raise ValueError("Saturation needs a finite positive scale")
+
+
+_PARAM_VALIDATORS = {
+    "input": _validate_input_params,
+    "offset": _validate_offset_params,
+    "relation": _validate_relation_params,
+    "saturate": _validate_saturate_params,
+}
+
+
 def expression(op, *args, params=()):
     if op not in OPERATORS or len(args) != len(OPERATORS[op]["inputs"]):
         raise ValueError("Unknown operator or incompatible arity")
     if not all(isinstance(arg, Expr) and OPERATORS[arg.op]["output"] == ax
                for arg, ax in zip(args, OPERATORS[op]["inputs"], strict=True)):
         raise ValueError("Incompatible response axes")
-    if op == "input" and (len(params) != 1 or params[0] not in NAMES + NEW
-                          or params[0].startswith("dynamic.")):
-        raise ValueError("A static candidate response is required")
-    if op == "offset" and (len(params) != 3 or params[0] not in ("past", "future", "signed")
-                           or params[1] not in (4, 16, "full") or type(params[2]) is not bool):
-        raise ValueError("Invalid offset kernel")
-    if op == "relation" and params not in (("turn",), ("time",), ("node",), ("session",)):
-        raise ValueError("Unknown relation")
-    if op == "saturate" and (len(params) != 1 or not np.isfinite(params[0]) or params[0] <= 0):
-        raise ValueError("Saturation needs a finite positive scale")
+    validator = _PARAM_VALIDATORS.get(op)
+    if validator is not None:
+        validator(params)
     if op in ("max", "multiply"):
         args = tuple(sorted(args))
     if op == "max" and args[0] == args[1]:

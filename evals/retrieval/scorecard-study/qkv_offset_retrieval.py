@@ -205,13 +205,91 @@ def summarize_mip(mip):
     return result
 
 
+def _build_arm_matrix(arm, values, curves, curves_index, generated, match, source, ids, lane, radius):
+    keys = np.arange(BASE)
+    local_values = values[:, :BASE] * curves[25, curves_index[:BASE]]
+    if arm == "menu203":
+        keys = np.r_[keys, generated]
+        local_values = values[:, keys] * curves[25, curves_index[keys]]
+    elif arm != "prior62":
+        requested = radius if arm == "full" else int(arm[6:])
+        taps, offsets = offsets_at(match, source, ids, requested)
+        lanes = np.tile(np.arange(len(lane)), len(offsets) // len(lane))
+        keys = np.r_[keys, values.shape[1] + (offsets + radius) * len(lane) + lanes]
+        local_values = np.column_stack((local_values, taps * curves[25, 0]))
+    return local_values, keys
+
+
+def _solve_query_mip(domain, gold, ids, mip_inputs, cases, mip_seconds):
+    solved = {}
+    for arm in ARMS:
+        x, active = mip_inputs[arm]
+        record = solver(x, active, gold, ids, domain, mip_seconds)
+        witness = cases[arm, domain][4]
+        solved[arm] = {**record, "sampledWitness": witness,
+                       "lowerBound": max(record["replayedLower"], witness)}
+    bounds(solved, exact_coverage(gold, 20))
+    return solved
+
+
+def _process_query(q, frame, sample, args, generated, curves_index, lane, setups, reports, mip):
+    corpus, row, ids, sizes, values, curves, match, _, gen_ms, _, plan_bytes = frame
+    gold = evidence_matrix(row)
+    query_key = corpus, row["userId"], row["id"]
+    selected = query_key in sample
+    if selected:
+        sample.remove(query_key)
+    source = values[np.ix_(ids, lane)]
+    radius = int(match.offsets[-1])
+    # Each offset/channel gets the same key across radii and queries.
+    state = get_state(SEED + q, args.profiles, values.shape[1] + (2 * radius + 1) * len(lane))
+    cases = {}
+    mip_inputs = {}
+    for arm in np.roll(ARMS, q % len(ARMS)):
+        start = perf_counter()
+        local_values, keys = _build_arm_matrix(
+            arm, values, curves, curves_index, generated, match, source, ids, lane, radius
+        )
+        x, active = normalize(local_values)
+        setup = perf_counter() - start + (gen_ms / 1000 if arm == "menu203" else 0)
+        setups[arm].append((1000 * setup, x.nbytes, int(active.sum()), plan_bytes if arm == "menu203" else 0))
+        if selected:
+            mip_inputs[arm] = x, active
+        for domain in (DOMAINS if q % 2 else DOMAINS[::-1]):
+            cases[arm, domain] = timed_menu(x, active, keys, state, domain, gold, ids, sizes, setup)
+    for domain in DOMAINS:
+        prior = cases["prior62", domain][3]
+        for arm in ARMS:
+            rec = cases[arm, domain]
+            reports[arm, domain].append((corpus, gold.shape[1], (*rec, int((rec[3] & ~prior).sum()),
+                                                                int((prior & ~rec[3]).sum()))))
+        if selected:
+            mip.append({"query": q, "dataset": corpus, "domain": domain,
+                        "gold": gold.shape[1], "pool": exact_coverage(gold, 20),
+                        "arms": _solve_query_mip(domain, gold, ids, mip_inputs, cases, args.mip_seconds)})
+
+
+def _arm_summaries(setups, reports):
+    final = {}
+    for arm in ARMS:
+        stats = np.asarray(setups[arm])
+        final[arm] = {
+            "setupMsP50P95": np.percentile(stats[:, 0], [50, 95]).tolist(),
+            "responseBytesMax": int(stats[:, 1].max()),
+            "activeColumnsMedian": float(np.median(stats[:, 2])),
+            "menuPlanBytesMax": int(stats[:, 3].max()),
+        }
+        for domain in DOMAINS:
+            final[arm][domain] = summary(reports[arm, domain])
+    return final
+
+
 def fit(args):
     reference = read_json(args.reference)
     inputs = {key: digest(getattr(args, key)) for key in ("trace", "frozen", "content", "folds")}
     if reference["inputSha256"] != inputs:
         raise ValueError("Frozen input checksums must match the 203-dimensional reference")
-    nominal = reference["ablationColumns"]["expanded"]
-    generated = np.asarray([i for i in nominal if i >= BASE])
+    generated = np.asarray([i for i in reference["ablationColumns"]["expanded"] if i >= BASE])
     graphs = tuple(dict.fromkeys(generate()))
     curves_index = np.r_[STATIC_CURVE_GROUP, np.zeros(len(STATIC_NAMES) + len(graphs) - 58, dtype=int)]
     lane = [STATIC_NAMES.index(n) for n in CHANNELS]
@@ -220,72 +298,13 @@ def fit(args):
     setups = defaultdict(list)
     mip = []
     for q, frame in enumerate(frames(args, graphs, offset_context=True)):
-        corpus, row, ids, sizes, values, curves, match, _, gen_ms, _, plan_bytes = frame
         if args.limit is not None and q >= args.limit:
             break
-        gold = evidence_matrix(row)
-        query_key = corpus, row["userId"], row["id"]
-        selected = query_key in sample
-        if selected:
-            sample.remove(query_key)
-        source = values[np.ix_(ids, lane)]
-        radius = int(match.offsets[-1])
-        # Each offset/channel gets the same key across radii and queries.
-        state = get_state(SEED + q, args.profiles, values.shape[1] + (2 * radius + 1) * len(lane))
-        order = np.roll(ARMS, q % len(ARMS))
-        cases = {}
-        mip_inputs = {}
-        for arm in order:
-            start = perf_counter()
-            keys = np.arange(BASE)
-            local_values = values[:, :BASE] * curves[25, curves_index[:BASE]]
-            if arm == "menu203":
-                keys = np.r_[keys, generated]
-                local_values = values[:, keys] * curves[25, curves_index[keys]]
-            elif arm != "prior62":
-                requested = radius if arm == "full" else int(arm[6:])
-                taps, offsets = offsets_at(match, source, ids, requested)
-                lanes = np.tile(np.arange(len(lane)), len(offsets) // len(lane))
-                keys = np.r_[keys, values.shape[1] + (offsets + radius) * len(lane) + lanes]
-                local_values = np.column_stack((local_values, taps * curves[25, 0]))
-            x, active = normalize(local_values)
-            setup = perf_counter() - start + (gen_ms / 1000 if arm == "menu203" else 0)
-            setups[arm].append((1000 * setup, x.nbytes, int(active.sum()),
-                                plan_bytes if arm == "menu203" else 0))
-            if selected:
-                mip_inputs[arm] = x, active
-            for domain in (DOMAINS if q % 2 else DOMAINS[::-1]):
-                rec = timed_menu(x, active, keys, state, domain, gold, ids, sizes, setup)
-                cases[arm, domain] = rec
-        for domain in DOMAINS:
-            prior = cases["prior62", domain][3]
-            for arm in ARMS:
-                rec = cases[arm, domain]
-                reports[arm, domain].append((corpus, gold.shape[1], (*rec, int((rec[3] & ~prior).sum()),
-                                                                    int((prior & ~rec[3]).sum()))))
-            if selected:
-                pool = exact_coverage(gold, 20)
-                solved = {}
-                for arm in ARMS:
-                    x, active = mip_inputs[arm]
-                    record = solver(x, active, gold, ids, domain, args.mip_seconds)
-                    witness = cases[arm, domain][4]
-                    solved[arm] = {**record, "sampledWitness": witness,
-                                   "lowerBound": max(record["replayedLower"], witness)}
-                bounds(solved, pool)
-                mip.append({"query": q, "dataset": corpus, "domain": domain,
-                            "gold": gold.shape[1], "pool": pool, "arms": solved})
+        _process_query(q, frame, sample, args, generated, curves_index, lane, setups, reports, mip)
         if q % 300 == 299:
             print(q + 1, flush=True)
     assert reports and (args.limit is not None or not sample)
-    final = {}
-    for arm in ARMS:
-        stats = np.asarray(setups[arm])
-        final[arm] = {"setupMsP50P95": np.percentile(stats[:, 0], [50, 95]).tolist(),
-                      "responseBytesMax": int(stats[:, 1].max()),
-                      "activeColumnsMedian": float(np.median(stats[:, 2])),
-                      "menuPlanBytesMax": int(stats[:, 3].max()),
-                      **{domain: summary(reports[arm, domain]) for domain in DOMAINS}}
+    final = _arm_summaries(setups, reports)
     baseline = reports["prior62", "cone"]
     return {"queries": len(baseline), "gold": sum(g for _, g, _ in baseline), "inputSha256": inputs,
             "referenceSha256": digest(args.reference), "channels": CHANNELS, "metrics": METRICS,

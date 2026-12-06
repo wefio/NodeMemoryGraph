@@ -5,7 +5,6 @@ import argparse
 from concurrent.futures import ProcessPoolExecutor
 import json
 from pathlib import Path
-import pickle
 from time import perf_counter
 
 import numpy as np
@@ -316,6 +315,142 @@ def analyze_store(item):
     }
 
 
+def _compute_loo_global(
+    r_unit_nz: np.ndarray,
+    nz_idx: np.ndarray,
+    zero_idx: np.ndarray,
+    norms: np.ndarray,
+    m_cols: int,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Compute per-column leave-one-out residual eta and linear reconstruction weights."""
+    eta_loo_all = np.zeros(m_cols, dtype=np.float64)
+    dep_global = np.zeros(m_cols, dtype=bool)
+    recon_all = np.zeros((m_cols, m_cols), dtype=np.float64)
+    for loc_j, col_j in enumerate(nz_idx):
+        other = np.delete(r_unit_nz, loc_j, axis=1)
+        coeff, _, _, _ = scipy.linalg.lstsq(
+            other, r_unit_nz[:, loc_j], cond=1e-12, check_finite=False, lapack_driver="gelsy"
+        )
+        res = float(np.linalg.norm(r_unit_nz[:, loc_j] - other @ coeff))
+        eta_loo_all[col_j] = res
+        dep_global[col_j] = res <= 1e-10
+        for ci, col_k in enumerate(np.delete(nz_idx, loc_j)):
+            recon_all[col_j, col_k] = coeff[ci] * (norms[col_j] / norms[col_k])
+    for z in zero_idx:
+        eta_loo_all[z] = 0.0
+        dep_global[z] = True
+    return eta_loo_all, dep_global, recon_all
+
+
+def _compute_nullspace_raw(
+    vt_unit_nz: np.ndarray,
+    rank_global: int,
+    nz_idx: np.ndarray,
+    zero_idx: np.ndarray,
+    norms: np.ndarray,
+    m_cols: int,
+) -> np.ndarray:
+    """Rescale global right-singular nullspace basis into raw column coordinates."""
+    null_basis_nz = vt_unit_nz[rank_global:]
+    null_raw = np.zeros((len(null_basis_nz) + len(zero_idx), m_cols), dtype=np.float64)
+    for i, v_nz in enumerate(null_basis_nz):
+        row_raw = np.zeros(m_cols, dtype=np.float64)
+        row_raw[nz_idx] = v_nz / norms[nz_idx]
+        max_v = np.max(np.abs(row_raw))
+        null_raw[i] = row_raw / max_v if max_v > 0 else row_raw
+    for zi, z in enumerate(zero_idx):
+        null_raw[len(null_basis_nz) + zi, z] = 1.0
+    return null_raw
+
+
+def _tier_step(
+    r_unit_full: np.ndarray,
+    prior_nz: list[int],
+    t_nz: list[int],
+    eta_hier: np.ndarray,
+) -> np.ndarray:
+    """Project current non-zero tier columns off prior non-zero columns and record eta."""
+    if not prior_nz:
+        eta_hier[t_nz] = 1.0
+        return r_unit_full[:, t_nz]
+    if not t_nz:
+        return np.zeros((r_unit_full.shape[0], 0))
+    p_mat = r_unit_full[:, prior_nz]
+    for j in t_nz:
+        coeff, _, _, _ = scipy.linalg.lstsq(
+            p_mat, r_unit_full[:, j], cond=1e-12, check_finite=False, lapack_driver="gelsy"
+        )
+        eta_hier[j] = float(np.linalg.norm(r_unit_full[:, j] - p_mat @ coeff))
+    coeff_blk, _, _, _ = scipy.linalg.lstsq(
+        p_mat, r_unit_full[:, t_nz], cond=1e-12, check_finite=False, lapack_driver="gelsy"
+    )
+    return r_unit_full[:, t_nz] - p_mat @ coeff_blk
+
+
+def _compute_tiered_eta(
+    r_unit_full: np.ndarray,
+    nz_mask: np.ndarray,
+    names: tuple[str, ...],
+) -> tuple[np.ndarray, list[dict]]:
+    """Compute incremental tier residuals relative to earlier feature tiers."""
+    m_cols = r_unit_full.shape[1]
+    eta_hier = np.zeros(m_cols, dtype=np.float64)
+    tier_stats: list[dict] = []
+    if len(names) != 58:
+        return eta_hier, tier_stats
+    prior_nz: list[int] = []
+    name_to_idx = {n: i for i, n in enumerate(names)}
+    for tier_name, tier_cols in TIERS:
+        t_nz = [name_to_idx[n] for n in tier_cols if nz_mask[name_to_idx[n]]]
+        rem = _tier_step(r_unit_full, prior_nz, t_nz, eta_hier)
+        s_rem = scipy.linalg.svd(rem, compute_uv=False, check_finite=False) if rem.shape[1] else np.zeros(0)
+        prior_nz.extend(t_nz)
+        s_cum = scipy.linalg.svd(r_unit_full[:, prior_nz], compute_uv=False, check_finite=False)
+        tier_stats.append(
+            {
+                "tier": tier_name,
+                "cols": len(tier_cols),
+                "nonZeroCols": len(t_nz),
+                "addedExactRank": int(np.sum(s_rem > 1e-10)),
+                "cumExactRank": int(np.sum(s_cum > 1e-10 * s_cum[0])),
+                "meanEtaFromPrior": float(np.mean(eta_hier[t_nz])) if t_nz else 0.0,
+                "maxEtaFromPrior": float(np.max(eta_hier[t_nz])) if t_nz else 0.0,
+            }
+        )
+    return eta_hier, tier_stats
+
+
+def _compute_conic_rays(
+    r_unit_nz: np.ndarray,
+    nz_idx: np.ndarray,
+    norms: np.ndarray,
+    names: tuple[str, ...],
+) -> tuple[list[dict], list[dict]]:
+    """Classify non-zero columns into conical extreme rays vs. conic-redundant rays via L1 LP."""
+    extreme_rays: list[dict] = []
+    conic_redundant: list[dict] = []
+    n_rows = r_unit_nz.shape[0]
+    for loc_j, col_j in enumerate(nz_idx):
+        other = np.delete(r_unit_nz, loc_j, axis=1)
+        m = other.shape[1]
+        target = r_unit_nz[:, loc_j]
+        cost = np.r_[np.zeros(m), np.ones(n_rows), np.ones(n_rows)]
+        a_eq = np.hstack((other, np.eye(n_rows), -np.eye(n_rows)))
+        lp_res = scipy.optimize.linprog(cost, A_eq=a_eq, b_eq=target, bounds=(0, None), method="highs")
+        assert lp_res.success, f"LP failed on col {col_j}: {lp_res.message}"
+        l2_err = float(np.linalg.norm(other @ lp_res.x[:m] - target))
+        if l2_err <= 1e-8:
+            other_cols = np.delete(nz_idx, loc_j)
+            weights_orig = {
+                names[other_cols[idx]]: float(lp_res.x[idx] * norms[col_j] / norms[other_cols[idx]])
+                for idx in np.flatnonzero(lp_res.x[:m] > 1e-7)
+            }
+            conic_redundant.append({"name": names[col_j], "l2Err": l2_err, "weights": weights_orig})
+        else:
+            extreme_rays.append({"name": names[col_j], "l2DistanceToCone": l2_err})
+    return extreme_rays, conic_redundant
+
+
 def global_analysis_for_space(
     r_global: np.ndarray,
     g_global: np.ndarray,
@@ -345,43 +480,14 @@ def global_analysis_for_space(
     diag_abs = np.r_[np.abs(np.diag(r_piv)), np.zeros(m_cols - n_nz)]
     perm = np.r_[nz_idx[perm_nz], zero_idx]
 
-    eta_loo_all = np.zeros(m_cols, dtype=np.float64)
-    dep_global = np.zeros(m_cols, dtype=bool)
-    recon_all = np.zeros((m_cols, m_cols), dtype=np.float64)
-    for loc_j, col_j in enumerate(nz_idx):
-        other = np.delete(r_unit_nz, loc_j, axis=1)
-        coeff, _, _, _ = scipy.linalg.lstsq(
-            other, r_unit_nz[:, loc_j], cond=1e-12, check_finite=False, lapack_driver="gelsy"
-        )
-        res = float(np.linalg.norm(r_unit_nz[:, loc_j] - other @ coeff))
-        eta_loo_all[col_j] = res
-        dep_global[col_j] = res <= 1e-10
-        other_cols = np.delete(nz_idx, loc_j)
-        for ci, col_k in enumerate(other_cols):
-            recon_all[col_j, col_k] = coeff[ci] * (norms[col_j] / norms[col_k])
-    for z in zero_idx:
-        eta_loo_all[z] = 0.0
-        dep_global[z] = True
-
+    eta_loo_all, dep_global, recon_all = _compute_loo_global(r_unit_nz, nz_idx, zero_idx, norms, m_cols)
     rank_global = int(np.sum(s_unit_nz > 1e-10 * s_unit_nz[0]))
-    null_basis_nz = vt_unit_nz[rank_global:]
-    null_raw = np.zeros((len(null_basis_nz) + len(zero_idx), m_cols), dtype=np.float64)
-    for i, v_nz in enumerate(null_basis_nz):
-        row_raw = np.zeros(m_cols, dtype=np.float64)
-        row_raw[nz_idx] = v_nz / norms[nz_idx]
-        max_v = np.max(np.abs(row_raw))
-        if max_v > 0:
-            row_raw /= max_v
-        null_raw[i] = row_raw
-    for zi, z in enumerate(zero_idx):
-        null_raw[len(null_basis_nz) + zi, z] = 1.0
+    null_raw = _compute_nullspace_raw(vt_unit_nz, rank_global, nz_idx, zero_idx, norms, m_cols)
 
     basis_cols = list(nz_idx[perm_nz[:rank_global]])
     dropped_cols = list(nz_idx[perm_nz[rank_global:]]) + list(zero_idx)
 
-    r_basis = np.zeros((r_global.shape[0], len(basis_cols)))
-    for bi, j in enumerate(basis_cols):
-        r_basis[:, bi] = r_global[:, j] / norms[j]
+    r_basis = r_global[:, basis_cols] / norms[basis_cols]
     eta_loo_dedup = np.zeros(m_cols, dtype=np.float64)
     for bi, j in enumerate(basis_cols):
         other = np.delete(r_basis, bi, axis=1)
@@ -389,88 +495,24 @@ def global_analysis_for_space(
             other, r_basis[:, bi], cond=1e-12, check_finite=False, lapack_driver="gelsy"
         )
         eta_loo_dedup[j] = float(np.linalg.norm(r_basis[:, bi] - other @ coeff))
-    for j in dropped_cols:
-        eta_loo_dedup[j] = 0.0
 
-    eta_hier = np.zeros(m_cols, dtype=np.float64)
-    tier_stats = []
-    prior_cols = []
-    name_to_idx = {n: i for i, n in enumerate(names)}
     r_unit_full = np.zeros_like(r_global)
     r_unit_full[:, nz_idx] = r_unit_nz
-    if len(names) == 58:
-        for tier_name, tier_cols in TIERS:
-            t_idx = [name_to_idx[n] for n in tier_cols]
-            t_nz = [j for j in t_idx if nz_mask[j]]
-            if not prior_cols:
-                for j in t_nz:
-                    eta_hier[j] = 1.0
-                rem = r_unit_full[:, t_nz]
-            else:
-                p_mat = r_unit_full[:, [j for j in prior_cols if nz_mask[j]]]
-                for j in t_nz:
-                    coeff, _, _, _ = scipy.linalg.lstsq(
-                        p_mat, r_unit_full[:, j], cond=1e-12, check_finite=False, lapack_driver="gelsy"
-                    )
-                    eta_hier[j] = float(np.linalg.norm(r_unit_full[:, j] - p_mat @ coeff))
-                if t_nz:
-                    coeff_blk, _, _, _ = scipy.linalg.lstsq(
-                        p_mat, r_unit_full[:, t_nz], cond=1e-12, check_finite=False, lapack_driver="gelsy"
-                    )
-                    rem = r_unit_full[:, t_nz] - p_mat @ coeff_blk
-                else:
-                    rem = np.zeros((r_unit_full.shape[0], 0))
-            s_rem = scipy.linalg.svd(rem, compute_uv=False, check_finite=False) if rem.shape[1] else np.zeros(0)
-            added_rank = int(np.sum(s_rem > 1e-10))
-            prior_cols.extend(t_idx)
-            p_nz = [j for j in prior_cols if nz_mask[j]]
-            s_cum = scipy.linalg.svd(r_unit_full[:, p_nz], compute_uv=False, check_finite=False)
-            cum_rank = int(np.sum(s_cum > 1e-10 * s_cum[0]))
-            tier_stats.append(
-                {
-                    "tier": tier_name,
-                    "cols": len(t_idx),
-                    "nonZeroCols": len(t_nz),
-                    "addedExactRank": added_rank,
-                    "cumExactRank": cum_rank,
-                    "meanEtaFromPrior": float(np.mean([eta_hier[j] for j in t_nz])) if t_nz else 0.0,
-                    "maxEtaFromPrior": float(np.max([eta_hier[j] for j in t_nz])) if t_nz else 0.0,
-                }
-            )
+    eta_hier, tier_stats = _compute_tiered_eta(r_unit_full, nz_mask, names)
 
     g_bal_nz = g_bal[np.ix_(nz_idx, nz_idx)]
     d_bal = np.diag(g_bal_nz)
     evals_bal = np.linalg.eigvalsh(g_bal_nz / np.sqrt(np.outer(d_bal, d_bal)))[::-1]
     s_bal_unit = np.r_[np.sqrt(np.maximum(0.0, evals_bal)), np.zeros(m_cols - n_nz)]
 
-    extreme_rays = []
-    conic_redundant = []
-    n_rows = r_unit_nz.shape[0]
-    for loc_j, col_j in enumerate(nz_idx):
-        other = np.delete(r_unit_nz, loc_j, axis=1)
-        m = other.shape[1]
-        target = r_unit_nz[:, loc_j]
-        cost = np.r_[np.zeros(m), np.ones(n_rows), np.ones(n_rows)]
-        a_eq = np.hstack((other, np.eye(n_rows), -np.eye(n_rows)))
-        lp_res = scipy.optimize.linprog(cost, A_eq=a_eq, b_eq=target, bounds=(0, None), method="highs")
-        assert lp_res.success, f"LP failed on col {col_j}: {lp_res.message}"
-        l2_err = float(np.linalg.norm(other @ lp_res.x[:m] - target))
-        if l2_err <= 1e-8:
-            nz = np.flatnonzero(lp_res.x[:m] > 1e-7)
-            other_cols = np.delete(nz_idx, loc_j)
-            weights_orig = {
-                names[other_cols[idx]]: float(lp_res.x[idx] * norms[col_j] / norms[other_cols[idx]])
-                for idx in nz
-            }
-            conic_redundant.append({"name": names[col_j], "l2Err": l2_err, "weights": weights_orig})
-        else:
-            extreme_rays.append({"name": names[col_j], "l2DistanceToCone": l2_err})
+    extreme_rays, conic_redundant = _compute_conic_rays(r_unit_nz, nz_idx, norms, names)
 
     energy = (s_unit_nz ** 2) / np.sum(s_unit_nz ** 2)
     cum_energy = np.cumsum(energy)
-    approx_ranks = {}
-    for thr in (0.90, 0.95, 0.99, 0.999, 0.9999, 0.999999):
-        approx_ranks[str(thr)] = int(np.searchsorted(cum_energy, thr) + 1)
+    approx_ranks = {
+        str(thr): int(np.searchsorted(cum_energy, thr) + 1)
+        for thr in (0.90, 0.95, 0.99, 0.999, 0.9999, 0.999999)
+    }
 
     return {
         "space": space_label,
@@ -688,37 +730,17 @@ def postprocess(payload, out_path: Path):
     out_path.write_text(json.dumps(out_report, indent=2) + "\n", encoding="utf-8")
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--trace", type=Path)
-    parser.add_argument("--content", type=Path)
-    parser.add_argument("--frozen", type=Path)
-    parser.add_argument("--folds", type=Path)
-    parser.add_argument("--workers", type=int, default=1)
-    parser.add_argument("--out", required=True, type=Path)
-    parser.add_argument("--witnesses", type=Path)
-    parser.add_argument("--ckpt", type=Path)
-    parser.add_argument("--post-only", action="store_true")
-    args = parser.parse_args()
-
-    if args.post_only:
-        assert args.ckpt and args.ckpt.is_file(), "--post-only requires existing --ckpt"
-        with args.ckpt.open("rb") as stream:
-            postprocess(pickle.load(stream), args.out)
-        return
-
-    for flag in ("trace", "content", "frozen", "folds"):
-        assert getattr(args, flag) is not None, f"Missing required --{flag}"
-
-    t0 = perf_counter()
-    cats = catalogues(args.trace)
-    stores = content_capture(args.content)
-    folds = {(r["dataset"], r["userId"], r["id"]): r["fold"] for r in read_json(args.folds)["rows"]}
+def _group_store_batches(
+    trace_path: Path, content_path: Path, frozen_path: Path, folds_path: Path
+) -> tuple[dict, list]:
+    cats = catalogues(trace_path)
+    stores = content_capture(content_path)
+    folds = {(r["dataset"], r["userId"], r["id"]): r["fold"] for r in read_json(folds_path)["rows"]}
 
     groups = []
     cur_batch = []
     cur_key = None
-    for ds, row, _ in matched_rows(args.trace, args.frozen):
+    for ds, row, _ in matched_rows(trace_path, frozen_path):
         key = (ds, row["userId"])
         if key != cur_key:
             if cur_key is not None:
@@ -729,37 +751,42 @@ def main():
     if cur_key is not None:
         groups.append((cur_key[0], stores.pop(cur_key), cur_batch))
     assert not stores and not folds
+    return cats, groups
 
+
+def _accumulate_stores(cats: dict, groups: list, workers: int) -> tuple:
     r_acc = {"C": np.zeros((0, 58)), "S20": np.zeros((0, 58)), "S100": np.zeros((0, 58))}
     g_acc = {"C": np.zeros((58, 58)), "S20": np.zeros((58, 58)), "S100": np.zeros((58, 58))}
     g_bal_acc = {"C": np.zeros((58, 58)), "S20": np.zeros((58, 58)), "S100": np.zeros((58, 58))}
-    all_records = []
-    all_witnesses = []
+    all_records, all_witnesses = [], []
     max_parity = 0.0
     max_gram_diff = 0.0
 
-    if args.workers == 1:
-        init_worker(cats)
-        results_iter = map(analyze_store, groups)
-    else:
-        pool = ProcessPoolExecutor(max_workers=args.workers, initializer=init_worker, initargs=(cats,))
-        results_iter = pool.map(analyze_store, groups, chunksize=2)
-
-    try:
+    def consume(results_iter) -> None:
+        nonlocal max_parity, max_gram_diff
         for res in results_iter:
             max_parity = max(max_parity, res["parity_max"])
             max_gram_diff = max(max_gram_diff, res["max_gram_diff"])
             for key in ("C", "S20", "S100"):
                 g_acc[key] += res["G_store"][key]
                 g_bal_acc[key] += res["G_bal"][key]
-                stacked = np.vstack((r_acc[key], res["R_store"][key])) if r_acc[key].shape[0] else res["R_store"][key]
+                stacked = (
+                    np.vstack((r_acc[key], res["R_store"][key])) if r_acc[key].shape[0] else res["R_store"][key]
+                )
                 r_acc[key] = np.linalg.qr(stacked, mode="r")
             all_records.extend(res["query_records"])
             all_witnesses.extend(res["witnesses"])
-    finally:
-        if args.workers != 1:
-            pool.shutdown()
 
+    if workers == 1:
+        init_worker(cats)
+        consume(map(analyze_store, groups))
+    else:
+        with ProcessPoolExecutor(max_workers=workers, initializer=init_worker, initargs=(cats,)) as pool:
+            consume(pool.map(analyze_store, groups, chunksize=2))
+    return r_acc, g_acc, g_bal_acc, all_records, all_witnesses, max_parity, max_gram_diff
+
+
+def _select_witnesses(all_witnesses: list[dict]) -> list[dict]:
     all_witnesses.sort(key=lambda w: (not np.any(w["act_mask"][13:29]), -w["score"], w["dataset"], w["id"]))
     chosen_witnesses = []
     chosen_ids = set()
@@ -780,20 +807,63 @@ def main():
             if cur_rank >= 53:
                 break
 
-    by_cat = {}
+    by_cat: dict[tuple, int] = {}
     for witness in chosen_witnesses:
         cat_key = (witness["dataset"], witness["time_kind"])
         by_cat[cat_key] = by_cat.get(cat_key, 0) + 1
     for idx, witness in enumerate(all_witnesses):
         if len(chosen_witnesses) >= 36:
             break
-        if idx in chosen_ids:
-            continue
         cat_key = (witness["dataset"], witness["time_kind"])
-        if by_cat.get(cat_key, 0) < 3:
+        if idx not in chosen_ids and by_cat.get(cat_key, 0) < 3:
             chosen_ids.add(idx)
             chosen_witnesses.append(witness)
             by_cat[cat_key] = by_cat.get(cat_key, 0) + 1
+    return chosen_witnesses
+
+
+def _save_witnesses(path: Path, r_acc: dict, chosen_witnesses: list[dict]) -> None:
+    np.savez_compressed(
+        path,
+        static_names=np.array(STATIC_NAMES),
+        static_curve_group=STATIC_CURVE_GROUP,
+        R_S100=r_acc["S100"],
+        R_S20=r_acc["S20"],
+        R_C=r_acc["C"],
+        count=len(chosen_witnesses),
+        **{f"Xc_{i}": w["Xc"] for i, w in enumerate(chosen_witnesses)},
+        **{f"B20_{i}": w["B20"] for i, w in enumerate(chosen_witnesses)},
+        **{f"B100_{i}": w["B100"] for i, w in enumerate(chosen_witnesses)},
+        **{
+            f"meta_{i}": json.dumps(
+                {
+                    "dataset": w["dataset"],
+                    "id": w["id"],
+                    "time_kind": w["time_kind"],
+                    "rank_100": w["rank_100"],
+                    "rank_20": w["rank_20"],
+                    "rank_C": w["rank_C"],
+                }
+            )
+            for i, w in enumerate(chosen_witnesses)
+        },
+    )
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    for flag in ("trace", "content", "frozen", "folds", "out"):
+        parser.add_argument(f"--{flag}", type=Path, required=True)
+    parser.add_argument("--workers", type=int, default=1)
+    parser.add_argument("--witnesses", type=Path)
+    args = parser.parse_args()
+
+    t0 = perf_counter()
+    cats, groups = _group_store_batches(args.trace, args.content, args.frozen, args.folds)
+    r_acc, g_acc, g_bal_acc, all_records, all_witnesses, max_parity, max_gram_diff = _accumulate_stores(
+        cats, groups, args.workers
+    )
+    chosen_witnesses = _select_witnesses(all_witnesses)
 
     payload = {
         "n_stores": len(groups),
@@ -805,36 +875,8 @@ def main():
         "max_parity": max_parity,
         "max_gram_diff": max_gram_diff,
     }
-    if args.ckpt:
-        with args.ckpt.open("wb") as stream:
-            pickle.dump(payload, stream)
-
     if args.witnesses:
-        np.savez_compressed(
-            args.witnesses,
-            static_names=np.array(STATIC_NAMES),
-            static_curve_group=STATIC_CURVE_GROUP,
-            R_S100=r_acc["S100"],
-            R_S20=r_acc["S20"],
-            R_C=r_acc["C"],
-            count=len(chosen_witnesses),
-            **{f"Xc_{i}": w["Xc"] for i, w in enumerate(chosen_witnesses)},
-            **{f"B20_{i}": w["B20"] for i, w in enumerate(chosen_witnesses)},
-            **{f"B100_{i}": w["B100"] for i, w in enumerate(chosen_witnesses)},
-            **{
-                f"meta_{i}": json.dumps(
-                    {
-                        "dataset": w["dataset"],
-                        "id": w["id"],
-                        "time_kind": w["time_kind"],
-                        "rank_100": w["rank_100"],
-                        "rank_20": w["rank_20"],
-                        "rank_C": w["rank_C"],
-                    }
-                )
-                for i, w in enumerate(chosen_witnesses)
-            },
-        )
+        _save_witnesses(args.witnesses, r_acc, chosen_witnesses)
 
     postprocess(payload, args.out)
     print(f"Completed {len(all_records)} queries in {perf_counter() - t0:.1f}s")
