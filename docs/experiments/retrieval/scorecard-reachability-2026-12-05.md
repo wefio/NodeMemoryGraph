@@ -615,3 +615,89 @@ $env:OPENBLAS_NUM_THREADS = '1'
 python -B "$s/full_corpus.py" --trace "$run/full-corpus.jsonl" --frozen "$run/capture.json" `
   --cache "$run/full-corpus-replay.npz" --out "$run/full-corpus-results.json" --workers 8
 ```
+
+## Keep neighbor and hop axes through scoring
+
+Let $x_{it}$ be the normalized count of query term $t$ in candidate $i$,
+and let $N_d(i)$ be the candidates at shortest-path distance $d$ from $i$.
+The graph uses the same adjacent-source-turn edges as the earlier study.
+Each vertex appears once per root and belongs to one distance shell.
+Gather and pad the neighbor axis with a mask to represent
+
+$$
+T_{i,d,j,t}=x_{N_d(i)_j,t},\qquad
+G_{i,d,j,t}=h(x_{it}+T_{i,d,j,t})-h(x_{it}).
+$$
+
+Here $h(z)=(k_1+1)z/(k_1+z)$. Broadcasting the center through
+$x[:,\mathrm{None},:]$ in one distance slice computes all root–neighbor
+pair gains before any neighbor reduction. An implementation can stream
+the distance slices, as this replay does. Traversal computes the
+additional shells; broadcasting only aligns candidates, neighbors and
+terms. A two-step walk may return to its starting point. A shortest-path
+shell excludes that point and deduplicates vertices reached by several paths.
+
+For a given root and shell, the matched controls are the mean of the
+neighbors' direct BM25 scores and the joint score that averages the
+neighbors' term counts before saturation. The joint control at distance
+one reproduces the previous `joint` score. The three tensor reductions
+add the root's direct BM25 score to
+
+$$
+\begin{aligned}
+\mathrm{pairMean} &: \ \operatorname{mean}_{j}\sum_t w_tG_{i,d,j,t},\\
+\mathrm{pairMax}  &: \ \max_{j}\sum_t w_tG_{i,d,j,t},\\
+\mathrm{termMax}  &: \ \sum_t w_t\max_j G_{i,d,j,t}.
+\end{aligned}
+$$
+
+The nonnegative $w_t$ use the same pooled IDF and saturation ceiling as
+the controls. An empty shell supplies zero joint gain. By concavity of
+$h$, the joint control is at least `pairMean` for each candidate.
+`termMax` is at least `pairMax`, since each term can choose a different
+neighbor. These pointwise inequalities permit different orderings across
+candidates. Tests cover both inequalities, padding, permutation of the
+neighbor axis, and shortest-path deduplication.
+
+The replay compares distances one through four, the original neighborhood
+scorecards, ordinary walks through four steps, and a fixed mixture with
+weight $2^{-(d-1)}$ across nonempty shells. Each configuration adds one
+scalar neighborhood score to the unchanged default positional score.
+The 229 configurations use the same six nonzero multipliers and a default
+control. The held-out estimate selects one configuration on folds 0–3 and
+evaluates it on fold 4. The sampled oracle can select separately per query.
+
+### Four-hop readout
+
+Each pool had at most two distinct neighbors per candidate per distance.
+At least one distance-four neighbor was available on 2,483 of 2,639
+frozen-pool queries and all 2,639 exhaustive-pool queries. In the
+exhaustive pool, allowing tensor scores from distances 1, 1–2, 1–3 and 1–4
+increased the independently reachable label counts from 3,127 to 3,148,
+3,166 and 3,181. The corresponding per-query oracle rose from 65.359% to
+65.624%, 65.865% and 66.031%. The fixed distance-decay mixtures yielded no
+additional reachable labels at the full-pool four-hop setting.
+
+| Profile family | Frozen fold 4 R@20 | Frozen sampled oracle | Full fold 4 R@20 | Full sampled oracle |
+| --- | ---: | ---: | ---: | ---: |
+| Default | 65.917% | 64.461% | 65.293% | 64.574% |
+| Original neighborhood scores | 66.470% | 65.666% | 66.047% | 65.883% |
+| All matrix and same-shell controls | 66.470% | 66.157% | 66.047% | 66.176% |
+| Tensor reductions | 66.376% | 65.868% | 65.762% | 66.031% |
+| Combined menu | 66.470% | 66.198% | 66.047% | 66.297% |
+
+The tensor menu reaches three frozen-pool labels and 12 full-pool labels
+absent from the full control menu. The converse counts are 22 and nine.
+The selected tensor policy uses distance one in both pools and falls below
+the selected neighborhood controls on fold 4. The extra dimensions expose
+distinct evidence, while the fixed policy has yet to turn that evidence into
+a holdout gain. These comparisons all use the same default base score and
+single-additive-feature coefficient menu.
+[Machine-readable results](scorecard-neighbor-tensor-2026-12-06.json)
+
+```powershell
+$env:OPENBLAS_NUM_THREADS = '1'
+python -B "$s/neighbor_tensor.py" --capture "$run/capture.json" --folds "$run/ranks.json" `
+  --neighborhood "$run/neighborhood-capture.json" --full "$run/full-corpus.jsonl" `
+  --out "$run/neighbor-tensor-results.json"
+```

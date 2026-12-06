@@ -38,6 +38,36 @@ RELATIVE_RANK = 1e-8
 K1, B = 1.5, 0.75
 
 
+@dataclass
+class NeighborhoodTerms:
+    tf: np.ndarray
+    idf: np.ndarray
+    ceiling: float
+
+    def score(self, bag):
+        return self.reduce(saturate(bag))
+
+    def reduce(self, terms):
+        return (terms @ self.idf) / self.ceiling
+
+
+def saturate(bag):
+    return (K1 + 1) * bag / (K1 + bag)
+
+
+def normalized_terms(observed):
+    lengths = np.asarray(observed["lengths"])
+    tf = np.asarray(observed["frequencies"], dtype=np.float64)
+    assert tf.ndim == 2 and len(lengths) == len(tf) == len(observed["neighbors"])
+    assert np.all(tf >= 0) and np.all(tf.sum(axis=1) <= lengths)
+    norm = 1 - B + B * lengths / max(1e-9, lengths.mean())
+    df = (tf > 0).sum(axis=0)
+    idf = np.where(df > 0, np.log1p((len(tf) - df + 0.5) / (df + 0.5)), 0)
+    # The common ceiling accommodates the sum of two saturated field scores.
+    ceiling = max(1e-9, 2 * (K1 + 1) * idf.sum())
+    return NeighborhoodTerms(tf / norm[:, None], idf, ceiling)
+
+
 def transitions(adjacency):
     """Rows average adjacent candidates; isolated candidates keep their previous score."""
     size = len(adjacency)
@@ -72,22 +102,14 @@ def innovations(columns):
 
 
 def score_neighborhoods(observed):
-    lengths = np.asarray(observed["lengths"])
-    tf = np.asarray(observed["frequencies"], dtype=np.float64)
-    adjacency = observed["neighbors"]
-    assert tf.ndim == 2 and len(lengths) == len(tf) == len(adjacency)
-    assert np.all(tf >= 0) and np.all(tf.sum(axis=1) <= lengths)
-    p, degrees = transitions(adjacency)
-    norm = 1 - B + B * lengths / max(1e-9, lengths.mean())
-    x = tf / norm[:, None]
-    df = (tf > 0).sum(axis=0)
-    idf = np.where(df > 0, np.log1p((len(tf) - df + 0.5) / (df + 0.5)), 0)
-    # All arms share this saturation ceiling, including the sum of two field scores.
-    ceiling = max(1e-9, 2 * (K1 + 1) * idf.sum())
+    terms = normalized_terms(observed)
+    p, degrees = transitions(observed["neighbors"])
+    return score_normalized_neighborhoods(terms, p, degrees)
 
-    def score(bag):
-        return ((K1 + 1) * bag / (K1 + bag)) @ idf / ceiling
 
+def score_normalized_neighborhoods(terms, p, degrees):
+    x = terms.tf
+    score = terms.score
     neighbor_bag = p @ x
     neighbor_bag[degrees == 0] = 0
     direct = score(x)
@@ -97,7 +119,7 @@ def score_neighborhoods(observed):
     total = x + neighbor_bag
     numerator = (K1 + 1) * x * neighbor_bag * (2 * K1 + total)
     denominator = (K1 + x) * (K1 + neighbor_bag) * (K1 + total)
-    residual = -(numerator / denominator) @ idf / ceiling
+    residual = terms.reduce(-(numerator / denominator))
     assert np.allclose(residual, joint - independent, atol=1e-12, rtol=0)
     hops = [direct]
     for _ in range(4):

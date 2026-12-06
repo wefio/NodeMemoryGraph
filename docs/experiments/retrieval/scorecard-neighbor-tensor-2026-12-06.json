@@ -1,0 +1,754 @@
+{
+  "measuredAt": "2026-12-06T04:05:17.329747+00:00",
+  "revision": "6dcb065c1febe6bf5caab346a25874457da8808f",
+  "captureSha256": "fb84cc5a7016d8be2c56faef7ba86c4c5084368bb5a4e6038af30ec18bda3b36",
+  "neighborhoodSha256": "9b0ad99bf3cde74a759bea15e97a01a5e6c672b50da9d86240ecf97d2f87cca8",
+  "foldsSha256": "962c7321f0a4976015ea39a1dcbfd7fa9ef31b4ee6fb4f9a10d6dca560c2e4b9",
+  "cutoff": 20,
+  "maxHop": 4,
+  "weights": [
+    0,
+    0.125,
+    0.25,
+    0.5,
+    1,
+    2,
+    4
+  ],
+  "profiles": 229,
+  "validationFold": 4,
+  "frozen": {
+    "queries": 2639,
+    "gold": 5365,
+    "queriesWithShell": [
+      2639,
+      2639,
+      2598,
+      2483
+    ],
+    "candidatesWithShell": [
+      256098,
+      163771,
+      103586,
+      70322
+    ],
+    "maxNeighborsPerCandidate": [
+      2,
+      2,
+      2,
+      2
+    ],
+    "nonconstantJensenGapQueries": [
+      2637,
+      2477,
+      1903,
+      1221
+    ],
+    "tensorOnlyLabelsVsPrevious": 27,
+    "tensorOnlyLabelsVsAllControls": 3,
+    "controlsOnlyLabelsVsTensor": 22,
+    "byFamily": {
+      "default": {
+        "policy": [
+          "default",
+          0
+        ],
+        "discoveryR20": 0.635626265748453,
+        "heldOutR20": 0.6591647555521486,
+        "oracleR20": 0.6446147654329335,
+        "reachableLabels": 3062,
+        "newVsDefaultLabels": 0
+      },
+      "previous": {
+        "policy": [
+          "joint",
+          4
+        ],
+        "discoveryR20": 0.641749008992661,
+        "heldOutR20": 0.6646988696156919,
+        "oracleR20": 0.6566612258920212,
+        "reachableLabels": 3143,
+        "newVsDefaultLabels": 81
+      },
+      "walk": {
+        "policy": [
+          "walk3",
+          4
+        ],
+        "discoveryR20": 0.6394701398760075,
+        "heldOutR20": 0.6618103829814026,
+        "oracleR20": 0.6526723644566399,
+        "reachableLabels": 3122,
+        "newVsDefaultLabels": 60
+      },
+      "sameShellControls": {
+        "policy": [
+          "poolJoint1",
+          4
+        ],
+        "discoveryR20": 0.641749008992661,
+        "heldOutR20": 0.6646988696156919,
+        "oracleR20": 0.6605413590985192,
+        "reachableLabels": 3172,
+        "newVsDefaultLabels": 110
+      },
+      "allControls": {
+        "policy": [
+          "joint",
+          4
+        ],
+        "discoveryR20": 0.641749008992661,
+        "heldOutR20": 0.6646988696156919,
+        "oracleR20": 0.661571969875968,
+        "reachableLabels": 3178,
+        "newVsDefaultLabels": 116
+      },
+      "tensor": {
+        "policy": [
+          "pairMean1",
+          4
+        ],
+        "discoveryR20": 0.6414936046701367,
+        "heldOutR20": 0.6637554733892769,
+        "oracleR20": 0.6586746447740286,
+        "reachableLabels": 3159,
+        "newVsDefaultLabels": 97
+      },
+      "tensorUpTo1": {
+        "policy": [
+          "pairMean1",
+          4
+        ],
+        "discoveryR20": 0.6414936046701367,
+        "heldOutR20": 0.6637554733892769,
+        "oracleR20": 0.654677955229521,
+        "reachableLabels": 3129,
+        "newVsDefaultLabels": 67
+      },
+      "tensorUpTo2": {
+        "policy": [
+          "pairMean1",
+          4
+        ],
+        "discoveryR20": 0.6414936046701367,
+        "heldOutR20": 0.6637554733892769,
+        "oracleR20": 0.6563665875341238,
+        "reachableLabels": 3144,
+        "newVsDefaultLabels": 82
+      },
+      "tensorUpTo3": {
+        "policy": [
+          "pairMean1",
+          4
+        ],
+        "discoveryR20": 0.6414936046701367,
+        "heldOutR20": 0.6637554733892769,
+        "oracleR20": 0.6583493698599744,
+        "reachableLabels": 3156,
+        "newVsDefaultLabels": 94
+      },
+      "tensorUpTo4": {
+        "policy": [
+          "pairMean1",
+          4
+        ],
+        "discoveryR20": 0.6414936046701367,
+        "heldOutR20": 0.6637554733892769,
+        "oracleR20": 0.6584345487356134,
+        "reachableLabels": 3158,
+        "newVsDefaultLabels": 96
+      },
+      "all": {
+        "policy": [
+          "joint",
+          4
+        ],
+        "discoveryR20": 0.641749008992661,
+        "heldOutR20": 0.6646988696156919,
+        "oracleR20": 0.6619824236656611,
+        "reachableLabels": 3181,
+        "newVsDefaultLabels": 119
+      }
+    },
+    "byArm": {
+      "single": {
+        "chosenWeight": 0,
+        "heldOutR20": 0.6591647555521486,
+        "oracleR20": 0.6486901388273338
+      },
+      "independent": {
+        "chosenWeight": 4,
+        "heldOutR20": 0.6650855406011968,
+        "oracleR20": 0.655027135001859
+      },
+      "joint": {
+        "chosenWeight": 4,
+        "heldOutR20": 0.6646988696156919,
+        "oracleR20": 0.6540971436885502
+      },
+      "residual": {
+        "chosenWeight": 2,
+        "heldOutR20": 0.6582213593257336,
+        "oracleR20": 0.6467673044791356
+      },
+      "hop1": {
+        "chosenWeight": 4,
+        "heldOutR20": 0.6647515594519908,
+        "oracleR20": 0.6515411342150509
+      },
+      "hop2": {
+        "chosenWeight": 2,
+        "heldOutR20": 0.660729269790986,
+        "oracleR20": 0.6481785692881321
+      },
+      "separateHop1": {
+        "chosenWeight": 4,
+        "heldOutR20": 0.6646138424879894,
+        "oracleR20": 0.6545080937636117
+      },
+      "jointHop1": {
+        "chosenWeight": 4,
+        "heldOutR20": 0.6635182223029867,
+        "oracleR20": 0.6521612912028069
+      },
+      "arnoldi1": {
+        "chosenWeight": 4,
+        "heldOutR20": 0.6656099285507032,
+        "oracleR20": 0.6503705585266769
+      },
+      "arnoldi2": {
+        "chosenWeight": 0.5,
+        "heldOutR20": 0.6596364536653561,
+        "oracleR20": 0.645559701049375
+      },
+      "walk3": {
+        "chosenWeight": 4,
+        "heldOutR20": 0.6618103829814026,
+        "oracleR20": 0.6501386750935214
+      },
+      "walk4": {
+        "chosenWeight": 2,
+        "heldOutR20": 0.6601081517785636,
+        "oracleR20": 0.6481785692881321
+      },
+      "walkDecay": {
+        "chosenWeight": 4,
+        "heldOutR20": 0.6626598532042743,
+        "oracleR20": 0.650208413380659
+      },
+      "ringMean1": {
+        "chosenWeight": 4,
+        "heldOutR20": 0.6630465241897793,
+        "oracleR20": 0.6517503490764639
+      },
+      "ringMean2": {
+        "chosenWeight": 4,
+        "heldOutR20": 0.6538241341595734,
+        "oracleR20": 0.6490460502975448
+      },
+      "ringMean3": {
+        "chosenWeight": 4,
+        "heldOutR20": 0.6577702955687164,
+        "oracleR20": 0.6498447846855155
+      },
+      "ringMean4": {
+        "chosenWeight": 4,
+        "heldOutR20": 0.6596364536653561,
+        "oracleR20": 0.6468456038328948
+      },
+      "poolJoint1": {
+        "chosenWeight": 4,
+        "heldOutR20": 0.6646988696156919,
+        "oracleR20": 0.6540971436885502
+      },
+      "poolJoint2": {
+        "chosenWeight": 2,
+        "heldOutR20": 0.6583063864534362,
+        "oracleR20": 0.6507740280489328
+      },
+      "poolJoint3": {
+        "chosenWeight": 4,
+        "heldOutR20": 0.6590914639047958,
+        "oracleR20": 0.6515722670565763
+      },
+      "poolJoint4": {
+        "chosenWeight": 0,
+        "heldOutR20": 0.6591647555521486,
+        "oracleR20": 0.6495810284096619
+      },
+      "pairMean1": {
+        "chosenWeight": 4,
+        "heldOutR20": 0.6637554733892769,
+        "oracleR20": 0.6538647719187448
+      },
+      "pairMean2": {
+        "chosenWeight": 2,
+        "heldOutR20": 0.6581569665542213,
+        "oracleR20": 0.6505339320105176
+      },
+      "pairMean3": {
+        "chosenWeight": 4,
+        "heldOutR20": 0.6599498330035083,
+        "oracleR20": 0.6515722670565763
+      },
+      "pairMean4": {
+        "chosenWeight": 0,
+        "heldOutR20": 0.6591647555521486,
+        "oracleR20": 0.6493409323712465
+      },
+      "pairMax1": {
+        "chosenWeight": 4,
+        "heldOutR20": 0.6645494497164771,
+        "oracleR20": 0.6522153372369203
+      },
+      "pairMax2": {
+        "chosenWeight": 4,
+        "heldOutR20": 0.6581804049697842,
+        "oracleR20": 0.6505339320105176
+      },
+      "pairMax3": {
+        "chosenWeight": 4,
+        "heldOutR20": 0.6590914639047958,
+        "oracleR20": 0.6513087624452455
+      },
+      "pairMax4": {
+        "chosenWeight": 0,
+        "heldOutR20": 0.6591647555521486,
+        "oracleR20": 0.6495810284096619
+      },
+      "termMax1": {
+        "chosenWeight": 4,
+        "heldOutR20": 0.6645494497164771,
+        "oracleR20": 0.6525174472938633
+      },
+      "termMax2": {
+        "chosenWeight": 2,
+        "heldOutR20": 0.6574480173547237,
+        "oracleR20": 0.6507508631918217
+      },
+      "termMax3": {
+        "chosenWeight": 4,
+        "heldOutR20": 0.6590914639047958,
+        "oracleR20": 0.652160802866157
+      },
+      "termMax4": {
+        "chosenWeight": 0,
+        "heldOutR20": 0.6591647555521486,
+        "oracleR20": 0.6494726846769117
+      },
+      "ringMeanDecay": {
+        "chosenWeight": 4,
+        "heldOutR20": 0.6611981638448208,
+        "oracleR20": 0.6506893454586624
+      },
+      "poolJointDecay": {
+        "chosenWeight": 4,
+        "heldOutR20": 0.6611365751326813,
+        "oracleR20": 0.652725817408546
+      },
+      "pairMeanDecay": {
+        "chosenWeight": 4,
+        "heldOutR20": 0.662135465254768,
+        "oracleR20": 0.6525786245143794
+      },
+      "pairMaxDecay": {
+        "chosenWeight": 4,
+        "heldOutR20": 0.6609871552334665,
+        "oracleR20": 0.6523146236176801
+      },
+      "termMaxDecay": {
+        "chosenWeight": 4,
+        "heldOutR20": 0.6609871552334665,
+        "oracleR20": 0.6529499765730916
+      }
+    },
+    "cohortGold": 243,
+    "dominanceEscapes": {
+      "single": 33,
+      "independent": 83,
+      "joint": 86,
+      "residual": 160,
+      "hop1": 137,
+      "hop2": 46,
+      "separateHop1": 82,
+      "jointHop1": 97,
+      "arnoldi1": 158,
+      "arnoldi2": 125,
+      "walk3": 143,
+      "walk4": 52,
+      "walkDecay": 107,
+      "ringMean1": 135,
+      "ringMean2": 103,
+      "ringMean3": 79,
+      "ringMean4": 49,
+      "poolJoint1": 86,
+      "poolJoint2": 63,
+      "poolJoint3": 56,
+      "poolJoint4": 43,
+      "pairMean1": 78,
+      "pairMean2": 60,
+      "pairMean3": 56,
+      "pairMean4": 43,
+      "pairMax1": 84,
+      "pairMax2": 64,
+      "pairMax3": 57,
+      "pairMax4": 44,
+      "termMax1": 92,
+      "termMax2": 65,
+      "termMax3": 60,
+      "termMax4": 45,
+      "ringMeanDecay": 126,
+      "poolJointDecay": 72,
+      "pairMeanDecay": 72,
+      "pairMaxDecay": 75,
+      "termMaxDecay": 80
+    }
+  },
+  "fullSha256": "18be14072e4e994054409901c9eb181df399ad4ff277cf7d1e691822c528fe78",
+  "full": {
+    "queries": 2639,
+    "gold": 5365,
+    "queriesWithShell": [
+      2639,
+      2639,
+      2639,
+      2639
+    ],
+    "candidatesWithShell": [
+      1349353,
+      1347796,
+      1342990,
+      1331567
+    ],
+    "maxNeighborsPerCandidate": [
+      2,
+      2,
+      2,
+      2
+    ],
+    "nonconstantJensenGapQueries": [
+      2639,
+      2639,
+      2639,
+      2637
+    ],
+    "tensorOnlyLabelsVsPrevious": 40,
+    "tensorOnlyLabelsVsAllControls": 12,
+    "controlsOnlyLabelsVsTensor": 9,
+    "byFamily": {
+      "default": {
+        "policy": [
+          "default",
+          0
+        ],
+        "discoveryR20": 0.6401330882158843,
+        "heldOutR20": 0.6529334277694573,
+        "oracleR20": 0.6457364429422051,
+        "reachableLabels": 3070,
+        "newVsDefaultLabels": 0
+      },
+      "previous": {
+        "policy": [
+          "arnoldi1",
+          4
+        ],
+        "discoveryR20": 0.6441081238884236,
+        "heldOutR20": 0.6604653220771739,
+        "oracleR20": 0.6588272451364482,
+        "reachableLabels": 3147,
+        "newVsDefaultLabels": 77
+      },
+      "walk": {
+        "policy": [
+          "walk3",
+          4
+        ],
+        "discoveryR20": 0.6439848296827989,
+        "heldOutR20": 0.6603802949494713,
+        "oracleR20": 0.6541412604429319,
+        "reachableLabels": 3123,
+        "newVsDefaultLabels": 53
+      },
+      "sameShellControls": {
+        "policy": [
+          "ringMean1",
+          4
+        ],
+        "discoveryR20": 0.6433786478252193,
+        "heldOutR20": 0.6602308750502563,
+        "oracleR20": 0.6603692776290918,
+        "reachableLabels": 3174,
+        "newVsDefaultLabels": 104
+      },
+      "allControls": {
+        "policy": [
+          "arnoldi1",
+          4
+        ],
+        "discoveryR20": 0.6441081238884236,
+        "heldOutR20": 0.6604653220771739,
+        "oracleR20": 0.6617626793986313,
+        "reachableLabels": 3178,
+        "newVsDefaultLabels": 108
+      },
+      "tensor": {
+        "policy": [
+          "termMax1",
+          4
+        ],
+        "discoveryR20": 0.6439469769949356,
+        "heldOutR20": 0.6576208756695016,
+        "oracleR20": 0.6603152236462595,
+        "reachableLabels": 3181,
+        "newVsDefaultLabels": 111
+      },
+      "tensorUpTo1": {
+        "policy": [
+          "termMax1",
+          4
+        ],
+        "discoveryR20": 0.6439469769949356,
+        "heldOutR20": 0.6576208756695016,
+        "oracleR20": 0.6535920630364587,
+        "reachableLabels": 3127,
+        "newVsDefaultLabels": 57
+      },
+      "tensorUpTo2": {
+        "policy": [
+          "termMax1",
+          4
+        ],
+        "discoveryR20": 0.6439469769949356,
+        "heldOutR20": 0.6576208756695016,
+        "oracleR20": 0.6562413232105271,
+        "reachableLabels": 3148,
+        "newVsDefaultLabels": 78
+      },
+      "tensorUpTo3": {
+        "policy": [
+          "termMax1",
+          4
+        ],
+        "discoveryR20": 0.6439469769949356,
+        "heldOutR20": 0.6576208756695016,
+        "oracleR20": 0.6586499999145718,
+        "reachableLabels": 3166,
+        "newVsDefaultLabels": 96
+      },
+      "tensorUpTo4": {
+        "policy": [
+          "termMax1",
+          4
+        ],
+        "discoveryR20": 0.6439469769949356,
+        "heldOutR20": 0.6576208756695016,
+        "oracleR20": 0.6603152236462595,
+        "reachableLabels": 3181,
+        "newVsDefaultLabels": 111
+      },
+      "all": {
+        "policy": [
+          "arnoldi1",
+          4
+        ],
+        "discoveryR20": 0.6441081238884236,
+        "heldOutR20": 0.6604653220771739,
+        "oracleR20": 0.6629711196264034,
+        "reachableLabels": 3190,
+        "newVsDefaultLabels": 120
+      }
+    },
+    "byArm": {
+      "single": {
+        "chosenWeight": 0,
+        "heldOutR20": 0.6529334277694573,
+        "oracleR20": 0.6485015194531106
+      },
+      "independent": {
+        "chosenWeight": 4,
+        "heldOutR20": 0.6563374034774123,
+        "oracleR20": 0.6534446255214466
+      },
+      "joint": {
+        "chosenWeight": 4,
+        "heldOutR20": 0.656205781329879,
+        "oracleR20": 0.6519734127347976
+      },
+      "residual": {
+        "chosenWeight": 2,
+        "heldOutR20": 0.6547878829308837,
+        "oracleR20": 0.6481988163139604
+      },
+      "hop1": {
+        "chosenWeight": 4,
+        "heldOutR20": 0.6602308750502563,
+        "oracleR20": 0.6527779030523831
+      },
+      "hop2": {
+        "chosenWeight": 0.25,
+        "heldOutR20": 0.6554968321303813,
+        "oracleR20": 0.6481221985049429
+      },
+      "separateHop1": {
+        "chosenWeight": 2,
+        "heldOutR20": 0.6564957222524679,
+        "oracleR20": 0.6518249905977671
+      },
+      "jointHop1": {
+        "chosenWeight": 2,
+        "heldOutR20": 0.6584380086009696,
+        "oracleR20": 0.6507478063902918
+      },
+      "arnoldi1": {
+        "chosenWeight": 4,
+        "heldOutR20": 0.6604653220771739,
+        "oracleR20": 0.6522511375455259
+      },
+      "arnoldi2": {
+        "chosenWeight": 0.5,
+        "heldOutR20": 0.6534051258826648,
+        "oracleR20": 0.6476883361423347
+      },
+      "walk3": {
+        "chosenWeight": 4,
+        "heldOutR20": 0.6603802949494713,
+        "oracleR20": 0.6522429249402661
+      },
+      "walk4": {
+        "chosenWeight": 0.25,
+        "heldOutR20": 0.6554968321303813,
+        "oracleR20": 0.6481221985049429
+      },
+      "walkDecay": {
+        "chosenWeight": 4,
+        "heldOutR20": 0.6610014129618935,
+        "oracleR20": 0.650050683132157
+      },
+      "ringMean1": {
+        "chosenWeight": 4,
+        "heldOutR20": 0.6602308750502563,
+        "oracleR20": 0.6527779030523831
+      },
+      "ringMean2": {
+        "chosenWeight": 4,
+        "heldOutR20": 0.6604742209530146,
+        "oracleR20": 0.6501288777403584
+      },
+      "ringMean3": {
+        "chosenWeight": 4,
+        "heldOutR20": 0.6548372820100871,
+        "oracleR20": 0.650670351783263
+      },
+      "ringMean4": {
+        "chosenWeight": 2,
+        "heldOutR20": 0.6559685302435889,
+        "oracleR20": 0.6508175446774296
+      },
+      "poolJoint1": {
+        "chosenWeight": 4,
+        "heldOutR20": 0.656205781329879,
+        "oracleR20": 0.6519734127347976
+      },
+      "poolJoint2": {
+        "chosenWeight": 0.125,
+        "heldOutR20": 0.6554968321303813,
+        "oracleR20": 0.6510038313538581
+      },
+      "poolJoint3": {
+        "chosenWeight": 4,
+        "heldOutR20": 0.6545445370281255,
+        "oracleR20": 0.6514837788098433
+      },
+      "poolJoint4": {
+        "chosenWeight": 4,
+        "heldOutR20": 0.654638463031669,
+        "oracleR20": 0.6515378248439568
+      },
+      "pairMean1": {
+        "chosenWeight": 4,
+        "heldOutR20": 0.6572046714519655,
+        "oracleR20": 0.6510197682277278
+      },
+      "pairMean2": {
+        "chosenWeight": 2,
+        "heldOutR20": 0.6551745539163886,
+        "oracleR20": 0.6499966291493245
+      },
+      "pairMean3": {
+        "chosenWeight": 2,
+        "heldOutR20": 0.6529889216651287,
+        "oracleR20": 0.6507634906945972
+      },
+      "pairMean4": {
+        "chosenWeight": 2,
+        "heldOutR20": 0.6551745539163886,
+        "oracleR20": 0.6508872750158484
+      },
+      "pairMax1": {
+        "chosenWeight": 4,
+        "heldOutR20": 0.6579986477791657,
+        "oracleR20": 0.6528097609026847
+      },
+      "pairMax2": {
+        "chosenWeight": 2,
+        "heldOutR20": 0.6571168402648903,
+        "oracleR20": 0.6517477717578237
+      },
+      "pairMax3": {
+        "chosenWeight": 2,
+        "heldOutR20": 0.6549312080136305,
+        "oracleR20": 0.6519328380451486
+      },
+      "pairMax4": {
+        "chosenWeight": 4,
+        "heldOutR20": 0.6562029772705064,
+        "oracleR20": 0.6520102926521776
+      },
+      "termMax1": {
+        "chosenWeight": 4,
+        "heldOutR20": 0.6576208756695016,
+        "oracleR20": 0.6528949397783237
+      },
+      "termMax2": {
+        "chosenWeight": 2,
+        "heldOutR20": 0.6592085465126067,
+        "oracleR20": 0.6521350606904056
+      },
+      "termMax3": {
+        "chosenWeight": 2,
+        "heldOutR20": 0.6549312080136305,
+        "oracleR20": 0.6525447824276448
+      },
+      "termMax4": {
+        "chosenWeight": 2,
+        "heldOutR20": 0.6551745539163886,
+        "oracleR20": 0.6521652098149541
+      },
+      "ringMeanDecay": {
+        "chosenWeight": 2,
+        "heldOutR20": 0.6614731110751011,
+        "oracleR20": 0.6504922697633753
+      },
+      "poolJointDecay": {
+        "chosenWeight": 2,
+        "heldOutR20": 0.6559685302435889,
+        "oracleR20": 0.6507251298698304
+      },
+      "pairMeanDecay": {
+        "chosenWeight": 2,
+        "heldOutR20": 0.6550251340171738,
+        "oracleR20": 0.6494775879110773
+      },
+      "pairMaxDecay": {
+        "chosenWeight": 2,
+        "heldOutR20": 0.6559685302435889,
+        "oracleR20": 0.650980666496747
+      },
+      "termMaxDecay": {
+        "chosenWeight": 4,
+        "heldOutR20": 0.6566774794430865,
+        "oracleR20": 0.6520112772741958
+      }
+    }
+  }
+}
