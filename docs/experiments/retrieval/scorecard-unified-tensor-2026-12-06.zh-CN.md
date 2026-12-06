@@ -143,6 +143,9 @@ Top-20 成员不再变化，十六步可认证 2,634 道。
 动态选择安全剪枝仍待验证。若要判断收益能否泛化，需要尚未使用过的折或新语料。
 [回放数据](scorecard-unified-tensor-2026-12-06.json) · [执行对照数据](scorecard-tensor-execution-2026-12-06.json)
 
+[预算敏感性实验](scorecard-budget-sensitivity-2026-12-06.zh-CN.md)固定这 60 列，
+交叉调整输出预算与权重配置预算。
+
 ## 复现
 
 复用[原全库捕获流程](scorecard-reachability-2026-12-05.zh-CN.md#全库暴力打分与-44-方向联合消融)生成全库回放、

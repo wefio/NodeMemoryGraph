@@ -67,10 +67,13 @@ class Study:
             "unreachableLabels": self.labels(packed, self.full) - self.labels(packed, mask),
         }
 
-    def upper_witness(self, budget):
+    def upper_witness(self, budget, mandatory=0):
         mask = self.full
-        while mask:
-            choices = (mask ^ (1 << i) for i in range(len(self.names)) if mask & (1 << i))
+        if self.loss(0) <= budget:
+            return 0
+        while mask != mandatory:
+            removable = mask ^ mandatory
+            choices = (mask ^ (1 << i) for i in range(len(self.names)) if removable & (1 << i))
             best = min(choices, key=self.loss)
             if self.loss(best) > budget:
                 break
@@ -97,8 +100,8 @@ class Study:
     def solve(self, epsilon, packed, seconds):
         size = len(self.names)
         budget = int(epsilon * self.denominator)
-        witness = self.upper_witness(budget)
         mandatory = sum(1 << i for i in range(size) if self.loss(self.full ^ (1 << i)) > budget)
+        witness = self.upper_witness(budget, mandatory)
         low = mandatory.bit_count()
         status = "forced directions match witness"
         if low < witness.bit_count():

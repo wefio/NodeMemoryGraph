@@ -194,6 +194,9 @@ selection, and certified pruning of the dynamic policy open. A new
 retrieval policy would also need validation on unconsumed folds or corpora.
 [Replay data](scorecard-unified-tensor-2026-12-06.json) · [Execution data](scorecard-tensor-execution-2026-12-06.json)
 
+The [budget sensitivity study](scorecard-budget-sensitivity-2026-12-06.md)
+holds these 60 columns fixed and varies the output and coefficient budgets.
+
 ## Reproduce
 
 Use the [full-corpus capture procedure](scorecard-reachability-2026-12-05.md#exhaustive-candidate-scoring-with-44-directions)
