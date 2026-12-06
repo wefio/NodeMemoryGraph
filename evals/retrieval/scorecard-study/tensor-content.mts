@@ -23,6 +23,7 @@ export function tensorContent(
     vocabularySize: vocabulary.size,
     frequencies,
     turn: adjacentTurns(ordered),
+    ordinal: ordered.map((row) => row.turnOrdinal ?? null),
     session: groupIds(ordered.map((row) => row.sessionId)),
     node: groupIds(ordered.map((row) => row.nodeId)),
     day: ordered.map((row) => structuredEventDay(row.eventTime)?.[0] ?? null),

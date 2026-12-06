@@ -1,0 +1,40 @@
+import Init
+
+def contract (xs : List (Int × Int)) : Int := (xs.map fun p => p.1 * p.2).sum
+
+theorem contract_append (a b : List (Int × Int)) :
+    contract (a ++ b) = contract a + contract b := by
+  simp [contract, List.sum_append]
+
+theorem matching_independence (read : Int → Int) (mask : Int → Bool)
+    (h₁ h₂ : Int → Int) (offsets : List Int) :
+    contract (offsets.map fun d => (h₁ d + h₂ d, if mask d then read d else 0)) =
+      contract (offsets.map fun d => (h₁ d, if mask d then read d else 0)) +
+      contract (offsets.map fun d => (h₂ d, if mask d then read d else 0)) := by
+  induction offsets with
+  | nil => simp [contract]
+  | cons d ds ih =>
+    simp only [contract, List.map_cons, List.sum_cons] at *
+    rw [Int.add_mul, ih]
+    omega
+
+theorem shell_offset_equivalence (byDistance byOffset : Int → Int) (offsets : List Int)
+    (weights : Int → Int) (same : ∀ d ∈ offsets, byDistance d = byOffset d) :
+    contract (offsets.map fun d => (weights d, byDistance d)) =
+      contract (offsets.map fun d => (weights d, byOffset d)) := by
+  congr 1
+  apply List.map_congr_left
+  intro d hd
+  simp [same d hd]
+
+theorem chain_distance_offsets (root neighbor distance : Int) (h : 0 ≤ distance) :
+    (if neighbor ≥ root then neighbor - root else root - neighbor) = distance ↔
+      neighbor = root + distance ∨ neighbor = root - distance := by
+  split <;> omega
+
+-- In a three-vertex path, two ordinary uniform steps from the center return
+-- to the center. Its exact distance-two shell is empty.
+example : contract [(1, 8)] ≠ contract ([] : List (Int × Int)) := by decide
+
+#print axioms matching_independence
+#print axioms shell_offset_equivalence
