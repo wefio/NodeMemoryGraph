@@ -123,6 +123,40 @@ rank 84 at relative singular-value tolerance 1e-6, estimated via its
 Gram matrix. That experiment analyzes a single fixed lane separately
 from the generated grammar.
 
+### Complete signed-offset dictionary across six channels
+
+The follow-up traverses every available nonzero signed offset for all
+six input channels. It centers each tap response within its query,
+then sums the resulting Gram contributions across the same 2,639
+queries and 151 stores. An offset absent from a store has a zero
+column there. The maximum distance is 120, so the joint dictionary
+has 1,440 columns, of which 1,084 are nonzero.
+
+| Channel | Channel alone | Remaining rank after removing channel |
+| --- | ---: | ---: |
+| Lexical saturation | 240 | 826 |
+| Semantic similarity | 240 | 826 |
+| Query term coverage | 240 | 826 |
+| Term proximity | 240 | 826 |
+| Event query coverage | 84 | 982 |
+| Mention endpoint similarity | 22 | 1,044 |
+
+The joint numerical rank is 1,066 at relative singular-value
+tolerances 1e-6 and 1e-7, and 1,064 at 1e-5. Every subset uses the
+same cutoff relative to the joint largest singular value. Past and
+future separately have rank 533 at 1e-6. Symmetric windows of
+radii 4, 16, 32 and 64 have ranks 48, 182, 342 and 618. At this
+resolution, the channel ranks sum to the joint rank, and each
+leave-one-channel-out rank loses exactly its standalone rank.
+
+This is the numerical span of fixed linear mixtures of the full
+unit-tap dictionary. It excludes the zero-offset passthrough and
+does not include row-dependent renormalization of fitted kernel
+weights. It is a separate, query-centered response matrix from the
+203-rank S20 graph space. Retrieval, cone sampling and joint
+reachability below still evaluate the original generated menu.
+[Offset spectra and subset ranks](scorecard-qkv-factorization-offset-span-2026-12-06.json)
+
 For retrieval and MIP, the comparison fixes the score to slot 26 and
 omits the two dynamic features. Curves stay in the S20 rank analysis.
 The optimizer receives the original generators for the 53- and
@@ -234,5 +268,7 @@ python -B "$s/qkv_factor_replay.py" --content "$run/qkv-content.jsonl" --trace "
 python -B "$s/qkv_factor_replay.py" --content "$run/qkv-content.jsonl" --trace "$run/full-corpus.jsonl" `
   --frozen "$run/capture.json" --folds "$run/ranks.json" --witness-menu "$run/qkv-factor.json" --out "$run/qkv-witness.json"
 python -B "$s/qkv_factor_replay.py" --content "$run/qkv-content.jsonl" --fusion-only --out "$run/qkv-fusion.json"
+python -B "$s/qkv_offset_span.py" --content "$run/qkv-content.jsonl" --trace "$run/full-corpus.jsonl" `
+  --frozen "$run/capture.json" --out "$run/qkv-offset-span.json"
 lean "$s/QkvFactorization.lean"
 ```

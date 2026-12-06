@@ -25,6 +25,10 @@ do not authorize eliminating a product operator. A runtime fusion
 requires fixed weights or measured compilation amortization and
 compatibility with each kernel's normalization.
 
+Evaluate the unnormalized signed unit-tap span separately from the
+retrieval menu so that whole-window capacity and search cost keep
+their own measures.
+
 ## Alternatives considered
 
 Running the generated bank in the product would mix experimental

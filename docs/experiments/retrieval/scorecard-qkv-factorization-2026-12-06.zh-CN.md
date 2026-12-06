@@ -81,6 +81,35 @@ S20 数值秩的相对阈值为 1e-10。216 个生成列中有 191 个相对上�
 对已采集响应的数值投影及 NNLS。单独测量事件覆盖率的全部 240 个
 有符号偏移时，按 Gram 矩阵以 1e-6 的相对奇异值阈值估算，数值秩为 84。
 
+### 六通道完整有符号偏移
+
+后续实验对六个输入通道遍历所有非零有符号偏移。每道题内先做候选
+居中，再累加 2,639 题、151 个库的 Gram 矩阵。某个库内不可达的
+偏移列补零。最大距离为 120，联合字典有 1,440 列，其中 1,084 列
+产生非零响应。
+
+| 通道 | 单通道秩 | 移除此通道后的联合秩 |
+| --- | ---: | ---: |
+| 词法饱和 | 240 | 826 |
+| 语义相似度 | 240 | 826 |
+| 查询词覆盖率 | 240 | 826 |
+| 词项邻近度 | 240 | 826 |
+| 事件查询覆盖率 | 84 | 982 |
+| 提及时间端点相似度 | 22 | 1,044 |
+
+相对奇异值阈值为 1e-6 和 1e-7 时，联合数值秩均为 1,066；
+阈值为 1e-5 时是 1,064。各子集统一使用联合最大奇异值确定的
+截断线。按 1e-6 计算，过去和未来单独各有 533 维；半径为
+4、16、32、64 的对称窗口分别有 48、182、342、618 维。当前
+分辨率下，各路单独的秩正好加到联合秩，移除任意一路的秩损失
+也等于该路自身的秩。
+
+该结果适用于完整单位核字典中的固定线性混合。测量排除零偏移的
+恒等映射，逐行重归一化后的任意核权重不在此结论内。这个数值秩
+基于逐题居中的全偏移响应矩阵，和 203 维 S20 图空间是两种测量。
+下文的 Recall、非负采样及联合可达性继续沿用原生成菜单。
+[完整偏移奇异值谱及子集秩](scorecard-qkv-factorization-offset-span-2026-12-06.json)
+
 检索和 MIP 固定使用第 26 槽，省略两个动态方向。S20 秩保留完整的
 前 20 槽曲线。53 维和 62 维对照保留原生成列，以保留它们的非负锥。
 各实验臂逐题独立采样 64 组权重。有符号权重在局部正交分数空间
@@ -170,5 +199,7 @@ python -B "$s/qkv_factor_replay.py" --content "$run/qkv-content.jsonl" --trace "
 python -B "$s/qkv_factor_replay.py" --content "$run/qkv-content.jsonl" --trace "$run/full-corpus.jsonl" `
   --frozen "$run/capture.json" --folds "$run/ranks.json" --witness-menu "$run/qkv-factor.json" --out "$run/qkv-witness.json"
 python -B "$s/qkv_factor_replay.py" --content "$run/qkv-content.jsonl" --fusion-only --out "$run/qkv-fusion.json"
+python -B "$s/qkv_offset_span.py" --content "$run/qkv-content.jsonl" --trace "$run/full-corpus.jsonl" `
+  --frozen "$run/capture.json" --out "$run/qkv-offset-span.json"
 lean "$s/QkvFactorization.lean"
 ```

@@ -6,6 +6,7 @@ from scipy.sparse import csr_matrix
 from qkv_factor import Plan, declared_graphs, expression, generate
 from qkv_factor_replay import candidate_rank, character_rank, compare_cols
 from qkv_kernels import OffsetMatch
+from qkv_offset_span import measures, scatter_gram, tap_columns
 
 
 class FactorTest(unittest.TestCase):
@@ -49,6 +50,17 @@ class FactorTest(unittest.TestCase):
         plan = Plan([expression("max", self.a, self.b)], self.match)
         result = plan.execute({"vector": np.arange(4), "event.queryCoverage": np.ones(4)}, {})
         np.testing.assert_array_equal(result[:, 0], [1, 1, 2, 3])
+
+    def test_complete_dictionary_keeps_signed_taps_and_cross_channel_rank(self):
+        a = np.array([2., 4., 8., 99.])
+        sources = np.column_stack((a, 2 * a))
+        taps = tap_columns(self.match, sources)
+        np.testing.assert_array_equal(taps[1], [0, 0, 2, 4, 8, 16, 0, 0])
+        np.testing.assert_array_equal(taps[3], np.zeros(8))
+        gram = np.zeros((8, 8))
+        scatter_gram(gram, taps, np.arange(8))
+        self.assertEqual(measures(gram)["rank"]["1e-06"], 3)
+        np.testing.assert_allclose(gram[::2, ::2] * 4, gram[1::2, 1::2])
 
     def test_character_budget_packs_atomic_statements_in_order(self):
         gold = np.eye(4, dtype=bool)
