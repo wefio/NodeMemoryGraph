@@ -29,6 +29,11 @@ Evaluate the unnormalized signed unit-tap span separately from the
 retrieval menu so that whole-window capacity and search cost keep
 their own measures.
 
+For retrieval comparisons, keep baseline generators shared by every
+arm. Charge each arm's added response production and packing under
+the same search rule and use separated ranking witnesses for MIP
+lower bounds.
+
 ## Alternatives considered
 
 Running the generated bank in the product would mix experimental

@@ -157,6 +157,9 @@ weights. It is a separate, query-centered response matrix from the
 reachability below still evaluate the original generated menu.
 [Offset spectra and subset ranks](scorecard-qkv-factorization-offset-span-2026-12-06.json)
 
+The [matched offset retrieval follow-up](scorecard-qkv-offset-retrieval-2026-12-06.md)
+evaluates the full dictionary and the radius subsets under common search budgets.
+
 For retrieval and MIP, the comparison fixes the score to slot 26 and
 omits the two dynamic features. Curves stay in the S20 rank analysis.
 The optimizer receives the original generators for the 53- and

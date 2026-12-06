@@ -94,25 +94,27 @@ def local_scores(x, rng, budget, basis, *, replay_weights=False):
 
 
 def character_rank(orders, gold, sizes, budget):
-    left = np.full(len(orders), budget, dtype=int)
-    hits = np.zeros((len(orders), gold.shape[1]), dtype=bool)
+    hits = [gold[character_selection(order, sizes, budget)].any(axis=0) for order in orders]
+    return np.asarray(hits, dtype=bool).reshape(len(orders), gold.shape[1])
+
+
+def character_selection(order, sizes, budget):
     # Each profile has a different prefix and leftover budget after its first
     # oversized item. Binary search the initial prefix, then skip oversized items.
-    for j, order in enumerate(orders):
-        lengths = sizes[order]
-        used = np.cumsum(lengths)
-        stop = np.searchsorted(used, budget, side="right")
-        hits[j] = gold[order[:stop]].any(axis=0)
-        left[j] -= used[stop - 1] if stop else 0
-        while stop < len(order):
-            fits = np.flatnonzero(lengths[stop:] <= left[j])
-            if not len(fits):
-                break
-            stop += fits[0]
-            hits[j] |= gold[order[stop]]
-            left[j] -= lengths[stop]
-            stop += 1
-    return hits
+    lengths = sizes[order]
+    used = np.cumsum(lengths)
+    stop = np.searchsorted(used, budget, side="right")
+    found = [order[:stop]]
+    left = budget - (used[stop - 1] if stop else 0)
+    while stop < len(order):
+        fits = np.flatnonzero(lengths[stop:] <= left)
+        if not len(fits):
+            break
+        stop += fits[0]
+        found.append(order[stop:stop + 1])
+        left -= lengths[stop]
+        stop += 1
+    return np.concatenate(found) if len(found) > 1 else found[0]
 
 
 def candidate_rank(scores, ids):
@@ -230,7 +232,7 @@ def benchmark_fusion(content_path):
             "contentSha256": digest(content_path), "signals": "seeded synthetic on captured topology"}
 
 
-def frames(args, graphs, stride=1):
+def frames(args, graphs, stride=1, *, offset_context=False):
     stores = content_capture(args.content)
     folds = {(r["dataset"], r["userId"], r["id"]): r["fold"] for r in read_json(args.folds)["rows"]}
     prepared = []
@@ -266,12 +268,15 @@ def frames(args, graphs, stride=1):
             start = perf_counter()
             generated = plan.execute(lookup, content.relations)
             gen_ms = (perf_counter() - start) * 1000
-            # Deliberately use one lane to measure its complete offset parameter span.
-            taps = np.zeros((len(ids), width * 2))
-            idx = np.flatnonzero(match.offsets)
-            offsets = match.offsets[idx]
-            slot = offsets + width - (offsets > 0)
-            taps[:, slot] = match.gather(lookup["event.queryCoverage"][:, None])[:, idx, 0]
+            if offset_context:
+                taps = match
+            else:
+                # Deliberately use one lane to measure its complete offset parameter span.
+                taps = np.zeros((len(ids), width * 2))
+                idx = np.flatnonzero(match.offsets)
+                offsets = match.offsets[idx]
+                slot = offsets + width - (offsets > 0)
+                taps[:, slot] = match.gather(lookup["event.queryCoverage"][:, None])[:, idx, 0]
             curves = np.asarray(row["curves"])
             yield (name, row, ids, np.asarray(snap["statementCharacters"])[np.argsort(ids)],
                    np.column_stack((values, generated[np.argsort(ids)])), curves, taps,
