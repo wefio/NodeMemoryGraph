@@ -96,6 +96,9 @@ FTS 与 BM25 的精确统一解析、原始向量分块重建、生产时间算�
 动态选择逻辑重构均未纳入本轮数值重建。分解表记录了这些方向的依赖条件。
 [机器可读结果和奇异值谱](scorecard-qkv-results-2026-12-06.json)
 
+[后续因子化实验](scorecard-qkv-factorization-2026-12-06.zh-CN.md)自动生成
+类型化组合，并按计算依赖进行结构化消融。
+
 ## 复现
 
 复用[全库张量实验](scorecard-unified-tensor-2026-12-06.zh-CN.md#复现)的输入。

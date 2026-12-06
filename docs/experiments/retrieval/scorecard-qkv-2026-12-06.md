@@ -138,6 +138,9 @@ catalogue identifies those conditional or state-dependent contracts
 without claiming execution parity for them.
 [Results and spectra](scorecard-qkv-results-2026-12-06.json)
 
+The [factorized follow-up](scorecard-qkv-factorization-2026-12-06.md)
+generates typed combinations and measures structured ablations.
+
 ## Reproduce
 
 Use the [sparse tensor study](scorecard-unified-tensor-2026-12-06.md#reproduce)

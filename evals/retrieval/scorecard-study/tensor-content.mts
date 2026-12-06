@@ -24,6 +24,7 @@ export function tensorContent(
     frequencies,
     turn: adjacentTurns(ordered),
     ordinal: ordered.map((row) => row.turnOrdinal ?? null),
+    statementCharacters: ordered.map(({ statement }) => statement.length),
     session: groupIds(ordered.map((row) => row.sessionId)),
     node: groupIds(ordered.map((row) => row.nodeId)),
     day: ordered.map((row) => structuredEventDay(row.eventTime)?.[0] ?? null),

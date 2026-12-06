@@ -78,13 +78,18 @@ def catalogues(path):
     return result
 
 
-def score_arrays(row, catalogue):
+def static_score_arrays(row):
     _, time = temporal_columns(row["temporal"])
     neighborhood, _, _, _ = score_neighborhoods(row["neighborhood"])
     original = np.asarray(row["components"], dtype=np.float64)
     coarse = np.asarray(row["coarse"], dtype=np.float64)
     assert np.allclose(coarse.sum(axis=1), original[:, 0], rtol=0, atol=1e-10)
     matrix = np.column_stack((original[:, 1:], *time.values(), *neighborhood.values()))
+    return matrix, coarse
+
+
+def score_arrays(row, catalogue):
+    matrix, coarse = static_score_arrays(row)
     link = np.zeros((len(matrix), len(matrix)), dtype=bool)
     for i, neighbors in enumerate(row["neighborhood"]["neighbors"]):
         link[i, neighbors] = True

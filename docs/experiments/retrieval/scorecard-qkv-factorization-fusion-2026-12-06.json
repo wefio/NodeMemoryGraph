@@ -1,0 +1,30 @@
+{
+  "runAt": "2026-12-06T13:00:59.645963+00:00",
+  "stores": 151,
+  "repetitionsPerStore": 7,
+  "p50p95": {
+    "compileMs": [
+      11.474699997052085,
+      20.84889999969164
+    ],
+    "materializedMs": [
+      0.9900000004563481,
+      1.6116799946757963
+    ],
+    "fusedMs": [
+      0.04159999662078917,
+      0.1391600017086602
+    ],
+    "fusedBytes": [
+      381784.0,
+      1398476.0
+    ],
+    "absoluteError": [
+      4.263256414560601e-14,
+      1.1368683772161603e-13
+    ]
+  },
+  "maxAbsoluteError": 1.9895196601282805e-13,
+  "contentSha256": "bb762d67c4eedd5b3b2883e20f9351af5ccef652c6372c6f75e9aabcb213e05b",
+  "signals": "seeded synthetic on captured topology"
+}
