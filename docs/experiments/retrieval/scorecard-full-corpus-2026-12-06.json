@@ -1,0 +1,525 @@
+{
+  "captureSha256": {
+    "exhaustive": "18be14072e4e994054409901c9eb181df399ad4ff277cf7d1e691822c528fe78",
+    "frozen": "fb84cc5a7016d8be2c56faef7ba86c4c5084368bb5a4e6038af30ec18bda3b36"
+  },
+  "solverTimeLimitSeconds": 60,
+  "directions": [
+    "recencyIntercept",
+    "bm25f",
+    "bm25Qtf",
+    "intent",
+    "coverage",
+    "proximity",
+    "recencyAmplitude",
+    "turn",
+    "chronology",
+    "concept",
+    "session",
+    "temporal",
+    "lineage",
+    "event.exactMatch",
+    "event.grainMatch",
+    "event.tbm25",
+    "event.tbm25Grain",
+    "event.endpoints",
+    "event.queryCoverage",
+    "event.recordCoverage",
+    "event.cutoff",
+    "mentions.exactMatch",
+    "mentions.grainMatch",
+    "mentions.tbm25",
+    "mentions.tbm25Grain",
+    "mentions.endpoints",
+    "mentions.queryCoverage",
+    "mentions.recordCoverage",
+    "mentions.cutoff",
+    "neighbor.single",
+    "neighbor.independent",
+    "neighbor.joint",
+    "neighbor.residual",
+    "neighbor.hop1",
+    "neighbor.hop2",
+    "neighbor.separateHop1",
+    "neighbor.jointHop1",
+    "neighbor.arnoldi1",
+    "neighbor.arnoldi2",
+    "dynamic.link",
+    "dynamic.redundancy",
+    "vector",
+    "termFts",
+    "trigramFts"
+  ],
+  "profiles": 2648,
+  "cutoff": 20,
+  "scope": "Frozen queries and gold matching, all eligible memories in each offline user store",
+  "queries": 2639,
+  "gold": 5365,
+  "sqlScoredRows": 1350180,
+  "eligibleCandidateRows": 1350180,
+  "maxPool": 802,
+  "idTiebreakPrefixDifferences": 0,
+  "coverage": {
+    "frozenActual": 0.6446147654329335,
+    "frozenPoolCeiling": 0.8710235406143041,
+    "exhaustiveDefault": 0.6457364429422051,
+    "exhaustiveIdTiebreak": 0.6457364429422051,
+    "exhaustivePoolCeiling": 0.9687747035573122
+  },
+  "additionalAvailableLabels": 622,
+  "previouslyAvailableLabelsMissing": 0,
+  "byCorpus": {
+    "locomo": {
+      "gold": 2348,
+      "frozenActual": 1599,
+      "frozenPool": 2096,
+      "exhaustiveDefault": 1613,
+      "exhaustivePool": 2348
+    },
+    "longmemeval": {
+      "gold": 170,
+      "frozenActual": 166,
+      "frozenPool": 170,
+      "exhaustiveDefault": 167,
+      "exhaustivePool": 170
+    },
+    "beam": {
+      "gold": 833,
+      "frozenActual": 283,
+      "frozenPool": 654,
+      "exhaustiveDefault": 280,
+      "exhaustivePool": 833
+    },
+    "personamem": {
+      "gold": 1518,
+      "frozenActual": 603,
+      "frozenPool": 1120,
+      "exhaustiveDefault": 599,
+      "exhaustivePool": 1281
+    },
+    "halumem": {
+      "gold": 496,
+      "frozenActual": 411,
+      "frozenPool": 466,
+      "exhaustiveDefault": 411,
+      "exhaustivePool": 496
+    }
+  },
+  "oracle": 0.8295192181025877,
+  "onlyCoarseOracle": 0.6906947469104003,
+  "onlyFineOracle": 0.7902716119903722,
+  "reachableLabels": 4634,
+  "ablations": {
+    "recencyIntercept": {
+      "loss": 0.012123779519381863,
+      "affectedQueries": 71,
+      "unreachableLabels": 68
+    },
+    "bm25f": {
+      "loss": 0.013534451246171154,
+      "affectedQueries": 79,
+      "unreachableLabels": 79
+    },
+    "bm25Qtf": {
+      "loss": 0.014046020785372784,
+      "affectedQueries": 81,
+      "unreachableLabels": 77
+    },
+    "intent": {
+      "loss": 0.0013944902320740028,
+      "affectedQueries": 8,
+      "unreachableLabels": 8
+    },
+    "coverage": {
+      "loss": 0.013937920768426922,
+      "affectedQueries": 82,
+      "unreachableLabels": 83
+    },
+    "proximity": {
+      "loss": 0.013891102717554867,
+      "affectedQueries": 81,
+      "unreachableLabels": 86
+    },
+    "recencyAmplitude": {
+      "loss": 0.011527031104541391,
+      "affectedQueries": 70,
+      "unreachableLabels": 67
+    },
+    "turn": {
+      "loss": 0.012992245150812756,
+      "affectedQueries": 76,
+      "unreachableLabels": 66
+    },
+    "chronology": {
+      "loss": 0.010537993726114697,
+      "affectedQueries": 44,
+      "unreachableLabels": 57
+    },
+    "concept": {
+      "loss": 0.01420791336182632,
+      "affectedQueries": 89,
+      "unreachableLabels": 90
+    },
+    "session": {
+      "loss": 0.015387694226197127,
+      "affectedQueries": 86,
+      "unreachableLabels": 90
+    },
+    "temporal": {
+      "loss": 0.00443727746635281,
+      "affectedQueries": 41,
+      "unreachableLabels": 30
+    },
+    "lineage": {
+      "loss": 0.0,
+      "affectedQueries": 0,
+      "unreachableLabels": 0
+    },
+    "event.exactMatch": {
+      "loss": 0.0,
+      "affectedQueries": 0,
+      "unreachableLabels": 0
+    },
+    "event.grainMatch": {
+      "loss": 8.517887563884156e-05,
+      "affectedQueries": 1,
+      "unreachableLabels": 1
+    },
+    "event.tbm25": {
+      "loss": 0.0,
+      "affectedQueries": 0,
+      "unreachableLabels": 0
+    },
+    "event.tbm25Grain": {
+      "loss": 8.517887563884156e-05,
+      "affectedQueries": 1,
+      "unreachableLabels": 1
+    },
+    "event.endpoints": {
+      "loss": 0.0002555366269165247,
+      "affectedQueries": 3,
+      "unreachableLabels": 2
+    },
+    "event.queryCoverage": {
+      "loss": 8.517887563884156e-05,
+      "affectedQueries": 1,
+      "unreachableLabels": 1
+    },
+    "event.recordCoverage": {
+      "loss": 8.517887563884156e-05,
+      "affectedQueries": 1,
+      "unreachableLabels": 1
+    },
+    "event.cutoff": {
+      "loss": 0.0,
+      "affectedQueries": 0,
+      "unreachableLabels": 0
+    },
+    "mentions.exactMatch": {
+      "loss": 0.0,
+      "affectedQueries": 0,
+      "unreachableLabels": 0
+    },
+    "mentions.grainMatch": {
+      "loss": 0.0,
+      "affectedQueries": 0,
+      "unreachableLabels": 0
+    },
+    "mentions.tbm25": {
+      "loss": 0.0,
+      "affectedQueries": 0,
+      "unreachableLabels": 0
+    },
+    "mentions.tbm25Grain": {
+      "loss": 0.0,
+      "affectedQueries": 0,
+      "unreachableLabels": 0
+    },
+    "mentions.endpoints": {
+      "loss": 0.0004032258064516129,
+      "affectedQueries": 1,
+      "unreachableLabels": 1
+    },
+    "mentions.queryCoverage": {
+      "loss": 0.0,
+      "affectedQueries": 0,
+      "unreachableLabels": 0
+    },
+    "mentions.recordCoverage": {
+      "loss": 0.0,
+      "affectedQueries": 0,
+      "unreachableLabels": 0
+    },
+    "mentions.cutoff": {
+      "loss": 0.0008064516129032258,
+      "affectedQueries": 2,
+      "unreachableLabels": 1
+    },
+    "neighbor.single": {
+      "loss": 0.00906431017646588,
+      "affectedQueries": 55,
+      "unreachableLabels": 46
+    },
+    "neighbor.independent": {
+      "loss": 0.010187824098163592,
+      "affectedQueries": 58,
+      "unreachableLabels": 46
+    },
+    "neighbor.joint": {
+      "loss": 0.009699419416073137,
+      "affectedQueries": 57,
+      "unreachableLabels": 46
+    },
+    "neighbor.residual": {
+      "loss": 0.009994301489774732,
+      "affectedQueries": 57,
+      "unreachableLabels": 60
+    },
+    "neighbor.hop1": {
+      "loss": 0.010179611492903869,
+      "affectedQueries": 59,
+      "unreachableLabels": 48
+    },
+    "neighbor.hop2": {
+      "loss": 0.009947728059748225,
+      "affectedQueries": 57,
+      "unreachableLabels": 44
+    },
+    "neighbor.separateHop1": {
+      "loss": 0.008785364976634022,
+      "affectedQueries": 51,
+      "unreachableLabels": 41
+    },
+    "neighbor.jointHop1": {
+      "loss": 0.009939515454488504,
+      "affectedQueries": 57,
+      "unreachableLabels": 49
+    },
+    "neighbor.arnoldi1": {
+      "loss": 0.009219227339242405,
+      "affectedQueries": 55,
+      "unreachableLabels": 48
+    },
+    "neighbor.arnoldi2": {
+      "loss": 0.010388818405598042,
+      "affectedQueries": 63,
+      "unreachableLabels": 77
+    },
+    "dynamic.link": {
+      "loss": 0.04256814578521369,
+      "affectedQueries": 214,
+      "unreachableLabels": 209
+    },
+    "dynamic.redundancy": {
+      "loss": 0.013146673976939574,
+      "affectedQueries": 74,
+      "unreachableLabels": 110
+    },
+    "vector": {
+      "loss": 0.029624667344995994,
+      "affectedQueries": 155,
+      "unreachableLabels": 172
+    },
+    "termFts": {
+      "loss": 0.008373928375005472,
+      "affectedQueries": 50,
+      "unreachableLabels": 41
+    },
+    "trigramFts": {
+      "loss": 0.0031620553359683794,
+      "affectedQueries": 15,
+      "unreachableLabels": 27
+    }
+  },
+  "coarseAblation": {
+    "loss": 0.03924760611221554,
+    "affectedQueries": 204,
+    "unreachableLabels": 236
+  },
+  "effectiveRank": [
+    {
+      "tolerancePP": 0.0,
+      "lower": 34,
+      "upper": 34,
+      "witness": [
+        "recencyIntercept",
+        "bm25f",
+        "bm25Qtf",
+        "intent",
+        "coverage",
+        "proximity",
+        "recencyAmplitude",
+        "turn",
+        "chronology",
+        "concept",
+        "session",
+        "temporal",
+        "event.grainMatch",
+        "event.tbm25Grain",
+        "event.endpoints",
+        "event.queryCoverage",
+        "event.recordCoverage",
+        "mentions.endpoints",
+        "mentions.cutoff",
+        "neighbor.single",
+        "neighbor.independent",
+        "neighbor.joint",
+        "neighbor.residual",
+        "neighbor.hop1",
+        "neighbor.hop2",
+        "neighbor.separateHop1",
+        "neighbor.jointHop1",
+        "neighbor.arnoldi1",
+        "neighbor.arnoldi2",
+        "dynamic.link",
+        "dynamic.redundancy",
+        "vector",
+        "termFts",
+        "trigramFts"
+      ],
+      "witnessLoss": 0.0,
+      "witnessUnreachableLabels": 0,
+      "solver": "forced directions match witness"
+    },
+    {
+      "tolerancePP": 0.25,
+      "lower": 27,
+      "upper": 27,
+      "witness": [
+        "recencyIntercept",
+        "bm25f",
+        "bm25Qtf",
+        "intent",
+        "coverage",
+        "proximity",
+        "recencyAmplitude",
+        "turn",
+        "chronology",
+        "concept",
+        "session",
+        "temporal",
+        "neighbor.single",
+        "neighbor.independent",
+        "neighbor.joint",
+        "neighbor.residual",
+        "neighbor.hop1",
+        "neighbor.hop2",
+        "neighbor.separateHop1",
+        "neighbor.jointHop1",
+        "neighbor.arnoldi1",
+        "neighbor.arnoldi2",
+        "dynamic.link",
+        "dynamic.redundancy",
+        "vector",
+        "termFts",
+        "trigramFts"
+      ],
+      "witnessLoss": 0.001720750673187888,
+      "witnessUnreachableLabels": 6,
+      "solver": "Optimization terminated successfully. (HiGHS Status 7: Optimal)"
+    },
+    {
+      "tolerancePP": 0.5,
+      "lower": 26,
+      "upper": 26,
+      "witness": [
+        "recencyIntercept",
+        "bm25f",
+        "bm25Qtf",
+        "coverage",
+        "proximity",
+        "recencyAmplitude",
+        "turn",
+        "chronology",
+        "concept",
+        "session",
+        "temporal",
+        "neighbor.single",
+        "neighbor.independent",
+        "neighbor.joint",
+        "neighbor.residual",
+        "neighbor.hop1",
+        "neighbor.hop2",
+        "neighbor.separateHop1",
+        "neighbor.jointHop1",
+        "neighbor.arnoldi1",
+        "neighbor.arnoldi2",
+        "dynamic.link",
+        "dynamic.redundancy",
+        "vector",
+        "termFts",
+        "trigramFts"
+      ],
+      "witnessLoss": 0.0031152409052618906,
+      "witnessUnreachableLabels": 15,
+      "solver": "Optimization terminated successfully. (HiGHS Status 7: Optimal)"
+    },
+    {
+      "tolerancePP": 1.0,
+      "lower": 25,
+      "upper": 25,
+      "witness": [
+        "recencyIntercept",
+        "bm25f",
+        "bm25Qtf",
+        "coverage",
+        "proximity",
+        "recencyAmplitude",
+        "turn",
+        "chronology",
+        "concept",
+        "session",
+        "temporal",
+        "neighbor.single",
+        "neighbor.independent",
+        "neighbor.joint",
+        "neighbor.residual",
+        "neighbor.hop1",
+        "neighbor.hop2",
+        "neighbor.separateHop1",
+        "neighbor.jointHop1",
+        "neighbor.arnoldi1",
+        "neighbor.arnoldi2",
+        "dynamic.link",
+        "dynamic.redundancy",
+        "vector",
+        "termFts"
+      ],
+      "witnessLoss": 0.00640904854689562,
+      "witnessUnreachableLabels": 41,
+      "solver": "Optimization terminated successfully. (HiGHS Status 7: Optimal)"
+    },
+    {
+      "tolerancePP": 2.0,
+      "lower": 17,
+      "upper": 17,
+      "witness": [
+        "recencyIntercept",
+        "bm25f",
+        "bm25Qtf",
+        "coverage",
+        "proximity",
+        "recencyAmplitude",
+        "turn",
+        "chronology",
+        "concept",
+        "session",
+        "neighbor.joint",
+        "neighbor.arnoldi2",
+        "dynamic.link",
+        "dynamic.redundancy",
+        "vector",
+        "termFts",
+        "trigramFts"
+      ],
+      "witnessLoss": 0.018065624427509985,
+      "witnessUnreachableLabels": 143,
+      "solver": "Optimization terminated successfully. (HiGHS Status 7: Optimal)"
+    }
+  ],
+  "newLabelDiagnostics": {
+    "returnedByExhaustiveDefault": 1,
+    "reachableByAnyProfile": 394,
+    "maximumInPerQueryOptimalOutput": 314
+  }
+}

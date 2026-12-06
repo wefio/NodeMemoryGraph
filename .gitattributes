@@ -13,3 +13,5 @@
 *.safetensors binary
 *.onnx binary
 *.pt binary
+# Fold machine-generated experiment output JSON files in GitHub PR diffs.
+docs/experiments/**/*.json linguist-generated=true

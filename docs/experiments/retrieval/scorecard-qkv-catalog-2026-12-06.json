@@ -1,0 +1,1030 @@
+{
+  "QAxes": {
+    "fields": [
+      "candidate",
+      "field",
+      "matched term"
+    ],
+    "positions": [
+      "candidate",
+      "token position",
+      "matched term"
+    ],
+    "attributes": [
+      "candidate",
+      "attribute"
+    ],
+    "anchors": [
+      "candidate",
+      "query-selected anchor",
+      "relation"
+    ],
+    "intervals": [
+      "candidate",
+      "interval",
+      "endpoint"
+    ],
+    "neighbors": [
+      "candidate",
+      "neighbor",
+      "term"
+    ],
+    "response": [
+      "candidate",
+      "relation",
+      "response channel"
+    ],
+    "selected": [
+      "candidate",
+      "selected candidate"
+    ],
+    "chunks": [
+      "candidate",
+      "chunk"
+    ],
+    "fts": [
+      "candidate",
+      "index route",
+      "MATCH expression"
+    ],
+    "offsets": [
+      "candidate",
+      "signed offset",
+      "response channel"
+    ]
+  },
+  "basis": [
+    "recencyIntercept",
+    "event.exactMatch",
+    "event.cutoff",
+    "mentions.tbm25",
+    "mentions.cutoff",
+    "trigramFts",
+    "neighbor.arnoldi2",
+    "neighbor.arnoldi1",
+    "intent",
+    "ringBeyond16",
+    "proximity",
+    "ring8",
+    "chronology",
+    "temporal",
+    "concept",
+    "timeVector",
+    "event.recordCoverage",
+    "ring4",
+    "lexicalFeedbackDelta",
+    "ring16",
+    "bm25f",
+    "turnVector",
+    "neighbor.residual",
+    "turn",
+    "session",
+    "vector",
+    "termFts",
+    "nodeVector",
+    "event.endpoints",
+    "timeAfterTurn",
+    "mentions.queryCoverage",
+    "coverage",
+    "mentions.grainMatch",
+    "neighbor.single",
+    "bm25Qtf",
+    "mentions.endpoints",
+    "recencyAmplitude",
+    "termMax1",
+    "event.tbm25Grain",
+    "neighbor.hop1",
+    "mentions.exactMatch",
+    "neighbor.hop2",
+    "pairMax1",
+    "mentions.tbm25Grain",
+    "event.tbm25",
+    "turnResolvent",
+    "neighbor.joint",
+    "timeResolvent",
+    "turnAfterTime",
+    "pairMean1",
+    "event.queryCoverage",
+    "neighbor.separateHop1",
+    "mentions.recordCoverage"
+  ],
+  "directions": {
+    "recencyIntercept": {
+      "Q": "attributes",
+      "K": "recency",
+      "parameters": "clock and population; intercept curve",
+      "V": [
+        "candidate"
+      ],
+      "needsSelectedSet": false,
+      "slotCurve": 0,
+      "S20BasisCoordinates": {
+        "recencyIntercept": 1
+      },
+      "replay": "legacy or capture"
+    },
+    "bm25f": {
+      "Q": "fields",
+      "K": "saturate-reduce",
+      "parameters": "field length and weights; IDF; lane max",
+      "V": [
+        "candidate"
+      ],
+      "needsSelectedSet": false,
+      "slotCurve": 1,
+      "S20BasisCoordinates": {
+        "bm25f": 1
+      },
+      "replay": "legacy or capture"
+    },
+    "bm25Qtf": {
+      "Q": "fields",
+      "K": "saturate-reduce",
+      "parameters": "statement lane, query term frequency; lane max",
+      "V": [
+        "candidate"
+      ],
+      "needsSelectedSet": false,
+      "slotCurve": 1,
+      "S20BasisCoordinates": {
+        "bm25Qtf": 1
+      },
+      "replay": "legacy or capture"
+    },
+    "intent": {
+      "Q": "attributes",
+      "K": "conditional",
+      "parameters": "query intent and candidate rules",
+      "V": [
+        "candidate"
+      ],
+      "needsSelectedSet": false,
+      "slotCurve": 1,
+      "S20BasisCoordinates": {
+        "intent": 1
+      },
+      "replay": "legacy or capture"
+    },
+    "coverage": {
+      "Q": "positions",
+      "K": "presence",
+      "parameters": "distinct matched terms / distinct query terms",
+      "V": [
+        "candidate"
+      ],
+      "needsSelectedSet": false,
+      "slotCurve": 1,
+      "S20BasisCoordinates": {
+        "coverage": 1
+      },
+      "replay": "legacy or capture"
+    },
+    "proximity": {
+      "Q": "positions",
+      "K": "min-span",
+      "parameters": "minimum distinct-term gap",
+      "V": [
+        "candidate"
+      ],
+      "needsSelectedSet": false,
+      "slotCurve": 1,
+      "S20BasisCoordinates": {
+        "proximity": 1
+      },
+      "replay": "legacy or capture"
+    },
+    "recencyAmplitude": {
+      "Q": "attributes",
+      "K": "recency",
+      "parameters": "same factor; sigmoid slot curve",
+      "V": [
+        "candidate"
+      ],
+      "needsSelectedSet": false,
+      "slotCurve": 2,
+      "S20BasisCoordinates": {
+        "recencyAmplitude": 1
+      },
+      "replay": "legacy or capture"
+    },
+    "turn": {
+      "Q": "anchors",
+      "K": "conditional",
+      "parameters": "turn pivot; query anchors and statistics",
+      "V": [
+        "candidate"
+      ],
+      "needsSelectedSet": false,
+      "slotCurve": 3,
+      "S20BasisCoordinates": {
+        "turn": 1
+      },
+      "replay": "legacy or capture"
+    },
+    "chronology": {
+      "Q": "anchors",
+      "K": "conditional",
+      "parameters": "chronology pivot; query anchors and statistics",
+      "V": [
+        "candidate"
+      ],
+      "needsSelectedSet": false,
+      "slotCurve": 3,
+      "S20BasisCoordinates": {
+        "chronology": 1
+      },
+      "replay": "legacy or capture"
+    },
+    "concept": {
+      "Q": "anchors",
+      "K": "conditional",
+      "parameters": "concept pivot; query anchors and statistics",
+      "V": [
+        "candidate"
+      ],
+      "needsSelectedSet": false,
+      "slotCurve": 3,
+      "S20BasisCoordinates": {
+        "concept": 1
+      },
+      "replay": "legacy or capture"
+    },
+    "session": {
+      "Q": "anchors",
+      "K": "conditional",
+      "parameters": "session pivot; query anchors and statistics",
+      "V": [
+        "candidate"
+      ],
+      "needsSelectedSet": false,
+      "slotCurve": 4,
+      "S20BasisCoordinates": {
+        "session": 1
+      },
+      "replay": "legacy or capture"
+    },
+    "temporal": {
+      "Q": "anchors",
+      "K": "conditional",
+      "parameters": "temporal pivot; query anchors and statistics",
+      "V": [
+        "candidate"
+      ],
+      "needsSelectedSet": false,
+      "slotCurve": 4,
+      "S20BasisCoordinates": {
+        "temporal": 1
+      },
+      "replay": "legacy or capture"
+    },
+    "lineage": {
+      "Q": "anchors",
+      "K": "conditional",
+      "parameters": "lineage pivot; query anchors and statistics",
+      "V": [
+        "candidate"
+      ],
+      "needsSelectedSet": false,
+      "slotCurve": 4,
+      "S20BasisCoordinates": {},
+      "replay": "legacy or capture"
+    },
+    "event.exactMatch": {
+      "Q": "intervals",
+      "K": "presence",
+      "parameters": "event; raw interval key",
+      "V": [
+        "candidate"
+      ],
+      "needsSelectedSet": false,
+      "slotCurve": 0,
+      "S20BasisCoordinates": {
+        "event.exactMatch": 1
+      },
+      "replay": "legacy or capture"
+    },
+    "event.grainMatch": {
+      "Q": "intervals",
+      "K": "presence",
+      "parameters": "event; grain interval key",
+      "V": [
+        "candidate"
+      ],
+      "needsSelectedSet": false,
+      "slotCurve": 0,
+      "S20BasisCoordinates": {
+        "event.recordCoverage": 1
+      },
+      "replay": "legacy or capture"
+    },
+    "event.tbm25": {
+      "Q": "intervals",
+      "K": "saturate-reduce",
+      "parameters": "event; raw key and interval TF/length/IDF",
+      "V": [
+        "candidate"
+      ],
+      "needsSelectedSet": false,
+      "slotCurve": 0,
+      "S20BasisCoordinates": {
+        "event.tbm25": 1
+      },
+      "replay": "legacy or capture"
+    },
+    "event.tbm25Grain": {
+      "Q": "intervals",
+      "K": "saturate-reduce",
+      "parameters": "event; grain key and interval TF/length/IDF",
+      "V": [
+        "candidate"
+      ],
+      "needsSelectedSet": false,
+      "slotCurve": 0,
+      "S20BasisCoordinates": {
+        "event.tbm25Grain": 1
+      },
+      "replay": "legacy or capture"
+    },
+    "event.endpoints": {
+      "Q": "intervals",
+      "K": "interval-reduce",
+      "parameters": "event; endpoint distance, query width; max",
+      "V": [
+        "candidate"
+      ],
+      "needsSelectedSet": false,
+      "slotCurve": 0,
+      "S20BasisCoordinates": {
+        "event.endpoints": 1
+      },
+      "replay": "legacy or capture"
+    },
+    "event.queryCoverage": {
+      "Q": "intervals",
+      "K": "interval-reduce",
+      "parameters": "event; intersection / query width; max",
+      "V": [
+        "candidate"
+      ],
+      "needsSelectedSet": false,
+      "slotCurve": 0,
+      "S20BasisCoordinates": {
+        "event.queryCoverage": 1
+      },
+      "replay": "legacy or capture"
+    },
+    "event.recordCoverage": {
+      "Q": "intervals",
+      "K": "interval-reduce",
+      "parameters": "event; intersection / record width; max",
+      "V": [
+        "candidate"
+      ],
+      "needsSelectedSet": false,
+      "slotCurve": 0,
+      "S20BasisCoordinates": {
+        "event.recordCoverage": 1
+      },
+      "replay": "legacy or capture"
+    },
+    "event.cutoff": {
+      "Q": "intervals",
+      "K": "interval-reduce",
+      "parameters": "event; directional boundary and record width; max",
+      "V": [
+        "candidate"
+      ],
+      "needsSelectedSet": false,
+      "slotCurve": 0,
+      "S20BasisCoordinates": {
+        "event.cutoff": 1
+      },
+      "replay": "legacy or capture"
+    },
+    "mentions.exactMatch": {
+      "Q": "intervals",
+      "K": "presence",
+      "parameters": "mentions; raw interval key",
+      "V": [
+        "candidate"
+      ],
+      "needsSelectedSet": false,
+      "slotCurve": 0,
+      "S20BasisCoordinates": {
+        "mentions.exactMatch": 1
+      },
+      "replay": "legacy or capture"
+    },
+    "mentions.grainMatch": {
+      "Q": "intervals",
+      "K": "presence",
+      "parameters": "mentions; grain interval key",
+      "V": [
+        "candidate"
+      ],
+      "needsSelectedSet": false,
+      "slotCurve": 0,
+      "S20BasisCoordinates": {
+        "mentions.grainMatch": 1
+      },
+      "replay": "legacy or capture"
+    },
+    "mentions.tbm25": {
+      "Q": "intervals",
+      "K": "saturate-reduce",
+      "parameters": "mentions; raw key and interval TF/length/IDF",
+      "V": [
+        "candidate"
+      ],
+      "needsSelectedSet": false,
+      "slotCurve": 0,
+      "S20BasisCoordinates": {
+        "mentions.tbm25": 1
+      },
+      "replay": "legacy or capture"
+    },
+    "mentions.tbm25Grain": {
+      "Q": "intervals",
+      "K": "saturate-reduce",
+      "parameters": "mentions; grain key and interval TF/length/IDF",
+      "V": [
+        "candidate"
+      ],
+      "needsSelectedSet": false,
+      "slotCurve": 0,
+      "S20BasisCoordinates": {
+        "mentions.tbm25Grain": 1
+      },
+      "replay": "legacy or capture"
+    },
+    "mentions.endpoints": {
+      "Q": "intervals",
+      "K": "interval-reduce",
+      "parameters": "mentions; endpoint distance, query width; max",
+      "V": [
+        "candidate"
+      ],
+      "needsSelectedSet": false,
+      "slotCurve": 0,
+      "S20BasisCoordinates": {
+        "mentions.endpoints": 1
+      },
+      "replay": "legacy or capture"
+    },
+    "mentions.queryCoverage": {
+      "Q": "intervals",
+      "K": "interval-reduce",
+      "parameters": "mentions; intersection / query width; max",
+      "V": [
+        "candidate"
+      ],
+      "needsSelectedSet": false,
+      "slotCurve": 0,
+      "S20BasisCoordinates": {
+        "mentions.queryCoverage": 1
+      },
+      "replay": "legacy or capture"
+    },
+    "mentions.recordCoverage": {
+      "Q": "intervals",
+      "K": "interval-reduce",
+      "parameters": "mentions; intersection / record width; max",
+      "V": [
+        "candidate"
+      ],
+      "needsSelectedSet": false,
+      "slotCurve": 0,
+      "S20BasisCoordinates": {
+        "mentions.recordCoverage": 1
+      },
+      "replay": "legacy or capture"
+    },
+    "mentions.cutoff": {
+      "Q": "intervals",
+      "K": "interval-reduce",
+      "parameters": "mentions; directional boundary and record width; max",
+      "V": [
+        "candidate"
+      ],
+      "needsSelectedSet": false,
+      "slotCurve": 0,
+      "S20BasisCoordinates": {
+        "mentions.cutoff": 1
+      },
+      "replay": "legacy or capture"
+    },
+    "neighbor.single": {
+      "Q": "fields",
+      "K": "saturate-reduce",
+      "parameters": "direct normalized counts",
+      "V": [
+        "candidate"
+      ],
+      "needsSelectedSet": false,
+      "slotCurve": 0,
+      "S20BasisCoordinates": {
+        "neighbor.single": 1
+      },
+      "replay": "reconstructed"
+    },
+    "neighbor.independent": {
+      "Q": "neighbors",
+      "K": "compose",
+      "parameters": "direct plus saturation of neighbor mean bag",
+      "V": [
+        "candidate"
+      ],
+      "needsSelectedSet": false,
+      "slotCurve": 0,
+      "S20BasisCoordinates": {
+        "neighbor.joint": 1,
+        "neighbor.residual": -1
+      },
+      "replay": "reconstructed"
+    },
+    "neighbor.joint": {
+      "Q": "neighbors",
+      "K": "saturate-reduce",
+      "parameters": "saturate center plus mean bag",
+      "V": [
+        "candidate"
+      ],
+      "needsSelectedSet": false,
+      "slotCurve": 0,
+      "S20BasisCoordinates": {
+        "neighbor.joint": 1
+      },
+      "replay": "reconstructed"
+    },
+    "neighbor.residual": {
+      "Q": "neighbors",
+      "K": "compose",
+      "parameters": "joint minus independent",
+      "V": [
+        "candidate"
+      ],
+      "needsSelectedSet": false,
+      "slotCurve": 0,
+      "S20BasisCoordinates": {
+        "neighbor.residual": 1
+      },
+      "replay": "reconstructed"
+    },
+    "neighbor.hop1": {
+      "Q": "response",
+      "K": "relation-mix",
+      "parameters": "P on lexical response",
+      "V": [
+        "candidate"
+      ],
+      "needsSelectedSet": false,
+      "slotCurve": 0,
+      "S20BasisCoordinates": {
+        "neighbor.hop1": 1
+      },
+      "replay": "reconstructed"
+    },
+    "neighbor.hop2": {
+      "Q": "response",
+      "K": "relation-mix",
+      "parameters": "P squared on lexical response",
+      "V": [
+        "candidate"
+      ],
+      "needsSelectedSet": false,
+      "slotCurve": 0,
+      "S20BasisCoordinates": {
+        "neighbor.hop2": 1
+      },
+      "replay": "reconstructed"
+    },
+    "neighbor.separateHop1": {
+      "Q": "response",
+      "K": "compose",
+      "parameters": "direct plus one step; zero neighbor term on isolates",
+      "V": [
+        "candidate"
+      ],
+      "needsSelectedSet": false,
+      "slotCurve": 0,
+      "S20BasisCoordinates": {
+        "neighbor.separateHop1": 1
+      },
+      "replay": "reconstructed"
+    },
+    "neighbor.jointHop1": {
+      "Q": "response",
+      "K": "compose",
+      "parameters": "half joint plus half one step",
+      "V": [
+        "candidate"
+      ],
+      "needsSelectedSet": false,
+      "slotCurve": 0,
+      "S20BasisCoordinates": {
+        "neighbor.joint": 0.5,
+        "neighbor.hop1": 0.5
+      },
+      "replay": "reconstructed"
+    },
+    "neighbor.arnoldi1": {
+      "Q": "response",
+      "K": "orthogonalize",
+      "parameters": "first centered Krylov residual",
+      "V": [
+        "candidate"
+      ],
+      "needsSelectedSet": false,
+      "slotCurve": 0,
+      "S20BasisCoordinates": {
+        "neighbor.arnoldi1": 1
+      },
+      "replay": "legacy or capture"
+    },
+    "neighbor.arnoldi2": {
+      "Q": "response",
+      "K": "orthogonalize",
+      "parameters": "second centered Krylov residual",
+      "V": [
+        "candidate"
+      ],
+      "needsSelectedSet": false,
+      "slotCurve": 0,
+      "S20BasisCoordinates": {
+        "neighbor.arnoldi2": 1
+      },
+      "replay": "legacy or capture"
+    },
+    "dynamic.link": {
+      "Q": "selected",
+      "K": "max",
+      "parameters": "physical adjacency over selected axis",
+      "V": [
+        "candidate"
+      ],
+      "needsSelectedSet": true,
+      "slotCurve": null,
+      "S20BasisCoordinates": null,
+      "replay": "legacy or capture"
+    },
+    "dynamic.redundancy": {
+      "Q": "selected",
+      "K": "max",
+      "parameters": "negative Jaccard max over selected axis",
+      "V": [
+        "candidate"
+      ],
+      "needsSelectedSet": true,
+      "slotCurve": null,
+      "S20BasisCoordinates": null,
+      "replay": "legacy or capture"
+    },
+    "vector": {
+      "Q": "chunks",
+      "K": "max-mean-calibrate",
+      "parameters": "cosine, 0.8 max + 0.2 mean; pool calibration",
+      "V": [
+        "candidate"
+      ],
+      "needsSelectedSet": false,
+      "slotCurve": 0,
+      "S20BasisCoordinates": {
+        "vector": 1
+      },
+      "replay": "legacy or capture"
+    },
+    "termFts": {
+      "Q": "fts",
+      "K": "calibrate",
+      "parameters": "word MATCH and lexical mass share",
+      "V": [
+        "candidate"
+      ],
+      "needsSelectedSet": false,
+      "slotCurve": 0,
+      "S20BasisCoordinates": {
+        "termFts": 1
+      },
+      "replay": "legacy or capture"
+    },
+    "trigramFts": {
+      "Q": "fts",
+      "K": "calibrate",
+      "parameters": "trigram MATCH and 0.35 mass weight",
+      "V": [
+        "candidate"
+      ],
+      "needsSelectedSet": false,
+      "slotCurve": 0,
+      "S20BasisCoordinates": {
+        "trigramFts": 1
+      },
+      "replay": "legacy or capture"
+    },
+    "pairMean1": {
+      "Q": "neighbors",
+      "K": "compose",
+      "parameters": "saturation gain then mean over neighbors",
+      "V": [
+        "candidate"
+      ],
+      "needsSelectedSet": false,
+      "slotCurve": 0,
+      "S20BasisCoordinates": {
+        "pairMean1": 1
+      },
+      "replay": "reconstructed"
+    },
+    "termMax1": {
+      "Q": "neighbors",
+      "K": "compose",
+      "parameters": "saturation gain then max per term before projection",
+      "V": [
+        "candidate"
+      ],
+      "needsSelectedSet": false,
+      "slotCurve": 0,
+      "S20BasisCoordinates": {
+        "termMax1": 1
+      },
+      "replay": "reconstructed"
+    },
+    "pairMax1": {
+      "Q": "neighbors",
+      "K": "compose",
+      "parameters": "saturation gain then max after projection",
+      "V": [
+        "candidate"
+      ],
+      "needsSelectedSet": false,
+      "slotCurve": 0,
+      "S20BasisCoordinates": {
+        "pairMax1": 1
+      },
+      "replay": "reconstructed"
+    },
+    "ring4": {
+      "Q": "offsets",
+      "K": "offset-mix",
+      "parameters": "abs(delta)=4; masked lexical mean",
+      "V": [
+        "candidate"
+      ],
+      "needsSelectedSet": false,
+      "slotCurve": 0,
+      "S20BasisCoordinates": {
+        "ring4": 1
+      },
+      "replay": "reconstructed"
+    },
+    "ring8": {
+      "Q": "offsets",
+      "K": "offset-mix",
+      "parameters": "abs(delta)=8; masked lexical mean",
+      "V": [
+        "candidate"
+      ],
+      "needsSelectedSet": false,
+      "slotCurve": 0,
+      "S20BasisCoordinates": {
+        "ring8": 1
+      },
+      "replay": "reconstructed"
+    },
+    "ring16": {
+      "Q": "offsets",
+      "K": "offset-mix",
+      "parameters": "abs(delta)=16; masked lexical mean",
+      "V": [
+        "candidate"
+      ],
+      "needsSelectedSet": false,
+      "slotCurve": 0,
+      "S20BasisCoordinates": {
+        "ring16": 1
+      },
+      "replay": "reconstructed"
+    },
+    "ringBeyond16": {
+      "Q": "offsets",
+      "K": "offset-mix",
+      "parameters": "abs(delta)>16; masked lexical mean",
+      "V": [
+        "candidate"
+      ],
+      "needsSelectedSet": false,
+      "slotCurve": 0,
+      "S20BasisCoordinates": {
+        "ringBeyond16": 1
+      },
+      "replay": "reconstructed"
+    },
+    "turnVector": {
+      "Q": "response",
+      "K": "relation-mix",
+      "parameters": "turn; vector channel",
+      "V": [
+        "candidate"
+      ],
+      "needsSelectedSet": false,
+      "slotCurve": 0,
+      "S20BasisCoordinates": {
+        "turnVector": 1
+      },
+      "replay": "reconstructed"
+    },
+    "sessionVector": {
+      "Q": "response",
+      "K": "relation-mix",
+      "parameters": "session; vector channel",
+      "V": [
+        "candidate"
+      ],
+      "needsSelectedSet": false,
+      "slotCurve": 0,
+      "S20BasisCoordinates": {
+        "nodeVector": 1
+      },
+      "replay": "reconstructed"
+    },
+    "nodeVector": {
+      "Q": "response",
+      "K": "relation-mix",
+      "parameters": "node; vector channel",
+      "V": [
+        "candidate"
+      ],
+      "needsSelectedSet": false,
+      "slotCurve": 0,
+      "S20BasisCoordinates": {
+        "nodeVector": 1
+      },
+      "replay": "reconstructed"
+    },
+    "timeVector": {
+      "Q": "response",
+      "K": "relation-mix",
+      "parameters": "time; vector channel",
+      "V": [
+        "candidate"
+      ],
+      "needsSelectedSet": false,
+      "slotCurve": 0,
+      "S20BasisCoordinates": {
+        "timeVector": 1
+      },
+      "replay": "reconstructed"
+    },
+    "turnAfterTime": {
+      "Q": "response",
+      "K": "relation-mix",
+      "parameters": "turn after time; vector channel",
+      "V": [
+        "candidate"
+      ],
+      "needsSelectedSet": false,
+      "slotCurve": 0,
+      "S20BasisCoordinates": {
+        "turnAfterTime": 1
+      },
+      "replay": "reconstructed"
+    },
+    "timeAfterTurn": {
+      "Q": "response",
+      "K": "relation-mix",
+      "parameters": "time after turn; vector channel",
+      "V": [
+        "candidate"
+      ],
+      "needsSelectedSet": false,
+      "slotCurve": 0,
+      "S20BasisCoordinates": {
+        "timeAfterTurn": 1
+      },
+      "replay": "reconstructed"
+    },
+    "turnResolvent": {
+      "Q": "response",
+      "K": "relation-mix",
+      "parameters": "turn normalized Neumann alpha=1/2; vector channel",
+      "V": [
+        "candidate"
+      ],
+      "needsSelectedSet": false,
+      "slotCurve": 0,
+      "S20BasisCoordinates": {
+        "turnResolvent": 1
+      },
+      "replay": "reconstructed"
+    },
+    "timeResolvent": {
+      "Q": "response",
+      "K": "relation-mix",
+      "parameters": "time normalized Neumann alpha=1/2; vector channel",
+      "V": [
+        "candidate"
+      ],
+      "needsSelectedSet": false,
+      "slotCurve": 0,
+      "S20BasisCoordinates": {
+        "timeResolvent": 1
+      },
+      "replay": "reconstructed"
+    },
+    "lexicalFeedbackDelta": {
+      "Q": "fields",
+      "K": "feedback",
+      "parameters": "transpose projection, norm, beta=1/4; subtract direct",
+      "V": [
+        "candidate"
+      ],
+      "needsSelectedSet": false,
+      "slotCurve": 0,
+      "S20BasisCoordinates": {
+        "lexicalFeedbackDelta": 1
+      },
+      "replay": "reconstructed"
+    }
+  },
+  "compatibility": {
+    "fields": [
+      "feedback",
+      "saturate-reduce"
+    ],
+    "positions": [
+      "min-span",
+      "presence"
+    ],
+    "attributes": [
+      "conditional",
+      "recency"
+    ],
+    "anchors": [
+      "conditional"
+    ],
+    "intervals": [
+      "interval-reduce",
+      "presence",
+      "saturate-reduce"
+    ],
+    "neighbors": [
+      "compose",
+      "saturate-reduce"
+    ],
+    "response": [
+      "compose",
+      "orthogonalize",
+      "relation-mix"
+    ],
+    "selected": [
+      "max"
+    ],
+    "chunks": [
+      "max-mean-calibrate"
+    ],
+    "fts": [
+      "calibrate"
+    ],
+    "offsets": [
+      "offset-mix"
+    ]
+  },
+  "new": {
+    "past8": {
+      "Q": "offsets",
+      "K": "offset-mix"
+    },
+    "future8": {
+      "Q": "offsets",
+      "K": "offset-mix"
+    },
+    "gaussian3": {
+      "Q": "offsets",
+      "K": "offset-mix"
+    },
+    "gaussian12": {
+      "Q": "offsets",
+      "K": "offset-mix"
+    },
+    "exponential20": {
+      "Q": "offsets",
+      "K": "offset-mix"
+    },
+    "signedTurn16": {
+      "Q": "offsets",
+      "K": "offset-mix"
+    },
+    "componentVector": {
+      "Q": "offsets",
+      "K": "offset-mix"
+    },
+    "pastLexFutureVector": {
+      "Q": "offsets",
+      "K": "offset-mix"
+    },
+    "relationCross": {
+      "Q": "response",
+      "K": "relation-mix"
+    }
+  }
+}

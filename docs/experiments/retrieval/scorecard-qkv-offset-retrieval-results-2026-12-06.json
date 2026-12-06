@@ -1,0 +1,4132 @@
+{
+  "queries": 2639,
+  "inputSha256": {
+    "trace": "18be14072e4e994054409901c9eb181df399ad4ff277cf7d1e691822c528fe78",
+    "frozen": "fb84cc5a7016d8be2c56faef7ba86c4c5084368bb5a4e6038af30ec18bda3b36",
+    "content": "bb762d67c4eedd5b3b2883e20f9351af5ccef652c6372c6f75e9aabcb213e05b",
+    "folds": "962c7321f0a4976015ea39a1dcbfd7fa9ef31b4ee6fb4f9a10d6dca560c2e4b9"
+  },
+  "referenceSha256": "b2268d4809b08497515874fd872d15058b27cc605a27f2326a599d83fedbdb79",
+  "channels": [
+    "neighbor.single",
+    "vector",
+    "coverage",
+    "proximity",
+    "event.queryCoverage",
+    "mentions.endpoints"
+  ],
+  "metrics": [
+    "r20",
+    "char4096",
+    "char16000"
+  ],
+  "profiles": 64,
+  "sharedProfiles": 16,
+  "support": [
+    1,
+    4,
+    8,
+    16
+  ],
+  "timeCapsMs": [
+    5,
+    20
+  ],
+  "batch": 8,
+  "arms": {
+    "prior62": {
+      "setupMsP50P95": [
+        0.41400000191060826,
+        1.0157700009585815
+      ],
+      "responseBytesMax": 429872,
+      "activeColumnsMedian": 47.0,
+      "menuPlanBytesMax": 0,
+      "cone": {
+        "equalCount": {
+          "r20": 0.8089236902891498,
+          "char4096": 0.7521003657569831,
+          "char16000": 0.8402738931510031
+        },
+        "timeCaps": {
+          "5": {
+            "r20": 0.8068781609872764,
+            "char4096": 0.7468403091690877,
+            "char16000": 0.8362922596988632
+          },
+          "20": {
+            "r20": 0.8089236902891498,
+            "char4096": 0.7521003657569831,
+            "char16000": 0.8402738931510031
+          }
+        },
+        "medianCompleted": {
+          "5": {
+            "r20": 64.0,
+            "char4096": 56.0,
+            "char16000": 56.0
+          },
+          "20": {
+            "r20": 64.0,
+            "char4096": 64.0,
+            "char16000": 64.0
+          }
+        },
+        "medianMilliseconds": {
+          "r20": 4.403100014314987,
+          "char4096": 5.343700009689201,
+          "char16000": 5.246300010185223
+        },
+        "p95Milliseconds": {
+          "r20": 7.798900009220231,
+          "char4096": 9.720149993518127,
+          "char16000": 9.47957998505444
+        },
+        "reachable": 4528,
+        "newReachableVsPrior62": 0,
+        "lostReachableVsPrior62": 0
+      },
+      "real": {
+        "equalCount": {
+          "r20": 0.8222178131533322,
+          "char4096": 0.769586893311258,
+          "char16000": 0.8704554996819491
+        },
+        "timeCaps": {
+          "5": {
+            "r20": 0.8159641726243333,
+            "char4096": 0.7564355290147801,
+            "char16000": 0.8657764024590314
+          },
+          "20": {
+            "r20": 0.8222178131533322,
+            "char4096": 0.769586893311258,
+            "char16000": 0.8704554996819491
+          }
+        },
+        "medianCompleted": {
+          "5": {
+            "r20": 64.0,
+            "char4096": 56.0,
+            "char16000": 56.0
+          },
+          "20": {
+            "r20": 64.0,
+            "char4096": 64.0,
+            "char16000": 64.0
+          }
+        },
+        "medianMilliseconds": {
+          "r20": 4.516900000453461,
+          "char4096": 5.436599982203916,
+          "char16000": 5.34450000122888
+        },
+        "p95Milliseconds": {
+          "r20": 8.10841999555123,
+          "char4096": 10.022740000567865,
+          "char16000": 9.768790001544401
+        },
+        "reachable": 4914,
+        "newReachableVsPrior62": 0,
+        "lostReachableVsPrior62": 0
+      }
+    },
+    "menu203": {
+      "setupMsP50P95": [
+        3.297899995232001,
+        5.60488000191981
+      ],
+      "responseBytesMax": 1655328,
+      "activeColumnsMedian": 188.0,
+      "menuPlanBytesMax": 2142528,
+      "cone": {
+        "equalCount": {
+          "r20": 0.8329710082039654,
+          "char4096": 0.7747612897305423,
+          "char16000": 0.8719117681654656
+        },
+        "timeCaps": {
+          "5": {
+            "r20": 0.7040794534463752,
+            "char4096": 0.6113848652376883,
+            "char16000": 0.7077416927574194
+          },
+          "20": {
+            "r20": 0.8329710082039654,
+            "char4096": 0.7747612897305423,
+            "char16000": 0.8719117681654656
+          }
+        },
+        "medianCompleted": {
+          "5": {
+            "r20": 24.0,
+            "char4096": 16.0,
+            "char16000": 16.0
+          },
+          "20": {
+            "r20": 64.0,
+            "char4096": 64.0,
+            "char16000": 64.0
+          }
+        },
+        "medianMilliseconds": {
+          "r20": 7.363799995800946,
+          "char4096": 8.306999996420927,
+          "char16000": 8.20910000038566
+        },
+        "p95Milliseconds": {
+          "r20": 12.198800007172393,
+          "char4096": 13.892230019700941,
+          "char16000": 13.739719995646736
+        },
+        "reachable": 4766,
+        "newReachableVsPrior62": 300,
+        "lostReachableVsPrior62": 62
+      },
+      "real": {
+        "equalCount": {
+          "r20": 0.8246822373769127,
+          "char4096": 0.7748163070077069,
+          "char16000": 0.8750581312484096
+        },
+        "timeCaps": {
+          "5": {
+            "r20": 0.6809369404182041,
+            "char4096": 0.6025720968313065,
+            "char16000": 0.7108969321373564
+          },
+          "20": {
+            "r20": 0.8246822373769127,
+            "char4096": 0.774731128132068,
+            "char16000": 0.8750581312484096
+          }
+        },
+        "medianCompleted": {
+          "5": {
+            "r20": 24.0,
+            "char4096": 16.0,
+            "char16000": 16.0
+          },
+          "20": {
+            "r20": 64.0,
+            "char4096": 64.0,
+            "char16000": 64.0
+          }
+        },
+        "medianMilliseconds": {
+          "r20": 7.459500004188158,
+          "char4096": 8.332699995662551,
+          "char16000": 8.275999985926319
+        },
+        "p95Milliseconds": {
+          "r20": 12.43528000995866,
+          "char4096": 14.204170006996717,
+          "char16000": 14.033860004565211
+        },
+        "reachable": 4957,
+        "newReachableVsPrior62": 127,
+        "lostReachableVsPrior62": 84
+      }
+    },
+    "radius4": {
+      "setupMsP50P95": [
+        0.7680999988224357,
+        1.5494900013436559
+      ],
+      "responseBytesMax": 737840,
+      "activeColumnsMedian": 79.0,
+      "menuPlanBytesMax": 0,
+      "cone": {
+        "equalCount": {
+          "r20": 0.8150745009126386,
+          "char4096": 0.7623708045944589,
+          "char16000": 0.8523495374335706
+        },
+        "timeCaps": {
+          "5": {
+            "r20": 0.8105647679652199,
+            "char4096": 0.751959767203872,
+            "char16000": 0.8474525155535702
+          },
+          "20": {
+            "r20": 0.8150745009126386,
+            "char4096": 0.7623708045944589,
+            "char16000": 0.8523495374335706
+          }
+        },
+        "medianCompleted": {
+          "5": {
+            "r20": 64.0,
+            "char4096": 48.0,
+            "char16000": 48.0
+          },
+          "20": {
+            "r20": 64.0,
+            "char4096": 64.0,
+            "char16000": 64.0
+          }
+        },
+        "medianMilliseconds": {
+          "r20": 4.833300015889108,
+          "char4096": 5.758099985541776,
+          "char16000": 5.65600000845734
+        },
+        "p95Milliseconds": {
+          "r20": 8.705849995749304,
+          "char4096": 10.652500001742736,
+          "char16000": 10.37636999535607
+        },
+        "reachable": 4726,
+        "newReachableVsPrior62": 256,
+        "lostReachableVsPrior62": 58
+      },
+      "real": {
+        "equalCount": {
+          "r20": 0.8159277633360826,
+          "char4096": 0.7664100299272796,
+          "char16000": 0.8660650252740719
+        },
+        "timeCaps": {
+          "5": {
+            "r20": 0.8030755616305371,
+            "char4096": 0.7471936016589847,
+            "char16000": 0.8538372684107586
+          },
+          "20": {
+            "r20": 0.8159277633360826,
+            "char4096": 0.7664100299272796,
+            "char16000": 0.8660650252740719
+          }
+        },
+        "medianCompleted": {
+          "5": {
+            "r20": 64.0,
+            "char4096": 48.0,
+            "char16000": 48.0
+          },
+          "20": {
+            "r20": 64.0,
+            "char4096": 64.0,
+            "char16000": 64.0
+          }
+        },
+        "medianMilliseconds": {
+          "r20": 4.907299990009051,
+          "char4096": 5.85339999088319,
+          "char16000": 5.756600010499824
+        },
+        "p95Milliseconds": {
+          "r20": 8.804750002309447,
+          "char4096": 10.932589988078686,
+          "char16000": 10.67279000417329
+        },
+        "reachable": 4969,
+        "newReachableVsPrior62": 124,
+        "lostReachableVsPrior62": 69
+      }
+    },
+    "radius16": {
+      "setupMsP50P95": [
+        1.6318999987561256,
+        3.2579899954725984
+      ],
+      "responseBytesMax": 1661744,
+      "activeColumnsMedian": 175.0,
+      "menuPlanBytesMax": 0,
+      "cone": {
+        "equalCount": {
+          "r20": 0.8144099798345312,
+          "char4096": 0.7649752211952865,
+          "char16000": 0.8586475498049861
+        },
+        "timeCaps": {
+          "5": {
+            "r20": 0.7880477977070488,
+            "char4096": 0.7292164239162734,
+            "char16000": 0.8273434829033125
+          },
+          "20": {
+            "r20": 0.8144099798345312,
+            "char4096": 0.7649752211952865,
+            "char16000": 0.8586475498049861
+          }
+        },
+        "medianCompleted": {
+          "5": {
+            "r20": 48.0,
+            "char4096": 40.0,
+            "char16000": 40.0
+          },
+          "20": {
+            "r20": 64.0,
+            "char4096": 64.0,
+            "char16000": 64.0
+          }
+        },
+        "medianMilliseconds": {
+          "r20": 5.915000001550652,
+          "char4096": 6.850600009784102,
+          "char16000": 6.757899987860583
+        },
+        "p95Milliseconds": {
+          "r20": 10.851240003830753,
+          "char4096": 13.007820003258528,
+          "char16000": 12.838610000471816
+        },
+        "reachable": 4820,
+        "newReachableVsPrior62": 357,
+        "lostReachableVsPrior62": 65
+      },
+      "real": {
+        "equalCount": {
+          "r20": 0.8113642351140321,
+          "char4096": 0.7624118744677814,
+          "char16000": 0.867768016748319
+        },
+        "timeCaps": {
+          "5": {
+            "r20": 0.7796636961398538,
+            "char4096": 0.7178314288004733,
+            "char16000": 0.8300552522795822
+          },
+          "20": {
+            "r20": 0.8112790562383931,
+            "char4096": 0.7624118744677814,
+            "char16000": 0.867768016748319
+          }
+        },
+        "medianCompleted": {
+          "5": {
+            "r20": 48.0,
+            "char4096": 40.0,
+            "char16000": 40.0
+          },
+          "20": {
+            "r20": 64.0,
+            "char4096": 64.0,
+            "char16000": 64.0
+          }
+        },
+        "medianMilliseconds": {
+          "r20": 6.021699999109842,
+          "char4096": 6.955999990168493,
+          "char16000": 6.857400025182869
+        },
+        "p95Milliseconds": {
+          "r20": 10.967500005062902,
+          "char4096": 12.865479988977311,
+          "char16000": 12.620750012138158
+        },
+        "reachable": 4993,
+        "newReachableVsPrior62": 153,
+        "lostReachableVsPrior62": 74
+      }
+    },
+    "radius32": {
+      "setupMsP50P95": [
+        3.252399998018518,
+        5.606289998104329
+      ],
+      "responseBytesMax": 2893616,
+      "activeColumnsMedian": 302.0,
+      "menuPlanBytesMax": 0,
+      "cone": {
+        "equalCount": {
+          "r20": 0.8096584368893494,
+          "char4096": 0.7612954558943682,
+          "char16000": 0.8575230610200718
+        },
+        "timeCaps": {
+          "5": {
+            "r20": 0.6785550000529991,
+            "char4096": 0.5960865518704533,
+            "char16000": 0.6903462221766
+          },
+          "20": {
+            "r20": 0.8096584368893494,
+            "char4096": 0.7611250981430905,
+            "char16000": 0.8574378821444328
+          }
+        },
+        "medianCompleted": {
+          "5": {
+            "r20": 24.0,
+            "char4096": 16.0,
+            "char16000": 16.0
+          },
+          "20": {
+            "r20": 64.0,
+            "char4096": 64.0,
+            "char16000": 64.0
+          }
+        },
+        "medianMilliseconds": {
+          "r20": 7.621300013852306,
+          "char4096": 8.542800002032891,
+          "char16000": 8.447499996691477
+        },
+        "p95Milliseconds": {
+          "r20": 13.134899993019642,
+          "char4096": 14.890929994726319,
+          "char16000": 14.618440000049302
+        },
+        "reachable": 4790,
+        "newReachableVsPrior62": 352,
+        "lostReachableVsPrior62": 90
+      },
+      "real": {
+        "equalCount": {
+          "r20": 0.8060717162213968,
+          "char4096": 0.7573587116123888,
+          "char16000": 0.8655836128081378
+        },
+        "timeCaps": {
+          "5": {
+            "r20": 0.6593568942583742,
+            "char4096": 0.586510976459906,
+            "char16000": 0.6937178855272216
+          },
+          "20": {
+            "r20": 0.8060717162213968,
+            "char4096": 0.75727353273675,
+            "char16000": 0.8655836128081378
+          }
+        },
+        "medianCompleted": {
+          "5": {
+            "r20": 24.0,
+            "char4096": 16.0,
+            "char16000": 16.0
+          },
+          "20": {
+            "r20": 64.0,
+            "char4096": 64.0,
+            "char16000": 64.0
+          }
+        },
+        "medianMilliseconds": {
+          "r20": 7.685599994147196,
+          "char4096": 8.59809997928096,
+          "char16000": 8.504399993398692
+        },
+        "p95Milliseconds": {
+          "r20": 12.929470000381116,
+          "char4096": 14.709080008469755,
+          "char16000": 14.498110007843932
+        },
+        "reachable": 4950,
+        "newReachableVsPrior62": 141,
+        "lostReachableVsPrior62": 105
+      }
+    },
+    "radius64": {
+      "setupMsP50P95": [
+        3.9861000041128136,
+        8.596890000626445
+      ],
+      "responseBytesMax": 4762840,
+      "activeColumnsMedian": 380.0,
+      "menuPlanBytesMax": 0,
+      "cone": {
+        "equalCount": {
+          "r20": 0.8109418927560259,
+          "char4096": 0.7633313093911156,
+          "char16000": 0.8560501342740748
+        },
+        "timeCaps": {
+          "5": {
+            "r20": 0.5046221082988481,
+            "char4096": 0.4238286024054025,
+            "char16000": 0.4997705618733006
+          },
+          "20": {
+            "r20": 0.8097322153366712,
+            "char4096": 0.7619512742204833,
+            "char16000": 0.8543520521726296
+          }
+        },
+        "medianCompleted": {
+          "5": {
+            "r20": 8.0,
+            "char4096": 8.0,
+            "char16000": 8.0
+          },
+          "20": {
+            "r20": 64.0,
+            "char4096": 64.0,
+            "char16000": 64.0
+          }
+        },
+        "medianMilliseconds": {
+          "r20": 8.390399998461362,
+          "char4096": 9.418400004506111,
+          "char16000": 9.305399995355401
+        },
+        "p95Milliseconds": {
+          "r20": 15.900440009863805,
+          "char4096": 17.48451001039939,
+          "char16000": 17.35707999105216
+        },
+        "reachable": 4793,
+        "newReachableVsPrior62": 357,
+        "lostReachableVsPrior62": 92
+      },
+      "real": {
+        "equalCount": {
+          "r20": 0.8040421149396328,
+          "char4096": 0.7551428166105187,
+          "char16000": 0.8608658960522527
+        },
+        "timeCaps": {
+          "5": {
+            "r20": 0.4942163810329567,
+            "char4096": 0.4174698658476393,
+            "char16000": 0.5009909092819478
+          },
+          "20": {
+            "r20": 0.802832437520278,
+            "char4096": 0.7537627814398861,
+            "char16000": 0.8588497670199946
+          }
+        },
+        "medianCompleted": {
+          "5": {
+            "r20": 8.0,
+            "char4096": 8.0,
+            "char16000": 8.0
+          },
+          "20": {
+            "r20": 64.0,
+            "char4096": 64.0,
+            "char16000": 64.0
+          }
+        },
+        "medianMilliseconds": {
+          "r20": 8.523900010914076,
+          "char4096": 9.54779999301536,
+          "char16000": 9.439399982511532
+        },
+        "p95Milliseconds": {
+          "r20": 15.979369999695336,
+          "char4096": 17.898170000262326,
+          "char16000": 17.50009000679711
+        },
+        "reachable": 4917,
+        "newReachableVsPrior62": 131,
+        "lostReachableVsPrior62": 128
+      }
+    },
+    "full": {
+      "setupMsP50P95": [
+        4.184899997198954,
+        9.68994999930146
+      ],
+      "responseBytesMax": 5378872,
+      "activeColumnsMedian": 380.0,
+      "menuPlanBytesMax": 0,
+      "cone": {
+        "equalCount": {
+          "r20": 0.8119570629449736,
+          "char4096": 0.7613403153650468,
+          "char16000": 0.8539976136610866
+        },
+        "timeCaps": {
+          "5": {
+            "r20": 0.4630859639476991,
+            "char4096": 0.3923634545831719,
+            "char16000": 0.46039130123031163
+          },
+          "20": {
+            "r20": 0.8103441597191671,
+            "char4096": 0.7595570543879626,
+            "char16000": 0.8519814846288284
+          }
+        },
+        "medianCompleted": {
+          "5": {
+            "r20": 8.0,
+            "char4096": 8.0,
+            "char16000": 8.0
+          },
+          "20": {
+            "r20": 64.0,
+            "char4096": 64.0,
+            "char16000": 64.0
+          }
+        },
+        "medianMilliseconds": {
+          "r20": 8.60509998165071,
+          "char4096": 9.634800007916056,
+          "char16000": 9.527799986244645
+        },
+        "p95Milliseconds": {
+          "r20": 16.56531999542494,
+          "char4096": 18.052359992725542,
+          "char16000": 17.958040008670647
+        },
+        "reachable": 4793,
+        "newReachableVsPrior62": 359,
+        "lostReachableVsPrior62": 94
+      },
+      "real": {
+        "equalCount": {
+          "r20": 0.8030583222130561,
+          "char4096": 0.7556230086873493,
+          "char16000": 0.8601221993640913
+        },
+        "timeCaps": {
+          "5": {
+            "r20": 0.45250058671649607,
+            "char4096": 0.3906606565298514,
+            "char16000": 0.4584455162029932
+          },
+          "20": {
+            "r20": 0.8018486447937011,
+            "char4096": 0.7539249265859042,
+            "char16000": 0.8579357125805555
+          }
+        },
+        "medianCompleted": {
+          "5": {
+            "r20": 8.0,
+            "char4096": 8.0,
+            "char16000": 8.0
+          },
+          "20": {
+            "r20": 64.0,
+            "char4096": 64.0,
+            "char16000": 64.0
+          }
+        },
+        "medianMilliseconds": {
+          "r20": 8.740600009332411,
+          "char4096": 9.717900000396185,
+          "char16000": 9.615300012228545
+        },
+        "p95Milliseconds": {
+          "r20": 16.45412999059772,
+          "char4096": 17.9128900032083,
+          "char16000": 17.700130004959647
+        },
+        "reachable": 4907,
+        "newReachableVsPrior62": 130,
+        "lostReachableVsPrior62": 137
+      }
+    }
+  },
+  "mip": [
+    {
+      "query": 255,
+      "dataset": "locomo",
+      "domain": "cone",
+      "gold": 1,
+      "pool": 1,
+      "arms": {
+        "prior62": {
+          "status": 0,
+          "optimal": true,
+          "coverage_incumbent": 1,
+          "upper_bound_int": 1,
+          "replayedLower": 1,
+          "milliseconds": 247.7507000003243,
+          "activeColumns": 48,
+          "sampledWitness": 1,
+          "lowerBound": 1,
+          "upperBound": 1,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "menu203": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 1,
+          "replayedLower": 0,
+          "milliseconds": 409.73709999525454,
+          "activeColumns": 189,
+          "sampledWitness": 1,
+          "lowerBound": 1,
+          "upperBound": 1,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius4": {
+          "status": 0,
+          "optimal": true,
+          "coverage_incumbent": 1,
+          "upper_bound_int": 1,
+          "replayedLower": 1,
+          "milliseconds": 321.89110000035726,
+          "activeColumns": 80,
+          "sampledWitness": 1,
+          "lowerBound": 1,
+          "upperBound": 1,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius16": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 1,
+          "replayedLower": 0,
+          "milliseconds": 563.071199998376,
+          "activeColumns": 176,
+          "sampledWitness": 1,
+          "lowerBound": 1,
+          "upperBound": 1,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius32": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 1,
+          "replayedLower": 0,
+          "milliseconds": 533.2043000016711,
+          "activeColumns": 298,
+          "sampledWitness": 1,
+          "lowerBound": 1,
+          "upperBound": 1,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius64": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 1,
+          "replayedLower": 0,
+          "milliseconds": 624.4226000053459,
+          "activeColumns": 324,
+          "sampledWitness": 1,
+          "lowerBound": 1,
+          "upperBound": 1,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "full": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 1,
+          "replayedLower": 0,
+          "milliseconds": 652.8036000017892,
+          "activeColumns": 324,
+          "sampledWitness": 1,
+          "lowerBound": 1,
+          "upperBound": 1,
+          "gainLower": 0,
+          "gainUpper": 0
+        }
+      }
+    },
+    {
+      "query": 255,
+      "dataset": "locomo",
+      "domain": "real",
+      "gold": 1,
+      "pool": 1,
+      "arms": {
+        "prior62": {
+          "status": 0,
+          "optimal": true,
+          "coverage_incumbent": 1,
+          "upper_bound_int": 1,
+          "replayedLower": 1,
+          "milliseconds": 156.63540000241483,
+          "activeColumns": 48,
+          "sampledWitness": 1,
+          "lowerBound": 1,
+          "upperBound": 1,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "menu203": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 1,
+          "replayedLower": 0,
+          "milliseconds": 530.1353999966523,
+          "activeColumns": 189,
+          "sampledWitness": 1,
+          "lowerBound": 1,
+          "upperBound": 1,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius4": {
+          "status": 0,
+          "optimal": true,
+          "coverage_incumbent": 1,
+          "upper_bound_int": 1,
+          "replayedLower": 1,
+          "milliseconds": 241.4384000003338,
+          "activeColumns": 80,
+          "sampledWitness": 1,
+          "lowerBound": 1,
+          "upperBound": 1,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius16": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 1,
+          "replayedLower": 0,
+          "milliseconds": 529.1438999993261,
+          "activeColumns": 176,
+          "sampledWitness": 1,
+          "lowerBound": 1,
+          "upperBound": 1,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius32": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 1,
+          "replayedLower": 0,
+          "milliseconds": 993.1883000026573,
+          "activeColumns": 298,
+          "sampledWitness": 1,
+          "lowerBound": 1,
+          "upperBound": 1,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius64": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 1,
+          "replayedLower": 0,
+          "milliseconds": 1056.7817999981344,
+          "activeColumns": 324,
+          "sampledWitness": 1,
+          "lowerBound": 1,
+          "upperBound": 1,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "full": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 1,
+          "replayedLower": 0,
+          "milliseconds": 963.3794999972451,
+          "activeColumns": 324,
+          "sampledWitness": 1,
+          "lowerBound": 1,
+          "upperBound": 1,
+          "gainLower": 0,
+          "gainUpper": 0
+        }
+      }
+    },
+    {
+      "query": 766,
+      "dataset": "locomo",
+      "domain": "cone",
+      "gold": 1,
+      "pool": 1,
+      "arms": {
+        "prior62": {
+          "status": 0,
+          "optimal": true,
+          "coverage_incumbent": 1,
+          "upper_bound_int": 1,
+          "replayedLower": 1,
+          "milliseconds": 302.5500000003376,
+          "activeColumns": 48,
+          "sampledWitness": 1,
+          "lowerBound": 1,
+          "upperBound": 1,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "menu203": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 1,
+          "replayedLower": 0,
+          "milliseconds": 764.3180000013672,
+          "activeColumns": 189,
+          "sampledWitness": 1,
+          "lowerBound": 1,
+          "upperBound": 1,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius4": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 1,
+          "replayedLower": 0,
+          "milliseconds": 501.13080000301125,
+          "activeColumns": 80,
+          "sampledWitness": 1,
+          "lowerBound": 1,
+          "upperBound": 1,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius16": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 1,
+          "replayedLower": 0,
+          "milliseconds": 557.9448999997112,
+          "activeColumns": 172,
+          "sampledWitness": 1,
+          "lowerBound": 1,
+          "upperBound": 1,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius32": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 1,
+          "replayedLower": 0,
+          "milliseconds": 940.3137999979663,
+          "activeColumns": 284,
+          "sampledWitness": 1,
+          "lowerBound": 1,
+          "upperBound": 1,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius64": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 1,
+          "replayedLower": 0,
+          "milliseconds": 451.6575000016019,
+          "activeColumns": 370,
+          "sampledWitness": 1,
+          "lowerBound": 1,
+          "upperBound": 1,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "full": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 1,
+          "replayedLower": 0,
+          "milliseconds": 451.0854999971343,
+          "activeColumns": 370,
+          "sampledWitness": 1,
+          "lowerBound": 1,
+          "upperBound": 1,
+          "gainLower": 0,
+          "gainUpper": 0
+        }
+      }
+    },
+    {
+      "query": 766,
+      "dataset": "locomo",
+      "domain": "real",
+      "gold": 1,
+      "pool": 1,
+      "arms": {
+        "prior62": {
+          "status": 0,
+          "optimal": true,
+          "coverage_incumbent": 1,
+          "upper_bound_int": 1,
+          "replayedLower": 1,
+          "milliseconds": 207.37280000321334,
+          "activeColumns": 48,
+          "sampledWitness": 1,
+          "lowerBound": 1,
+          "upperBound": 1,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "menu203": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 1,
+          "replayedLower": 0,
+          "milliseconds": 503.9095999964047,
+          "activeColumns": 189,
+          "sampledWitness": 1,
+          "lowerBound": 1,
+          "upperBound": 1,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius4": {
+          "status": 0,
+          "optimal": true,
+          "coverage_incumbent": 1,
+          "upper_bound_int": 1,
+          "replayedLower": 1,
+          "milliseconds": 286.97319999628235,
+          "activeColumns": 80,
+          "sampledWitness": 1,
+          "lowerBound": 1,
+          "upperBound": 1,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius16": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 1,
+          "replayedLower": 0,
+          "milliseconds": 560.5728999944404,
+          "activeColumns": 172,
+          "sampledWitness": 1,
+          "lowerBound": 1,
+          "upperBound": 1,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius32": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 1,
+          "replayedLower": 0,
+          "milliseconds": 901.0791999971843,
+          "activeColumns": 284,
+          "sampledWitness": 1,
+          "lowerBound": 1,
+          "upperBound": 1,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius64": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 1,
+          "replayedLower": 0,
+          "milliseconds": 443.63349999912316,
+          "activeColumns": 370,
+          "sampledWitness": 1,
+          "lowerBound": 1,
+          "upperBound": 1,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "full": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 1,
+          "replayedLower": 0,
+          "milliseconds": 456.6218000036315,
+          "activeColumns": 370,
+          "sampledWitness": 1,
+          "lowerBound": 1,
+          "upperBound": 1,
+          "gainLower": 0,
+          "gainUpper": 0
+        }
+      }
+    },
+    {
+      "query": 1276,
+      "dataset": "locomo",
+      "domain": "cone",
+      "gold": 2,
+      "pool": 2,
+      "arms": {
+        "prior62": {
+          "status": 0,
+          "optimal": true,
+          "coverage_incumbent": 2,
+          "upper_bound_int": 2,
+          "replayedLower": 2,
+          "milliseconds": 153.24999999575084,
+          "activeColumns": 47,
+          "sampledWitness": 2,
+          "lowerBound": 2,
+          "upperBound": 2,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "menu203": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 2,
+          "replayedLower": 0,
+          "milliseconds": 452.8139000030933,
+          "activeColumns": 188,
+          "sampledWitness": 2,
+          "lowerBound": 2,
+          "upperBound": 2,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius4": {
+          "status": 0,
+          "optimal": true,
+          "coverage_incumbent": 2,
+          "upper_bound_int": 2,
+          "replayedLower": 2,
+          "milliseconds": 271.51880000019446,
+          "activeColumns": 79,
+          "sampledWitness": 2,
+          "lowerBound": 2,
+          "upperBound": 2,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius16": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 2,
+          "replayedLower": 0,
+          "milliseconds": 468.99239999765996,
+          "activeColumns": 174,
+          "sampledWitness": 2,
+          "lowerBound": 2,
+          "upperBound": 2,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius32": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 2,
+          "replayedLower": 0,
+          "milliseconds": 898.2314000022598,
+          "activeColumns": 275,
+          "sampledWitness": 2,
+          "lowerBound": 2,
+          "upperBound": 2,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius64": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 2,
+          "replayedLower": 0,
+          "milliseconds": 910.7091000041692,
+          "activeColumns": 275,
+          "sampledWitness": 2,
+          "lowerBound": 2,
+          "upperBound": 2,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "full": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 2,
+          "replayedLower": 0,
+          "milliseconds": 866.2076000036905,
+          "activeColumns": 275,
+          "sampledWitness": 2,
+          "lowerBound": 2,
+          "upperBound": 2,
+          "gainLower": 0,
+          "gainUpper": 0
+        }
+      }
+    },
+    {
+      "query": 1276,
+      "dataset": "locomo",
+      "domain": "real",
+      "gold": 2,
+      "pool": 2,
+      "arms": {
+        "prior62": {
+          "status": 0,
+          "optimal": true,
+          "coverage_incumbent": 2,
+          "upper_bound_int": 2,
+          "replayedLower": 2,
+          "milliseconds": 201.46199999726377,
+          "activeColumns": 47,
+          "sampledWitness": 2,
+          "lowerBound": 2,
+          "upperBound": 2,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "menu203": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 2,
+          "replayedLower": 0,
+          "milliseconds": 532.2962999998708,
+          "activeColumns": 188,
+          "sampledWitness": 2,
+          "lowerBound": 2,
+          "upperBound": 2,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius4": {
+          "status": 0,
+          "optimal": true,
+          "coverage_incumbent": 2,
+          "upper_bound_int": 2,
+          "replayedLower": 2,
+          "milliseconds": 345.5385999986902,
+          "activeColumns": 79,
+          "sampledWitness": 2,
+          "lowerBound": 2,
+          "upperBound": 2,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius16": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 1,
+          "upper_bound_int": 2,
+          "replayedLower": 1,
+          "milliseconds": 538.4865000014543,
+          "activeColumns": 174,
+          "sampledWitness": 2,
+          "lowerBound": 2,
+          "upperBound": 2,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius32": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 2,
+          "replayedLower": 0,
+          "milliseconds": 949.1045999966445,
+          "activeColumns": 275,
+          "sampledWitness": 2,
+          "lowerBound": 2,
+          "upperBound": 2,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius64": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 2,
+          "replayedLower": 0,
+          "milliseconds": 740.7165999975405,
+          "activeColumns": 275,
+          "sampledWitness": 2,
+          "lowerBound": 2,
+          "upperBound": 2,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "full": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 2,
+          "replayedLower": 0,
+          "milliseconds": 749.8167000012472,
+          "activeColumns": 275,
+          "sampledWitness": 2,
+          "lowerBound": 2,
+          "upperBound": 2,
+          "gainLower": 0,
+          "gainUpper": 0
+        }
+      }
+    },
+    {
+      "query": 1548,
+      "dataset": "longmemeval",
+      "domain": "cone",
+      "gold": 1,
+      "pool": 1,
+      "arms": {
+        "prior62": {
+          "status": 0,
+          "optimal": true,
+          "coverage_incumbent": 1,
+          "upper_bound_int": 1,
+          "replayedLower": 1,
+          "milliseconds": 234.68439999851398,
+          "activeColumns": 45,
+          "sampledWitness": 1,
+          "lowerBound": 1,
+          "upperBound": 1,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "menu203": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 1,
+          "replayedLower": 0,
+          "milliseconds": 567.3844999982975,
+          "activeColumns": 186,
+          "sampledWitness": 1,
+          "lowerBound": 1,
+          "upperBound": 1,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius4": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 1,
+          "replayedLower": 0,
+          "milliseconds": 415.9242000023369,
+          "activeColumns": 77,
+          "sampledWitness": 1,
+          "lowerBound": 1,
+          "upperBound": 1,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius16": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 1,
+          "replayedLower": 0,
+          "milliseconds": 642.1193999995012,
+          "activeColumns": 145,
+          "sampledWitness": 1,
+          "lowerBound": 1,
+          "upperBound": 1,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius32": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 1,
+          "replayedLower": 0,
+          "milliseconds": 586.646900002961,
+          "activeColumns": 147,
+          "sampledWitness": 1,
+          "lowerBound": 1,
+          "upperBound": 1,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius64": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 1,
+          "replayedLower": 0,
+          "milliseconds": 641.9299000044703,
+          "activeColumns": 147,
+          "sampledWitness": 1,
+          "lowerBound": 1,
+          "upperBound": 1,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "full": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 1,
+          "replayedLower": 0,
+          "milliseconds": 631.632599994191,
+          "activeColumns": 147,
+          "sampledWitness": 1,
+          "lowerBound": 1,
+          "upperBound": 1,
+          "gainLower": 0,
+          "gainUpper": 0
+        }
+      }
+    },
+    {
+      "query": 1548,
+      "dataset": "longmemeval",
+      "domain": "real",
+      "gold": 1,
+      "pool": 1,
+      "arms": {
+        "prior62": {
+          "status": 0,
+          "optimal": true,
+          "coverage_incumbent": 1,
+          "upper_bound_int": 1,
+          "replayedLower": 1,
+          "milliseconds": 182.00010000145994,
+          "activeColumns": 45,
+          "sampledWitness": 1,
+          "lowerBound": 1,
+          "upperBound": 1,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "menu203": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 1,
+          "replayedLower": 0,
+          "milliseconds": 386.56020000053104,
+          "activeColumns": 186,
+          "sampledWitness": 1,
+          "lowerBound": 1,
+          "upperBound": 1,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius4": {
+          "status": 0,
+          "optimal": true,
+          "coverage_incumbent": 1,
+          "upper_bound_int": 1,
+          "replayedLower": 1,
+          "milliseconds": 293.4534999949392,
+          "activeColumns": 77,
+          "sampledWitness": 1,
+          "lowerBound": 1,
+          "upperBound": 1,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius16": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 1,
+          "replayedLower": 0,
+          "milliseconds": 442.0507000031648,
+          "activeColumns": 145,
+          "sampledWitness": 1,
+          "lowerBound": 1,
+          "upperBound": 1,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius32": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 1,
+          "replayedLower": 0,
+          "milliseconds": 510.23340000392636,
+          "activeColumns": 147,
+          "sampledWitness": 1,
+          "lowerBound": 1,
+          "upperBound": 1,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius64": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 1,
+          "replayedLower": 0,
+          "milliseconds": 449.6302000043215,
+          "activeColumns": 147,
+          "sampledWitness": 1,
+          "lowerBound": 1,
+          "upperBound": 1,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "full": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 1,
+          "replayedLower": 0,
+          "milliseconds": 446.2624000007054,
+          "activeColumns": 147,
+          "sampledWitness": 1,
+          "lowerBound": 1,
+          "upperBound": 1,
+          "gainLower": 0,
+          "gainUpper": 0
+        }
+      }
+    },
+    {
+      "query": 1582,
+      "dataset": "longmemeval",
+      "domain": "cone",
+      "gold": 1,
+      "pool": 1,
+      "arms": {
+        "prior62": {
+          "status": 0,
+          "optimal": true,
+          "coverage_incumbent": 1,
+          "upper_bound_int": 1,
+          "replayedLower": 1,
+          "milliseconds": 188.93089999619406,
+          "activeColumns": 45,
+          "sampledWitness": 1,
+          "lowerBound": 1,
+          "upperBound": 1,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "menu203": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 1,
+          "replayedLower": 0,
+          "milliseconds": 544.210000000021,
+          "activeColumns": 186,
+          "sampledWitness": 1,
+          "lowerBound": 1,
+          "upperBound": 1,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius4": {
+          "status": 0,
+          "optimal": true,
+          "coverage_incumbent": 1,
+          "upper_bound_int": 1,
+          "replayedLower": 1,
+          "milliseconds": 299.6551000032923,
+          "activeColumns": 77,
+          "sampledWitness": 1,
+          "lowerBound": 1,
+          "upperBound": 1,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius16": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 1,
+          "replayedLower": 1,
+          "milliseconds": 560.6363999977475,
+          "activeColumns": 143,
+          "sampledWitness": 1,
+          "lowerBound": 1,
+          "upperBound": 1,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius32": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 1,
+          "replayedLower": 1,
+          "milliseconds": 606.7638000022271,
+          "activeColumns": 143,
+          "sampledWitness": 1,
+          "lowerBound": 1,
+          "upperBound": 1,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius64": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 1,
+          "replayedLower": 0,
+          "milliseconds": 383.0703999992693,
+          "activeColumns": 143,
+          "sampledWitness": 1,
+          "lowerBound": 1,
+          "upperBound": 1,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "full": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 1,
+          "replayedLower": 1,
+          "milliseconds": 601.4782999991439,
+          "activeColumns": 143,
+          "sampledWitness": 1,
+          "lowerBound": 1,
+          "upperBound": 1,
+          "gainLower": 0,
+          "gainUpper": 0
+        }
+      }
+    },
+    {
+      "query": 1582,
+      "dataset": "longmemeval",
+      "domain": "real",
+      "gold": 1,
+      "pool": 1,
+      "arms": {
+        "prior62": {
+          "status": 0,
+          "optimal": true,
+          "coverage_incumbent": 1,
+          "upper_bound_int": 1,
+          "replayedLower": 0,
+          "milliseconds": 130.06710000627209,
+          "activeColumns": 45,
+          "sampledWitness": 1,
+          "lowerBound": 1,
+          "upperBound": 1,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "menu203": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 1,
+          "replayedLower": 0,
+          "milliseconds": 380.351799998607,
+          "activeColumns": 186,
+          "sampledWitness": 1,
+          "lowerBound": 1,
+          "upperBound": 1,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius4": {
+          "status": 0,
+          "optimal": true,
+          "coverage_incumbent": 1,
+          "upper_bound_int": 1,
+          "replayedLower": 1,
+          "milliseconds": 267.4131000021589,
+          "activeColumns": 77,
+          "sampledWitness": 1,
+          "lowerBound": 1,
+          "upperBound": 1,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius16": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 1,
+          "replayedLower": 0,
+          "milliseconds": 385.16669999808073,
+          "activeColumns": 143,
+          "sampledWitness": 1,
+          "lowerBound": 1,
+          "upperBound": 1,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius32": {
+          "status": 0,
+          "optimal": true,
+          "coverage_incumbent": 1,
+          "upper_bound_int": 1,
+          "replayedLower": 1,
+          "milliseconds": 361.32280000310857,
+          "activeColumns": 143,
+          "sampledWitness": 1,
+          "lowerBound": 1,
+          "upperBound": 1,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius64": {
+          "status": 0,
+          "optimal": true,
+          "coverage_incumbent": 1,
+          "upper_bound_int": 1,
+          "replayedLower": 1,
+          "milliseconds": 366.25800000183517,
+          "activeColumns": 143,
+          "sampledWitness": 1,
+          "lowerBound": 1,
+          "upperBound": 1,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "full": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 1,
+          "replayedLower": 0,
+          "milliseconds": 383.2568999932846,
+          "activeColumns": 143,
+          "sampledWitness": 1,
+          "lowerBound": 1,
+          "upperBound": 1,
+          "gainLower": 0,
+          "gainUpper": 0
+        }
+      }
+    },
+    {
+      "query": 1615,
+      "dataset": "longmemeval",
+      "domain": "cone",
+      "gold": 3,
+      "pool": 3,
+      "arms": {
+        "prior62": {
+          "status": 0,
+          "optimal": true,
+          "coverage_incumbent": 3,
+          "upper_bound_int": 3,
+          "replayedLower": 3,
+          "milliseconds": 211.3454999998794,
+          "activeColumns": 46,
+          "sampledWitness": 3,
+          "lowerBound": 3,
+          "upperBound": 3,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "menu203": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 3,
+          "replayedLower": 0,
+          "milliseconds": 587.1119000003091,
+          "activeColumns": 187,
+          "sampledWitness": 3,
+          "lowerBound": 3,
+          "upperBound": 3,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius4": {
+          "status": 0,
+          "optimal": true,
+          "coverage_incumbent": 3,
+          "upper_bound_int": 3,
+          "replayedLower": 3,
+          "milliseconds": 311.4090999952168,
+          "activeColumns": 78,
+          "sampledWitness": 3,
+          "lowerBound": 3,
+          "upperBound": 3,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius16": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 3,
+          "replayedLower": 2,
+          "milliseconds": 465.9271000055014,
+          "activeColumns": 146,
+          "sampledWitness": 3,
+          "lowerBound": 3,
+          "upperBound": 3,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius32": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 3,
+          "replayedLower": 2,
+          "milliseconds": 444.91890000062995,
+          "activeColumns": 146,
+          "sampledWitness": 3,
+          "lowerBound": 3,
+          "upperBound": 3,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius64": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 3,
+          "replayedLower": 2,
+          "milliseconds": 414.25619999790797,
+          "activeColumns": 146,
+          "sampledWitness": 3,
+          "lowerBound": 3,
+          "upperBound": 3,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "full": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 3,
+          "replayedLower": 2,
+          "milliseconds": 416.237600002205,
+          "activeColumns": 146,
+          "sampledWitness": 3,
+          "lowerBound": 3,
+          "upperBound": 3,
+          "gainLower": 0,
+          "gainUpper": 0
+        }
+      }
+    },
+    {
+      "query": 1615,
+      "dataset": "longmemeval",
+      "domain": "real",
+      "gold": 3,
+      "pool": 3,
+      "arms": {
+        "prior62": {
+          "status": 0,
+          "optimal": true,
+          "coverage_incumbent": 3,
+          "upper_bound_int": 3,
+          "replayedLower": 3,
+          "milliseconds": 154.33749999647262,
+          "activeColumns": 46,
+          "sampledWitness": 3,
+          "lowerBound": 3,
+          "upperBound": 3,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "menu203": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 3,
+          "replayedLower": 0,
+          "milliseconds": 442.4953999987338,
+          "activeColumns": 187,
+          "sampledWitness": 3,
+          "lowerBound": 3,
+          "upperBound": 3,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius4": {
+          "status": 0,
+          "optimal": true,
+          "coverage_incumbent": 3,
+          "upper_bound_int": 3,
+          "replayedLower": 3,
+          "milliseconds": 281.2271000002511,
+          "activeColumns": 78,
+          "sampledWitness": 3,
+          "lowerBound": 3,
+          "upperBound": 3,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius16": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 3,
+          "replayedLower": 0,
+          "milliseconds": 414.67939999711234,
+          "activeColumns": 146,
+          "sampledWitness": 3,
+          "lowerBound": 3,
+          "upperBound": 3,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius32": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 3,
+          "replayedLower": 0,
+          "milliseconds": 388.3791000043857,
+          "activeColumns": 146,
+          "sampledWitness": 3,
+          "lowerBound": 3,
+          "upperBound": 3,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius64": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 3,
+          "replayedLower": 0,
+          "milliseconds": 411.20799999771407,
+          "activeColumns": 146,
+          "sampledWitness": 3,
+          "lowerBound": 3,
+          "upperBound": 3,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "full": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 3,
+          "replayedLower": 0,
+          "milliseconds": 433.0063000015798,
+          "activeColumns": 146,
+          "sampledWitness": 3,
+          "lowerBound": 3,
+          "upperBound": 3,
+          "gainLower": 0,
+          "gainUpper": 0
+        }
+      }
+    },
+    {
+      "query": 1671,
+      "dataset": "beam",
+      "domain": "cone",
+      "gold": 2,
+      "pool": 2,
+      "arms": {
+        "prior62": {
+          "status": 0,
+          "optimal": true,
+          "coverage_incumbent": 2,
+          "upper_bound_int": 2,
+          "replayedLower": 2,
+          "milliseconds": 64.22749999910593,
+          "activeColumns": 47,
+          "sampledWitness": 2,
+          "lowerBound": 2,
+          "upperBound": 2,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "menu203": {
+          "status": 0,
+          "optimal": true,
+          "coverage_incumbent": 2,
+          "upper_bound_int": 2,
+          "replayedLower": 2,
+          "milliseconds": 252.04130000201985,
+          "activeColumns": 188,
+          "sampledWitness": 2,
+          "lowerBound": 2,
+          "upperBound": 2,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius4": {
+          "status": 0,
+          "optimal": true,
+          "coverage_incumbent": 2,
+          "upper_bound_int": 2,
+          "replayedLower": 2,
+          "milliseconds": 103.93069999554427,
+          "activeColumns": 79,
+          "sampledWitness": 1,
+          "lowerBound": 2,
+          "upperBound": 2,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius16": {
+          "status": 0,
+          "optimal": true,
+          "coverage_incumbent": 2,
+          "upper_bound_int": 2,
+          "replayedLower": 2,
+          "milliseconds": 207.64860000053886,
+          "activeColumns": 175,
+          "sampledWitness": 2,
+          "lowerBound": 2,
+          "upperBound": 2,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius32": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 2,
+          "replayedLower": 1,
+          "milliseconds": 372.6383999965037,
+          "activeColumns": 303,
+          "sampledWitness": 2,
+          "lowerBound": 2,
+          "upperBound": 2,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius64": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 2,
+          "replayedLower": 2,
+          "milliseconds": 652.6790999996592,
+          "activeColumns": 559,
+          "sampledWitness": 2,
+          "lowerBound": 2,
+          "upperBound": 2,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "full": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 2,
+          "replayedLower": 1,
+          "milliseconds": 789.8618999970495,
+          "activeColumns": 615,
+          "sampledWitness": 2,
+          "lowerBound": 2,
+          "upperBound": 2,
+          "gainLower": 0,
+          "gainUpper": 0
+        }
+      }
+    },
+    {
+      "query": 1671,
+      "dataset": "beam",
+      "domain": "real",
+      "gold": 2,
+      "pool": 2,
+      "arms": {
+        "prior62": {
+          "status": 0,
+          "optimal": true,
+          "coverage_incumbent": 2,
+          "upper_bound_int": 2,
+          "replayedLower": 2,
+          "milliseconds": 58.42269999993732,
+          "activeColumns": 47,
+          "sampledWitness": 2,
+          "lowerBound": 2,
+          "upperBound": 2,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "menu203": {
+          "status": 0,
+          "optimal": true,
+          "coverage_incumbent": 2,
+          "upper_bound_int": 2,
+          "replayedLower": 2,
+          "milliseconds": 209.85819999623345,
+          "activeColumns": 188,
+          "sampledWitness": 2,
+          "lowerBound": 2,
+          "upperBound": 2,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius4": {
+          "status": 0,
+          "optimal": true,
+          "coverage_incumbent": 2,
+          "upper_bound_int": 2,
+          "replayedLower": 2,
+          "milliseconds": 103.29510000156006,
+          "activeColumns": 79,
+          "sampledWitness": 2,
+          "lowerBound": 2,
+          "upperBound": 2,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius16": {
+          "status": 0,
+          "optimal": true,
+          "coverage_incumbent": 2,
+          "upper_bound_int": 2,
+          "replayedLower": 2,
+          "milliseconds": 232.9119999994873,
+          "activeColumns": 175,
+          "sampledWitness": 2,
+          "lowerBound": 2,
+          "upperBound": 2,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius32": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 2,
+          "replayedLower": 0,
+          "milliseconds": 420.9446000022581,
+          "activeColumns": 303,
+          "sampledWitness": 1,
+          "lowerBound": 2,
+          "upperBound": 2,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius64": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 1,
+          "upper_bound_int": 2,
+          "replayedLower": 1,
+          "milliseconds": 649.998399996548,
+          "activeColumns": 559,
+          "sampledWitness": 2,
+          "lowerBound": 2,
+          "upperBound": 2,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "full": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 1,
+          "upper_bound_int": 2,
+          "replayedLower": 1,
+          "milliseconds": 790.4989999951795,
+          "activeColumns": 615,
+          "sampledWitness": 2,
+          "lowerBound": 2,
+          "upperBound": 2,
+          "gainLower": 0,
+          "gainUpper": 0
+        }
+      }
+    },
+    {
+      "query": 1749,
+      "dataset": "beam",
+      "domain": "cone",
+      "gold": 6,
+      "pool": 6,
+      "arms": {
+        "prior62": {
+          "status": 0,
+          "optimal": true,
+          "coverage_incumbent": 6,
+          "upper_bound_int": 6,
+          "replayedLower": 6,
+          "milliseconds": 101.48579999804497,
+          "activeColumns": 47,
+          "sampledWitness": 5,
+          "lowerBound": 6,
+          "upperBound": 6,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "menu203": {
+          "status": 0,
+          "optimal": true,
+          "coverage_incumbent": 6,
+          "upper_bound_int": 6,
+          "replayedLower": 6,
+          "milliseconds": 334.21699999598786,
+          "activeColumns": 188,
+          "sampledWitness": 5,
+          "lowerBound": 6,
+          "upperBound": 6,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius4": {
+          "status": 0,
+          "optimal": true,
+          "coverage_incumbent": 6,
+          "upper_bound_int": 6,
+          "replayedLower": 0,
+          "milliseconds": 162.2907999990275,
+          "activeColumns": 79,
+          "sampledWitness": 5,
+          "lowerBound": 6,
+          "upperBound": 6,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius16": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 6,
+          "replayedLower": 4,
+          "milliseconds": 369.4508000044152,
+          "activeColumns": 175,
+          "sampledWitness": 5,
+          "lowerBound": 6,
+          "upperBound": 6,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius32": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 6,
+          "replayedLower": 0,
+          "milliseconds": 510.2212999991025,
+          "activeColumns": 303,
+          "sampledWitness": 5,
+          "lowerBound": 6,
+          "upperBound": 6,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius64": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 6,
+          "replayedLower": 0,
+          "milliseconds": 966.4585999998963,
+          "activeColumns": 559,
+          "sampledWitness": 5,
+          "lowerBound": 6,
+          "upperBound": 6,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "full": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 6,
+          "replayedLower": 0,
+          "milliseconds": 596.5107000010903,
+          "activeColumns": 887,
+          "sampledWitness": 5,
+          "lowerBound": 6,
+          "upperBound": 6,
+          "gainLower": 0,
+          "gainUpper": 0
+        }
+      }
+    },
+    {
+      "query": 1749,
+      "dataset": "beam",
+      "domain": "real",
+      "gold": 6,
+      "pool": 6,
+      "arms": {
+        "prior62": {
+          "status": 0,
+          "optimal": true,
+          "coverage_incumbent": 6,
+          "upper_bound_int": 6,
+          "replayedLower": 6,
+          "milliseconds": 88.66860000125598,
+          "activeColumns": 47,
+          "sampledWitness": 4,
+          "lowerBound": 6,
+          "upperBound": 6,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "menu203": {
+          "status": 0,
+          "optimal": true,
+          "coverage_incumbent": 6,
+          "upper_bound_int": 6,
+          "replayedLower": 6,
+          "milliseconds": 363.8327000007848,
+          "activeColumns": 188,
+          "sampledWitness": 3,
+          "lowerBound": 6,
+          "upperBound": 6,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius4": {
+          "status": 0,
+          "optimal": true,
+          "coverage_incumbent": 6,
+          "upper_bound_int": 6,
+          "replayedLower": 6,
+          "milliseconds": 203.255899999931,
+          "activeColumns": 79,
+          "sampledWitness": 4,
+          "lowerBound": 6,
+          "upperBound": 6,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius16": {
+          "status": 0,
+          "optimal": true,
+          "coverage_incumbent": 6,
+          "upper_bound_int": 6,
+          "replayedLower": 6,
+          "milliseconds": 309.0109000040684,
+          "activeColumns": 175,
+          "sampledWitness": 3,
+          "lowerBound": 6,
+          "upperBound": 6,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius32": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 1,
+          "upper_bound_int": 6,
+          "replayedLower": 5,
+          "milliseconds": 574.8883000051137,
+          "activeColumns": 303,
+          "sampledWitness": 3,
+          "lowerBound": 6,
+          "upperBound": 6,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius64": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 1,
+          "upper_bound_int": 6,
+          "replayedLower": 4,
+          "milliseconds": 1037.3927999971784,
+          "activeColumns": 559,
+          "sampledWitness": 3,
+          "lowerBound": 6,
+          "upperBound": 6,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "full": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 6,
+          "replayedLower": 0,
+          "milliseconds": 614.1423000008217,
+          "activeColumns": 887,
+          "sampledWitness": 3,
+          "lowerBound": 6,
+          "upperBound": 6,
+          "gainLower": 0,
+          "gainUpper": 0
+        }
+      }
+    },
+    {
+      "query": 1827,
+      "dataset": "beam",
+      "domain": "cone",
+      "gold": 1,
+      "pool": 1,
+      "arms": {
+        "prior62": {
+          "status": 0,
+          "optimal": true,
+          "coverage_incumbent": 1,
+          "upper_bound_int": 1,
+          "replayedLower": 1,
+          "milliseconds": 68.62340000225231,
+          "activeColumns": 49,
+          "sampledWitness": 1,
+          "lowerBound": 1,
+          "upperBound": 1,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "menu203": {
+          "status": 0,
+          "optimal": true,
+          "coverage_incumbent": 1,
+          "upper_bound_int": 1,
+          "replayedLower": 1,
+          "milliseconds": 207.87060000293422,
+          "activeColumns": 190,
+          "sampledWitness": 1,
+          "lowerBound": 1,
+          "upperBound": 1,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius4": {
+          "status": 0,
+          "optimal": true,
+          "coverage_incumbent": 1,
+          "upper_bound_int": 1,
+          "replayedLower": 1,
+          "milliseconds": 109.6252999996068,
+          "activeColumns": 81,
+          "sampledWitness": 1,
+          "lowerBound": 1,
+          "upperBound": 1,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius16": {
+          "status": 0,
+          "optimal": true,
+          "coverage_incumbent": 1,
+          "upper_bound_int": 1,
+          "replayedLower": 1,
+          "milliseconds": 268.46389999991516,
+          "activeColumns": 177,
+          "sampledWitness": 1,
+          "lowerBound": 1,
+          "upperBound": 1,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius32": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 1,
+          "replayedLower": 0,
+          "milliseconds": 475.7012999980361,
+          "activeColumns": 305,
+          "sampledWitness": 1,
+          "lowerBound": 1,
+          "upperBound": 1,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius64": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 1,
+          "replayedLower": 0,
+          "milliseconds": 804.677799998899,
+          "activeColumns": 561,
+          "sampledWitness": 1,
+          "lowerBound": 1,
+          "upperBound": 1,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "full": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 1,
+          "replayedLower": 0,
+          "milliseconds": 1055.0603000010597,
+          "activeColumns": 742,
+          "sampledWitness": 1,
+          "lowerBound": 1,
+          "upperBound": 1,
+          "gainLower": 0,
+          "gainUpper": 0
+        }
+      }
+    },
+    {
+      "query": 1827,
+      "dataset": "beam",
+      "domain": "real",
+      "gold": 1,
+      "pool": 1,
+      "arms": {
+        "prior62": {
+          "status": 0,
+          "optimal": true,
+          "coverage_incumbent": 1,
+          "upper_bound_int": 1,
+          "replayedLower": 1,
+          "milliseconds": 58.535500000289176,
+          "activeColumns": 49,
+          "sampledWitness": 1,
+          "lowerBound": 1,
+          "upperBound": 1,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "menu203": {
+          "status": 0,
+          "optimal": true,
+          "coverage_incumbent": 1,
+          "upper_bound_int": 1,
+          "replayedLower": 1,
+          "milliseconds": 217.70130000368226,
+          "activeColumns": 190,
+          "sampledWitness": 1,
+          "lowerBound": 1,
+          "upperBound": 1,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius4": {
+          "status": 0,
+          "optimal": true,
+          "coverage_incumbent": 1,
+          "upper_bound_int": 1,
+          "replayedLower": 1,
+          "milliseconds": 110.2755999963847,
+          "activeColumns": 81,
+          "sampledWitness": 1,
+          "lowerBound": 1,
+          "upperBound": 1,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius16": {
+          "status": 0,
+          "optimal": true,
+          "coverage_incumbent": 1,
+          "upper_bound_int": 1,
+          "replayedLower": 1,
+          "milliseconds": 221.68410000449512,
+          "activeColumns": 177,
+          "sampledWitness": 1,
+          "lowerBound": 1,
+          "upperBound": 1,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius32": {
+          "status": 0,
+          "optimal": true,
+          "coverage_incumbent": 1,
+          "upper_bound_int": 1,
+          "replayedLower": 1,
+          "milliseconds": 481.05629999918165,
+          "activeColumns": 305,
+          "sampledWitness": 1,
+          "lowerBound": 1,
+          "upperBound": 1,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius64": {
+          "status": 0,
+          "optimal": true,
+          "coverage_incumbent": 1,
+          "upper_bound_int": 1,
+          "replayedLower": 1,
+          "milliseconds": 823.9272000064375,
+          "activeColumns": 561,
+          "sampledWitness": 1,
+          "lowerBound": 1,
+          "upperBound": 1,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "full": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 1,
+          "replayedLower": 0,
+          "milliseconds": 397.8406000023824,
+          "activeColumns": 742,
+          "sampledWitness": 1,
+          "lowerBound": 1,
+          "upperBound": 1,
+          "gainLower": 0,
+          "gainUpper": 0
+        }
+      }
+    },
+    {
+      "query": 1950,
+      "dataset": "personamem",
+      "domain": "cone",
+      "gold": 4,
+      "pool": 4,
+      "arms": {
+        "prior62": {
+          "status": 0,
+          "optimal": true,
+          "coverage_incumbent": 4,
+          "upper_bound_int": 4,
+          "replayedLower": 4,
+          "milliseconds": 60.34190000355011,
+          "activeColumns": 45,
+          "sampledWitness": 4,
+          "lowerBound": 4,
+          "upperBound": 4,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "menu203": {
+          "status": 0,
+          "optimal": true,
+          "coverage_incumbent": 4,
+          "upper_bound_int": 4,
+          "replayedLower": 4,
+          "milliseconds": 218.3867999992799,
+          "activeColumns": 183,
+          "sampledWitness": 4,
+          "lowerBound": 4,
+          "upperBound": 4,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius4": {
+          "status": 0,
+          "optimal": true,
+          "coverage_incumbent": 4,
+          "upper_bound_int": 4,
+          "replayedLower": 4,
+          "milliseconds": 89.28790000209119,
+          "activeColumns": 77,
+          "sampledWitness": 4,
+          "lowerBound": 4,
+          "upperBound": 4,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius16": {
+          "status": 0,
+          "optimal": true,
+          "coverage_incumbent": 4,
+          "upper_bound_int": 4,
+          "replayedLower": 4,
+          "milliseconds": 192.59410000086064,
+          "activeColumns": 173,
+          "sampledWitness": 4,
+          "lowerBound": 4,
+          "upperBound": 4,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius32": {
+          "status": 0,
+          "optimal": true,
+          "coverage_incumbent": 4,
+          "upper_bound_int": 4,
+          "replayedLower": 0,
+          "milliseconds": 327.194799996505,
+          "activeColumns": 301,
+          "sampledWitness": 4,
+          "lowerBound": 4,
+          "upperBound": 4,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius64": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 1,
+          "upper_bound_int": 4,
+          "replayedLower": 2,
+          "milliseconds": 576.3884000043618,
+          "activeColumns": 557,
+          "sampledWitness": 4,
+          "lowerBound": 4,
+          "upperBound": 4,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "full": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 4,
+          "replayedLower": 1,
+          "milliseconds": 795.6123999974807,
+          "activeColumns": 685,
+          "sampledWitness": 4,
+          "lowerBound": 4,
+          "upperBound": 4,
+          "gainLower": 0,
+          "gainUpper": 0
+        }
+      }
+    },
+    {
+      "query": 1950,
+      "dataset": "personamem",
+      "domain": "real",
+      "gold": 4,
+      "pool": 4,
+      "arms": {
+        "prior62": {
+          "status": 0,
+          "optimal": true,
+          "coverage_incumbent": 4,
+          "upper_bound_int": 4,
+          "replayedLower": 0,
+          "milliseconds": 58.75270000251476,
+          "activeColumns": 45,
+          "sampledWitness": 4,
+          "lowerBound": 4,
+          "upperBound": 4,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "menu203": {
+          "status": 0,
+          "optimal": true,
+          "coverage_incumbent": 4,
+          "upper_bound_int": 4,
+          "replayedLower": 4,
+          "milliseconds": 197.7991000021575,
+          "activeColumns": 183,
+          "sampledWitness": 4,
+          "lowerBound": 4,
+          "upperBound": 4,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius4": {
+          "status": 0,
+          "optimal": true,
+          "coverage_incumbent": 4,
+          "upper_bound_int": 4,
+          "replayedLower": 4,
+          "milliseconds": 105.37009999825386,
+          "activeColumns": 77,
+          "sampledWitness": 4,
+          "lowerBound": 4,
+          "upperBound": 4,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius16": {
+          "status": 0,
+          "optimal": true,
+          "coverage_incumbent": 4,
+          "upper_bound_int": 4,
+          "replayedLower": 4,
+          "milliseconds": 189.6956999989925,
+          "activeColumns": 173,
+          "sampledWitness": 4,
+          "lowerBound": 4,
+          "upperBound": 4,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius32": {
+          "status": 0,
+          "optimal": true,
+          "coverage_incumbent": 4,
+          "upper_bound_int": 4,
+          "replayedLower": 4,
+          "milliseconds": 315.31399999948917,
+          "activeColumns": 301,
+          "sampledWitness": 4,
+          "lowerBound": 4,
+          "upperBound": 4,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius64": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 1,
+          "upper_bound_int": 4,
+          "replayedLower": 4,
+          "milliseconds": 630.4855000053067,
+          "activeColumns": 557,
+          "sampledWitness": 4,
+          "lowerBound": 4,
+          "upperBound": 4,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "full": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 1,
+          "upper_bound_int": 4,
+          "replayedLower": 4,
+          "milliseconds": 785.9925000011572,
+          "activeColumns": 685,
+          "sampledWitness": 4,
+          "lowerBound": 4,
+          "upperBound": 4,
+          "gainLower": 0,
+          "gainUpper": 0
+        }
+      }
+    },
+    {
+      "query": 2117,
+      "dataset": "personamem",
+      "domain": "cone",
+      "gold": 4,
+      "pool": 3,
+      "arms": {
+        "prior62": {
+          "status": 0,
+          "optimal": true,
+          "coverage_incumbent": 3,
+          "upper_bound_int": 3,
+          "replayedLower": 3,
+          "milliseconds": 60.8356000011554,
+          "activeColumns": 45,
+          "sampledWitness": 3,
+          "lowerBound": 3,
+          "upperBound": 3,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "menu203": {
+          "status": 0,
+          "optimal": true,
+          "coverage_incumbent": 3,
+          "upper_bound_int": 3,
+          "replayedLower": 3,
+          "milliseconds": 195.26659999974072,
+          "activeColumns": 183,
+          "sampledWitness": 3,
+          "lowerBound": 3,
+          "upperBound": 3,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius4": {
+          "status": 0,
+          "optimal": true,
+          "coverage_incumbent": 3,
+          "upper_bound_int": 3,
+          "replayedLower": 3,
+          "milliseconds": 99.05070000240812,
+          "activeColumns": 77,
+          "sampledWitness": 3,
+          "lowerBound": 3,
+          "upperBound": 3,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius16": {
+          "status": 0,
+          "optimal": true,
+          "coverage_incumbent": 3,
+          "upper_bound_int": 3,
+          "replayedLower": 3,
+          "milliseconds": 201.20829999359557,
+          "activeColumns": 173,
+          "sampledWitness": 3,
+          "lowerBound": 3,
+          "upperBound": 3,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius32": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 3,
+          "replayedLower": 2,
+          "milliseconds": 381.188999999722,
+          "activeColumns": 301,
+          "sampledWitness": 3,
+          "lowerBound": 3,
+          "upperBound": 3,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius64": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 3,
+          "replayedLower": 0,
+          "milliseconds": 635.2717000045232,
+          "activeColumns": 527,
+          "sampledWitness": 3,
+          "lowerBound": 3,
+          "upperBound": 3,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "full": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 3,
+          "replayedLower": 0,
+          "milliseconds": 644.1230000054929,
+          "activeColumns": 527,
+          "sampledWitness": 3,
+          "lowerBound": 3,
+          "upperBound": 3,
+          "gainLower": 0,
+          "gainUpper": 0
+        }
+      }
+    },
+    {
+      "query": 2117,
+      "dataset": "personamem",
+      "domain": "real",
+      "gold": 4,
+      "pool": 3,
+      "arms": {
+        "prior62": {
+          "status": 0,
+          "optimal": true,
+          "coverage_incumbent": 3,
+          "upper_bound_int": 3,
+          "replayedLower": 3,
+          "milliseconds": 49.82420000305865,
+          "activeColumns": 45,
+          "sampledWitness": 3,
+          "lowerBound": 3,
+          "upperBound": 3,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "menu203": {
+          "status": 0,
+          "optimal": true,
+          "coverage_incumbent": 3,
+          "upper_bound_int": 3,
+          "replayedLower": 3,
+          "milliseconds": 163.29989999940153,
+          "activeColumns": 183,
+          "sampledWitness": 3,
+          "lowerBound": 3,
+          "upperBound": 3,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius4": {
+          "status": 0,
+          "optimal": true,
+          "coverage_incumbent": 3,
+          "upper_bound_int": 3,
+          "replayedLower": 3,
+          "milliseconds": 85.42630000010831,
+          "activeColumns": 77,
+          "sampledWitness": 3,
+          "lowerBound": 3,
+          "upperBound": 3,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius16": {
+          "status": 0,
+          "optimal": true,
+          "coverage_incumbent": 3,
+          "upper_bound_int": 3,
+          "replayedLower": 3,
+          "milliseconds": 147.73439999407856,
+          "activeColumns": 173,
+          "sampledWitness": 3,
+          "lowerBound": 3,
+          "upperBound": 3,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius32": {
+          "status": 0,
+          "optimal": true,
+          "coverage_incumbent": 3,
+          "upper_bound_int": 3,
+          "replayedLower": 3,
+          "milliseconds": 353.4354999937932,
+          "activeColumns": 301,
+          "sampledWitness": 3,
+          "lowerBound": 3,
+          "upperBound": 3,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius64": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 3,
+          "replayedLower": 0,
+          "milliseconds": 524.0200999978697,
+          "activeColumns": 527,
+          "sampledWitness": 3,
+          "lowerBound": 3,
+          "upperBound": 3,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "full": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 3,
+          "replayedLower": 0,
+          "milliseconds": 508.50670000363607,
+          "activeColumns": 527,
+          "sampledWitness": 3,
+          "lowerBound": 3,
+          "upperBound": 3,
+          "gainLower": 0,
+          "gainUpper": 0
+        }
+      }
+    },
+    {
+      "query": 2283,
+      "dataset": "personamem",
+      "domain": "cone",
+      "gold": 2,
+      "pool": 0,
+      "arms": {
+        "prior62": {
+          "status": 0,
+          "optimal": true,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 0,
+          "replayedLower": 0,
+          "milliseconds": 0.06890000076964498,
+          "activeColumns": 45,
+          "sampledWitness": 0,
+          "lowerBound": 0,
+          "upperBound": 0,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "menu203": {
+          "status": 0,
+          "optimal": true,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 0,
+          "replayedLower": 0,
+          "milliseconds": 0.06720000237692147,
+          "activeColumns": 183,
+          "sampledWitness": 0,
+          "lowerBound": 0,
+          "upperBound": 0,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius4": {
+          "status": 0,
+          "optimal": true,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 0,
+          "replayedLower": 0,
+          "milliseconds": 0.04340000305091962,
+          "activeColumns": 77,
+          "sampledWitness": 0,
+          "lowerBound": 0,
+          "upperBound": 0,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius16": {
+          "status": 0,
+          "optimal": true,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 0,
+          "replayedLower": 0,
+          "milliseconds": 0.06590000702999532,
+          "activeColumns": 173,
+          "sampledWitness": 0,
+          "lowerBound": 0,
+          "upperBound": 0,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius32": {
+          "status": 0,
+          "optimal": true,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 0,
+          "replayedLower": 0,
+          "milliseconds": 0.09309999586548656,
+          "activeColumns": 301,
+          "sampledWitness": 0,
+          "lowerBound": 0,
+          "upperBound": 0,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius64": {
+          "status": 0,
+          "optimal": true,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 0,
+          "replayedLower": 0,
+          "milliseconds": 0.12220000644447282,
+          "activeColumns": 557,
+          "sampledWitness": 0,
+          "lowerBound": 0,
+          "upperBound": 0,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "full": {
+          "status": 0,
+          "optimal": true,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 0,
+          "replayedLower": 0,
+          "milliseconds": 0.5410000012489036,
+          "activeColumns": 949,
+          "sampledWitness": 0,
+          "lowerBound": 0,
+          "upperBound": 0,
+          "gainLower": 0,
+          "gainUpper": 0
+        }
+      }
+    },
+    {
+      "query": 2283,
+      "dataset": "personamem",
+      "domain": "real",
+      "gold": 2,
+      "pool": 0,
+      "arms": {
+        "prior62": {
+          "status": 0,
+          "optimal": true,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 0,
+          "replayedLower": 0,
+          "milliseconds": 0.046600005589425564,
+          "activeColumns": 45,
+          "sampledWitness": 0,
+          "lowerBound": 0,
+          "upperBound": 0,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "menu203": {
+          "status": 0,
+          "optimal": true,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 0,
+          "replayedLower": 0,
+          "milliseconds": 0.06890000076964498,
+          "activeColumns": 183,
+          "sampledWitness": 0,
+          "lowerBound": 0,
+          "upperBound": 0,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius4": {
+          "status": 0,
+          "optimal": true,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 0,
+          "replayedLower": 0,
+          "milliseconds": 0.03960000321967527,
+          "activeColumns": 77,
+          "sampledWitness": 0,
+          "lowerBound": 0,
+          "upperBound": 0,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius16": {
+          "status": 0,
+          "optimal": true,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 0,
+          "replayedLower": 0,
+          "milliseconds": 0.05999999848427251,
+          "activeColumns": 173,
+          "sampledWitness": 0,
+          "lowerBound": 0,
+          "upperBound": 0,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius32": {
+          "status": 0,
+          "optimal": true,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 0,
+          "replayedLower": 0,
+          "milliseconds": 0.08369999704882503,
+          "activeColumns": 301,
+          "sampledWitness": 0,
+          "lowerBound": 0,
+          "upperBound": 0,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius64": {
+          "status": 0,
+          "optimal": true,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 0,
+          "replayedLower": 0,
+          "milliseconds": 0.09929999941959977,
+          "activeColumns": 557,
+          "sampledWitness": 0,
+          "lowerBound": 0,
+          "upperBound": 0,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "full": {
+          "status": 0,
+          "optimal": true,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 0,
+          "replayedLower": 0,
+          "milliseconds": 0.44380000326782465,
+          "activeColumns": 949,
+          "sampledWitness": 0,
+          "lowerBound": 0,
+          "upperBound": 0,
+          "gainLower": 0,
+          "gainUpper": 0
+        }
+      }
+    },
+    {
+      "query": 2412,
+      "dataset": "halumem",
+      "domain": "cone",
+      "gold": 1,
+      "pool": 1,
+      "arms": {
+        "prior62": {
+          "status": 0,
+          "optimal": true,
+          "coverage_incumbent": 1,
+          "upper_bound_int": 1,
+          "replayedLower": 1,
+          "milliseconds": 242.99620000238065,
+          "activeColumns": 47,
+          "sampledWitness": 1,
+          "lowerBound": 1,
+          "upperBound": 1,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "menu203": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 1,
+          "replayedLower": 0,
+          "milliseconds": 442.0486000017263,
+          "activeColumns": 188,
+          "sampledWitness": 1,
+          "lowerBound": 1,
+          "upperBound": 1,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius4": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 1,
+          "replayedLower": 0,
+          "milliseconds": 394.0913000042201,
+          "activeColumns": 79,
+          "sampledWitness": 1,
+          "lowerBound": 1,
+          "upperBound": 1,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius16": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 1,
+          "replayedLower": 0,
+          "milliseconds": 723.2099000029848,
+          "activeColumns": 175,
+          "sampledWitness": 1,
+          "lowerBound": 1,
+          "upperBound": 1,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius32": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 1,
+          "replayedLower": 0,
+          "milliseconds": 1365.419199995813,
+          "activeColumns": 303,
+          "sampledWitness": 1,
+          "lowerBound": 1,
+          "upperBound": 1,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius64": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 1,
+          "replayedLower": 0,
+          "milliseconds": 3959.351500001503,
+          "activeColumns": 559,
+          "sampledWitness": 1,
+          "lowerBound": 1,
+          "upperBound": 1,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "full": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 1,
+          "replayedLower": 0,
+          "milliseconds": 5161.4536000051885,
+          "activeColumns": 621,
+          "sampledWitness": 1,
+          "lowerBound": 1,
+          "upperBound": 1,
+          "gainLower": 0,
+          "gainUpper": 0
+        }
+      }
+    },
+    {
+      "query": 2412,
+      "dataset": "halumem",
+      "domain": "real",
+      "gold": 1,
+      "pool": 1,
+      "arms": {
+        "prior62": {
+          "status": 0,
+          "optimal": true,
+          "coverage_incumbent": 1,
+          "upper_bound_int": 1,
+          "replayedLower": 1,
+          "milliseconds": 155.0968000010471,
+          "activeColumns": 47,
+          "sampledWitness": 1,
+          "lowerBound": 1,
+          "upperBound": 1,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "menu203": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 1,
+          "replayedLower": 0,
+          "milliseconds": 494.72630000673234,
+          "activeColumns": 188,
+          "sampledWitness": 1,
+          "lowerBound": 1,
+          "upperBound": 1,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius4": {
+          "status": 0,
+          "optimal": true,
+          "coverage_incumbent": 1,
+          "upper_bound_int": 1,
+          "replayedLower": 1,
+          "milliseconds": 258.53539999661734,
+          "activeColumns": 79,
+          "sampledWitness": 1,
+          "lowerBound": 1,
+          "upperBound": 1,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius16": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 1,
+          "replayedLower": 0,
+          "milliseconds": 535.8632999996189,
+          "activeColumns": 175,
+          "sampledWitness": 1,
+          "lowerBound": 1,
+          "upperBound": 1,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius32": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 1,
+          "replayedLower": 0,
+          "milliseconds": 954.0009999982431,
+          "activeColumns": 303,
+          "sampledWitness": 1,
+          "lowerBound": 1,
+          "upperBound": 1,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius64": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 1,
+          "replayedLower": 0,
+          "milliseconds": 476.94989999581594,
+          "activeColumns": 559,
+          "sampledWitness": 1,
+          "lowerBound": 1,
+          "upperBound": 1,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "full": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 1,
+          "replayedLower": 0,
+          "milliseconds": 543.9107999991393,
+          "activeColumns": 621,
+          "sampledWitness": 1,
+          "lowerBound": 1,
+          "upperBound": 1,
+          "gainLower": 0,
+          "gainUpper": 0
+        }
+      }
+    },
+    {
+      "query": 2503,
+      "dataset": "halumem",
+      "domain": "cone",
+      "gold": 3,
+      "pool": 3,
+      "arms": {
+        "prior62": {
+          "status": 0,
+          "optimal": true,
+          "coverage_incumbent": 3,
+          "upper_bound_int": 3,
+          "replayedLower": 3,
+          "milliseconds": 291.0085000039544,
+          "activeColumns": 46,
+          "sampledWitness": 3,
+          "lowerBound": 3,
+          "upperBound": 3,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "menu203": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 3,
+          "replayedLower": 0,
+          "milliseconds": 750.664200000756,
+          "activeColumns": 187,
+          "sampledWitness": 3,
+          "lowerBound": 3,
+          "upperBound": 3,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius4": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 3,
+          "replayedLower": 3,
+          "milliseconds": 407.37500000250293,
+          "activeColumns": 78,
+          "sampledWitness": 3,
+          "lowerBound": 3,
+          "upperBound": 3,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius16": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 3,
+          "replayedLower": 0,
+          "milliseconds": 705.6795000025886,
+          "activeColumns": 174,
+          "sampledWitness": 3,
+          "lowerBound": 3,
+          "upperBound": 3,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius32": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 3,
+          "replayedLower": 0,
+          "milliseconds": 1881.848999997601,
+          "activeColumns": 302,
+          "sampledWitness": 3,
+          "lowerBound": 3,
+          "upperBound": 3,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius64": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 3,
+          "replayedLower": 0,
+          "milliseconds": 3866.9974000004004,
+          "activeColumns": 478,
+          "sampledWitness": 3,
+          "lowerBound": 3,
+          "upperBound": 3,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "full": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 3,
+          "replayedLower": 0,
+          "milliseconds": 3876.357699999062,
+          "activeColumns": 478,
+          "sampledWitness": 3,
+          "lowerBound": 3,
+          "upperBound": 3,
+          "gainLower": 0,
+          "gainUpper": 0
+        }
+      }
+    },
+    {
+      "query": 2503,
+      "dataset": "halumem",
+      "domain": "real",
+      "gold": 3,
+      "pool": 3,
+      "arms": {
+        "prior62": {
+          "status": 0,
+          "optimal": true,
+          "coverage_incumbent": 3,
+          "upper_bound_int": 3,
+          "replayedLower": 3,
+          "milliseconds": 251.51230000483338,
+          "activeColumns": 46,
+          "sampledWitness": 3,
+          "lowerBound": 3,
+          "upperBound": 3,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "menu203": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 3,
+          "replayedLower": 0,
+          "milliseconds": 630.4885999998078,
+          "activeColumns": 187,
+          "sampledWitness": 3,
+          "lowerBound": 3,
+          "upperBound": 3,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius4": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 3,
+          "replayedLower": 0,
+          "milliseconds": 393.8161999976728,
+          "activeColumns": 78,
+          "sampledWitness": 3,
+          "lowerBound": 3,
+          "upperBound": 3,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius16": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 3,
+          "replayedLower": 0,
+          "milliseconds": 693.6333000048762,
+          "activeColumns": 174,
+          "sampledWitness": 3,
+          "lowerBound": 3,
+          "upperBound": 3,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius32": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 3,
+          "replayedLower": 0,
+          "milliseconds": 1105.9098999976413,
+          "activeColumns": 302,
+          "sampledWitness": 3,
+          "lowerBound": 3,
+          "upperBound": 3,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius64": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 3,
+          "replayedLower": 0,
+          "milliseconds": 699.3732000046293,
+          "activeColumns": 478,
+          "sampledWitness": 3,
+          "lowerBound": 3,
+          "upperBound": 3,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "full": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 3,
+          "replayedLower": 0,
+          "milliseconds": 654.4094999990193,
+          "activeColumns": 478,
+          "sampledWitness": 3,
+          "lowerBound": 3,
+          "upperBound": 3,
+          "gainLower": 0,
+          "gainUpper": 0
+        }
+      }
+    },
+    {
+      "query": 2593,
+      "dataset": "halumem",
+      "domain": "cone",
+      "gold": 2,
+      "pool": 2,
+      "arms": {
+        "prior62": {
+          "status": 0,
+          "optimal": true,
+          "coverage_incumbent": 2,
+          "upper_bound_int": 2,
+          "replayedLower": 2,
+          "milliseconds": 326.675600001181,
+          "activeColumns": 47,
+          "sampledWitness": 2,
+          "lowerBound": 2,
+          "upperBound": 2,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "menu203": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 2,
+          "replayedLower": 0,
+          "milliseconds": 580.4128000017954,
+          "activeColumns": 218,
+          "sampledWitness": 2,
+          "lowerBound": 2,
+          "upperBound": 2,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius4": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 2,
+          "replayedLower": 0,
+          "milliseconds": 419.27209999994375,
+          "activeColumns": 87,
+          "sampledWitness": 2,
+          "lowerBound": 2,
+          "upperBound": 2,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius16": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 2,
+          "replayedLower": 0,
+          "milliseconds": 770.388599994476,
+          "activeColumns": 197,
+          "sampledWitness": 2,
+          "lowerBound": 2,
+          "upperBound": 2,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius32": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 2,
+          "replayedLower": 0,
+          "milliseconds": 2552.8332000030787,
+          "activeColumns": 325,
+          "sampledWitness": 2,
+          "lowerBound": 2,
+          "upperBound": 2,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius64": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 2,
+          "replayedLower": 0,
+          "milliseconds": 4985.935299999255,
+          "activeColumns": 501,
+          "sampledWitness": 2,
+          "lowerBound": 2,
+          "upperBound": 2,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "full": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 2,
+          "replayedLower": 0,
+          "milliseconds": 5474.354400001175,
+          "activeColumns": 501,
+          "sampledWitness": 2,
+          "lowerBound": 2,
+          "upperBound": 2,
+          "gainLower": 0,
+          "gainUpper": 0
+        }
+      }
+    },
+    {
+      "query": 2593,
+      "dataset": "halumem",
+      "domain": "real",
+      "gold": 2,
+      "pool": 2,
+      "arms": {
+        "prior62": {
+          "status": 0,
+          "optimal": true,
+          "coverage_incumbent": 2,
+          "upper_bound_int": 2,
+          "replayedLower": 2,
+          "milliseconds": 300.43770000338554,
+          "activeColumns": 47,
+          "sampledWitness": 2,
+          "lowerBound": 2,
+          "upperBound": 2,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "menu203": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 2,
+          "replayedLower": 0,
+          "milliseconds": 754.561299996567,
+          "activeColumns": 218,
+          "sampledWitness": 2,
+          "lowerBound": 2,
+          "upperBound": 2,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius4": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 2,
+          "replayedLower": 0,
+          "milliseconds": 406.39280000323197,
+          "activeColumns": 87,
+          "sampledWitness": 2,
+          "lowerBound": 2,
+          "upperBound": 2,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius16": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 2,
+          "replayedLower": 0,
+          "milliseconds": 726.9766999961575,
+          "activeColumns": 197,
+          "sampledWitness": 2,
+          "lowerBound": 2,
+          "upperBound": 2,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius32": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 2,
+          "replayedLower": 0,
+          "milliseconds": 432.27810000098543,
+          "activeColumns": 325,
+          "sampledWitness": 2,
+          "lowerBound": 2,
+          "upperBound": 2,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "radius64": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 2,
+          "replayedLower": 0,
+          "milliseconds": 627.3086999935913,
+          "activeColumns": 501,
+          "sampledWitness": 2,
+          "lowerBound": 2,
+          "upperBound": 2,
+          "gainLower": 0,
+          "gainUpper": 0
+        },
+        "full": {
+          "status": 1,
+          "optimal": false,
+          "coverage_incumbent": 0,
+          "upper_bound_int": 2,
+          "replayedLower": 0,
+          "milliseconds": 633.5241999986465,
+          "activeColumns": 501,
+          "sampledWitness": 2,
+          "lowerBound": 2,
+          "upperBound": 2,
+          "gainLower": 0,
+          "gainUpper": 0
+        }
+      }
+    }
+  ],
+  "mipSettings": {
+    "perCorpus": 3,
+    "timeLimitSeconds": 0.35,
+    "gap": 0.001,
+    "bounds": {
+      "real": [
+        -1,
+        1
+      ],
+      "cone": [
+        0,
+        1
+      ]
+    },
+    "slot": 26
+  },
+  "runAt": "2026-12-06T13:52:59.062017+00:00",
+  "wallSeconds": 520.491603399998,
+  "mipSummary": {
+    "cone": {
+      "queries": 15,
+      "gold": 34,
+      "pool": 31,
+      "arms": {
+        "prior62": {
+          "lower": 31,
+          "upper": 31,
+          "unresolved": 0,
+          "timeLimits": 0,
+          "gainLower": 0,
+          "gainUpper": 0,
+          "solverMsP50P95": [
+            188.93089999619406,
+            309.7876800005906
+          ]
+        },
+        "menu203": {
+          "lower": 31,
+          "upper": 31,
+          "unresolved": 0,
+          "timeLimits": 9,
+          "gainLower": 0,
+          "gainUpper": 0,
+          "solverMsP50P95": [
+            442.0486000017263,
+            754.7603400009393
+          ]
+        },
+        "radius4": {
+          "lower": 31,
+          "upper": 31,
+          "unresolved": 0,
+          "timeLimits": 5,
+          "gainLower": 0,
+          "gainUpper": 0,
+          "solverMsP50P95": [
+            299.6551000032923,
+            443.8297100008639
+          ]
+        },
+        "radius16": {
+          "lower": 31,
+          "upper": 31,
+          "unresolved": 0,
+          "timeLimits": 10,
+          "gainLower": 0,
+          "gainUpper": 0,
+          "solverMsP50P95": [
+            468.99239999765996,
+            737.3635100004321
+          ]
+        },
+        "radius32": {
+          "lower": 31,
+          "upper": 31,
+          "unresolved": 0,
+          "timeLimits": 13,
+          "gainLower": 0,
+          "gainUpper": 0,
+          "solverMsP50P95": [
+            533.2043000016711,
+            2083.1442599992433
+          ]
+        },
+        "radius64": {
+          "lower": 31,
+          "upper": 31,
+          "unresolved": 0,
+          "timeLimits": 14,
+          "gainLower": 0,
+          "gainUpper": 0,
+          "solverMsP50P95": [
+            641.9299000044703,
+            4267.326640000828
+          ]
+        },
+        "full": {
+          "lower": 31,
+          "upper": 31,
+          "unresolved": 0,
+          "timeLimits": 14,
+          "gainLower": 0,
+          "gainUpper": 0,
+          "solverMsP50P95": [
+            652.8036000017892,
+            5255.3238400039845
+          ]
+        }
+      }
+    },
+    "real": {
+      "queries": 15,
+      "gold": 34,
+      "pool": 31,
+      "arms": {
+        "prior62": {
+          "lower": 31,
+          "upper": 31,
+          "unresolved": 0,
+          "timeLimits": 0,
+          "gainLower": 0,
+          "gainUpper": 0,
+          "solverMsP50P95": [
+            154.33749999647262,
+            266.18992000439897
+          ]
+        },
+        "menu203": {
+          "lower": 31,
+          "upper": 31,
+          "unresolved": 0,
+          "timeLimits": 9,
+          "gainLower": 0,
+          "gainUpper": 0,
+          "solverMsP50P95": [
+            386.56020000053104,
+            667.7104099988354
+          ]
+        },
+        "radius4": {
+          "lower": 31,
+          "upper": 31,
+          "unresolved": 0,
+          "timeLimits": 2,
+          "gainLower": 0,
+          "gainUpper": 0,
+          "solverMsP50P95": [
+            258.53539999661734,
+            397.58917999934056
+          ]
+        },
+        "radius16": {
+          "lower": 31,
+          "upper": 31,
+          "unresolved": 0,
+          "timeLimits": 9,
+          "gainLower": 0,
+          "gainUpper": 0,
+          "solverMsP50P95": [
+            414.67939999711234,
+            703.6363200022606
+          ]
+        },
+        "radius32": {
+          "lower": 31,
+          "upper": 31,
+          "unresolved": 0,
+          "timeLimits": 10,
+          "gainLower": 0,
+          "gainUpper": 0,
+          "solverMsP50P95": [
+            481.05629999918165,
+            1027.0047800011523
+          ]
+        },
+        "radius64": {
+          "lower": 31,
+          "upper": 31,
+          "unresolved": 0,
+          "timeLimits": 12,
+          "gainLower": 0,
+          "gainUpper": 0,
+          "solverMsP50P95": [
+            627.3086999935913,
+            1043.2094999974652
+          ]
+        },
+        "full": {
+          "lower": 31,
+          "upper": 31,
+          "unresolved": 0,
+          "timeLimits": 14,
+          "gainLower": 0,
+          "gainUpper": 0,
+          "solverMsP50P95": [
+            543.9107999991393,
+            842.363149995799
+          ]
+        }
+      }
+    }
+  },
+  "gold": 5365
+}
