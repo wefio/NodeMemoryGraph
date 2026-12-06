@@ -49,6 +49,7 @@ import {
   coarseComponents,
   fullScores,
 } from "./evals/retrieval/scorecard-study/full-corpus-input.mts";
+import { tensorContent } from "./evals/retrieval/scorecard-study/tensor-content.mts";
 import {
   queryScope,
   statementIntervals,
@@ -98,6 +99,7 @@ const { values } = parseArgs({
     neighborhood: { type: "boolean" },
     redundancy: { type: "boolean" },
     "full-corpus": { type: "boolean" },
+    "tensor-content": { type: "boolean" },
   },
 });
 assert(values.root && values.out && values.revision, "Requires --root, --out, --revision");
@@ -184,6 +186,7 @@ async function runQuestion(
   vector: readonly number[],
   direction: DatasetSpec["direction"],
   catalogue?: ReturnType<typeof createStatementCatalogue>,
+  observePool?: (pool: readonly RerankCandidate[]) => void,
 ) {
   assert(vector.length === 384 && vector.every(Number.isFinite), "Invalid vector " + question.id);
   const observed: ObservedPool[] = [];
@@ -233,6 +236,7 @@ async function runQuestion(
   assert(observed.length <= 1, "More than one candidate pool " + question.id);
   assert(observed.length || !recall.results.length, "Results bypassed reranker " + question.id);
   const pool = observed[0]?.candidates ?? [];
+  observePool?.(pool);
   const query = observed[0]?.query ?? question.query;
   const es = recall.results;
   assert.equal(
@@ -357,6 +361,24 @@ async function runDataset(dataset: DatasetSpec) {
     const snapshot = join(snapshots, filename);
     const backend = await openSnapshot(join(store, dataset.name, filename), snapshot);
     try {
+      if (values["tensor-content"]) {
+        const first = items[0]!;
+        await runQuestion(
+          backend,
+          first.question,
+          vectors[first.ordinal]!,
+          dataset.direction,
+          undefined,
+          (pool) => {
+            const content = tensorContent(
+              pool,
+              items.map(({ question }) => question),
+            );
+            appendFileSync(out, JSON.stringify({ userId, ...content }) + "\n");
+          },
+        );
+        continue;
+      }
       for (const { question, ordinal } of items) {
         const row = await runQuestion(
           backend,
@@ -376,6 +398,10 @@ async function runDataset(dataset: DatasetSpec) {
       await backend.close();
       rmSync(snapshot, { maxRetries: 5, retryDelay: 100 });
     }
+  }
+  if (values["tensor-content"]) {
+    process.stdout.write(`${dataset.name} content complete ${questions.length}\n`);
+    return { dataset: dataset.name, rows };
   }
   assert.equal(scores.length, questions.length);
   const metrics = aggregate(scores, cutoffs);

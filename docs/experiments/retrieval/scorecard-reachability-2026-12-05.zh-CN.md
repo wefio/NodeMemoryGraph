@@ -564,6 +564,9 @@ python -B "$s/full_corpus.py" --trace "$run/full-corpus.jsonl" --frozen "$run/ca
 
 ## 评分时保留邻居轴和跳数轴
 
+[全库稀疏张量检索实验](scorecard-unified-tensor-2026-12-06.zh-CN.md)
+继续验证内容侧预计算、多关系传播和同分数下的集合选择。
+
 设 $x_{it}$ 为候选 $i$ 对查询词项 $t$ 的归一化词频，$N_d(i)$ 是距 $i$
 最短路径恰为 $d$ 跳的候选集合。图仍然使用相邻源消息轮次形成的边。
 以掩码补齐不等长的邻居列表，得到

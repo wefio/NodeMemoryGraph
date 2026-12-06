@@ -1,0 +1,96 @@
+{
+  "contentSha256": "938d57af338ea86880153f3dc844a2db89e04cce861baf9a5fa1490800572bd9",
+  "traceSha256": "18be14072e4e994054409901c9eb181df399ad4ff277cf7d1e691822c528fe78",
+  "profile": 2239,
+  "queries": 2639,
+  "localChecks": 151,
+  "localFourStepClosureFractionP50P95": [
+    0.08559498956158663,
+    0.3008662066896655
+  ],
+  "localFourStepMaxError": 0.0,
+  "sparseSolveMaxError": 7.619549435844419e-11,
+  "relationIdentityStoreCounts": {
+    "idempotent:session": 151,
+    "idempotent:node": 151,
+    "commute:session,node": 151,
+    "commute:session,time": 151,
+    "commute:node,time": 151,
+    "idempotent:time": 141,
+    "commute:turn,time": 141
+  },
+  "fixedProfileReplayMsP50P95": [
+    12.563300000692834,
+    18.279240000083515
+  ],
+  "allSixExchangeControlsMsP50P95": [
+    5.013399999370449,
+    7.008509999650413
+  ],
+  "serialProcessPeakWorkingSetBytes": 1445707776,
+  "jointProfileSelection": {
+    "cutoff": 20,
+    "seedHeldOut": 0.6640899412362056,
+    "exchangeHeldOut": 0.6515155293704618,
+    "selectedCoverageAndPenalty": [
+      0.5,
+      0.1
+    ],
+    "policyWithKeepSeedOptionHeldOut": 0.6640899412362056,
+    "policyWithKeepSeedOption": {
+      "keepSeed": true
+    },
+    "heldOutSwaps": 2188,
+    "heldOutQueriesChanged": 600,
+    "allConfigsHeldOut": [
+      {
+        "weights": [
+          0,
+          0
+        ],
+        "recall": 0.6460109485389496,
+        "queriesChanged": 600
+      },
+      {
+        "weights": [
+          0.5,
+          0
+        ],
+        "recall": 0.6466320665513718,
+        "queriesChanged": 600
+      },
+      {
+        "weights": [
+          2,
+          0
+        ],
+        "recall": 0.6472531845637942,
+        "queriesChanged": 600
+      },
+      {
+        "weights": [
+          0,
+          0.1
+        ],
+        "recall": 0.6515155293704618,
+        "queriesChanged": 600
+      },
+      {
+        "weights": [
+          0.5,
+          0.1
+        ],
+        "recall": 0.6515155293704618,
+        "queriesChanged": 600
+      },
+      {
+        "weights": [
+          2,
+          0.1
+        ],
+        "recall": 0.6521366473828842,
+        "queriesChanged": 600
+      }
+    ]
+  }
+}

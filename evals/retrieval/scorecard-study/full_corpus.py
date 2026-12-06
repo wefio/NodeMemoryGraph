@@ -101,26 +101,35 @@ def replay_row(row, catalogue, weights):
     assert np.array_equal(np.sort(ids), np.arange(len(matrix)))
     limit = min(CUTOFF, len(matrix))
     curves = np.asarray(row["curves"])[:limit]
-    reordered = matrix[ids]
-    links = link[np.ix_(ids, ids)]
-    overlaps = overlap[np.ix_(ids, ids)]
     hits = []
     default_prefix = None
-    batch_size = max(DEFAULT_PROFILE + 1, 8_000_000 // (limit * len(matrix)))
-    for offset in range(0, len(weights), batch_size):
-        batch = weights[offset:offset + batch_size]
-        w = batch[:, :STATIC]
-        grouped = np.stack([w[:, CURVE_GROUPS == j] @ reordered[:, CURVE_GROUPS == j].T
-                            for j in range(5)])
-        grouped[0] += batch[:, -len(COARSE):] @ coarse[ids].T
-        bank = (curves @ grouped.reshape(5, -1)).reshape(limit, len(batch), len(matrix))
-        order = ids[greedy(bank, batch[:, STATIC:len(FINE)], links, overlaps)]
+    for offset, order in candidate_orders(matrix, coarse, link, overlap, ids, curves, weights):
         hits.append(gold[order].any(axis=1))
         if offset == 0:
             default_prefix = order[DEFAULT_PROFILE].tolist()
     assert default_prefix is not None
     active = np.r_[matrix.any(axis=0), link.any(), overlap.any(), coarse.any(axis=0)]
     return np.vstack(hits), active.astype(np.uint64) @ BITS, default_prefix
+
+
+def candidate_orders(matrix, additive, link, overlap, ids, curves, weights):
+    limit = len(curves)
+    reordered = matrix[ids]
+    coarse = additive[ids, :len(COARSE)]
+    extra = additive[ids, len(COARSE):]
+    links = link[np.ix_(ids, ids)]
+    overlaps = overlap[np.ix_(ids, ids)]
+    batch_size = max(DEFAULT_PROFILE + 1, 8_000_000 // (limit * len(matrix)))
+    for offset in range(0, len(weights), batch_size):
+        batch = weights[offset:offset + batch_size]
+        w = batch[:, :STATIC]
+        grouped = np.stack([w[:, CURVE_GROUPS == j] @ reordered[:, CURVE_GROUPS == j].T
+                            for j in range(5)])
+        grouped[0] += batch[:, len(FINE):len(DIRECTIONS)] @ coarse.T
+        if extra.shape[1]:
+            grouped[0] += batch[:, len(DIRECTIONS):] @ extra.T
+        bank = (curves @ grouped.reshape(5, -1)).reshape(limit, len(batch), len(matrix))
+        yield offset, ids[greedy(bank, batch[:, STATIC:len(FINE)], links, overlaps)]
 
 
 def threshold_counts(row, previous, default_prefix):

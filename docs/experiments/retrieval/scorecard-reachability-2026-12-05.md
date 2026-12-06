@@ -618,6 +618,9 @@ python -B "$s/full_corpus.py" --trace "$run/full-corpus.jsonl" --frozen "$run/ca
 
 ## Keep neighbor and hop axes through scoring
 
+The [sparse full-corpus tensor study](scorecard-unified-tensor-2026-12-06.md)
+tests content-side precomputation, multiple relations, and matched set selection.
+
 Let $x_{it}$ be the normalized count of query term $t$ in candidate $i$,
 and let $N_d(i)$ be the candidates at shortest-path distance $d$ from $i$.
 The graph uses the same adjacent-source-turn edges as the earlier study.
