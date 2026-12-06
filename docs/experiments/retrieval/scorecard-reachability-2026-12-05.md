@@ -466,8 +466,12 @@ column of the table and does not count toward the cardinalities.
 
 In the base menu, 19 directions have $\Delta_i>0$, yet preserving its oracle
 exactly requires 21 directions. Testing each deletion in isolation would miss
-this joint constraint. In the expanded menu, 27 directions have
-$\Delta_i>0$. The largest losses are dynamic link ($3.855$ pp), dynamic
+this joint constraint. In the expanded menu, 26 directions have
+$\Delta_i>0$. Keeping only those 26 costs 0.017 pp. Checking each of the
+15 possible additions gives exactly two minimum zero-loss sets. Both
+contain the 26 mandatory directions plus either `event.grainMatch` or
+`event.recordCoverage`. The saved witness uses `event.recordCoverage`.
+The largest losses are dynamic link ($3.855$ pp), dynamic
 redundancy ($0.955$), concept ($0.818$), one-hop propagation ($0.625$), and
 the first Arnoldi residual ($0.608$). Removing both dynamic terms costs
 $4.702$ pp, and removing all static neighborhood features costs $1.861$ pp.
@@ -575,10 +579,18 @@ annotations among the recall-maximizing outputs for each query returns 314
 while maintaining the 82.952% oracle. The first count across profiles measures
 individual reachability, so the two counts answer different questions.
 
-The zero-loss minimum is 34 directions. Five directions with zero ablation
-loss in the frozen narrow-pool experiment have positive loss here:
+The zero-loss minimum is 34 directions, each with positive single-column
+ablation loss. Both 27-direction narrow-pool solutions are subsets of the
+full-pool solution. Relative to the saved narrow-pool witness, the new set
+adds the three coarse columns and four temporal columns:
+`event.grainMatch`, `event.tbm25Grain`, `event.queryCoverage`, and
+`mentions.endpoints`.
+
+Five of the 15 directions with zero single-column ablation loss in the
+frozen narrow-pool experiment have positive loss here:
 `event.grainMatch`, `event.tbm25Grain`, `event.queryCoverage`,
-`event.recordCoverage`, and `mentions.endpoints`. Each has a macro effect
+`event.recordCoverage`, and `mentions.endpoints`. The saved narrow-pool
+witness already contained `event.recordCoverage`. Each has a macro effect
 between 0.009 and 0.040 percentage points. The pool, calibration and joint
 profile family all change between these two experiments, so the comparison
 does not identify which change caused the new contributions.
