@@ -136,7 +136,7 @@
 |  59 | `dynamic.link`            |  动态  |     2639 | 否（状态）       |      0/2639 (0.0%) |                       0.7144 |                           0.7144 |                                — |                         — | 状态依赖                            |
 |  60 | `dynamic.redundancy`      |  动态  |     2639 | 否（状态）       |      0/2639 (0.0%) |                       0.7405 |                           0.7405 |                                — |                         — | 状态依赖                            |
 
-[机器可读结果](scorecard-algebraic-basis-2026-12-06.json) · [Lean 4 形式化证书](../../../evals/retrieval/scorecard-study/FormalBasisCerts.lean)
+[机器可读结果](scorecard-algebraic-basis-2026-12-06.json) · [Lean 4 形式化证书](../../../evals/retrieval/scorecard-study/FormalBasisCerts.lean) · [局部正交基权重搜索实验](scorecard-local-basis-search-2026-12-06.zh-CN.md)
 
 ## 复现
 

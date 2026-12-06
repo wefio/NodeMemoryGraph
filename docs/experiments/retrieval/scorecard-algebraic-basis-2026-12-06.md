@@ -164,7 +164,7 @@ dependent per query yet retain global deduplicated independence $\eta_{\text{LOO
 |  59 | `dynamic.link`            |   Dynamic   |           2639 | No (state)         |       0/2639 (0.0%) |                             0.7144 |                           0.7144 |                                  — |                         — | State-dependent                      |
 |  60 | `dynamic.redundancy`      |   Dynamic   |           2639 | No (state)         |       0/2639 (0.0%) |                             0.7405 |                           0.7405 |                                  — |                         — | State-dependent                      |
 
-[Machine-readable results](scorecard-algebraic-basis-2026-12-06.json) · [Lean 4 certificates](../../../evals/retrieval/scorecard-study/FormalBasisCerts.lean)
+[Machine-readable results](scorecard-algebraic-basis-2026-12-06.json) · [Lean 4 certificates](../../../evals/retrieval/scorecard-study/FormalBasisCerts.lean) · [Local basis weight-search study](scorecard-local-basis-search-2026-12-06.md)
 
 ## Reproduce
 
