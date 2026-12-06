@@ -96,7 +96,7 @@ Pool ceiling across all 5 corpora: `R@5 = 91.769%`, `R@10 = 95.836%`, `R@20 = 96
 3. **Why mean single-draw recall drops while oracle recall jumps.** In the redundant 58-D coordinates, positive random weights concentrate tightly around the dominant collinear lexical/coarse consensus axis (mean single-draw `R@20 = 61.901%`, close to the default `64.574%`), leaving most of the positive cone unexplored even after 10,000 draws. Isotropic sampling in $U_q$ explores all $r_q \approx 31$ orthogonal score directions equally and projects onto sparse Carathéodory faces (`meanConeNnz = 8.46`), so blind single draws average `39.081%` while multi-draw coverage surges — especially on hard corpora (`personamem`: `+25.10 pp`, `beam`: `+21.61 pp`).
 4. **At `R@200`, the positive cone nearly saturates the pool ceiling.** `local_ortho_cone` reaches `96.826%` vs the `96.877%` absolute pool ceiling (`0.051 pp` gap), with `coneBoundaryGain = +0.017 pp`.
 
-[Machine-readable results](scorecard-local-basis-search-2026-12-06.json) · [Implementation](../../../evals/retrieval/scorecard-study/local_basis_search.py) · [Unit tests](../../../evals/retrieval/scorecard-study/test_local_basis_search.py) · [60-direction algebraic basis study](scorecard-algebraic-basis-2026-12-06.md)
+[Machine-readable results](scorecard-local-basis-search-2026-12-06.json) · [Implementation](../../../evals/retrieval/scorecard-study/local_basis_search.py) · [Unit tests](../../../evals/retrieval/scorecard-study/test_local_basis_search.py) · [60-direction algebraic basis study](scorecard-algebraic-basis-2026-12-06.md) · [Joint-reachability MIP & rank operators](scorecard-joint-reachability-2026-12-06.md)
 
 ## Reproduce
 

@@ -1,0 +1,471 @@
+{
+  "experiment": "joint-reachability-and-rank-operators",
+  "stage1Model": "flat slot-1 curve, single linear score (exact MIP)",
+  "seed": 2210606,
+  "stores": 151,
+  "queries": 2639,
+  "trainQueries": 2038,
+  "testQueries": 601,
+  "totalGoldLabels": 5365,
+  "corpora": ["locomo", "longmemeval", "beam", "personamem", "halumem"],
+  "stage1": {
+    "5": {
+      "notInPoolOrKLimited": 505,
+      "poolCeilingMacro": 0.9176890881461162,
+      "poolCeilingByCorpus": {
+        "locomo": 0.9659284497444633,
+        "longmemeval": 1.0,
+        "beam": 0.7839135654261705,
+        "personamem": 0.8386034255599473,
+        "halumem": 1.0
+      },
+      "models": {
+        "cone": {
+          "gapQueries": 642,
+          "gapLabels": 1103,
+          "buckets": {
+            "searchShortfallRecovered": 516,
+            "individuallyUnreachable": 157,
+            "linearExpressivityLimited": 412,
+            "unresolved": 18,
+            "notInPoolOrKLimited": 505
+          },
+          "solverStats": {
+            "optimal": 630,
+            "timeLimitOrOther": 12,
+            "indivUnresolved": 187,
+            "provedFull": 259,
+            "kernelMismatch": 1,
+            "totalMipSeconds": 2706.8049036999437,
+            "totalIndivSeconds": 1551.1685537999801
+          },
+          "recall": {
+            "sampledMacro": 0.7471674662458995,
+            "solverAugmentedMacro": 0.8248642127460155,
+            "linearBoundMacro": 0.8263974325075146,
+            "poolCeilingMacro": 0.9176890881461162,
+            "sampledByCorpus": {
+              "locomo": 0.8079216354344123,
+              "longmemeval": 0.9882352941176471,
+              "beam": 0.4837935174069628,
+              "personamem": 0.5546772068511199,
+              "halumem": 0.9012096774193549
+            },
+            "solverAugmentedByCorpus": {
+              "locomo": 0.9003407155025553,
+              "longmemeval": 1.0,
+              "beam": 0.6050420168067226,
+              "personamem": 0.6673254281949934,
+              "halumem": 0.9516129032258065
+            },
+            "linearBoundByCorpus": {
+              "locomo": 0.9080068143100511,
+              "longmemeval": 1.0,
+              "beam": 0.6050420168067226,
+              "personamem": 0.6673254281949934,
+              "halumem": 0.9516129032258065
+            }
+          }
+        },
+        "unconstrained": {
+          "gapQueries": 500,
+          "gapLabels": 776,
+          "buckets": {
+            "searchShortfallRecovered": 772,
+            "individuallyUnreachable": 0,
+            "linearExpressivityLimited": 4,
+            "unresolved": 0,
+            "notInPoolOrKLimited": 505
+          },
+          "solverStats": {
+            "optimal": 500,
+            "timeLimitOrOther": 0,
+            "indivUnresolved": 0,
+            "provedFull": 496,
+            "kernelMismatch": 0,
+            "totalMipSeconds": 69.57718929995099,
+            "totalIndivSeconds": 0.0440086999842606
+          },
+          "recall": {
+            "sampledMacro": 0.7980790419151669,
+            "solverAugmentedMacro": 0.9168370477252047,
+            "linearBoundMacro": 0.9168370477252047,
+            "poolCeilingMacro": 0.9176890881461162,
+            "sampledByCorpus": {
+              "locomo": 0.8415672913117547,
+              "longmemeval": 0.9941176470588236,
+              "beam": 0.56062424969988,
+              "personamem": 0.6666666666666666,
+              "halumem": 0.9274193548387096
+            },
+            "solverAugmentedByCorpus": {
+              "locomo": 0.9659284497444633,
+              "longmemeval": 1.0,
+              "beam": 0.78031212484994,
+              "personamem": 0.8379446640316206,
+              "halumem": 1.0
+            },
+            "linearBoundByCorpus": {
+              "locomo": 0.9659284497444633,
+              "longmemeval": 1.0,
+              "beam": 0.78031212484994,
+              "personamem": 0.8379446640316206,
+              "halumem": 1.0
+            }
+          }
+        }
+      }
+    },
+    "20": {
+      "notInPoolOrKLimited": 237,
+      "poolCeilingMacro": 0.9687747035573123,
+      "poolCeilingByCorpus": {
+        "locomo": 1.0,
+        "longmemeval": 1.0,
+        "beam": 1.0,
+        "personamem": 0.8438735177865613,
+        "halumem": 1.0
+      },
+      "models": {
+        "cone": {
+          "gapQueries": 332,
+          "gapLabels": 649,
+          "buckets": {
+            "searchShortfallRecovered": 207,
+            "individuallyUnreachable": 3,
+            "linearExpressivityLimited": 14,
+            "unresolved": 425,
+            "notInPoolOrKLimited": 237
+          },
+          "solverStats": {
+            "optimal": 136,
+            "timeLimitOrOther": 196,
+            "indivUnresolved": 13,
+            "provedFull": 127,
+            "kernelMismatch": 0,
+            "totalMipSeconds": 6283.102889400023,
+            "totalIndivSeconds": 75.97756459997618
+          },
+          "recall": {
+            "sampledMacro": 0.8614248447725524,
+            "solverAugmentedMacro": 0.8920177252853776,
+            "linearBoundMacro": 0.9658766393592415,
+            "poolCeilingMacro": 0.9687747035573123,
+            "sampledByCorpus": {
+              "locomo": 0.9088586030664395,
+              "longmemeval": 1.0,
+              "beam": 0.6986794717887155,
+              "personamem": 0.7338603425559947,
+              "halumem": 0.9657258064516129
+            },
+            "solverAugmentedByCorpus": {
+              "locomo": 0.9429301533219762,
+              "longmemeval": 1.0,
+              "beam": 0.758703481392557,
+              "personamem": 0.7806324110671937,
+              "halumem": 0.9778225806451613
+            },
+            "linearBoundByCorpus": {
+              "locomo": 0.9995741056218058,
+              "longmemeval": 1.0,
+              "beam": 0.9951980792316927,
+              "personamem": 0.836627140974967,
+              "halumem": 0.9979838709677419
+            }
+          }
+        },
+        "unconstrained": {
+          "gapQueries": 210,
+          "gapLabels": 410,
+          "buckets": {
+            "searchShortfallRecovered": 384,
+            "individuallyUnreachable": 0,
+            "linearExpressivityLimited": 2,
+            "unresolved": 24,
+            "notInPoolOrKLimited": 237
+          },
+          "solverStats": {
+            "optimal": 199,
+            "timeLimitOrOther": 11,
+            "indivUnresolved": 0,
+            "provedFull": 198,
+            "kernelMismatch": 0,
+            "totalMipSeconds": 390.22894859999724,
+            "totalIndivSeconds": 0.07832200002667378
+          },
+          "recall": {
+            "sampledMacro": 0.8982487049946991,
+            "solverAugmentedMacro": 0.9642362953490545,
+            "linearBoundMacro": 0.9686043458060347,
+            "poolCeilingMacro": 0.9687747035573123,
+            "sampledByCorpus": {
+              "locomo": 0.934412265758092,
+              "longmemeval": 1.0,
+              "beam": 0.7707082833133253,
+              "personamem": 0.808300395256917,
+              "halumem": 0.9778225806451613
+            },
+            "solverAugmentedByCorpus": {
+              "locomo": 0.9953151618398637,
+              "longmemeval": 1.0,
+              "beam": 0.9819927971188476,
+              "personamem": 0.8438735177865613,
+              "halumem": 1.0
+            },
+            "linearBoundByCorpus": {
+              "locomo": 0.9991482112436116,
+              "longmemeval": 1.0,
+              "beam": 1.0,
+              "personamem": 0.8438735177865613,
+              "halumem": 1.0
+            }
+          }
+        }
+      }
+    }
+  },
+  "stage2": {
+    "budget": 3000,
+    "auxNames": ["rrfAll", "rankMaxAll", "famLex", "famSem", "famTemp", "famStruct", "famMin"],
+    "noveltyEta": {
+      "rrfAll": {
+        "activeQueries": 2639,
+        "p10": 0.16443589547719248,
+        "median": 0.22252332205111153,
+        "mean": 0.23724768244249278,
+        "p90": 0.3357723170213188
+      },
+      "rankMaxAll": {
+        "activeQueries": 2616,
+        "p10": 0.6230837400953962,
+        "median": 0.7515829921519308,
+        "mean": 0.7359091422990144,
+        "p90": 0.8353845389622142
+      },
+      "famLex": {
+        "activeQueries": 2639,
+        "p10": 0.4121932978273513,
+        "median": 0.5050659002239288,
+        "mean": 0.5098688472396024,
+        "p90": 0.6263901994284787
+      },
+      "famSem": {
+        "activeQueries": 2639,
+        "p10": 0.3245366160137369,
+        "median": 0.46941614781593555,
+        "mean": 0.4673738882663938,
+        "p90": 0.6068782054535401
+      },
+      "famTemp": {
+        "activeQueries": 2639,
+        "p10": 0.45434059646473585,
+        "median": 0.5910828909475608,
+        "mean": 0.5841919985580141,
+        "p90": 0.7128916646210467
+      },
+      "famStruct": {
+        "activeQueries": 2630,
+        "p10": 0.5973486632125131,
+        "median": 0.7114805730851492,
+        "mean": 0.7012062925940836,
+        "p90": 0.7958603435242182
+      },
+      "famMin": {
+        "activeQueries": 2639,
+        "p10": 0.34722779261679537,
+        "median": 0.4918145930306459,
+        "mean": 0.48432975290422214,
+        "p90": 0.6093760562814444
+      }
+    },
+    "arms": {
+      "base_58": {
+        "5": {
+          "chosenDrawIndex": 1878,
+          "trainMacro": 0.47640119398722947,
+          "heldOutMacro": 0.4773358384113866,
+          "defaultHeldOutMacro": 0.48750141978158,
+          "oracleBestOfB": 0.6608411363690104,
+          "heldOutOracleBestOfB": 0.6831085852501948
+        },
+        "10": {
+          "chosenDrawIndex": 2515,
+          "trainMacro": 0.5748632560734861,
+          "heldOutMacro": 0.5836465297283685,
+          "defaultHeldOutMacro": 0.5834826028345678,
+          "oracleBestOfB": 0.7277655445329071,
+          "heldOutOracleBestOfB": 0.7457938103470041
+        },
+        "20": {
+          "chosenDrawIndex": 539,
+          "trainMacro": 0.6499936064130147,
+          "heldOutMacro": 0.6631603160404924,
+          "defaultHeldOutMacro": 0.6529334277694551,
+          "oracleBestOfB": 0.7934777477956244,
+          "heldOutOracleBestOfB": 0.812534603246531
+        },
+        "50": {
+          "chosenDrawIndex": 358,
+          "trainMacro": 0.7566050263012991,
+          "heldOutMacro": 0.7723988551153532,
+          "defaultHeldOutMacro": 0.7545311528407468,
+          "oracleBestOfB": 0.8805495230914306,
+          "heldOutOracleBestOfB": 0.884715756547349
+        },
+        "100": {
+          "chosenDrawIndex": 48,
+          "trainMacro": 0.8456532564983056,
+          "heldOutMacro": 0.8536298219428955,
+          "defaultHeldOutMacro": 0.8443483979937638,
+          "oracleBestOfB": 0.9343668801106899,
+          "heldOutOracleBestOfB": 0.9430643599600972
+        },
+        "200": {
+          "chosenDrawIndex": 1933,
+          "trainMacro": 0.9350431259646546,
+          "heldOutMacro": 0.9246525762301036,
+          "defaultHeldOutMacro": 0.926717585850298,
+          "oracleBestOfB": 0.9647005585007344,
+          "heldOutOracleBestOfB": 0.9709568733153637
+        }
+      },
+      "aug_65": {
+        "5": {
+          "chosenDrawIndex": 1503,
+          "trainMacro": 0.4763701373455437,
+          "heldOutMacro": 0.47464974332390625,
+          "defaultHeldOutMacro": 0.48750141978158,
+          "oracleBestOfB": 0.6580280055206915,
+          "heldOutOracleBestOfB": 0.6817785180382749,
+          "chosenAuxWeights": {
+            "rrfAll": 0.13235824672315954,
+            "rankMaxAll": 0.0,
+            "famLex": 0.09421890463189314,
+            "famSem": 0.12171728502155725,
+            "famTemp": 0.20605870256499886,
+            "famStruct": 0.0,
+            "famMin": 2.606822729315647
+          }
+        },
+        "10": {
+          "chosenDrawIndex": 2515,
+          "trainMacro": 0.5749672061774361,
+          "heldOutMacro": 0.5836465297283685,
+          "defaultHeldOutMacro": 0.5834826028345678,
+          "oracleBestOfB": 0.7263247245866107,
+          "heldOutOracleBestOfB": 0.7467927004690906,
+          "chosenAuxWeights": {
+            "rrfAll": 0.0,
+            "rankMaxAll": 0.3657663208158751,
+            "famLex": 0.6932890087345015,
+            "famSem": 0.0,
+            "famTemp": 0.0,
+            "famStruct": 0.0,
+            "famMin": 3.2217522032547183
+          }
+        },
+        "20": {
+          "chosenDrawIndex": 539,
+          "trainMacro": 0.6491292000353003,
+          "heldOutMacro": 0.6631603160404924,
+          "defaultHeldOutMacro": 0.6529334277694551,
+          "oracleBestOfB": 0.7914955665007002,
+          "heldOutOracleBestOfB": 0.8112923672216863,
+          "chosenAuxWeights": {
+            "rrfAll": 3.7660311738983654,
+            "rankMaxAll": 0.0,
+            "famLex": 0.0,
+            "famSem": 0.28310284954256826,
+            "famTemp": 0.0,
+            "famStruct": 0.23565299242720503,
+            "famMin": 0.3741188869012782
+          }
+        },
+        "50": {
+          "chosenDrawIndex": 358,
+          "trainMacro": 0.7570310344145282,
+          "heldOutMacro": 0.7723988551153532,
+          "defaultHeldOutMacro": 0.7545311528407468,
+          "oracleBestOfB": 0.8795423217919387,
+          "heldOutOracleBestOfB": 0.8840946385349266,
+          "chosenAuxWeights": {
+            "rrfAll": 0.0,
+            "rankMaxAll": 0.20037579510804301,
+            "famLex": 0.0,
+            "famSem": 1.8050762749580491,
+            "famTemp": 0.0,
+            "famStruct": 2.9818444189487354,
+            "famMin": 0.0
+          }
+        },
+        "100": {
+          "chosenDrawIndex": 463,
+          "trainMacro": 0.8459206220455364,
+          "heldOutMacro": 0.8552518981728955,
+          "defaultHeldOutMacro": 0.8443483979937638,
+          "oracleBestOfB": 0.9339252934794715,
+          "heldOutOracleBestOfB": 0.9405948816027164,
+          "chosenAuxWeights": {
+            "rrfAll": 0.46245088920784866,
+            "rankMaxAll": 0.0,
+            "famLex": 0.36800702614590153,
+            "famSem": 0.04282280344491372,
+            "famTemp": 0.0,
+            "famStruct": 0.0,
+            "famMin": 1.2993397129061943
+          }
+        },
+        "200": {
+          "chosenDrawIndex": 650,
+          "trainMacro": 0.9361743814863935,
+          "heldOutMacro": 0.9421886472622899,
+          "defaultHeldOutMacro": 0.926717585850298,
+          "oracleBestOfB": 0.964460462462319,
+          "heldOutOracleBestOfB": 0.9709568733153637,
+          "chosenAuxWeights": {
+            "rrfAll": 2.25339887791261,
+            "rankMaxAll": 0.11833545527193169,
+            "famLex": 0.03680839741853921,
+            "famSem": 0.0,
+            "famTemp": 0.1600864344181717,
+            "famStruct": 0.4347642137437475,
+            "famMin": 0.49427682205310836
+          }
+        }
+      }
+    },
+    "deltas_pp": {
+      "5": {
+        "heldOutAugMinusBase_pp": -0.2686095087480356,
+        "trainAugMinusBase_pp": -0.0031056641685789366,
+        "oracleAugMinusBase_pp": -0.2813130848318912
+      },
+      "10": {
+        "heldOutAugMinusBase_pp": 0.0,
+        "trainAugMinusBase_pp": 0.010395010395003457,
+        "oracleAugMinusBase_pp": -0.14408199462964122
+      },
+      "20": {
+        "heldOutAugMinusBase_pp": 0.0,
+        "trainAugMinusBase_pp": -0.0864406377714455,
+        "oracleAugMinusBase_pp": -0.19821812949242235
+      },
+      "50": {
+        "heldOutAugMinusBase_pp": 0.0,
+        "trainAugMinusBase_pp": 0.0426008113229126,
+        "oracleAugMinusBase_pp": -0.10072012994919444
+      },
+      "100": {
+        "heldOutAugMinusBase_pp": 0.16220762299999913,
+        "trainAugMinusBase_pp": 0.02673655472308356,
+        "oracleAugMinusBase_pp": -0.04415866312184047
+      },
+      "200": {
+        "heldOutAugMinusBase_pp": 1.753607103218635,
+        "trainAugMinusBase_pp": 0.1131255521738983,
+        "oracleAugMinusBase_pp": -0.024009603841546046
+      }
+    }
+  },
+  "elapsedSeconds": 2724.9085978000003
+}

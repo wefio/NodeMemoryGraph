@@ -96,7 +96,7 @@
 3. **单次均值下降与多步覆盖暴涨的几何机理。** 在冗余的 58 维原始坐标系中，正权重随机采样严重向占主导地位的共线词法/粗排主方向聚集（单次均值 `R@20 = 61.901%`，贴近默认基线 `64.574%`），即便采样 10,000 次也难以触达锥的边缘极射线；而在局部正交基 $U_q$ 中各向同性采样再经 NNLS 投影，会自动跳到稀疏的 Carathéodory 边界（平均仅 `8.46` 个非零权重），盲抽单次均值较低（`39.081%`），却能迅速覆盖整个可达锥——高难语料库受益尤为显著（`personamem` `+25.10 pp`、`beam` `+21.61 pp`、`longmemeval` 在 `B = 100` 即达 `100%`）。
 4. **在 `R@200` 上，非负锥本身已几乎贴近候选池绝对上界。** `local_ortho_cone` 达到 `96.826%`，距候选池绝对上界 `96.877%` 仅差 `0.051 pp`，放宽非负约束的增量仅 `+0.017 pp`。
 
-[机器可读结果](scorecard-local-basis-search-2026-12-06.json) · [实验脚本](../../../evals/retrieval/scorecard-study/local_basis_search.py) · [单元测试](../../../evals/retrieval/scorecard-study/test_local_basis_search.py) · [60 维代数基研究](scorecard-algebraic-basis-2026-12-06.zh-CN.md)
+[机器可读结果](scorecard-local-basis-search-2026-12-06.json) · [实验脚本](../../../evals/retrieval/scorecard-study/local_basis_search.py) · [单元测试](../../../evals/retrieval/scorecard-study/test_local_basis_search.py) · [60 维代数基研究](scorecard-algebraic-basis-2026-12-06.zh-CN.md) · [联合可达性 MIP 与排名算子实验](scorecard-joint-reachability-2026-12-06.zh-CN.md)
 
 ## 复现
 
