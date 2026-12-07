@@ -38,6 +38,10 @@ Treat candidate brightness as an intermediate response in offline
 feedback. Share its address plan with the existing sparse QKV kernels
 and measure the fixed-rank probability invariant before propagation.
 
+Evaluate illumination as a direction search policy. Share the
+responses, search budgets, and score readout across policies, and
+measure fixed-support reweighting separately from center movement.
+
 ## Alternatives considered
 
 Running the generated bank in the product would mix experimental

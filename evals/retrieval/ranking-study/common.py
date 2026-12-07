@@ -175,6 +175,7 @@ def iter_english_stores(
     frozen_path: Path = EN_FROZEN,
     content_path: Path = EN_CONTENT,
     include_qkv: bool = True,
+    sample_ids: set[tuple[str, str, str]] | None = None,
 ) -> Iterator[dict]:
     """Stream all 151 English stores and 2,639 matched queries with aligned arrays."""
     cats = catalogues(trace_path)
@@ -182,6 +183,10 @@ def iter_english_stores(
     trace = matched_rows(trace_path, frozen_path)
     rebuilt_pos = [i if i < STATIC else i - 2 for i in map(NAMES.index, REBUILT)]
     for (corpus, user_id), group in groupby(trace, key=lambda item: (item[0], item[1]["userId"])):
+        if sample_ids is not None:
+            group = [item for item in group if (corpus, user_id, item[1]["id"]) in sample_ids]
+            if not group:
+                continue
         snapshot = stores[(corpus, user_id)]
         content = Content(snapshot)
         match = OffsetMatch(content.relations["turn"], snapshot["ordinal"]) if include_qkv else None

@@ -9,6 +9,10 @@ comparisons. Inference uses no evidence labels and has no weight training.
 The constants are fixed experimental choices, including the bandwidth,
 beam count, damping and elastic penalty.
 
+The [direction-search follow-up](qkv-direction-search-2026-12-07.md)
+uses illumination to schedule exploration and independently varies the
+direction bank and its probability weights.
+
 ## Data, responses and directions
 
 The [QKV factorization](scorecard-qkv-factorization-2026-12-06.md) supplies
