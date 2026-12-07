@@ -25,13 +25,19 @@ def inherited_observation(base, directions, ids, utility):
     return Observation(scores, hits, selected)
 
 
-def innovated_scores(old, mask, q):
-    """Fit a mean-zero, label-free top-set target only in the new response span."""
-    target = mask.astype(float) - mask.mean(axis=0)
+def projected_correction(old, observations, q):
+    """Project a centered target in candidate space onto the new response span."""
+    target = np.asarray(observations, dtype=float)
+    target = target - target.mean(axis=0)
     scale = np.linalg.norm(target, axis=0)
     state = np.divide(target * np.linalg.norm(old, axis=0), scale,
                       out=np.zeros_like(target), where=scale > 1e-12)
-    return old + q @ (q.T @ state)
+    return q @ (q.T @ state)
+
+
+def innovated_scores(old, mask, q):
+    """Historical control using membership under the inherited ranking."""
+    return old + projected_correction(old, mask, q)
 
 
 class Allocation:

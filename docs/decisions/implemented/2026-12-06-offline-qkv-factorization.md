@@ -50,6 +50,10 @@ Use a single observation for local allocation experiments. Compare
 fixed family probes with measured innovation feedback, and separate
 recomputed weights from inherited scores and local corrections.
 
+Evaluate query-derived targets on the same innovation basis and
+inherited scores as the ranking-derived control. Track candidate
+turnover separately from evidence gained and lost.
+
 ## Alternatives considered
 
 Running the generated bank in the product would mix experimental

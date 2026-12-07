@@ -9,6 +9,10 @@ the allocator and carries the original directions through ranking.
 The new schedules run one global observation. A paired
 second-observation run is a comparison.
 
+The [query-innovation follow-up](qkv-query-innovation-2026-12-07.md)
+fixes the expansion and contrasts the old top-set target with
+query-side targets.
+
 ## Root allocation
 
 The inputs are the frozen 67-coordinate response, sparse relations,
