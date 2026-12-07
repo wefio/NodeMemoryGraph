@@ -293,12 +293,85 @@ def _eval_batch_topk(x_proj: np.ndarray, gold: np.ndarray, w_mat: np.ndarray, n_
     return out
 
 
-def run_suite_r2_mip_residual() -> dict:
-    """Suite R2: Low-D residual basis MILP reachability, bounds, multi-dir union, and time-matched search."""
-    t0 = perf_counter()
-    sample_ids = stratified_sample_ids(EN_TRACE, EN_FROZEN, per_corpus=20)
-    rng = np.random.default_rng(222)
+def _residual_direction_union(u, a_vec, pooled, gold, n_gold, s_a, s_b_all):
+    # Multi-direction k-way union reachability comparison (budgeted to total <= 20 slots!)
+    s_multi, _ = score_multi_directions(u, a_vec, pooled["b_second_pass"], gamma=0.5)  # (N, 6)
+    ord_dirs = [rank_descending(s_multi[:, j]) for j in range(6)]
+    r_single_a = float(gold[ord_dirs[0][:20]].any(axis=0).sum()) / n_gold
+    r_single_best_b = max(float(gold[ord_dirs[j][:20]].any(axis=0).sum()) / n_gold for j in range(6))
 
+    # Deduplicated 20-slot multi-direction round-robin union across k = 2, 3, 6 directions
+    def _union_k(k_used: int) -> float:
+        chosen: list[int] = []
+        seen: set[int] = set()
+        pos = [0] * k_used
+        while len(chosen) < min(20, len(u)):
+            progressed = False
+            for j in range(k_used):
+                while pos[j] < len(ord_dirs[j]) and int(ord_dirs[j][pos[j]]) in seen:
+                    pos[j] += 1
+                if pos[j] < len(ord_dirs[j]):
+                    c_idx = int(ord_dirs[j][pos[j]])
+                    pos[j] += 1
+                    seen.add(c_idx)
+                    chosen.append(c_idx)
+                    progressed = True
+                    if len(chosen) >= min(20, len(u)):
+                        break
+            if not progressed:
+                break
+        return float(gold[np.array(chosen, dtype=np.int64)].any(axis=0).sum()) / n_gold
+
+    # Also check unconstrained top-10 each across 2 best LOCO basis splits (+0.5 b0, -0.5 b0)
+    ord_pos = rank_descending(s_a + 0.5 * s_b_all[:, 0])
+    ord_neg = rank_descending(s_a - 0.5 * s_b_all[:, 0])
+    pair_set = list(dict.fromkeys([*ord_pos[:12].tolist(), *ord_neg[:12].tolist()]))[:20]
+    return {
+            "singleA_R20": r_single_a,
+            "bestSinglePooledDir_R20": r_single_best_b,
+            "union2_AB1_slot20": _union_k(2),
+            "union3_AB12_slot20": _union_k(3),
+            "union6_allPooled_slot20": _union_k(6),
+            "splitB1_pos_neg_slot20": float(gold[np.array(pair_set, dtype=np.int64)].any(axis=0).sum()) / n_gold,
+    }
+
+
+def _nested_lower_bound_envelope(recs):
+    # Enforce mathematical monotonic lower-bound envelope across nested spaces cleanly while keeping raw bounds explicit
+    mono_chain = ("A_only", "A_plus_r1_signed", "A_plus_r2_signed", "A_plus_r4_signed", "A_plus_r8_signed", "A_plus_r16_signed", "Full_81D_signed")
+    n_q = len(recs["A_only"])
+    for idx_q in range(n_q):
+        best_lb = recs["A_only"][idx_q]["rawLower"]
+        for name in mono_chain:
+            if name in recs and idx_q < len(recs[name]):
+                best_lb = max(best_lb, recs[name][idx_q]["rawLower"])
+                recs[name][idx_q]["monotoneLowerBound"] = best_lb
+        for name in recs:
+            if "monotoneLowerBound" not in recs[name][idx_q]:
+                recs[name][idx_q]["monotoneLowerBound"] = max(recs[name][idx_q]["rawLower"], recs["A_only"][idx_q]["rawLower"])
+
+
+def _residual_weight_search(x_act, gold, n_gold, lo_w, hi_w, rng):
+    d = x_act.shape[1]
+    # Equal-draw (64, 256) and equal-wall-clock (5ms, 20ms) search in this coordinate basis
+    w_d = rng.uniform(lo_w, hi_w, size=(d, 256)) if lo_w < 0 else np.abs(rng.normal(size=(d, 256)))
+    r_256 = _eval_batch_topk(x_act, gold, w_d, n_gold, 20)
+    tb0 = perf_counter()
+    r_5ms: list[float] = []
+    r_20ms: list[float] = []
+    while True:
+        wb = rng.uniform(lo_w, hi_w, size=(d, 32)) if lo_w < 0 else np.abs(rng.normal(size=(d, 32)))
+        rb = _eval_batch_topk(x_act, gold, wb, n_gold, 20)
+        el = (perf_counter() - tb0) * 1000.0
+        r_20ms.extend(rb.tolist())
+        if el <= 5.0 or not r_5ms:
+            r_5ms.extend(rb.tolist())
+        if el >= 20.0:
+            break
+    return r_256, r_5ms, r_20ms
+
+
+def _collect_residual_samples(sample_ids):
     # First collect per-corpus evidence residuals so every target corpus uses leave-one-corpus-out basis b_1..b_16
     ev_by_corpus: dict[str, list[np.ndarray]] = defaultdict(list)
     sample_items = []
@@ -329,6 +402,16 @@ def run_suite_r2_mip_residual() -> dict:
         other_c = other - other.mean(axis=0, keepdims=True)
         _, _, vt = np.linalg.svd(other_c, full_matrices=False)
         loco_bases[target_c] = vt[:16]  # (16, 81)
+    return sample_items, loco_bases
+
+
+def run_suite_r2_mip_residual() -> dict:
+    """Suite R2: Low-D residual basis MILP reachability, bounds, multi-dir union, and time-matched search."""
+    t0 = perf_counter()
+    sample_ids = stratified_sample_ids(EN_TRACE, EN_FROZEN, per_corpus=20)
+    rng = np.random.default_rng(222)
+
+    sample_items, loco_bases = _collect_residual_samples(sample_ids)
 
     configs = (
         ("A_only", "A", 0.0, 1.0),
@@ -405,21 +488,7 @@ def run_suite_r2_mip_residual() -> dict:
                 margin, w_lp = lp_chebyshev_margin(x_act, top_k, neg_k, lower=lo_w, upper=hi_w)
                 w_ref = w_lp if (w_lp is not None and np.linalg.norm(w_lp) > 1e-12) else np.ones(d) / np.sqrt(d)
 
-            # Equal-draw (64, 256) and equal-wall-clock (5ms, 20ms) search in this coordinate basis
-            w_d = rng.uniform(lo_w, hi_w, size=(d, 256)) if lo_w < 0 else np.abs(rng.normal(size=(d, 256)))
-            r_256 = _eval_batch_topk(x_act, gold, w_d, n_gold, 20)
-            tb0 = perf_counter()
-            r_5ms: list[float] = []
-            r_20ms: list[float] = []
-            while True:
-                wb = rng.uniform(lo_w, hi_w, size=(d, 32)) if lo_w < 0 else np.abs(rng.normal(size=(d, 32)))
-                rb = _eval_batch_topk(x_act, gold, wb, n_gold, 20)
-                el = (perf_counter() - tb0) * 1000.0
-                r_20ms.extend(rb.tolist())
-                if el <= 5.0 or not r_5ms:
-                    r_5ms.extend(rb.tolist())
-                if el >= 20.0:
-                    break
+            r_256, r_5ms, r_20ms = _residual_weight_search(x_act, gold, n_gold, lo_w, hi_w, rng)
 
             # Perturbation stability at sigma = 0.1
             w_ref_u = _safe_unit(w_ref)
@@ -447,61 +516,9 @@ def run_suite_r2_mip_residual() -> dict:
                 }
             )
 
-        # Multi-direction k-way union reachability comparison (budgeted to total <= 20 slots!)
-        s_multi, _ = score_multi_directions(u, a_vec, pooled["b_second_pass"], gamma=0.5)  # (N, 6)
-        ord_dirs = [rank_descending(s_multi[:, j]) for j in range(6)]
-        r_single_a = float(gold[ord_dirs[0][:20]].any(axis=0).sum()) / n_gold
-        r_single_best_b = max(float(gold[ord_dirs[j][:20]].any(axis=0).sum()) / n_gold for j in range(6))
+        multi_union_recs.append(_residual_direction_union(u, a_vec, pooled, gold, n_gold, s_a, s_b_all))
 
-        # Deduplicated 20-slot multi-direction round-robin union across k = 2, 3, 6 directions
-        def _union_k(k_used: int) -> float:
-            chosen: list[int] = []
-            seen: set[int] = set()
-            pos = [0] * k_used
-            while len(chosen) < min(20, len(u)):
-                progressed = False
-                for j in range(k_used):
-                    while pos[j] < len(ord_dirs[j]) and int(ord_dirs[j][pos[j]]) in seen:
-                        pos[j] += 1
-                    if pos[j] < len(ord_dirs[j]):
-                        c_idx = int(ord_dirs[j][pos[j]])
-                        pos[j] += 1
-                        seen.add(c_idx)
-                        chosen.append(c_idx)
-                        progressed = True
-                        if len(chosen) >= min(20, len(u)):
-                            break
-                if not progressed:
-                    break
-            return float(gold[np.array(chosen, dtype=np.int64)].any(axis=0).sum()) / n_gold
-
-        # Also check unconstrained top-10 each across 2 best LOCO basis splits (+0.5 b0, -0.5 b0)
-        ord_pos = rank_descending(s_a + 0.5 * s_b_all[:, 0])
-        ord_neg = rank_descending(s_a - 0.5 * s_b_all[:, 0])
-        pair_set = list(dict.fromkeys([*ord_pos[:12].tolist(), *ord_neg[:12].tolist()]))[:20]
-        multi_union_recs.append(
-            {
-                "singleA_R20": r_single_a,
-                "bestSinglePooledDir_R20": r_single_best_b,
-                "union2_AB1_slot20": _union_k(2),
-                "union3_AB12_slot20": _union_k(3),
-                "union6_allPooled_slot20": _union_k(6),
-                "splitB1_pos_neg_slot20": float(gold[np.array(pair_set, dtype=np.int64)].any(axis=0).sum()) / n_gold,
-            }
-        )
-
-    # Enforce mathematical monotonic lower-bound envelope across nested spaces cleanly while keeping raw bounds explicit
-    mono_chain = ("A_only", "A_plus_r1_signed", "A_plus_r2_signed", "A_plus_r4_signed", "A_plus_r8_signed", "A_plus_r16_signed", "Full_81D_signed")
-    n_q = len(recs["A_only"])
-    for idx_q in range(n_q):
-        best_lb = recs["A_only"][idx_q]["rawLower"]
-        for name in mono_chain:
-            if name in recs and idx_q < len(recs[name]):
-                best_lb = max(best_lb, recs[name][idx_q]["rawLower"])
-                recs[name][idx_q]["monotoneLowerBound"] = best_lb
-        for name in recs:
-            if "monotoneLowerBound" not in recs[name][idx_q]:
-                recs[name][idx_q]["monotoneLowerBound"] = max(recs[name][idx_q]["rawLower"], recs["A_only"][idx_q]["rawLower"])
+    _nested_lower_bound_envelope(recs)
 
     summary = {}
     for cname, rows in recs.items():
@@ -528,7 +545,7 @@ def run_suite_r2_mip_residual() -> dict:
 
     res = {
         "generatedAt": datetime.now(timezone.utc).isoformat(),
-        "sampleQueries": n_q,
+        "sampleQueries": len(recs["A_only"]),
         "spaces": summary,
         "multiDirectionUnionSlot20": {
             k: float(np.mean([r[k] for r in multi_union_recs]))

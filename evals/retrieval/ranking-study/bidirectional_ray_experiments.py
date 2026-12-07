@@ -333,13 +333,91 @@ def _roc_auc_binary(scores: np.ndarray, labels: np.ndarray) -> float | None:
     return (sum_pos - len(pos) * (len(pos) + 1) / 2.0) / (len(pos) * len(neg))
 
 
+def _complete_ray_distances(z_sub, w0, in_w0, dist_est, n_cand, k_eff):
+    # Also check 1D line search along +Z_i / ||Z_i|| for any candidate still inf
+    z_norms = np.linalg.norm(z_sub, axis=1)
+    need_line = np.where((~in_w0) & np.isinf(dist_est) & (z_norms > 1e-12))[0]
+    if len(need_line) > 0:
+        alphas = np.array([0.5, 1.0, 2.0, 4.0, 8.0, 16.0], dtype=np.float64)
+        for cand_i in need_line:
+            u_dir = z_sub[cand_i] / z_norms[cand_i]
+            w_line = w0[None, :] + alphas[:, None] * u_dir[None, :]
+            sc_l = z_sub @ w_line.T
+            th_l = np.partition(sc_l, max(0, n_cand - k_eff), axis=0)[max(0, n_cand - k_eff)]
+            hits_l = sc_l[cand_i] >= th_l
+            if np.any(hits_l):
+                dist_est[cand_i] = float(alphas[int(np.argmax(hits_l))])
+            else:
+                dist_est[cand_i] = 16.0
+
+
+def _brightness_mass_correlation(bright, mc_mass):
+    rho = float(spearmanr(bright, mc_mass).statistic)
+    return 0.0 if np.isnan(rho) else rho
+
+
+def _claim_region_overlaps(gold, in_omega_20, m_mc):
+    # Multi-gold Omega intersection & complementarity across gold claims
+    g_cols = [np.where(gold[:, col])[0] for col in range(gold.shape[1])]
+    # Represent each gold evidence claim by the union of chunks satisfying that claim
+    claim_masks = []
+    for idxs in g_cols:
+        if len(idxs):
+            claim_masks.append(in_omega_20[idxs].any(axis=0))
+    pair_overlaps = []
+    pair_unions = []
+    disjoint_pairs = 0
+    total_pairs = 0
+    if len(claim_masks) >= 2:
+        for a_i in range(len(claim_masks)):
+            for b_j in range(a_i + 1, len(claim_masks)):
+                inter = float(np.sum(claim_masks[a_i] & claim_masks[b_j]))
+                uni = float(np.sum(claim_masks[a_i] | claim_masks[b_j]))
+                jacc = inter / uni if uni > 0 else 0.0
+                pair_overlaps.append(jacc)
+                pair_unions.append(uni / m_mc)
+                total_pairs += 1
+                if jacc < 0.25:
+                    disjoint_pairs += 1
+    return pair_overlaps, pair_unions, disjoint_pairs, total_pairs
+
+
+def _summarize_ray_metrics(accum, m_mc):
+    per_space = {}
+    for sname, rows in accum.items():
+        pair_rows = [r for r in rows if r["pair_count"] > 0]
+        tot_pairs = sum(r["pair_count"] for r in pair_rows)
+        disj_pairs = sum(r["disjoint_pair_count"] for r in pair_rows)
+        per_space[sname] = {
+            "queries": len(rows),
+            "mcDrawsPerQuery": m_mc,
+            "gold_meanBrightness": float(np.mean([r["gold_brightness"] for r in rows])),
+            "nongold_meanBrightness": float(np.mean([r["nongold_brightness"] for r in rows])),
+            "gold_meanMcOmegaMass": float(np.mean([r["gold_mc_mass"] for r in rows])),
+            "nongold_meanMcOmegaMass": float(np.mean([r["nongold_mc_mass"] for r in rows])),
+            "gold_meanDistAtoOmega": float(np.mean([r["gold_dist"] for r in rows])),
+            "nongold_meanDistAtoOmega": float(np.mean([r["nongold_dist"] for r in rows])),
+            "gold_insideA_frac": float(np.mean([r["gold_w0_hit_frac"] for r in rows])),
+            "spearman_analyticBrightness_vs_mcMass": float(np.mean([r["spearman_bright_vs_mc"] for r in rows])),
+            "rocAuc_analyticBrightness": float(np.mean([r["auc_bright"] for r in rows])),
+            "rocAuc_mcOmegaMass": float(np.mean([r["auc_mc"] for r in rows])),
+            "multiGoldComplementarity": {
+                "multiGoldQueries": len(pair_rows),
+                "totalClaimPairs": tot_pairs,
+                "disjointPairFraction_jaccardLt025": float(disj_pairs / max(1, tot_pairs)),
+                "meanPairwiseOmegaJaccard": float(np.mean([r["mean_pair_jaccard"] for r in pair_rows])) if pair_rows else 0.0,
+                "meanPairwiseOmegaUnionMass": float(np.mean([r["mean_pair_union"] for r in pair_rows])) if pair_rows else 0.0,
+            },
+        }
+    return per_space
+
+
 def run_suite_b2(m_mc: int = 1024) -> dict:
     """Suite B2: Omega_i^(20) reachable cone geometry, analytic brightness vs MC, and multi-gold overlap."""
     t0 = perf_counter()
     sample_ids = stratified_sample_ids(EN_TRACE, EN_FROZEN, per_corpus=20)
     rng = np.random.default_rng(2026)
 
-    per_space: dict[str, dict] = {}
     space_list = ("S1_orig58", "S2_qkv67")
     accum: dict[str, list[dict]] = {s: [] for s in space_list}
 
@@ -400,54 +478,17 @@ def run_suite_b2(m_mc: int = 1024) -> dict:
                     masked_rad = np.where(in_omega_20, radii[None, :], np.inf)
                     dist_est = np.where(~in_w0, np.minimum(dist_est, masked_rad.min(axis=1)), 0.0)
 
-                # Also check 1D line search along +Z_i / ||Z_i|| for any candidate still inf
-                z_norms = np.linalg.norm(z_sub, axis=1)
-                need_line = np.where((~in_w0) & np.isinf(dist_est) & (z_norms > 1e-12))[0]
-                if len(need_line) > 0:
-                    alphas = np.array([0.5, 1.0, 2.0, 4.0, 8.0, 16.0], dtype=np.float64)
-                    for cand_i in need_line:
-                        u_dir = z_sub[cand_i] / z_norms[cand_i]
-                        w_line = w0[None, :] + alphas[:, None] * u_dir[None, :]
-                        sc_l = z_sub @ w_line.T
-                        th_l = np.partition(sc_l, max(0, n_cand - k_eff), axis=0)[max(0, n_cand - k_eff)]
-                        hits_l = sc_l[cand_i] >= th_l
-                        if np.any(hits_l):
-                            dist_est[cand_i] = float(alphas[int(np.argmax(hits_l))])
-                        else:
-                            dist_est[cand_i] = 16.0
+                _complete_ray_distances(z_sub, w0, in_w0, dist_est, n_cand, k_eff)
 
                 is_gold = gold.any(axis=1)
                 if not np.any(is_gold) or np.all(is_gold):
                     continue
 
-                rho_val = float(spearmanr(bright, mc_mass).statistic)
-                if np.isnan(rho_val):
-                    rho_val = 0.0
+                rho_val = _brightness_mass_correlation(bright, mc_mass)
                 auc_bright = _roc_auc_binary(bright, is_gold)
                 auc_mc = _roc_auc_binary(mc_mass, is_gold)
 
-                # Multi-gold Omega intersection & complementarity across gold claims
-                g_cols = [np.where(gold[:, col])[0] for col in range(gold.shape[1])]
-                # Represent each gold evidence claim by the union of chunks satisfying that claim
-                claim_masks = []
-                for idxs in g_cols:
-                    if len(idxs):
-                        claim_masks.append(in_omega_20[idxs].any(axis=0))
-                pair_overlaps = []
-                pair_unions = []
-                disjoint_pairs = 0
-                total_pairs = 0
-                if len(claim_masks) >= 2:
-                    for a_i in range(len(claim_masks)):
-                        for b_j in range(a_i + 1, len(claim_masks)):
-                            inter = float(np.sum(claim_masks[a_i] & claim_masks[b_j]))
-                            uni = float(np.sum(claim_masks[a_i] | claim_masks[b_j]))
-                            jacc = inter / uni if uni > 0 else 0.0
-                            pair_overlaps.append(jacc)
-                            pair_unions.append(uni / m_mc)
-                            total_pairs += 1
-                            if jacc < 0.25:
-                                disjoint_pairs += 1
+                pair_overlaps, pair_unions, disjoint_pairs, total_pairs = _claim_region_overlaps(gold, in_omega_20, m_mc)
 
                 accum[sname].append(
                     {
@@ -468,31 +509,7 @@ def run_suite_b2(m_mc: int = 1024) -> dict:
                     }
                 )
 
-    for sname, rows in accum.items():
-        pair_rows = [r for r in rows if r["pair_count"] > 0]
-        tot_pairs = sum(r["pair_count"] for r in pair_rows)
-        disj_pairs = sum(r["disjoint_pair_count"] for r in pair_rows)
-        per_space[sname] = {
-            "queries": len(rows),
-            "mcDrawsPerQuery": m_mc,
-            "gold_meanBrightness": float(np.mean([r["gold_brightness"] for r in rows])),
-            "nongold_meanBrightness": float(np.mean([r["nongold_brightness"] for r in rows])),
-            "gold_meanMcOmegaMass": float(np.mean([r["gold_mc_mass"] for r in rows])),
-            "nongold_meanMcOmegaMass": float(np.mean([r["nongold_mc_mass"] for r in rows])),
-            "gold_meanDistAtoOmega": float(np.mean([r["gold_dist"] for r in rows])),
-            "nongold_meanDistAtoOmega": float(np.mean([r["nongold_dist"] for r in rows])),
-            "gold_insideA_frac": float(np.mean([r["gold_w0_hit_frac"] for r in rows])),
-            "spearman_analyticBrightness_vs_mcMass": float(np.mean([r["spearman_bright_vs_mc"] for r in rows])),
-            "rocAuc_analyticBrightness": float(np.mean([r["auc_bright"] for r in rows])),
-            "rocAuc_mcOmegaMass": float(np.mean([r["auc_mc"] for r in rows])),
-            "multiGoldComplementarity": {
-                "multiGoldQueries": len(pair_rows),
-                "totalClaimPairs": tot_pairs,
-                "disjointPairFraction_jaccardLt025": float(disj_pairs / max(1, tot_pairs)),
-                "meanPairwiseOmegaJaccard": float(np.mean([r["mean_pair_jaccard"] for r in pair_rows])) if pair_rows else 0.0,
-                "meanPairwiseOmegaUnionMass": float(np.mean([r["mean_pair_union"] for r in pair_rows])) if pair_rows else 0.0,
-            },
-        }
+    per_space = _summarize_ray_metrics(accum, m_mc)
 
     out = {
         "generatedAt": datetime.now(timezone.utc).isoformat(),

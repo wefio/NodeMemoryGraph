@@ -154,51 +154,7 @@ def select_expected_recall_budgeted(
     }
 
 
-def build_evidence_needs(
-    cov: np.ndarray,
-    qw: np.ndarray,
-    state,
-    utility: np.ndarray,
-    regions: dict,
-    qr_view: np.ndarray,
-    r_anchor: np.ndarray,
-    kind: str = "hybrid",
-    beta: float = 2.0,
-) -> tuple[np.ndarray, np.ndarray]:
-    """Build (a_mat N x M, p_vec M) evidence-need coverage matrices strictly without labels."""
-    n = len(r_anchor)
-    gate = np.clip(np.asarray(r_anchor, dtype=np.float64), 0.0, 1.0)[:, None]
-
-    # 1. Lexical query-term needs
-    if cov.shape[1] > 0 and len(qw) > 0:
-        p_terms = np.maximum(0.0, np.asarray(qw, dtype=np.float64))
-        p_terms = p_terms / max(1e-12, float(p_terms.sum()))
-        a_terms = np.clip(cov, 0.0, 1.0)
-    else:
-        p_terms = np.zeros(0, dtype=np.float64)
-        a_terms = np.zeros((n, 0), dtype=np.float64)
-
-    # 2. Bidirectional illumination-ray needs (probabilities via sigmoid over z-scored ray scores)
-    scores_mat = np.asarray(state.scores, dtype=np.float64)
-    hits_mat = np.asarray(state.hits, dtype=np.float64)
-    if scores_mat.shape[1] > 0:
-        quals = []
-        probs = []
-        for h in range(scores_mat.shape[1]):
-            sc = scores_mat[:, h]
-            sd = max(1e-6, float(np.std(sc)))
-            sc_z = np.clip((sc - float(np.mean(sc))) / sd, -6.0, 6.0)
-            probs.append(expit(sc_z))
-            top_m = hits_mat[:, h] > 0
-            quals.append(float(utility[top_m].mean()) if np.any(top_m) else 0.0)
-        q_arr = np.asarray(quals, dtype=np.float64)
-        q_sd = max(1e-6, float(q_arr.std()))
-        p_rays = softmax(beta * (q_arr - float(q_arr.mean())) / q_sd)
-        a_rays = np.column_stack(probs)
-    else:
-        p_rays = np.zeros(0, dtype=np.float64)
-        a_rays = np.zeros((n, 0), dtype=np.float64)
-
+def _region_evidence_needs(regions, qr_view, n):
     # 3. Query-region coordinate needs (from expanded projection)
     _, attained, _ = read_region(regions, qr_view)
     qr_a_cols, qr_p_vals = [], []
@@ -235,6 +191,60 @@ def build_evidence_needs(
     else:
         a_time = np.zeros((n, 0), dtype=np.float64)
         p_time = np.zeros(0, dtype=np.float64)
+    return a_qr, p_qr, a_time, p_time
+
+
+def _ray_evidence_needs(state, utility, n, beta):
+    # 2. Bidirectional illumination-ray needs (probabilities via sigmoid over z-scored ray scores)
+    scores_mat = np.asarray(state.scores, dtype=np.float64)
+    hits_mat = np.asarray(state.hits, dtype=np.float64)
+    if scores_mat.shape[1] > 0:
+        quals = []
+        probs = []
+        for h in range(scores_mat.shape[1]):
+            sc = scores_mat[:, h]
+            sd = max(1e-6, float(np.std(sc)))
+            sc_z = np.clip((sc - float(np.mean(sc))) / sd, -6.0, 6.0)
+            probs.append(expit(sc_z))
+            top_m = hits_mat[:, h] > 0
+            quals.append(float(utility[top_m].mean()) if np.any(top_m) else 0.0)
+        q_arr = np.asarray(quals, dtype=np.float64)
+        q_sd = max(1e-6, float(q_arr.std()))
+        p_rays = softmax(beta * (q_arr - float(q_arr.mean())) / q_sd)
+        a_rays = np.column_stack(probs)
+    else:
+        p_rays = np.zeros(0, dtype=np.float64)
+        a_rays = np.zeros((n, 0), dtype=np.float64)
+    return a_rays, p_rays
+
+
+def build_evidence_needs(
+    cov: np.ndarray,
+    qw: np.ndarray,
+    state,
+    utility: np.ndarray,
+    regions: dict,
+    qr_view: np.ndarray,
+    r_anchor: np.ndarray,
+    kind: str = "hybrid",
+    beta: float = 2.0,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Build (a_mat N x M, p_vec M) evidence-need coverage matrices strictly without labels."""
+    n = len(r_anchor)
+    gate = np.clip(np.asarray(r_anchor, dtype=np.float64), 0.0, 1.0)[:, None]
+
+    # 1. Lexical query-term needs
+    if cov.shape[1] > 0 and len(qw) > 0:
+        p_terms = np.maximum(0.0, np.asarray(qw, dtype=np.float64))
+        p_terms = p_terms / max(1e-12, float(p_terms.sum()))
+        a_terms = np.clip(cov, 0.0, 1.0)
+    else:
+        p_terms = np.zeros(0, dtype=np.float64)
+        a_terms = np.zeros((n, 0), dtype=np.float64)
+
+    a_rays, p_rays = _ray_evidence_needs(state, utility, n, beta)
+
+    a_qr, p_qr, a_time, p_time = _region_evidence_needs(regions, qr_view, n)
 
     if kind == "terms":
         return (a_terms * gate, p_terms) if len(p_terms) else (gate, np.ones(1))

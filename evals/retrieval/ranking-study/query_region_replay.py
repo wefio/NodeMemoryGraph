@@ -2,7 +2,7 @@
 import argparse
 from collections import defaultdict
 from datetime import datetime, timezone
-from itertools import combinations
+from itertools import combinations, islice
 import json
 from pathlib import Path
 from time import perf_counter
@@ -243,55 +243,23 @@ def summarize_menu(rows):
     return {"menus": result, "zeroLossTaskRank": min(len(x["groups"]) for x in result if x["perQueryBestR20"] >= best - 1e-12)}
 
 
-def collect(stores, limit, menu_only=False):
-    acc, changes, aucs, exact, menu = defaultdict(MetricAccumulator), defaultdict(list), defaultdict(list), defaultdict(list), defaultdict(list)
-    timed_arms = defaultdict(MetricAccumulator)
-    moves, diags, timings = defaultdict(lambda: [0, 0.]), defaultdict(list), []
-    verified = []
-    pool_total = 0
-    for store in stores:
-        content, corpus = store["content"], store["corpus"]
-        parts = None if content is None else store_parts(store["snapshot"], content, store["items"][0]["row"])
-        for item in store["items"]:
-            c = content if parts is not None else item["content"]
-            p = parts if parts is not None else store_parts(item["snapshot"], c, item["row"])
-            regions, views, scores, work, intervals, query, check = projections(item, store, c, p, len(timings) % 50 == 0)
-            gold, ids = item["gold"], item["ids"]
-            if not menu_only:
-                results, diagnostics = readouts(regions, views, scores, work)
-            for k in ("old", "expanded"):
-                measures = read_region(regions, views[k])[0] if menu_only else results[k][0]
-                menu[k].append((corpus, gold.shape[1], menu_witnesses(measures, ids, gold)))
-            timings.append(work)
-            if len(timings) % 300 == 0:
-                print(len(timings), flush=True)
-            if menu_only:
-                if len(timings) == limit:
-                    break
-                continue
-            for key, value in diagnostics.items():
-                diags[key].append(value)
-            if check is not None:
-                verified.append(check)
-            grades, turnover, auc, moved, temporal = grade(item, p[1][item["inv"]], scores, results, work, intervals, query)
-            for k, rec in grades.items():
-                acc[k].add(corpus, rec)
-                if query is not None:
-                    timed_arms[k].add(corpus, rec)
-            for k, rec in turnover.items():
-                changes[k].append(rec)
-            for k, v in auc.items():
-                aucs[k].append(v)
-            for k, v in temporal.items():
-                exact[k].append(v)
-            for k, (count, total) in moved.items():
-                moves[k][0] += count
-                moves[k][1] += total
-            pool_total += int(gold.any(axis=0).sum())
-            if len(timings) == limit:
-                break
-        if len(timings) == limit:
-            break
+def _record_query_grades(corpus, query, grades, turnover, auc, moved, temporal, acc, timed_arms, changes, aucs, exact, moves):
+    for k, rec in grades.items():
+        acc[k].add(corpus, rec)
+        if query is not None:
+            timed_arms[k].add(corpus, rec)
+    for k, rec in turnover.items():
+        changes[k].append(rec)
+    for k, v in auc.items():
+        aucs[k].append(v)
+    for k, v in temporal.items():
+        exact[k].append(v)
+    for k, (count, total) in moved.items():
+        moves[k][0] += count
+        moves[k][1] += total
+
+
+def _summarize_collection(timings, menu, menu_only, verified, acc, timed_arms, changes, aucs, moves, exact, diags, pool_total):
     assert timings
     finite = {k: summarize_menu(v) for k, v in menu.items()}
     if menu_only:
@@ -310,6 +278,48 @@ def collect(stores, limit, menu_only=False):
                                  "rawRedeterminedRankMismatches": sum(v[2] for v in verified)},
             "finiteMenu": finite, "poolLabelCount": pool_total,
             "workP50P95": percentile_table(timings)}
+
+
+def _replay_items(stores):
+    for store in stores:
+        content, corpus = store["content"], store["corpus"]
+        parts = None if content is None else store_parts(store["snapshot"], content, store["items"][0]["row"])
+        for item in store["items"]:
+            c = content if parts is not None else item["content"]
+            p = parts if parts is not None else store_parts(item["snapshot"], c, item["row"])
+            yield store, corpus, item, c, p
+
+
+def collect(stores, limit, menu_only=False):
+    acc, changes, aucs, exact, menu = defaultdict(MetricAccumulator), defaultdict(list), defaultdict(list), defaultdict(list), defaultdict(list)
+    timed_arms = defaultdict(MetricAccumulator)
+    moves, diags, timings = defaultdict(lambda: [0, 0.]), defaultdict(list), []
+    verified = []
+    pool_total = 0
+    items = islice(_replay_items(stores), limit if limit and limit > 0 else None)
+    for store, corpus, item, c, p in items:
+        regions, views, scores, work, intervals, query, check = projections(item, store, c, p, len(timings) % 50 == 0)
+        gold, ids = item["gold"], item["ids"]
+        if not menu_only:
+            results, diagnostics = readouts(regions, views, scores, work)
+        for k in ("old", "expanded"):
+            measures = read_region(regions, views[k])[0] if menu_only else results[k][0]
+            menu[k].append((corpus, gold.shape[1], menu_witnesses(measures, ids, gold)))
+        timings.append(work)
+        if len(timings) % 300 == 0:
+            print(len(timings), flush=True)
+        if menu_only:
+            continue
+        for key, value in diagnostics.items():
+            diags[key].append(value)
+        if check is not None:
+            verified.append(check)
+        grades, turnover, auc, moved, temporal = grade(item, p[1][item["inv"]], scores, results, work, intervals, query)
+        _record_query_grades(corpus, query, grades, turnover, auc, moved, temporal,
+                             acc, timed_arms, changes, aucs, exact, moves)
+        pool_total += int(gold.any(axis=0).sum())
+    return _summarize_collection(timings, menu, menu_only, verified, acc, timed_arms,
+                                 changes, aucs, moves, exact, diags, pool_total)
 
 
 if __name__ == "__main__":

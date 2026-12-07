@@ -213,6 +213,65 @@ def run_suite_e1() -> dict:
     return out
 
 
+def _record_er_budgets(ctx, r_sp, zu_exp, tf_beam_sp, sizes, gold, bin_terms, corpus, budget_logs):
+    # 3. Character budget head-to-head: ER[hybrid] vs D-optimal vs Goal-OED (anchored on simplePool)
+    a_hyb_sp, p_hyb_sp = build_evidence_needs(
+        ctx["cov"], ctx["qw"], ctx["state"], ctx["utility"], ctx["regions"], ctx["qr_view"], r_sp, kind="hybrid"
+    )
+    for cap in CHAR_BUDGETS:
+        for bmode, bf, mtag in (
+            ("hard_greedy", False, "hard_greedy"),
+            ("per_char", False, "per_char"),
+            ("rubber_band", False, "rb_stop"),
+            ("rubber_band", True, "rb_backfill"),
+        ):
+            b_er = select_expected_recall_budgeted(
+                a_hyb_sp, p_hyb_sp, r_sp, sizes, cap, alpha=0.50, mode=bmode, lam=0.5, backfill=bf
+            )
+            hit_e = int(gold[b_er["chosen"]].any(axis=0).sum()) if len(b_er["chosen"]) else 0
+            budget_logs[f"ER_hybrid_{mtag}", cap][corpus].append(
+                {
+                    "goldCount": float(gold.shape[1]),
+                    "hits": float(hit_e),
+                    "any": float(hit_e > 0),
+                    "all": float(hit_e == gold.shape[1]),
+                    "usedChars": float(b_er["usedChars"]),
+                    "count": float(len(b_er["chosen"])),
+                    "redundancy": mean_pairwise_jaccard(bin_terms, b_er["chosen"]) if cap == 4096 else 0.0,
+                }
+            )
+            for crit, lpref in (("D", "D_oed"), ("Goal", "Goal_oed")):
+                b_o = select_oed_budgeted(
+                    zu_exp, r_sp, sizes, cap, crit, gamma=0.25, u_q=tf_beam_sp["u_q"], mode=bmode, lam=0.5, backfill=bf
+                )
+                hit_o = int(gold[b_o["chosen"]].any(axis=0).sum()) if len(b_o["chosen"]) else 0
+                budget_logs[f"{lpref}_{mtag}", cap][corpus].append(
+                    {
+                        "goldCount": float(gold.shape[1]),
+                        "hits": float(hit_o),
+                        "any": float(hit_o > 0),
+                        "all": float(hit_o == gold.shape[1]),
+                        "usedChars": float(b_o["usedChars"]),
+                        "count": float(len(b_o["chosen"])),
+                        "redundancy": mean_pairwise_jaccard(bin_terms, b_o["chosen"]) if cap == 4096 else 0.0,
+                    }
+                )
+
+
+def _record_er_baselines(ctx, gold, sizes, bin_terms, corpus, accs):
+    for bname, bord in ctx["baselines"].items():
+        rec = evaluate_order(bord, gold, sizes, bin_terms)
+        if bname == "multibeam_cover":
+            for cap in CHAR_BUDGETS:
+                pick_mb = choose_bundle(ctx["demand"], ctx["fallback_ord"], sizes, limit=len(sizes), budget=cap, elastic=False)
+                hit = int(gold[pick_mb].any(axis=0).sum()) if len(pick_mb) else 0
+                rec[f"charHits@{cap}"] = float(hit)
+                rec[f"charUsed@{cap}"] = float(sizes[pick_mb].sum()) if len(pick_mb) else 0.0
+                if cap == 4096:
+                    rec["redundancy@char4096"] = mean_pairwise_jaccard(bin_terms, pick_mb)
+        accs[f"base/{bname}"].add(corpus, rec)
+
+
 def _run_er_corpus(stores_iter, suite_name: str, out_file: str, protocol_tag: str, full_note: float) -> dict:
     t0 = perf_counter()
     accs: dict[str, MetricAccumulator] = defaultdict(MetricAccumulator)
@@ -236,17 +295,7 @@ def _run_er_corpus(stores_iter, suite_name: str, out_file: str, protocol_tag: st
             bin_terms = ctx["bin_terms"]
             ceil_rows.append(stage1_ceiling(gold, ctx["baselines"]["production"], pool_limit=100))
 
-            for bname, bord in ctx["baselines"].items():
-                rec = evaluate_order(bord, gold, sizes, bin_terms)
-                if bname == "multibeam_cover":
-                    for cap in CHAR_BUDGETS:
-                        pick_mb = choose_bundle(ctx["demand"], ctx["fallback_ord"], sizes, limit=len(sizes), budget=cap, elastic=False)
-                        hit = int(gold[pick_mb].any(axis=0).sum()) if len(pick_mb) else 0
-                        rec[f"charHits@{cap}"] = float(hit)
-                        rec[f"charUsed@{cap}"] = float(sizes[pick_mb].sum()) if len(pick_mb) else 0.0
-                        if cap == 4096:
-                            rec["redundancy@char4096"] = mean_pairwise_jaccard(bin_terms, pick_mb)
-                accs[f"base/{bname}"].add(corpus, rec)
+            _record_er_baselines(ctx, gold, sizes, bin_terms, corpus, accs)
 
             r_sp = map_relevance(ctx["rel_sources"]["simplePool"], "min_max_01")
             r_fx = map_relevance(ctx["rel_sources"]["fixed67IDF"], "min_max_01")
@@ -301,48 +350,7 @@ def _run_er_corpus(stores_iter, suite_name: str, out_file: str, protocol_tag: st
                     {"netVsAnchor": float(t_rel["netLabels"]), "gained": float(t_rel["gainedLabels"]), "lost": float(t_rel["lostLabels"])}
                 )
 
-            # 3. Character budget head-to-head: ER[hybrid] vs D-optimal vs Goal-OED (anchored on simplePool)
-            a_hyb_sp, p_hyb_sp = build_evidence_needs(
-                ctx["cov"], ctx["qw"], ctx["state"], ctx["utility"], ctx["regions"], ctx["qr_view"], r_sp, kind="hybrid"
-            )
-            for cap in CHAR_BUDGETS:
-                for bmode, bf, mtag in (
-                    ("hard_greedy", False, "hard_greedy"),
-                    ("per_char", False, "per_char"),
-                    ("rubber_band", False, "rb_stop"),
-                    ("rubber_band", True, "rb_backfill"),
-                ):
-                    b_er = select_expected_recall_budgeted(
-                        a_hyb_sp, p_hyb_sp, r_sp, sizes, cap, alpha=0.50, mode=bmode, lam=0.5, backfill=bf
-                    )
-                    hit_e = int(gold[b_er["chosen"]].any(axis=0).sum()) if len(b_er["chosen"]) else 0
-                    budget_logs[f"ER_hybrid_{mtag}", cap][corpus].append(
-                        {
-                            "goldCount": float(gold.shape[1]),
-                            "hits": float(hit_e),
-                            "any": float(hit_e > 0),
-                            "all": float(hit_e == gold.shape[1]),
-                            "usedChars": float(b_er["usedChars"]),
-                            "count": float(len(b_er["chosen"])),
-                            "redundancy": mean_pairwise_jaccard(bin_terms, b_er["chosen"]) if cap == 4096 else 0.0,
-                        }
-                    )
-                    for crit, lpref in (("D", "D_oed"), ("Goal", "Goal_oed")):
-                        b_o = select_oed_budgeted(
-                            zu_exp, r_sp, sizes, cap, crit, gamma=0.25, u_q=tf_beam_sp["u_q"], mode=bmode, lam=0.5, backfill=bf
-                        )
-                        hit_o = int(gold[b_o["chosen"]].any(axis=0).sum()) if len(b_o["chosen"]) else 0
-                        budget_logs[f"{lpref}_{mtag}", cap][corpus].append(
-                            {
-                                "goldCount": float(gold.shape[1]),
-                                "hits": float(hit_o),
-                                "any": float(hit_o > 0),
-                                "all": float(hit_o == gold.shape[1]),
-                                "usedChars": float(b_o["usedChars"]),
-                                "count": float(len(b_o["chosen"])),
-                                "redundancy": mean_pairwise_jaccard(bin_terms, b_o["chosen"]) if cap == 4096 else 0.0,
-                            }
-                        )
+            _record_er_budgets(ctx, r_sp, zu_exp, tf_beam_sp, sizes, gold, bin_terms, corpus, budget_logs)
             q_idx += 1
 
     tot_gc = max(1.0, sum(r["goldCount"] for r in ceil_rows))

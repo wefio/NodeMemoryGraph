@@ -176,6 +176,51 @@ def _multimodal_covered_count(selected_top: np.ndarray, pos_idx: np.ndarray, com
     return len(covered)
 
 
+def _evaluate_selection_methods(methods, transformed, base_r, tie, ctx, raw_dpp_stop_stats, method_acc, corpus, gold, sizes, bin_terms, n_gold, menu_best_r20):
+    # 3. 7-method objective ablation across 3 representative spaces
+    for sn in ("S_illum_sub", "S_expanded", "S_query_region"):
+        zu = transformed[sn, "unit_norm"]
+        for mname in methods:
+            if mname == "rel_only":
+                ord_m = rank_descending(base_r, tie)
+            elif mname == "vol_only":
+                ord_m = select_reg_logdet_sm(zu, np.ones_like(base_r), 50)["order"]
+            elif mname == "reg_logdet":
+                ord_m = select_reg_logdet_sm(zu, base_r, 50)["order"]
+            elif mname == "raw_dpp":
+                dpp_stop = select_raw_dpp(zu, base_r, 20, stop_on_nonpos=True, backfill=False)
+                raw_dpp_stop_stats[f"{sn}_stoppedLen"].append(float(len(dpp_stop["selected"])))
+                raw_dpp_stop_stats[f"{sn}_stoppedFlag"].append(float(dpp_stop["singularStopped"]))
+                ord_m = select_raw_dpp(zu, base_r, 50, stop_on_nonpos=False, backfill=True)["order"]
+            elif mname == "sep_rel_div":
+                ord_m = select_sep_rel_div(zu, base_r, 50, theta=0.5, eps=1e-3)["order"]
+            elif mname == "mmr":
+                ord_m = select_mmr(zu, base_r, 50, theta=0.65)["order"]
+            else:
+                ord_m = ctx["baselines"]["multibeam_cover"]
+            method_acc[sn, mname].add(corpus, evaluate_order(ord_m, gold, sizes, bin_terms))
+            menu_best_r20 = max(menu_best_r20, float(gold[ord_m[:20]].any(axis=0).sum()) / n_gold)
+    return menu_best_r20
+
+
+def _evaluate_relevance_mappings(ctx, z_il, rel_names, map_names, rel_map_acc, corpus, gold, sizes, bin_terms, n_gold, menu_best_r20):
+    for rn in rel_names:
+        sc = ctx["rel_sources"][rn]
+        for mn in map_names:
+            if mn == "exp_temp_1":
+                rv = map_relevance(sc, "exp_temp", temp=1.0)
+            elif mn == "exp_temp_2":
+                rv = map_relevance(sc, "exp_temp", temp=2.0)
+            elif mn == "rank_power_2":
+                rv = map_relevance(sc, "rank_power", temp=2.0)
+            else:
+                rv = map_relevance(sc, mn)
+            res = select_reg_logdet_sm(z_il, rv, 50)
+            rel_map_acc[rn, mn].add(corpus, evaluate_order(res["order"], gold, sizes, bin_terms))
+            menu_best_r20 = max(menu_best_r20, float(gold[res["order"][:20]].any(axis=0).sum()) / n_gold)
+    return menu_best_r20
+
+
 def run_suite_d1() -> dict:
     """Suite D1: 6 spaces x 4 reprs, 5 relevance x mappings, 7 methods, stress test & SM vs Chol solver check."""
     t0 = perf_counter()
@@ -236,44 +281,13 @@ def run_suite_d1() -> dict:
 
             # 2. Relevance sources x non-negative mappings on S_illum_sub (unit_norm)
             z_il = transformed["S_illum_sub", "unit_norm"]
-            for rn in rel_names:
-                sc = ctx["rel_sources"][rn]
-                for mn in map_names:
-                    if mn == "exp_temp_1":
-                        rv = map_relevance(sc, "exp_temp", temp=1.0)
-                    elif mn == "exp_temp_2":
-                        rv = map_relevance(sc, "exp_temp", temp=2.0)
-                    elif mn == "rank_power_2":
-                        rv = map_relevance(sc, "rank_power", temp=2.0)
-                    else:
-                        rv = map_relevance(sc, mn)
-                    res = select_reg_logdet_sm(z_il, rv, 50)
-                    rel_map_acc[rn, mn].add(corpus, evaluate_order(res["order"], gold, sizes, bin_terms))
-                    menu_best_r20 = max(menu_best_r20, float(gold[res["order"][:20]].any(axis=0).sum()) / n_gold)
+            menu_best_r20 = _evaluate_relevance_mappings(ctx, z_il, rel_names, map_names,
+                                                          rel_map_acc, corpus, gold, sizes, bin_terms,
+                                                          n_gold, menu_best_r20)
 
-            # 3. 7-method objective ablation across 3 representative spaces
-            for sn in ("S_illum_sub", "S_expanded", "S_query_region"):
-                zu = transformed[sn, "unit_norm"]
-                for mname in methods:
-                    if mname == "rel_only":
-                        ord_m = rank_descending(base_r, tie)
-                    elif mname == "vol_only":
-                        ord_m = select_reg_logdet_sm(zu, np.ones_like(base_r), 50)["order"]
-                    elif mname == "reg_logdet":
-                        ord_m = select_reg_logdet_sm(zu, base_r, 50)["order"]
-                    elif mname == "raw_dpp":
-                        dpp_stop = select_raw_dpp(zu, base_r, 20, stop_on_nonpos=True, backfill=False)
-                        raw_dpp_stop_stats[f"{sn}_stoppedLen"].append(float(len(dpp_stop["selected"])))
-                        raw_dpp_stop_stats[f"{sn}_stoppedFlag"].append(float(dpp_stop["singularStopped"]))
-                        ord_m = select_raw_dpp(zu, base_r, 50, stop_on_nonpos=False, backfill=True)["order"]
-                    elif mname == "sep_rel_div":
-                        ord_m = select_sep_rel_div(zu, base_r, 50, theta=0.5, eps=1e-3)["order"]
-                    elif mname == "mmr":
-                        ord_m = select_mmr(zu, base_r, 50, theta=0.65)["order"]
-                    else:
-                        ord_m = ctx["baselines"]["multibeam_cover"]
-                    method_acc[sn, mname].add(corpus, evaluate_order(ord_m, gold, sizes, bin_terms))
-                    menu_best_r20 = max(menu_best_r20, float(gold[ord_m[:20]].any(axis=0).sum()) / n_gold)
+            menu_best_r20 = _evaluate_selection_methods(methods, transformed, base_r, tie, ctx,
+                                                        raw_dpp_stop_stats, method_acc, corpus, gold,
+                                                        sizes, bin_terms, n_gold, menu_best_r20)
 
             oracle_menu_r20.append(menu_best_r20)
 
@@ -377,6 +391,56 @@ def run_suite_d1() -> dict:
     return out
 
 
+def _summarize_distractor_strata(strat_rows):
+    strat_summary = {}
+    for bucket, by_tag in strat_rows.items():
+        strat_summary[bucket] = {"queries": len(next(iter(by_tag.values())))}
+        for tag, rows in by_tag.items():
+            mm_vals = [r["missedModeRec"] for r in rows if r["missedModeRec"] is not None]
+            strat_summary[bucket][tag] = {
+                "meanDeltaR20": float(np.mean([r["deltaR20"] for r in rows])),
+                "meanGained": float(np.mean([r["gainedLabels"] for r in rows])),
+                "meanLost": float(np.mean([r["lostLabels"] for r in rows])),
+                "meanNet": float(np.mean([r["netLabels"] for r in rows])),
+                "meanModesCovered": float(np.mean([r["modesCovered"] for r in rows])),
+                "missedModeRecoveryRate": float(np.mean(mm_vals)) if mm_vals else None,
+                "meanLowRelDistractorsEntered": float(np.mean([r["lowRelHighInnovDistractors"] for r in rows])),
+            }
+    return strat_summary
+
+
+def _record_gold_geometry(space_names, ctx, gold, pos_idx, r_wt, gold_geom):
+    # Gold geometry across all 6 spaces (strictly offline post-hoc analysis)
+    comp_primary: list[int] = []
+    modes_primary = 1
+    for sn in space_names:
+        zu = transform_space(ctx["spaces"][sn], "unit_norm")
+        n_modes, comp_id = _gold_mode_components(zu, gold, cos_thresh=0.50)
+        if sn == "S_illum_sub":
+            modes_primary, comp_primary = n_modes, comp_id
+        if len(pos_idx) >= 2 and zu.shape[1] > 0:
+            sub = zu[pos_idx]
+            cos_m = np.clip(sub @ sub.T, -1.0, 1.0)
+            tri = cos_m[np.triu_indices(len(pos_idx), k=1)]
+            angles = np.degrees(np.arccos(tri))
+            dists = np.sqrt(np.maximum(0.0, 2.0 * (1.0 - tri)))
+            g_stats = set_geometry_stats(zu, r_wt, pos_idx)
+            gold_geom[sn].append(
+                {
+                    "meanAngleDeg": float(np.mean(angles)),
+                    "maxAngleDeg": float(np.max(angles)),
+                    "meanDist": float(np.mean(dists)),
+                    "effRank": g_stats["effRank"],
+                    "modeCount": float(n_modes),
+                }
+            )
+        else:
+            gold_geom[sn].append(
+                {"meanAngleDeg": 0.0, "maxAngleDeg": 0.0, "meanDist": 0.0, "effRank": 1.0, "modeCount": 1.0}
+            )
+    return modes_primary, comp_primary
+
+
 def run_suite_d2() -> dict:
     """Suite D2: Post-hoc multimodal evidence geometry, turnover, missed-mode recovery & distractor crowding."""
     t0 = perf_counter()
@@ -406,34 +470,7 @@ def run_suite_d2() -> dict:
             ord_base = rank_descending(rel_sc, tie)
             n_gold = gold.shape[1]
 
-            # Gold geometry across all 6 spaces (strictly offline post-hoc analysis)
-            comp_primary: list[int] = []
-            modes_primary = 1
-            for sn in space_names:
-                zu = transform_space(ctx["spaces"][sn], "unit_norm")
-                n_modes, comp_id = _gold_mode_components(zu, gold, cos_thresh=0.50)
-                if sn == "S_illum_sub":
-                    modes_primary, comp_primary = n_modes, comp_id
-                if len(pos_idx) >= 2 and zu.shape[1] > 0:
-                    sub = zu[pos_idx]
-                    cos_m = np.clip(sub @ sub.T, -1.0, 1.0)
-                    tri = cos_m[np.triu_indices(len(pos_idx), k=1)]
-                    angles = np.degrees(np.arccos(tri))
-                    dists = np.sqrt(np.maximum(0.0, 2.0 * (1.0 - tri)))
-                    g_stats = set_geometry_stats(zu, r_wt, pos_idx)
-                    gold_geom[sn].append(
-                        {
-                            "meanAngleDeg": float(np.mean(angles)),
-                            "maxAngleDeg": float(np.max(angles)),
-                            "meanDist": float(np.mean(dists)),
-                            "effRank": g_stats["effRank"],
-                            "modeCount": float(n_modes),
-                        }
-                    )
-                else:
-                    gold_geom[sn].append(
-                        {"meanAngleDeg": 0.0, "maxAngleDeg": 0.0, "meanDist": 0.0, "effRank": 1.0, "modeCount": 1.0}
-                    )
+            modes_primary, comp_primary = _record_gold_geometry(space_names, ctx, gold, pos_idx, r_wt, gold_geom)
 
             bucket = "multimodal" if modes_primary >= 2 else "unimodal"
             zu_il = transform_space(ctx["spaces"]["S_illum_sub"], "unit_norm")
@@ -500,20 +537,7 @@ def run_suite_d2() -> dict:
     geom_summary = {
         sn: {k: float(np.mean([r[k] for r in rows])) for k in rows[0]} for sn, rows in gold_geom.items()
     }
-    strat_summary = {}
-    for bucket, by_tag in strat_rows.items():
-        strat_summary[bucket] = {"queries": len(next(iter(by_tag.values())))}
-        for tag, rows in by_tag.items():
-            mm_vals = [r["missedModeRec"] for r in rows if r["missedModeRec"] is not None]
-            strat_summary[bucket][tag] = {
-                "meanDeltaR20": float(np.mean([r["deltaR20"] for r in rows])),
-                "meanGained": float(np.mean([r["gainedLabels"] for r in rows])),
-                "meanLost": float(np.mean([r["lostLabels"] for r in rows])),
-                "meanNet": float(np.mean([r["netLabels"] for r in rows])),
-                "meanModesCovered": float(np.mean([r["modesCovered"] for r in rows])),
-                "missedModeRecoveryRate": float(np.mean(mm_vals)) if mm_vals else None,
-                "meanLowRelDistractorsEntered": float(np.mean([r["lowRelHighInnovDistractors"] for r in rows])),
-            }
+    strat_summary = _summarize_distractor_strata(strat_rows)
 
     d_ld = np.array([r["deltaLogDet"] for r in corr_rows])
     d_r20 = np.array([r["deltaR20"] for r in corr_rows])
@@ -584,6 +608,59 @@ def _summarize_arm_acc(acc: MetricAccumulator) -> dict:
     }
 
 
+def _record_dpp_budgets(zu_illum, r_fixed, sizes, gold, bin_terms, corpus, time_logs, budget_logs):
+    # Budget integration ablation: hard_greedy, per_char, rubber_band stop, rubber_band backfill
+    for cap in CHAR_BUDGETS:
+        for bmode, bf, label in (
+            ("hard_greedy", False, "reg_hard_greedy"),
+            ("per_char", False, "reg_per_char"),
+            ("rubber_band", False, "reg_rb_stop"),
+            ("rubber_band", True, "reg_rb_backfill"),
+        ):
+            bout = select_reg_logdet_budgeted(
+                zu_illum, r_fixed, sizes, cap, mode=bmode, lam=0.5, potential_kind="quadratic", backfill=bf
+            )
+            time_logs[f"budget/{label}_char{cap}_ms"].append(float(bout["ms"]))
+            budget_logs[label, cap][corpus].append(_eval_budget_picks(bout["chosen"], gold, sizes, bin_terms, cap))
+
+
+def _record_dpp_baselines(ctx, gold, sizes, bin_terms, corpus, time_logs, accs):
+    # Baselines (with standard multibeam budgeted packing)
+    for bname, bord in ctx["baselines"].items():
+        rec = evaluate_order(bord, gold, sizes, bin_terms)
+        if bname == "multibeam_cover":
+            for cap in CHAR_BUDGETS:
+                t_mb = perf_counter()
+                pick_mb = choose_bundle(ctx["demand"], ctx["fallback_ord"], sizes, limit=len(sizes), budget=cap, elastic=False)
+                time_logs[f"multibeam_cover_char{cap}_ms"].append((perf_counter() - t_mb) * 1000.0)
+                hit = int(gold[pick_mb].any(axis=0).sum()) if len(pick_mb) else 0
+                rec[f"charHits@{cap}"] = float(hit)
+                rec[f"charUsed@{cap}"] = float(sizes[pick_mb].sum()) if len(pick_mb) else 0.0
+                if cap == 4096:
+                    rec["redundancy@char4096"] = mean_pairwise_jaccard(bin_terms, pick_mb)
+        accs[f"base/{bname}"].add(corpus, rec)
+
+
+def _select_dpp_arm(algo, z_m, r_m, track_mem):
+    if algo == "reg_logdet":
+        res = select_reg_logdet_sm(z_m, r_m, 50, track_memory=track_mem)
+    elif algo == "raw_dpp":
+        res = select_raw_dpp(z_m, r_m, 50, stop_on_nonpos=False, backfill=True)
+    elif algo == "sep_rel_div":
+        res = select_sep_rel_div(z_m, r_m, 50, theta=0.5, eps=1e-3)
+    else:
+        res = select_mmr(z_m, r_m, 50, theta=0.65)
+    return res
+
+def _scaling_check(n_arr, d_arr, t_arr):
+    return {
+        "minN": int(n_arr.min()) if len(n_arr) else 0,
+        "maxN": int(n_arr.max()) if len(n_arr) else 0,
+        "pearson_ND_vs_ms": float(np.corrcoef(n_arr * d_arr, t_arr)[0, 1]) if len(n_arr) > 2 else 0.0,
+        "pearson_N2D_vs_ms": float(np.corrcoef((n_arr ** 2) * d_arr, t_arr)[0, 1]) if len(n_arr) > 2 else 0.0,
+    }
+
+
 def _run_full_corpus(stores_iter, suite_name: str, out_file: str, protocol_tag: str, full_note: float) -> dict:
     t0 = perf_counter()
     accs: dict[str, MetricAccumulator] = defaultdict(MetricAccumulator)
@@ -612,20 +689,7 @@ def _run_full_corpus(stores_iter, suite_name: str, out_file: str, protocol_tag: 
             ord_inherit = ctx["baselines"]["inherit"]
             ceil_rows.append(stage1_ceiling(gold, ctx["baselines"]["production"], pool_limit=100))
 
-            # Baselines (with standard multibeam budgeted packing)
-            for bname, bord in ctx["baselines"].items():
-                rec = evaluate_order(bord, gold, sizes, bin_terms)
-                if bname == "multibeam_cover":
-                    for cap in CHAR_BUDGETS:
-                        t_mb = perf_counter()
-                        pick_mb = choose_bundle(ctx["demand"], ctx["fallback_ord"], sizes, limit=len(sizes), budget=cap, elastic=False)
-                        time_logs[f"multibeam_cover_char{cap}_ms"].append((perf_counter() - t_mb) * 1000.0)
-                        hit = int(gold[pick_mb].any(axis=0).sum()) if len(pick_mb) else 0
-                        rec[f"charHits@{cap}"] = float(hit)
-                        rec[f"charUsed@{cap}"] = float(sizes[pick_mb].sum()) if len(pick_mb) else 0.0
-                        if cap == 4096:
-                            rec["redundancy@char4096"] = mean_pairwise_jaccard(bin_terms, pick_mb)
-                accs[f"base/{bname}"].add(corpus, rec)
+            _record_dpp_baselines(ctx, gold, sizes, bin_terms, corpus, time_logs, accs)
 
             r_fixed = map_relevance(ctx["rel_sources"]["fixed67IDF"], "exp_temp", temp=1.0)
             r_branch = map_relevance(ctx["rel_sources"]["branchDistinct"], "exp_temp", temp=1.0)
@@ -650,15 +714,7 @@ def _run_full_corpus(stores_iter, suite_name: str, out_file: str, protocol_tag: 
             )
 
             for aname, z_m, r_m, algo in arm_configs:
-                if algo == "reg_logdet":
-                    res = select_reg_logdet_sm(z_m, r_m, 50, track_memory=track_mem)
-                elif algo == "raw_dpp":
-                    res = select_raw_dpp(z_m, r_m, 50, stop_on_nonpos=False, backfill=True)
-                elif algo == "sep_rel_div":
-                    res = select_sep_rel_div(z_m, r_m, 50, theta=0.5, eps=1e-3)
-                else:
-                    res = select_mmr(z_m, r_m, 50, theta=0.65)
-
+                res = _select_dpp_arm(algo, z_m, r_m, track_mem)
                 ord_a = res["order"]
                 accs[aname].add(corpus, evaluate_order(ord_a, gold, sizes, bin_terms))
                 time_logs[aname].append(float(res["ms"]))
@@ -683,19 +739,7 @@ def _run_full_corpus(stores_iter, suite_name: str, out_file: str, protocol_tag: 
                 gb["multimodalTotal"] = float(n_modes_tot)
                 geom_logs[f"base/{btag}"].append(gb)
 
-            # Budget integration ablation: hard_greedy, per_char, rubber_band stop, rubber_band backfill
-            for cap in CHAR_BUDGETS:
-                for bmode, bf, label in (
-                    ("hard_greedy", False, "reg_hard_greedy"),
-                    ("per_char", False, "reg_per_char"),
-                    ("rubber_band", False, "reg_rb_stop"),
-                    ("rubber_band", True, "reg_rb_backfill"),
-                ):
-                    bout = select_reg_logdet_budgeted(
-                        zu_illum, r_fixed, sizes, cap, mode=bmode, lam=0.5, potential_kind="quadratic", backfill=bf
-                    )
-                    time_logs[f"budget/{label}_char{cap}_ms"].append(float(bout["ms"]))
-                    budget_logs[label, cap][corpus].append(_eval_budget_picks(bout["chosen"], gold, sizes, bin_terms, cap))
+            _record_dpp_budgets(zu_illum, r_fixed, sizes, gold, bin_terms, corpus, time_logs, budget_logs)
 
             q_counter += 1
 
@@ -727,12 +771,7 @@ def _run_full_corpus(stores_iter, suite_name: str, out_file: str, protocol_tag: 
             for k, v in time_logs.items()
         },
         "peakMemoryKiB": {k: float(np.mean(v) / 1024.0) for k, v in mem_logs.items()},
-        "scalingCheck_expanded_reg_logdet": {
-            "minN": int(n_arr.min()) if len(n_arr) else 0,
-            "maxN": int(n_arr.max()) if len(n_arr) else 0,
-            "pearson_ND_vs_ms": float(np.corrcoef(n_arr * d_arr, t_arr)[0, 1]) if len(n_arr) > 2 else 0.0,
-            "pearson_N2D_vs_ms": float(np.corrcoef((n_arr ** 2) * d_arr, t_arr)[0, 1]) if len(n_arr) > 2 else 0.0,
-        },
+        "scalingCheck_expanded_reg_logdet": _scaling_check(n_arr, d_arr, t_arr),
         "elapsedSec": perf_counter() - t0,
     }
     SCRATCH_DIR.mkdir(parents=True, exist_ok=True)

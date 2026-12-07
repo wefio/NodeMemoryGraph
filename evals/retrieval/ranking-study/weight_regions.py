@@ -206,6 +206,93 @@ def region_geometry_and_mass(
     }
 
 
+def _summarize_coordinate_regions(coord_records):
+    # Summarize coordinate systems
+    coord_summary = {}
+    for arm_name, recs in coord_records.items():
+        valid = [r for r in recs if not r.get("skipped")]
+        coord_summary[arm_name] = {
+            "queries": len(valid),
+            "activeColsMedian": float(np.median([r["activeCols"] for r in valid])),
+            "rankMedian": float(np.median([r["rank"] for r in valid])),
+            "condMedian": float(np.median([r["cond"] for r in valid])),
+            "mipConeBestMeanRatio": float(np.mean([r["mipConeLower"] / max(1, r["nGold"]) for r in valid])),
+            "mipRealBestMeanRatio": float(np.mean([r["mipRealLower"] / max(1, r["nGold"]) for r in valid])),
+            "coneMass100Mean": float(np.mean([r["coneMass100"] for r in valid])),
+            "coneMass90Mean": float(np.mean([r["coneMass90"] for r in valid])),
+            "coneDistinctRegionsMean": float(np.mean([r["coneDistinctRegions"] for r in valid])),
+            "coneDistinctRegionsMax": int(max(r["coneDistinctRegions"] for r in valid)),
+            "coneChebyshevMarginMean": float(np.mean([r["coneChebyshevMargin"] for r in valid])),
+            "realMass100Mean": float(np.mean([r["realMass100"] for r in valid])),
+            "realMass90Mean": float(np.mean([r["realMass90"] for r in valid])),
+            "realDistinctRegionsMean": float(np.mean([r["realDistinctRegions"] for r in valid])),
+            "realChebyshevMarginMean": float(np.mean([r["realChebyshevMargin"] for r in valid])),
+            "sparse64RecallMean": float(np.sum([r["sparse64Best"] for r in valid]) / max(1, sum(r["nGold"] for r in valid))),
+            "sparse64Mass90Mean": float(np.mean([r["sparse64Mass90"] for r in valid])),
+            "stabilityCurve": {
+                str(sig): float(np.mean([r["stability"][str(sig)] for r in valid if str(sig) in r["stability"]]))
+                for sig in SIGMAS
+            },
+            "evalMsMedian": float(np.median([r["elapsedMs"] for r in valid])),
+        }
+    return coord_summary
+
+
+def _query_region_correspondence(query_items):
+    # Experiment 4: Q-similarity vs Effective-Region Correspondence (within-corpus paired test, zero manual categories)
+    q_mat = np.vstack([it["qVec"] for it in query_items])
+    q_std = (q_mat - q_mat.mean(axis=0)) / np.maximum(1e-6, q_mat.std(axis=0))
+    nn_transfer = []
+    rand_transfer = []
+    rng = np.random.default_rng(222)
+    by_c: dict[str, list[int]] = {}
+    for idx, it in enumerate(query_items):
+        by_c.setdefault(it["corpus"], []).append(idx)
+    for corpus, idxs in by_c.items():
+        if len(idxs) < 6:
+            continue
+        sub_q = q_std[idxs]
+        dists = np.linalg.norm(sub_q[:, None, :] - sub_q[None, :, :], axis=2)
+        np.fill_diagonal(dists, np.inf)
+        for pos, i_src in enumerate(idxs):
+            nn_pos = np.argsort(dists[pos])[:3]
+            other_pos = [p for p in range(len(idxs)) if p != pos and p not in nn_pos]
+            if not other_pos:
+                continue
+            r_pos = rng.choice(other_pos, size=min(3, len(other_pos)), replace=False)
+            for group_out, cand_list in ((nn_transfer, nn_pos), (rand_transfer, r_pos)):
+                for tgt_p in cand_list:
+                    j_tgt = idxs[int(tgt_p)]
+                    it1, it2 = query_items[i_src], query_items[j_tgt]
+                    # Map it1's Chebyshev center vector to 58-D and test on it2
+                    w58 = np.zeros(58, dtype=np.float64)
+                    w58[it1["fullMask"]] = it1["center"]
+                    w2_sub = w58[it2["fullMask"]]
+                    if np.linalg.norm(w2_sub) < 1e-12 or it2["best"] == 0:
+                        continue
+                    ord_cross = rank_descending(it2["x58"] @ w2_sub, it2["ids"])
+                    cov_cross = int(it2["gold"][ord_cross[:20]].any(axis=0).sum())
+                    ratio = cov_cross / it2["best"]
+                    # Cosine in 58-D
+                    w2_58 = np.zeros(58, dtype=np.float64)
+                    w2_58[it2["fullMask"]] = it2["center"]
+                    cos = float(np.dot(w58, w2_58) / (np.linalg.norm(w58) * np.linalg.norm(w2_58)))
+                    group_out.append((ratio, float(cov_cross >= np.ceil(0.9 * it2["best"] - 1e-9)), cos))
+
+    nn_arr = np.asarray(nn_transfer)
+    rand_arr = np.asarray(rand_transfer)
+    diff_obs = float(nn_arr[:, 0].mean() - rand_arr[:, 0].mean())
+    combined = np.concatenate((nn_arr[:, 0], rand_arr[:, 0]))
+    n_nn = len(nn_arr)
+    perm_ge = 0
+    for _ in range(1000):
+        shuf = rng.permutation(combined)
+        if float(shuf[:n_nn].mean() - shuf[n_nn:].mean()) >= diff_obs:
+            perm_ge += 1
+    p_val = float((perm_ge + 1) / 1001)
+    return nn_arr, rand_arr, p_val
+
+
 def run_experiment() -> dict:
     """Run Experiments 3 & 4 across the 150-query stratified English sample."""
     started = perf_counter()
@@ -325,86 +412,9 @@ def run_experiment() -> dict:
             coord_records["old53"][-1].pop("_realCenter", None)
             coord_records["old53"][-1].pop("_realNearWeights", None)
 
-    # Experiment 4: Q-similarity vs Effective-Region Correspondence (within-corpus paired test, zero manual categories)
-    q_mat = np.vstack([it["qVec"] for it in query_items])
-    q_std = (q_mat - q_mat.mean(axis=0)) / np.maximum(1e-6, q_mat.std(axis=0))
-    nn_transfer = []
-    rand_transfer = []
-    rng = np.random.default_rng(222)
-    by_c: dict[str, list[int]] = {}
-    for idx, it in enumerate(query_items):
-        by_c.setdefault(it["corpus"], []).append(idx)
-    for corpus, idxs in by_c.items():
-        if len(idxs) < 6:
-            continue
-        sub_q = q_std[idxs]
-        dists = np.linalg.norm(sub_q[:, None, :] - sub_q[None, :, :], axis=2)
-        np.fill_diagonal(dists, np.inf)
-        for pos, i_src in enumerate(idxs):
-            nn_pos = np.argsort(dists[pos])[:3]
-            other_pos = [p for p in range(len(idxs)) if p != pos and p not in nn_pos]
-            if not other_pos:
-                continue
-            r_pos = rng.choice(other_pos, size=min(3, len(other_pos)), replace=False)
-            for group_out, cand_list in ((nn_transfer, nn_pos), (rand_transfer, r_pos)):
-                for tgt_p in cand_list:
-                    j_tgt = idxs[int(tgt_p)]
-                    it1, it2 = query_items[i_src], query_items[j_tgt]
-                    # Map it1's Chebyshev center vector to 58-D and test on it2
-                    w58 = np.zeros(58, dtype=np.float64)
-                    w58[it1["fullMask"]] = it1["center"]
-                    w2_sub = w58[it2["fullMask"]]
-                    if np.linalg.norm(w2_sub) < 1e-12 or it2["best"] == 0:
-                        continue
-                    ord_cross = rank_descending(it2["x58"] @ w2_sub, it2["ids"])
-                    cov_cross = int(it2["gold"][ord_cross[:20]].any(axis=0).sum())
-                    ratio = cov_cross / it2["best"]
-                    # Cosine in 58-D
-                    w2_58 = np.zeros(58, dtype=np.float64)
-                    w2_58[it2["fullMask"]] = it2["center"]
-                    cos = float(np.dot(w58, w2_58) / (np.linalg.norm(w58) * np.linalg.norm(w2_58)))
-                    group_out.append((ratio, float(cov_cross >= np.ceil(0.9 * it2["best"] - 1e-9)), cos))
+    nn_arr, rand_arr, p_val = _query_region_correspondence(query_items)
 
-    nn_arr = np.asarray(nn_transfer)
-    rand_arr = np.asarray(rand_transfer)
-    diff_obs = float(nn_arr[:, 0].mean() - rand_arr[:, 0].mean())
-    combined = np.concatenate((nn_arr[:, 0], rand_arr[:, 0]))
-    n_nn = len(nn_arr)
-    perm_ge = 0
-    for _ in range(1000):
-        shuf = rng.permutation(combined)
-        if float(shuf[:n_nn].mean() - shuf[n_nn:].mean()) >= diff_obs:
-            perm_ge += 1
-    p_val = float((perm_ge + 1) / 1001)
-
-    # Summarize coordinate systems
-    coord_summary = {}
-    for arm_name, recs in coord_records.items():
-        valid = [r for r in recs if not r.get("skipped")]
-        coord_summary[arm_name] = {
-            "queries": len(valid),
-            "activeColsMedian": float(np.median([r["activeCols"] for r in valid])),
-            "rankMedian": float(np.median([r["rank"] for r in valid])),
-            "condMedian": float(np.median([r["cond"] for r in valid])),
-            "mipConeBestMeanRatio": float(np.mean([r["mipConeLower"] / max(1, r["nGold"]) for r in valid])),
-            "mipRealBestMeanRatio": float(np.mean([r["mipRealLower"] / max(1, r["nGold"]) for r in valid])),
-            "coneMass100Mean": float(np.mean([r["coneMass100"] for r in valid])),
-            "coneMass90Mean": float(np.mean([r["coneMass90"] for r in valid])),
-            "coneDistinctRegionsMean": float(np.mean([r["coneDistinctRegions"] for r in valid])),
-            "coneDistinctRegionsMax": int(max(r["coneDistinctRegions"] for r in valid)),
-            "coneChebyshevMarginMean": float(np.mean([r["coneChebyshevMargin"] for r in valid])),
-            "realMass100Mean": float(np.mean([r["realMass100"] for r in valid])),
-            "realMass90Mean": float(np.mean([r["realMass90"] for r in valid])),
-            "realDistinctRegionsMean": float(np.mean([r["realDistinctRegions"] for r in valid])),
-            "realChebyshevMarginMean": float(np.mean([r["realChebyshevMargin"] for r in valid])),
-            "sparse64RecallMean": float(np.sum([r["sparse64Best"] for r in valid]) / max(1, sum(r["nGold"] for r in valid))),
-            "sparse64Mass90Mean": float(np.mean([r["sparse64Mass90"] for r in valid])),
-            "stabilityCurve": {
-                str(sig): float(np.mean([r["stability"][str(sig)] for r in valid if str(sig) in r["stability"]]))
-                for sig in SIGMAS
-            },
-            "evalMsMedian": float(np.median([r["elapsedMs"] for r in valid])),
-        }
+    coord_summary = _summarize_coordinate_regions(coord_records)
 
     out = {
         "runAt": datetime.now(timezone.utc).isoformat(),

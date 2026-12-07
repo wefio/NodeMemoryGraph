@@ -482,6 +482,176 @@ def _eval_weight_batch(x_act: np.ndarray, gold: np.ndarray, w_mat: np.ndarray, n
     return recalls
 
 
+def _evaluate_region_space(sname, raw_mat, sc_nat, gold, rel, sigmas, rng, records, lp_centers_a4, q_vecs_sample):
+    n_gold = gold.shape[1]
+    if sname == "A1_58_scaled_ctrl":
+        c = raw_mat - raw_mat.mean(axis=0, keepdims=True)
+        scales = np.max(np.abs(c), axis=0)
+        act_cols = scales > 1e-12
+        x_act = c[:, act_cols] / max(1e-12, float(np.median(scales[act_cols]))) if np.any(act_cols) else np.zeros((len(raw_mat), 0))
+    else:
+        x_act, act_cols, _ = normalize_matrix_tail(raw_mat)
+
+    d = x_act.shape[1]
+    if d == 0 or n_gold == 0:
+        return
+
+    mip_cone = solve_coverage_mip(x_act, gold, 20, 0.0, 0.25, 1e-3)
+    mip_real = solve_coverage_mip(x_act, gold, 20, -1.0, 0.25, 1e-3)
+    rec_cone = float(mip_cone["coverage_incumbent"]) / n_gold
+    rec_real = float(mip_real["coverage_incumbent"]) / n_gold
+
+    # Natural unsupervised score recall in this space
+    ord_nat = rank_descending(sc_nat)
+    rec_nat = float(gold[ord_nat[:20]].any(axis=0).sum()) / n_gold
+
+    w_cone, r_cone, r_real, r_sparse, r_5ms, r_20ms = _sample_weight_search(x_act, gold, n_gold, rng)
+
+    # LP Chebyshev margin and center around best Top-20 partition found
+    best_idx_top20 = ord_nat[:20]
+    if len(r_cone) and float(np.max(r_cone)) > rec_nat:
+        b_best = int(np.argmax(r_cone))
+        best_idx_top20 = rank_descending(x_act @ w_cone[:, b_best])[:20]
+    margin_cone, w_lp = lp_chebyshev_margin(x_act, best_idx_top20, np.setdiff1d(np.arange(len(x_act)), best_idx_top20)[:60], lower=0.0)
+
+    w_ref, stab, cos_nat_lp = _measure_cone_stability(x_act, gold, n_gold, w_lp, sc_nat, sigmas, rng)
+
+    # Distinct optimal sets among random draws
+    opt_sets = set()
+    max_draw_rec = max(float(np.max(r_cone)), float(np.max(r_sparse)))
+    for b in np.flatnonzero(r_cone >= max_draw_rec - 1e-9)[:16]:
+        top = tuple(int(v) for v in sorted(rank_descending(x_act @ w_cone[:, b])[:20].tolist()))
+        opt_sets.add(top)
+
+    ref_oracle = max(1e-9, rec_real)
+    rec_entry = {
+        "dim": d,
+        "mipConeR20": rec_cone,
+        "mipRealR20": rec_real,
+        "natUnsupR20": rec_nat,
+        "gapNatToCone": rec_cone - rec_nat,
+        "gapNatToReal": rec_real - rec_nat,
+        "natGe90Real": float(rec_nat >= 0.90 * ref_oracle),
+        "natGe95Real": float(rec_nat >= 0.95 * ref_oracle),
+        "draw64ConeMax": float(np.max(r_cone[:64])),
+        "draw256ConeMax": float(np.max(r_cone)),
+        "draw256RealMax": float(np.max(r_real)),
+        "draw256SparseMax": float(np.max(r_sparse)),
+        "massConeGe90": float(np.mean(r_cone >= 0.90 * ref_oracle)),
+        "massRealGe90": float(np.mean(r_real >= 0.90 * ref_oracle)),
+        "massSparseGe90": float(np.mean(r_sparse >= 0.90 * ref_oracle)),
+        "time5msMax": float(np.max(r_5ms)),
+        "time5msDraws": len(r_5ms),
+        "time20msMax": float(np.max(r_20ms)),
+        "time20msDraws": len(r_20ms),
+        "lpMarginCone": margin_cone,
+        "cosNatToLP": cos_nat_lp,
+        "distinctBestTop20Sets": len(opt_sets),
+        "stabilityRatio": stab,
+    }
+    records[sname].append(rec_entry)
+
+    if sname == "A4_plus_R":
+        w_full = np.zeros(raw_mat.shape[1], dtype=np.float64)
+        if len(w_ref) > 0:
+            w_full[act_cols] = w_ref
+        lp_centers_a4.append(w_full)
+        q_vecs_sample.append((rel["q_std_4x4"] * rel["q_mask"]).reshape(16))
+
+
+def _query_weight_correspondence(q_vecs_sample, lp_centers_a4, rng):
+    # Q-to-effective-weight-region correspondence (on A4_plus_R shared-space queries)
+    q_arr = np.vstack(q_vecs_sample)
+    max_len = max(len(c) for c in lp_centers_a4)
+    c_arr = np.vstack([np.pad(c, (0, max_len - len(c))) for c in lp_centers_a4])
+    idx_a = rng.integers(0, len(q_arr), size=min(4000, len(q_arr) * len(q_arr)))
+    idx_b = rng.integers(0, len(q_arr), size=len(idx_a))
+    mask_ab = idx_a != idx_b
+    q_cos_s = _cosine_rows(q_arr[idx_a[mask_ab]], q_arr[idx_b[mask_ab]])
+    w_cos_s = _cosine_rows(c_arr[idx_a[mask_ab]], c_arr[idx_b[mask_ab]])
+    sp_qw = spearmanr(q_cos_s, w_cos_s)
+
+    # Leave-one-out kNN weight-center transfer check inside shared-R space (first 23 cols are R_core, matched by A1+R dim=90)
+    # Better: check cosine alignment between query's LP center and its Q-kNN mean LP center in Q-normalized A4 dims
+    q_unit = q_arr / np.maximum(1e-9, np.linalg.norm(q_arr, axis=1, keepdims=True))
+    c_unit = c_arr / np.maximum(1e-9, np.linalg.norm(c_arr, axis=1, keepdims=True))
+    q_sim = q_unit @ q_unit.T
+    np.fill_diagonal(q_sim, -np.inf)
+    knn_w_cos = []
+    rand_w_cos = []
+    for i in range(len(q_arr)):
+        nbrs = np.argpartition(-q_sim[i], 10)[:10]
+        mc = c_unit[nbrs].mean(axis=0)
+        mc_n = np.linalg.norm(mc)
+        if mc_n > 1e-9:
+            knn_w_cos.append(float(np.dot(c_unit[i], mc / mc_n)))
+        rc = c_unit[rng.choice(len(q_arr), size=10, replace=False)].mean(axis=0)
+        rc_n = np.linalg.norm(rc)
+        if rc_n > 1e-9:
+            rand_w_cos.append(float(np.dot(c_unit[i], rc / rc_n)))
+    return len(q_arr), sp_qw, knn_w_cos, rand_w_cos
+
+
+def _measure_cone_stability(x_act, gold, n_gold, w_lp, sc_nat, sigmas, rng):
+    d = x_act.shape[1]
+    # Perturbation stability around best cone direction
+    stab = {}
+    if w_lp is not None and np.linalg.norm(w_lp) > 1e-12:
+        w_ref = w_lp / np.linalg.norm(w_lp)
+        base_r = float(_eval_weight_batch(x_act, gold, w_ref[:, None], n_gold, 20)[0])
+        for sig in sigmas:
+            noise = rng.normal(scale=sig, size=(d, 32))
+            w_pert = np.maximum(0.0, w_ref[:, None] + noise)
+            pr = _eval_weight_batch(x_act, gold, w_pert, n_gold, 20)
+            stab[str(sig)] = float(np.mean(pr) / max(1e-9, base_r)) if base_r > 0 else 1.0
+    else:
+        w_ref = np.zeros(d, dtype=np.float64)
+        for sig in sigmas:
+            stab[str(sig)] = 0.0
+
+    # Project natural direction via regression onto x_act to measure cosine to LP center
+    if np.std(sc_nat) > 1e-12 and np.linalg.norm(w_ref) > 1e-12:
+        sc_z = (sc_nat - sc_nat.mean()) / max(1e-9, sc_nat.std())
+        w_nat_proj, _, _, _ = np.linalg.lstsq(x_act, sc_z, rcond=None)
+        cos_nat_lp = float(np.dot(w_nat_proj, w_ref) / max(1e-12, np.linalg.norm(w_nat_proj) * np.linalg.norm(w_ref)))
+    else:
+        cos_nat_lp = 0.0
+    return w_ref, stab, cos_nat_lp
+
+
+def _sample_weight_search(x_act, gold, n_gold, rng):
+    d = x_act.shape[1]
+    # Fixed draw budget (256 draws) across cone, signed, sparse-k
+    w_cone = np.abs(rng.normal(size=(d, 256)))
+    w_real = rng.normal(size=(d, 256))
+    w_sparse = np.zeros((d, 256), dtype=np.float64)
+    supports = (1, 4, 8, 16)
+    for b in range(256):
+        sup = min(d, supports[b % len(supports)])
+        cols = rng.choice(d, size=sup, replace=False)
+        w_sparse[cols, b] = rng.exponential(size=sup)
+
+    r_cone = _eval_weight_batch(x_act, gold, w_cone, n_gold, 20)
+    r_real = _eval_weight_batch(x_act, gold, w_real, n_gold, 20)
+    r_sparse = _eval_weight_batch(x_act, gold, w_sparse, n_gold, 20)
+
+    # Fixed wall-clock budget (5 ms & 20 ms) single-core batch search
+    tb0 = perf_counter()
+    chunk_draws = 32
+    r_5ms: list[float] = []
+    r_20ms: list[float] = []
+    while True:
+        w_b = np.abs(rng.normal(size=(d, chunk_draws)))
+        rb = _eval_weight_batch(x_act, gold, w_b, n_gold, 20)
+        el_ms = (perf_counter() - tb0) * 1000.0
+        r_20ms.extend(rb.tolist())
+        if el_ms <= 5.0 or not r_5ms:
+            r_5ms.extend(rb.tolist())
+        if el_ms >= 20.0:
+            break
+    return w_cone, r_cone, r_real, r_sparse, r_5ms, r_20ms
+
+
 def run_suite3_mip_regions() -> dict:
     """Suite 3: MIP reachability, polytope mass, fixed-draw vs fixed-time search, Q->region alignment."""
     t0 = perf_counter()
@@ -550,129 +720,8 @@ def run_suite3_mip_regions() -> dict:
             }
 
             for sname in space_names:
-                raw_mat = raw_spaces[sname]
-                if sname == "A1_58_scaled_ctrl":
-                    c = raw_mat - raw_mat.mean(axis=0, keepdims=True)
-                    scales = np.max(np.abs(c), axis=0)
-                    act_cols = scales > 1e-12
-                    x_act = c[:, act_cols] / max(1e-12, float(np.median(scales[act_cols]))) if np.any(act_cols) else np.zeros((len(raw_mat), 0))
-                else:
-                    x_act, act_cols, _ = normalize_matrix_tail(raw_mat)
-
-                d = x_act.shape[1]
-                if d == 0 or n_gold == 0:
-                    continue
-
-                mip_cone = solve_coverage_mip(x_act, gold, 20, 0.0, 0.25, 1e-3)
-                mip_real = solve_coverage_mip(x_act, gold, 20, -1.0, 0.25, 1e-3)
-                rec_cone = float(mip_cone["coverage_incumbent"]) / n_gold
-                rec_real = float(mip_real["coverage_incumbent"]) / n_gold
-
-                # Natural unsupervised score recall in this space
-                sc_nat = scores_map[nat_map[sname]]
-                ord_nat = rank_descending(sc_nat)
-                rec_nat = float(gold[ord_nat[:20]].any(axis=0).sum()) / n_gold
-
-                # Fixed draw budget (256 draws) across cone, signed, sparse-k
-                w_cone = np.abs(rng.normal(size=(d, 256)))
-                w_real = rng.normal(size=(d, 256))
-                w_sparse = np.zeros((d, 256), dtype=np.float64)
-                supports = (1, 4, 8, 16)
-                for b in range(256):
-                    sup = min(d, supports[b % len(supports)])
-                    cols = rng.choice(d, size=sup, replace=False)
-                    w_sparse[cols, b] = rng.exponential(size=sup)
-
-                r_cone = _eval_weight_batch(x_act, gold, w_cone, n_gold, 20)
-                r_real = _eval_weight_batch(x_act, gold, w_real, n_gold, 20)
-                r_sparse = _eval_weight_batch(x_act, gold, w_sparse, n_gold, 20)
-
-                # Fixed wall-clock budget (5 ms & 20 ms) single-core batch search
-                tb0 = perf_counter()
-                chunk_draws = 32
-                r_5ms: list[float] = []
-                r_20ms: list[float] = []
-                while True:
-                    w_b = np.abs(rng.normal(size=(d, chunk_draws)))
-                    rb = _eval_weight_batch(x_act, gold, w_b, n_gold, 20)
-                    el_ms = (perf_counter() - tb0) * 1000.0
-                    r_20ms.extend(rb.tolist())
-                    if el_ms <= 5.0 or not r_5ms:
-                        r_5ms.extend(rb.tolist())
-                    if el_ms >= 20.0:
-                        break
-
-                # LP Chebyshev margin and center around best Top-20 partition found
-                best_idx_top20 = ord_nat[:20]
-                if len(r_cone) and float(np.max(r_cone)) > rec_nat:
-                    b_best = int(np.argmax(r_cone))
-                    best_idx_top20 = rank_descending(x_act @ w_cone[:, b_best])[:20]
-                margin_cone, w_lp = lp_chebyshev_margin(x_act, best_idx_top20, np.setdiff1d(np.arange(len(x_act)), best_idx_top20)[:60], lower=0.0)
-
-                # Perturbation stability around best cone direction
-                stab = {}
-                if w_lp is not None and np.linalg.norm(w_lp) > 1e-12:
-                    w_ref = w_lp / np.linalg.norm(w_lp)
-                    base_r = float(_eval_weight_batch(x_act, gold, w_ref[:, None], n_gold, 20)[0])
-                    for sig in sigmas:
-                        noise = rng.normal(scale=sig, size=(d, 32))
-                        w_pert = np.maximum(0.0, w_ref[:, None] + noise)
-                        pr = _eval_weight_batch(x_act, gold, w_pert, n_gold, 20)
-                        stab[str(sig)] = float(np.mean(pr) / max(1e-9, base_r)) if base_r > 0 else 1.0
-                else:
-                    w_ref = np.zeros(d, dtype=np.float64)
-                    for sig in sigmas:
-                        stab[str(sig)] = 0.0
-
-                # Project natural direction via regression onto x_act to measure cosine to LP center
-                if np.std(sc_nat) > 1e-12 and np.linalg.norm(w_ref) > 1e-12:
-                    sc_z = (sc_nat - sc_nat.mean()) / max(1e-9, sc_nat.std())
-                    w_nat_proj, _, _, _ = np.linalg.lstsq(x_act, sc_z, rcond=None)
-                    cos_nat_lp = float(np.dot(w_nat_proj, w_ref) / max(1e-12, np.linalg.norm(w_nat_proj) * np.linalg.norm(w_ref)))
-                else:
-                    cos_nat_lp = 0.0
-
-                # Distinct optimal sets among random draws
-                opt_sets = set()
-                max_draw_rec = max(float(np.max(r_cone)), float(np.max(r_sparse)))
-                for b in np.flatnonzero(r_cone >= max_draw_rec - 1e-9)[:16]:
-                    top = tuple(int(v) for v in sorted(rank_descending(x_act @ w_cone[:, b])[:20].tolist()))
-                    opt_sets.add(top)
-
-                ref_oracle = max(1e-9, rec_real)
-                rec_entry = {
-                    "dim": d,
-                    "mipConeR20": rec_cone,
-                    "mipRealR20": rec_real,
-                    "natUnsupR20": rec_nat,
-                    "gapNatToCone": rec_cone - rec_nat,
-                    "gapNatToReal": rec_real - rec_nat,
-                    "natGe90Real": float(rec_nat >= 0.90 * ref_oracle),
-                    "natGe95Real": float(rec_nat >= 0.95 * ref_oracle),
-                    "draw64ConeMax": float(np.max(r_cone[:64])),
-                    "draw256ConeMax": float(np.max(r_cone)),
-                    "draw256RealMax": float(np.max(r_real)),
-                    "draw256SparseMax": float(np.max(r_sparse)),
-                    "massConeGe90": float(np.mean(r_cone >= 0.90 * ref_oracle)),
-                    "massRealGe90": float(np.mean(r_real >= 0.90 * ref_oracle)),
-                    "massSparseGe90": float(np.mean(r_sparse >= 0.90 * ref_oracle)),
-                    "time5msMax": float(np.max(r_5ms)),
-                    "time5msDraws": len(r_5ms),
-                    "time20msMax": float(np.max(r_20ms)),
-                    "time20msDraws": len(r_20ms),
-                    "lpMarginCone": margin_cone,
-                    "cosNatToLP": cos_nat_lp,
-                    "distinctBestTop20Sets": len(opt_sets),
-                    "stabilityRatio": stab,
-                }
-                records[sname].append(rec_entry)
-
-                if sname == "A4_plus_R":
-                    w_full = np.zeros(raw_mat.shape[1], dtype=np.float64)
-                    if len(w_ref) > 0:
-                        w_full[act_cols] = w_ref
-                    lp_centers_a4.append(w_full)
-                    q_vecs_sample.append((rel["q_std_4x4"] * rel["q_mask"]).reshape(16))
+                _evaluate_region_space(sname, raw_spaces[sname], scores_map[nat_map[sname]], gold,
+                                       rel, sigmas, rng, records, lp_centers_a4, q_vecs_sample)
 
     summary = {}
     for sname, recs in records.items():
@@ -709,39 +758,11 @@ def run_suite3_mip_regions() -> dict:
         agg["stabilityMean"] = {str(s): float(np.mean([r["stabilityRatio"][str(s)] for r in recs])) for s in sigmas}
         summary[sname] = agg
 
-    # Q-to-effective-weight-region correspondence (on A4_plus_R shared-space queries)
-    q_arr = np.vstack(q_vecs_sample)
-    max_len = max(len(c) for c in lp_centers_a4)
-    c_arr = np.vstack([np.pad(c, (0, max_len - len(c))) for c in lp_centers_a4])
-    idx_a = rng.integers(0, len(q_arr), size=min(4000, len(q_arr) * len(q_arr)))
-    idx_b = rng.integers(0, len(q_arr), size=len(idx_a))
-    mask_ab = idx_a != idx_b
-    q_cos_s = _cosine_rows(q_arr[idx_a[mask_ab]], q_arr[idx_b[mask_ab]])
-    w_cos_s = _cosine_rows(c_arr[idx_a[mask_ab]], c_arr[idx_b[mask_ab]])
-    sp_qw = spearmanr(q_cos_s, w_cos_s)
-
-    # Leave-one-out kNN weight-center transfer check inside shared-R space (first 23 cols are R_core, matched by A1+R dim=90)
-    # Better: check cosine alignment between query's LP center and its Q-kNN mean LP center in Q-normalized A4 dims
-    q_unit = q_arr / np.maximum(1e-9, np.linalg.norm(q_arr, axis=1, keepdims=True))
-    c_unit = c_arr / np.maximum(1e-9, np.linalg.norm(c_arr, axis=1, keepdims=True))
-    q_sim = q_unit @ q_unit.T
-    np.fill_diagonal(q_sim, -np.inf)
-    knn_w_cos = []
-    rand_w_cos = []
-    for i in range(len(q_arr)):
-        nbrs = np.argpartition(-q_sim[i], 10)[:10]
-        mc = c_unit[nbrs].mean(axis=0)
-        mc_n = np.linalg.norm(mc)
-        if mc_n > 1e-9:
-            knn_w_cos.append(float(np.dot(c_unit[i], mc / mc_n)))
-        rc = c_unit[rng.choice(len(q_arr), size=10, replace=False)].mean(axis=0)
-        rc_n = np.linalg.norm(rc)
-        if rc_n > 1e-9:
-            rand_w_cos.append(float(np.dot(c_unit[i], rc / rc_n)))
+    sample_count, sp_qw, knn_w_cos, rand_w_cos = _query_weight_correspondence(q_vecs_sample, lp_centers_a4, rng)
 
     res = {
         "generatedAt": datetime.now(timezone.utc).isoformat(),
-        "sampleQueries": len(q_arr),
+        "sampleQueries": sample_count,
         "spaces": summary,
         "qToWeightRegionCorrespondence": {
             "spearman_cosQ_vs_cosLP": float(sp_qw.statistic),

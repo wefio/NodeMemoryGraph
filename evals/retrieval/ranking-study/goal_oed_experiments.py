@@ -120,6 +120,57 @@ def _pack(acc: MetricAccumulator) -> dict:
     return {k: m[k] for k in keys if k in m}
 
 
+def _audit_oed_result(res, sn, rtag, crit, gold, n_g, bucket, r20_base, zm, rv, tf_ray, timings, peak_bytes, modal_deltas, num_errs):
+    if sn == "S_expanded" and rtag == "simplePool":
+        timings[crit].append(res["ms"])
+        if res["peakBytes"] > 0:
+            peak_bytes[crit].append(float(res["peakBytes"]))
+        if gold.any():
+            r20_c = float(gold[res["order"][:20]].any(axis=0).sum()) / n_g
+            modal_deltas[bucket, crit].append(r20_c - r20_base)
+
+    # Numerical drift verification on S_raw67 for A, C, Goal
+    if sn == "S_raw67" and rtag == "simplePool" and crit in ("A", "C", "Goal"):
+        if crit == "A":
+            ex_val = exact_a_opt(zm, rv, res["selected"], gamma=0.25)
+        elif crit == "C":
+            ex_val = exact_c_opt(zm, rv, res["selected"], tf_ray["c_dom"], gamma=0.25)
+        else:
+            ex_val = exact_goal_oed(zm, rv, res["selected"], tf_ray["u_q"], gamma=0.25)
+        num_errs[crit].append(abs(float(np.sum(res["gains"])) - ex_val))
+
+
+def _evaluate_oed_criteria(criteria, spaces_to_test, ctx, r_sp, r_fx, tie, gold, sizes, bin_terms, corpus, n_g, bucket, wq_rank_by_bucket, crit_acc, timings, peak_bytes, modal_deltas, num_errs):
+    # 1. All 6 OED criteria across 4 spaces & 2 relevance anchors at gamma=0.25
+    for rtag, rv in (("simplePool", r_sp), ("fixed67", r_fx)):
+        ord_rel = rank_descending(rv, tie)
+        r20_base = float(gold[ord_rel[:20]].any(axis=0).sum()) / n_g
+        for sn in spaces_to_test:
+            zm = transform_space(ctx["spaces"][sn], "unit_norm")
+            tf_ray = build_target_factors(zm, ctx["state"], ctx["utility"], ctx["beams"], ctx["demand"], rv, "ray_softmax")
+            if sn == "S_expanded" and rtag == "simplePool" and gold.any():
+                wq_rank_by_bucket[bucket, "ray_softmax"].append(tf_ray["wqEffRank"])
+                tf_bm = build_target_factors(zm, ctx["state"], ctx["utility"], ctx["beams"], ctx["demand"], rv, "beam_softmax")
+                wq_rank_by_bucket[bucket, "beam_softmax"].append(tf_bm["wqEffRank"])
+
+            for crit in criteria:
+                track_m = (sn == "S_expanded" and rtag == "simplePool")
+                res = select_oed(
+                    zm,
+                    rv,
+                    20,
+                    crit,
+                    gamma=0.25,
+                    u_q=tf_ray["u_q"],
+                    c_vec=tf_ray["c_dom"],
+                    fallback_order=ord_rel,
+                    track_memory=track_m,
+                )
+                crit_acc[rtag, sn, crit].add(corpus, evaluate_order(res["order"], gold, sizes, bin_terms))
+                _audit_oed_result(res, sn, rtag, crit, gold, n_g, bucket, r20_base, zm, rv,
+                                  tf_ray, timings, peak_bytes, modal_deltas, num_errs)
+
+
 def run_suite_o1() -> dict:
     """Suite O1: 100 stratified queries comparing D/A/E/C/Goal, W_Q builders, gamma, numerical error, and modal split."""
     t0 = perf_counter()
@@ -158,49 +209,9 @@ def run_suite_o1() -> dict:
             n_modes, _ = _gold_mode_components(zu_il, gold, cos_thresh=0.50) if gold.any() else (0, [])
             bucket = "multimodal" if n_modes >= 2 else "unimodal"
 
-            # 1. All 6 OED criteria across 4 spaces & 2 relevance anchors at gamma=0.25
-            for rtag, rv in (("simplePool", r_sp), ("fixed67", r_fx)):
-                ord_rel = rank_descending(rv, tie)
-                r20_base = float(gold[ord_rel[:20]].any(axis=0).sum()) / n_g
-                for sn in spaces_to_test:
-                    zm = transform_space(ctx["spaces"][sn], "unit_norm")
-                    tf_ray = build_target_factors(zm, ctx["state"], ctx["utility"], ctx["beams"], ctx["demand"], rv, "ray_softmax")
-                    if sn == "S_expanded" and rtag == "simplePool" and gold.any():
-                        wq_rank_by_bucket[bucket, "ray_softmax"].append(tf_ray["wqEffRank"])
-                        tf_bm = build_target_factors(zm, ctx["state"], ctx["utility"], ctx["beams"], ctx["demand"], rv, "beam_softmax")
-                        wq_rank_by_bucket[bucket, "beam_softmax"].append(tf_bm["wqEffRank"])
-
-                    for crit in criteria:
-                        track_m = (sn == "S_expanded" and rtag == "simplePool")
-                        res = select_oed(
-                            zm,
-                            rv,
-                            20,
-                            crit,
-                            gamma=0.25,
-                            u_q=tf_ray["u_q"],
-                            c_vec=tf_ray["c_dom"],
-                            fallback_order=ord_rel,
-                            track_memory=track_m,
-                        )
-                        crit_acc[rtag, sn, crit].add(corpus, evaluate_order(res["order"], gold, sizes, bin_terms))
-                        if sn == "S_expanded" and rtag == "simplePool":
-                            timings[crit].append(res["ms"])
-                            if res["peakBytes"] > 0:
-                                peak_bytes[crit].append(float(res["peakBytes"]))
-                            if gold.any():
-                                r20_c = float(gold[res["order"][:20]].any(axis=0).sum()) / n_g
-                                modal_deltas[bucket, crit].append(r20_c - r20_base)
-
-                        # Numerical drift verification on S_raw67 for A, C, Goal
-                        if sn == "S_raw67" and rtag == "simplePool" and crit in ("A", "C", "Goal"):
-                            if crit == "A":
-                                ex_val = exact_a_opt(zm, rv, res["selected"], gamma=0.25)
-                            elif crit == "C":
-                                ex_val = exact_c_opt(zm, rv, res["selected"], tf_ray["c_dom"], gamma=0.25)
-                            else:
-                                ex_val = exact_goal_oed(zm, rv, res["selected"], tf_ray["u_q"], gamma=0.25)
-                            num_errs[crit].append(abs(float(np.sum(res["gains"])) - ex_val))
+            _evaluate_oed_criteria(criteria, spaces_to_test, ctx, r_sp, r_fx, tie, gold, sizes,
+                                   bin_terms, corpus, n_g, bucket, wq_rank_by_bucket, crit_acc,
+                                   timings, peak_bytes, modal_deltas, num_errs)
 
             # 2. Compare W_Q constructions & gamma sweep on S_expanded (simplePool)
             zm_ex = transform_space(ctx["spaces"]["S_expanded"], "unit_norm")
