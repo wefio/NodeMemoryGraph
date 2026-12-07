@@ -70,23 +70,42 @@ def mean_pairwise_jaccard(binary_terms, selected: np.ndarray) -> float:
     return total / pairs if pairs else 0.0
 
 
+def stage1_ceiling(gold: np.ndarray, order: np.ndarray, pool_limit: int = 100) -> dict[str, float]:
+    """Compute full-corpus ceiling vs truncated stage-1 candidate-pool ceiling."""
+    n_gold = gold.shape[1]
+    pool = order[: min(pool_limit, len(order))]
+    pool_cov = int(gold[pool].any(axis=0).sum()) if len(pool) else 0
+    full_cov = int(gold.any(axis=0).sum())
+    return {
+        "goldCount": float(n_gold),
+        "fullCeilingHits": float(full_cov),
+        "fullCeilingAny": float(full_cov >= 1),
+        "fullCeilingAll": float(full_cov == n_gold),
+        "poolCeilingHits": float(pool_cov),
+        "poolCeilingAny": float(pool_cov >= 1),
+        "poolCeilingAll": float(pool_cov == n_gold),
+    }
+
+
 def evaluate_order(
     order: np.ndarray,
     gold: np.ndarray,
     sizes: np.ndarray,
     binary_terms=None,
 ) -> dict[str, float]:
-    """Compute R@K, All@20, character-budget recalls/completeness, and redundancy."""
+    """Compute R@K, Any@K, All@K, character-budget recalls/completeness, and redundancy."""
     n_gold = gold.shape[1]
     out: dict[str, float] = {"goldCount": float(n_gold)}
     for k in KS:
         cov = int(gold[order[:k]].any(axis=0).sum())
         out[f"hits@{k}"] = float(cov)
+        out[f"any@{k}"] = float(cov >= 1)
         out[f"all@{k}"] = float(cov == n_gold)
     for budget in CHAR_BUDGETS:
         chosen = character_selection(order, sizes, budget)
         cov = int(gold[chosen].any(axis=0).sum())
         out[f"charHits@{budget}"] = float(cov)
+        out[f"charAny@{budget}"] = float(cov >= 1)
         out[f"charAll@{budget}"] = float(cov == n_gold)
         out[f"charCount@{budget}"] = float(len(chosen))
         out[f"charUsed@{budget}"] = float(sizes[chosen].sum())
@@ -133,9 +152,11 @@ def _reduce_group(recs: list[dict[str, float]]) -> dict[str, float]:
     res: dict[str, float] = {"queries": n_q, "goldTurns": int(total_gold)}
     for k in KS:
         res[f"R@{k}"] = float(sum(r[f"hits@{k}"] for r in recs) / total_gold)
+        res[f"Any@{k}"] = float(sum(r[f"any@{k}"] for r in recs) / n_q)
         res[f"All@{k}"] = float(sum(r[f"all@{k}"] for r in recs) / n_q)
     for budget in CHAR_BUDGETS:
         res[f"char{budget}"] = float(sum(r[f"charHits@{budget}"] for r in recs) / total_gold)
+        res[f"Any@char{budget}"] = float(sum(r[f"charAny@{budget}"] for r in recs) / n_q)
         res[f"All@char{budget}"] = float(sum(r[f"charAll@{budget}"] for r in recs) / n_q)
         res[f"meanCount@char{budget}"] = float(np.mean([r[f"charCount@{budget}"] for r in recs]))
         res[f"meanUsed@char{budget}"] = float(np.mean([r[f"charUsed@{budget}"] for r in recs]))
