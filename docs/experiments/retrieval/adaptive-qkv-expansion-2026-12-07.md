@@ -8,6 +8,10 @@ Here the direction chooses which generator to execute next. The
 actual ranker uses the expanded responses and a shared tensor-IDF
 readout. All choices use the frozen inputs and no evidence labels.
 
+The [one-observation follow-up](inherited-qkv-expansion-2026-12-07.md)
+uses realized innovation in the next batch and tests inherited scores
+against recomputed IDF.
+
 ## Response and generator views
 
 The program starts with the [67-column QKV realization](scorecard-qkv-factorization-2026-12-06.md).

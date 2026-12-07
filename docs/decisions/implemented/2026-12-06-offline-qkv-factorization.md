@@ -46,6 +46,10 @@ Use mapped observation directions to schedule operator roots in the
 adaptive expansion study. Keep the 67-coordinate input and ranking rule
 shared and distinguish emitted columns, measured rank and compute cost.
 
+Use a single observation for local allocation experiments. Compare
+fixed family probes with measured innovation feedback, and separate
+recomputed weights from inherited scores and local corrections.
+
 ## Alternatives considered
 
 Running the generated bank in the product would mix experimental
