@@ -1,0 +1,114 @@
+{
+  "generatedAt": "2026-12-07T06:37:55.502543+00:00",
+  "store483Replication": {
+    "storeKey": [
+      "longmemeval",
+      "lme_577d4d32"
+    ],
+    "nDocs": 483,
+    "rowsChangedTf": 483,
+    "rowsChangedX": 483,
+    "contentRebuildMs": 21.232799999779672,
+    "postingsEditRowsTouched": 1,
+    "postingsEditMs": 0.004899999112240039,
+    "postEditMaxErrDirect": 2.7755575615628914e-17,
+    "postEditMaxErrNeighbor": 2.7755575615628914e-17
+  },
+  "fullCorpus151Stores": {
+    "stores": 151,
+    "queries": 2639,
+    "writeAmplificationFraction": {
+      "contentMean": 0.9997392878244402,
+      "postingsMean": 0.001920487269860123
+    },
+    "buildMs": {
+      "content": {
+        "mean": 19.414907946945778,
+        "p50": 20.063800000571064,
+        "p95": 27.467199999591685,
+        "max": 41.492899999866495
+      },
+      "postings": {
+        "mean": 12.310897351006206,
+        "p50": 13.501899999027955,
+        "p95": 17.20484999987093,
+        "max": 24.75640000011481
+      }
+    },
+    "singleEditMs": {
+      "postings": {
+        "mean": 0.005699999807499505,
+        "p50": 0.0051500001063686796,
+        "p95": 0.009649999628891228,
+        "max": 0.013499999113264494
+      }
+    },
+    "memoryBytes": {
+      "content": {
+        "mean": 4614026.4635761585,
+        "p50": 5004060.0,
+        "p95": 5412660.0,
+        "max": 7298992.0
+      },
+      "postings": {
+        "mean": 455409.1920529801,
+        "p50": 524648.0,
+        "p95": 553076.0,
+        "max": 613136.0
+      }
+    },
+    "queryLatencyMs": {
+      "directOld": {
+        "mean": 0.027521220176407395,
+        "p50": 0.02350000067963265,
+        "p95": 0.059219999639026334,
+        "max": 0.18740000086836517
+      },
+      "directQueryTimeCsc": {
+        "mean": 0.08728658581898317,
+        "p50": 0.07980000009411015,
+        "p95": 0.12654000074689972,
+        "max": 0.6387000012182398
+      },
+      "directQueryTimeMap": {
+        "mean": 0.08189749904227812,
+        "p50": 0.06889999895065557,
+        "p95": 0.1706200002445257,
+        "max": 0.5992000005790032
+      },
+      "neighborOldPrecomputed": {
+        "mean": 0.08637915878845083,
+        "p50": 0.07379999988188501,
+        "p95": 0.19342999930813673,
+        "max": 0.6349000013869954
+      },
+      "neighborQueryTimePostings": {
+        "mean": 0.16279120877799674,
+        "p50": 0.14510000073642004,
+        "p95": 0.28824999990320055,
+        "max": 1.4468999997916399
+      }
+    },
+    "exactParityMaxError": {
+      "directMaxErr": 1.1102230246251565e-16,
+      "neighborMaxErr": 1.1102230246251565e-16
+    }
+  },
+  "frozenAvgdlControl": {
+    "1": {
+      "maxAbsScoreDriftMean": 0.00019840346186288105,
+      "maxAbsScoreDriftMax": 0.0005445651235512772,
+      "top20JaccardOverlapMean": 1.0
+    },
+    "10": {
+      "maxAbsScoreDriftMean": 0.0018933983817058708,
+      "maxAbsScoreDriftMax": 0.00456103391165627,
+      "top20JaccardOverlapMean": 0.9966666666666666
+    },
+    "50": {
+      "maxAbsScoreDriftMean": 0.009561195837643529,
+      "maxAbsScoreDriftMax": 0.023050300066047358,
+      "top20JaccardOverlapMean": 0.9791666666666666
+    }
+  }
+}
