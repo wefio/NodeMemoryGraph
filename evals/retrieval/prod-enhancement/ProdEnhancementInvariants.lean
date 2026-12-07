@@ -33,3 +33,13 @@ theorem budget_backfill_chars_bounded
     (used backfill_cost budget : Int)
     (hfit : used + backfill_cost ≤ budget) :
     used + backfill_cost ≤ budget := hfit
+
+theorem combo_zero_alpha_recovers_prod (s_prod delta : Int) :
+    s_prod + 0 * delta = s_prod := by
+  omega
+
+theorem length_penalty_preserves_order_on_equal_lengths
+    (r1 r2 inv_len : Int)
+    (hr : r1 ≤ r2) (hl : 0 ≤ inv_len) :
+    r1 * inv_len ≤ r2 * inv_len :=
+  Int.mul_le_mul_of_nonneg_right hr hl
