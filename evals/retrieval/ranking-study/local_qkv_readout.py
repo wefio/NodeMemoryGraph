@@ -85,7 +85,7 @@ def beam_responses(scores, order, k):
     return surplus / np.maximum(surplus.max(axis=0), 1e-12)
 
 
-def choose_bundle(responses, fallback, sizes, *, limit, budget=None, elastic=False):
+def choose_bundle(responses, fallback, sizes, *, limit, budget=None, elastic=False, weights=None):
     """Greedily cover unmet ray responses; complete the budget with the shared fallback."""
     selected = []
     active = np.ones(len(responses), dtype=bool)
@@ -95,7 +95,8 @@ def choose_bundle(responses, fallback, sizes, *, limit, budget=None, elastic=Fal
         eligible = active if budget is None else active & (sizes <= budget - used)
         if not eligible.any():
             break
-        gain = np.maximum(responses - target, 0.).mean(axis=1)
+        remaining = np.maximum(responses - target, 0.)
+        gain = remaining.mean(axis=1) if weights is None else remaining @ weights
         if elastic:
             # Mean ray attainment and the quadratic cost both have total range [0, 1].
             gain -= (sizes / budget) * ((2 * used + sizes) / budget)

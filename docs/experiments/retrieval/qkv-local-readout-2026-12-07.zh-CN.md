@@ -193,6 +193,9 @@ UTF-16 单元计算。中文数据是既有数据的复测。
 
 ## 复现
 
+[查询区域实验](qkv-query-region-2026-12-07.zh-CN.md)复用同一展开，对照查询空间覆盖
+与已有局部读出。
+
 复用[继承实验的输入](inherited-qkv-expansion-2026-12-07.zh-CN.md#复现)。
 
 ```powershell

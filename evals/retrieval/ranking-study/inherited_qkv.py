@@ -94,11 +94,14 @@ def split_roots(chosen, raw):
 
 
 def local_expand(base, rules, executor, directions, observer_ms, mode, *, skip_known_span=False,
-                 provenance=None):
+                 provenance=None, projection=None):
     start = perf_counter()
     priority = rules.priority(route_signature(base, directions["joint"]))
     allocation = Allocation(rules, priority)
     novelty = Novelty(base)
+    if projection is not None:
+        projection["oldBasis"] = novelty.q
+        projection["rootOrder"] = []
     used = np.zeros(len(rules.branches), dtype=bool)
     matrix = capped = base
     capped_roots, capped_independent = 0, 0
@@ -124,6 +127,8 @@ def local_expand(base, rules, executor, directions, observer_ms, mode, *, skip_k
             valid, ratios = novelty.add(block)
             if provenance is not None:
                 provenance.append((rules.branches[index], block, valid))
+            if projection is not None:
+                projection["rootOrder"].append(index)
             kept.append(valid)
             allocation.update(index, ratios)
             family = rules.branches[index].family[0]

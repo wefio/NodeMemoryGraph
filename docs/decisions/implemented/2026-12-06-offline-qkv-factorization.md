@@ -59,6 +59,10 @@ residuals and joint beam selection on the same single-observation
 expansion. Keep [measured readouts](../../experiments/retrieval/qkv-local-readout-2026-12-07.md)
 within the offline study.
 
+Test [query-region backprojection](../../experiments/retrieval/qkv-query-region-2026-12-07.md)
+after the same expansion. Use the retained basis to project centered, masked
+targets and compare region coverage with linear and unprojected readouts.
+
 ## Alternatives considered
 
 Running the generated bank in the product would mix experimental

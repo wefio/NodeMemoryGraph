@@ -248,6 +248,9 @@ magnitude rule can capture that headroom.
 
 ## Reproduce
 
+The [query-region study](qkv-query-region-2026-12-07.md) uses the same
+expansion to compare projected query coverage with the earlier readout.
+
 Use the [inheritance study inputs](inherited-qkv-expansion-2026-12-07.md#reproduce).
 
 ```powershell

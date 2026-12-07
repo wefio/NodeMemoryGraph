@@ -12,7 +12,7 @@ import numpy as np
 from common import (CHAR_BUDGETS, EN_CONTENT, EN_FROZEN, EN_TRACE, ZH_TRACE, MetricAccumulator,
                     character_selection, evaluate_order, iter_english_stores, iter_zh_stores, mean_pairwise_jaccard,
                     rank_descending)
-from adaptive_qkv import Rules, readout
+from adaptive_qkv import ROOTS, Rules, readout, route_signature
 from adaptive_qkv_replay import PROFILES, qkv_context, summarize_oracle
 from brightness_graph import unit
 from brightness_graph_replay import store_parts
@@ -33,7 +33,7 @@ BRANCH_MODES = ("raw", "distinct", "independent", "uniform")
 SELECTION = ("mean", "max", "coverage", "elastic")
 
 
-def paired_expansion(item, store, content, props):
+def paired_expansion(item, store, content, props, *, projection=None):
     base, ids = item["values"], item["ids"]
     start = perf_counter()
     program, executor, observe = qkv_context(store, item, content, props)
@@ -49,7 +49,7 @@ def paired_expansion(item, store, content, props):
     observer_ms = (perf_counter() - t0) * 1000
     roots = []
     matrix, _, e, _, work = local_expand(base, rules, executor, directions, observer_ms, "innovation",
-                                         skip_known_span=True, provenance=roots)
+                                         skip_known_span=True, provenance=roots, projection=projection)
     assert beams[0] == state.selected and len(roots) == work["roots"]
     work.pop("familyRoots")
     work.pop("familyInnovation")
@@ -57,6 +57,11 @@ def paired_expansion(item, store, content, props):
     work.update(setupMs=setup_ms, observerMs=observer_ms, matrixBytes=matrix.nbytes + e.nbytes,
                 localRank=e.shape[1] + np.linalg.matrix_rank(base - base.mean(axis=0), tol=1e-8))
     ray = (directions["A"] + .5 * directions["joint"])[state.selected]
+    if projection is not None:
+        b = directions["joint"][state.selected:state.selected + 1]
+        priority = rules.priority(route_signature(base, b))[:, 0]
+        chosen = np.argsort(-priority[projection.pop("rootOrder")], kind="stable")[:ROOTS // 2]
+        projection.update(b=b[0], localColumns=np.column_stack([roots[j][2] for j in chosen]))
     return idf, utility, state, beams, ray, roots, matrix, e, executor, work
 
 
