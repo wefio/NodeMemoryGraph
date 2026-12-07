@@ -7,6 +7,10 @@ This experiment tests illumination as a search schedule. It advances the
 The deployment-style readout uses the scores of chosen directions and
 the existing candidate tie rule. Illumination contributes search state.
 
+The [adaptive expansion follow-up](adaptive-qkv-expansion-2026-12-07.md)
+uses observation directions to schedule generator roots and measures
+which newly executed responses extend the candidate span.
+
 ## Geometry and execution contract
 
 All arms share the same frozen 67-column QKV realization, candidate set,

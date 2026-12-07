@@ -42,6 +42,10 @@ Evaluate illumination as a direction search policy. Share the
 responses, search budgets, and score readout across policies, and
 measure fixed-support reweighting separately from center movement.
 
+Use mapped observation directions to schedule operator roots in the
+adaptive expansion study. Keep the 67-coordinate input and ranking rule
+shared and distinguish emitted columns, measured rank and compute cost.
+
 ## Alternatives considered
 
 Running the generated bank in the product would mix experimental
