@@ -34,6 +34,10 @@ arm. Charge each arm's added response production and packing under
 the same search rule and use separated ranking witnesses for MIP
 lower bounds.
 
+Treat candidate brightness as an intermediate response in offline
+feedback. Share its address plan with the existing sparse QKV kernels
+and measure the fixed-rank probability invariant before propagation.
+
 ## Alternatives considered
 
 Running the generated bank in the product would mix experimental
