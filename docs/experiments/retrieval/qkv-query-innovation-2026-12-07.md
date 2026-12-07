@@ -152,6 +152,9 @@ candidate and label turnover, and all fixed multipliers.
 
 [Machine-readable results](qkv-query-innovation-results-2026-12-07.json)
 
+The [local readout comparison](qkv-local-readout-2026-12-07.md) tests
+masked query deficits and signed source redistribution on the same expansion.
+
 ## Reproduce
 
 Reuse the [inheritance study inputs](inherited-qkv-expansion-2026-12-07.md#reproduce).

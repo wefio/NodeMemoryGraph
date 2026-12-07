@@ -113,6 +113,9 @@ P50 为查询覆盖 0.025 ms，性质匹配 0.022 ms。JSON 记录完整的分�
 
 [机器可读结果](qkv-query-innovation-results-2026-12-07.json)
 
+[局部评价对照](qkv-local-readout-2026-12-07.zh-CN.md)在同一展开中测试带掩码的
+问题性质缺口与有符号来源权重分配。
+
 ## 复现
 
 沿用[方向继承实验的冻结输入](inherited-qkv-expansion-2026-12-07.zh-CN.md#复现)。

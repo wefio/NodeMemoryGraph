@@ -54,6 +54,11 @@ Evaluate query-derived targets on the same innovation basis and
 inherited scores as the ranking-derived control. Track candidate
 turnover separately from evidence gained and lost.
 
+Compare signed source-mass redistribution, masked query-property
+residuals and joint beam selection on the same single-observation
+expansion. Keep [measured readouts](../../experiments/retrieval/qkv-local-readout-2026-12-07.md)
+within the offline study.
+
 ## Alternatives considered
 
 Running the generated bank in the product would mix experimental

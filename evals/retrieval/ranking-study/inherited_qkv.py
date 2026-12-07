@@ -93,7 +93,8 @@ def split_roots(chosen, raw):
     assert cursor == raw.shape[1]
 
 
-def local_expand(base, rules, executor, directions, observer_ms, mode, *, skip_known_span=False):
+def local_expand(base, rules, executor, directions, observer_ms, mode, *, skip_known_span=False,
+                 provenance=None):
     start = perf_counter()
     priority = rules.priority(route_signature(base, directions["joint"]))
     allocation = Allocation(rules, priority)
@@ -121,6 +122,8 @@ def local_expand(base, rules, executor, directions, observer_ms, mode, *, skip_k
         kept = []
         for index, block in split_roots(planned, values):
             valid, ratios = novelty.add(block)
+            if provenance is not None:
+                provenance.append((rules.branches[index], block, valid))
             kept.append(valid)
             allocation.update(index, ratios)
             family = rules.branches[index].family[0]
