@@ -43,3 +43,15 @@ theorem length_penalty_preserves_order_on_equal_lengths
     (hr : r1 ≤ r2) (hl : 0 ≤ inv_len) :
     r1 * inv_len ≤ r2 * inv_len :=
   Int.mul_le_mul_of_nonneg_right hr hl
+
+theorem continuous_replace_zero_recovers_prod (p f g : Int) :
+    p - 0 * f + 0 * g = p := by
+  omega
+
+theorem continuous_replace_one_equals_full_swap (p f g : Int) :
+    p - 1 * f + 1 * g = (p - f) + g := by
+  omega
+
+theorem replace_minus_add_isolates_old (p f g : Int) :
+    (p - f + g) - (p + g) = -f := by
+  omega
