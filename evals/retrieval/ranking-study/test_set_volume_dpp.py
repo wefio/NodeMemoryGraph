@@ -14,6 +14,7 @@ if str(STUDY_DIR) not in sys.path:
 from adaptive_qkv import Novelty, scale_columns
 from set_volume_dpp import (
     OrthogonalResidualOperator,
+    adaptive_gamma_from_dispersion,
     exact_raw_dpp_logdet,
     exact_reg_logdet,
     exact_sep_logdet,
@@ -143,6 +144,36 @@ class SetVolumeDppTests(unittest.TestCase):
 
         mmr_out = select_mmr(z, r, 20, theta=0.65)
         self.assertEqual(len(np.unique(mmr_out["order"])), 35)
+
+    def test_gamma_continuous_transition_and_small_gamma_limit(self) -> None:
+        rng = np.random.default_rng(314)
+        z = transform_space(rng.normal(size=(40, 12)), "unit_norm")
+        r = map_relevance(rng.normal(size=40), "min_max_01") + 0.05
+
+        # 1. Exact equivalence across SM, Cholesky, and slogdet for any gamma > 0
+        for g in (1e-4, 0.05, 1.0, 10.0):
+            out_sm = select_reg_logdet_sm(z, r, 15, gamma=g)
+            out_ch = select_reg_logdet_chol(z, r, 15, gamma=g)
+            np.testing.assert_array_equal(out_sm["selected"], out_ch["selected"])
+            np.testing.assert_allclose(out_sm["gains"], out_ch["gains"], atol=1e-11)
+            self.assertAlmostEqual(float(np.sum(out_sm["gains"])), exact_reg_logdet(z, r, out_sm["selected"], gamma=g), places=10)
+
+        # 2. Small gamma limit: order matches pure relevance r^2 ||z||^2 == r^2, and F_gamma / gamma -> sum r^2
+        tiny = select_reg_logdet_sm(z, r, 20, gamma=1e-6)
+        rel_order = np.argsort(-r, kind="stable")[:20]
+        np.testing.assert_array_equal(tiny["selected"], rel_order)
+        f_tiny = exact_reg_logdet(z, r, tiny["selected"], gamma=1e-6)
+        self.assertAlmostEqual(f_tiny / 1e-6, float(np.sum((r[tiny["selected"]]) ** 2)), places=3)
+
+        # 3. Effective rank / diversity increases and cosine decreases smoothly as gamma grows
+        st_small = set_geometry_stats(z, r, select_reg_logdet_sm(z, r, 15, gamma=1e-4)["selected"], gamma=1e-4)
+        st_large = set_geometry_stats(z, r, select_reg_logdet_sm(z, r, 15, gamma=10.0)["selected"], gamma=10.0)
+        self.assertGreaterEqual(st_large["effRank"], st_small["effRank"] - 1e-6)
+        self.assertLessEqual(st_large["meanCos"], st_small["meanCos"] + 1e-6)
+
+        g_ad = adaptive_gamma_from_dispersion(z, r, top_k=15, gamma_min=0.01, gamma_max=0.50)
+        self.assertGreaterEqual(g_ad, 0.01)
+        self.assertLessEqual(g_ad, 0.50)
 
 
 if __name__ == "__main__":

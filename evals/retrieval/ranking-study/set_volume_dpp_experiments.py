@@ -40,6 +40,7 @@ from query_region import centered_target, project
 from query_region_replay import PRIMARY as QR_PRIMARY, inputs as qr_inputs, readouts as qr_readouts
 from residual_budget_selection import build_query_coverage
 from set_volume_dpp import (
+    adaptive_gamma_from_dispersion,
     build_six_spaces,
     exact_reg_logdet,
     map_relevance,
@@ -759,10 +760,139 @@ def run_suite_d4() -> dict:
     )
 
 
+def run_suite_gamma() -> dict:
+    """Suite Gamma: Continuous diversity-strength sweep F_gamma(S) across 100 stratified, 2639 EN, and 628 ZH."""
+    t0 = perf_counter()
+    sample_ids = stratified_sample_ids(EN_TRACE, EN_FROZEN, per_corpus=20)
+    gammas_full = (1e-4, 0.01, 0.05, 0.1, 0.25, 1.0, 5.0)
+    gammas_100 = (1e-4, 1e-3, 1e-2, 0.05, 0.1, 0.25, 0.5, 1.0, 5.0, 20.0)
+
+    # Part A (100 stratified): unimodal vs multimodal trajectory + repr/mapping parity
+    p100_acc: dict[tuple[str, str, str], MetricAccumulator] = defaultdict(MetricAccumulator)
+    p100_strat: dict[tuple[str, str, str], list[float]] = defaultdict(list)
+    p100_geom: dict[tuple[str, str, str], list[dict]] = defaultdict(list)
+
+    # Part B (full EN + repeated ZH)
+    def _run_corpus_sweep(stores_iter, is_en: bool) -> dict:
+        acc: dict[tuple[str, str, str], MetricAccumulator] = defaultdict(MetricAccumulator)
+        g_logs: dict[tuple[str, str, str], list[dict]] = defaultdict(list)
+        t_logs: dict[tuple[str, str, str], list[float]] = defaultdict(list)
+        ad_vals: list[float] = []
+        nq = 0
+        for store in stores_iter:
+            corpus = store["corpus"]
+            sc = store["content"]
+            sp_shared = None if sc is None else store_parts(store["snapshot"], sc, store["items"][0]["row"])
+            for item in store["items"]:
+                row = item["row"]
+                c = sc if sp_shared is not None else item["content"]
+                p = sp_shared if sp_shared is not None else store_parts(item["snapshot"], c, row)
+                gold, sizes = item["gold"], item["sizes_row"]
+                ctx = _extract_item_context(item, store, c, p)
+                bin_terms = ctx["bin_terms"]
+                tie = ctx["tie"]
+                nq += 1
+
+                zu_il = transform_space(ctx["spaces"]["S_illum_sub"], "unit_norm")
+                zu_ex = transform_space(ctx["spaces"]["S_expanded"], "unit_norm")
+                r_sp_mm = map_relevance(ctx["rel_sources"]["simplePool"], "min_max_01")
+                r_fx_mm = map_relevance(ctx["rel_sources"]["fixed67IDF"], "min_max_01")
+                r_fx_ex = map_relevance(ctx["rel_sources"]["fixed67IDF"], "exp_temp", temp=1.0)
+                r_in_ex = map_relevance(ctx["rel_sources"]["inherit"], "exp_temp", temp=1.0)
+
+                rel_cfgs = (
+                    ("simplePool_mm", r_sp_mm),
+                    ("fixed67_mm", r_fx_mm),
+                    ("fixed67_exp", r_fx_ex),
+                )
+                g_ad_il = adaptive_gamma_from_dispersion(zu_il, r_sp_mm, top_k=20, gamma_min=0.01, gamma_max=0.50)
+                ad_vals.append(g_ad_il)
+
+                for rtag, rv in rel_cfgs:
+                    ord_rel = rank_descending(rv, tie)
+                    r_base_20 = float(gold[ord_rel[:20]].any(axis=0).sum()) / max(1, gold.shape[1])
+                    for sn, zm in (("S_illum_sub", zu_il), ("S_expanded", zu_ex)):
+                        g_ad = adaptive_gamma_from_dispersion(zm, rv, top_k=20, gamma_min=0.01, gamma_max=0.50)
+                        for g_lbl, g_val in [(str(g), g) for g in gammas_full] + [("adaptive", g_ad)]:
+                            out = select_reg_logdet_sm(zm, rv, 20, gamma=g_val, fallback_order=ord_rel)
+                            acc[rtag, sn, g_lbl].add(corpus, evaluate_order(out["order"], gold, sizes, bin_terms))
+                            gs = set_geometry_stats(zm, rv, out["selected"], gamma=g_val)
+                            g_logs[rtag, sn, g_lbl].append({"effRank": gs["effRank"], "meanCos": gs["meanCos"]})
+                            turn = evidence_turnover(ord_rel, out["order"], gold, 20)
+                            t_logs[rtag, sn, g_lbl].append(float(turn["netLabels"]))
+
+                if is_en and (corpus, row["userId"], row["id"]) in sample_ids and gold.any():
+                    n_modes, _ = _gold_mode_components(zu_il, gold, cos_thresh=0.50)
+                    bucket = "multimodal" if n_modes >= 2 else "unimodal"
+                    n_g = max(1, gold.shape[1])
+                    for rtag, rv in (("simplePool_mm", r_sp_mm), ("fixed67_exp", r_fx_ex), ("inherit_exp", r_in_ex)):
+                        ord_rel = rank_descending(rv, tie)
+                        r_b20 = float(gold[ord_rel[:20]].any(axis=0).sum()) / n_g
+                        for sn, zm in (("S_illum_sub", zu_il), ("S_expanded", zu_ex)):
+                            g_ad = adaptive_gamma_from_dispersion(zm, rv, top_k=20, gamma_min=0.01, gamma_max=0.50)
+                            for g_lbl, g_val in [(str(g), g) for g in gammas_100] + [("adaptive", g_ad)]:
+                                out = select_reg_logdet_sm(zm, rv, 20, gamma=g_val, fallback_order=ord_rel)
+                                p100_acc[rtag, sn, g_lbl].add(corpus, evaluate_order(out["order"], gold, sizes, bin_terms))
+                                r20_new = float(gold[out["order"][:20]].any(axis=0).sum()) / n_g
+                                p100_strat[bucket, f"{rtag}/{sn}", g_lbl].append(r20_new - r_b20)
+                                gs = set_geometry_stats(zm, rv, out["selected"], gamma=g_val)
+                                p100_geom[rtag, sn, g_lbl].append({"effRank": gs["effRank"], "meanCos": gs["meanCos"]})
+
+        summary = {}
+        for (rtag, sn, g_lbl), a in acc.items():
+            m = a.summarize()["macro"]
+            gl = g_logs[rtag, sn, g_lbl]
+            summary[f"{rtag}/{sn}/gamma={g_lbl}"] = {
+                "R@5": m["R@5"],
+                "R@20": m["R@20"],
+                "Any@20": m["Any@20"],
+                "All@20": m["All@20"],
+                "char4096": m["char4096"],
+                "char16000": m["char16000"],
+                "effRank": float(np.mean([x["effRank"] for x in gl])),
+                "meanCos": float(np.mean([x["meanCos"] for x in gl])),
+                "netLabelsVsRelOnly": float(np.mean(t_logs[rtag, sn, g_lbl])),
+            }
+        return {"queries": nq, "adaptiveGammaMean": float(np.mean(ad_vals)), "curves": summary}
+
+    en_res = _run_corpus_sweep(iter_english_stores(include_qkv=True), is_en=True)
+    zh_res = _run_corpus_sweep(iter_zh_stores(include_qkv=True), is_en=False)
+
+    part_a_curves = {}
+    for (rtag, sn, g_lbl), a in p100_acc.items():
+        m = a.summarize()["macro"]
+        gl = p100_geom[rtag, sn, g_lbl]
+        part_a_curves[f"{rtag}/{sn}/gamma={g_lbl}"] = {
+            "R@5": m["R@5"],
+            "R@20": m["R@20"],
+            "char4096": m["char4096"],
+            "effRank": float(np.mean([x["effRank"] for x in gl])),
+            "meanCos": float(np.mean([x["meanCos"] for x in gl])),
+            "unimodalDeltaR20": float(np.mean(p100_strat["unimodal", f"{rtag}/{sn}", g_lbl])),
+            "multimodalDeltaR20": float(np.mean(p100_strat["multimodal", f"{rtag}/{sn}", g_lbl])),
+        }
+
+    out = {
+        "generatedAt": datetime.now(timezone.utc).isoformat(),
+        "suite": "Gamma_continuous_diversity_transition",
+        "stratified100_curvesAndModalSplit": part_a_curves,
+        "fullEnglish2639": en_res,
+        "zhRepeatedCheck628": {**zh_res, "protocolTag": "REPEATED_CROSS_LINGUAL_CHECK_NOT_UNSEEN_BLIND_TEST"},
+        "elapsedSec": perf_counter() - t0,
+    }
+    SCRATCH_DIR.mkdir(parents=True, exist_ok=True)
+    (SCRATCH_DIR / "suite_gamma.json").write_text(json.dumps(out, indent=2), encoding="utf-8")
+    return out
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--suite", choices=("1", "2", "3", "4", "all"), default="all")
+    parser.add_argument("--suite", choices=("1", "2", "3", "4", "gamma", "all"), default="all")
     args = parser.parse_args()
+    if args.suite == "gamma":
+        sg = run_suite_gamma()
+        print(f"[Suite Gamma] done in {sg['elapsedSec']:.1f}s")
+        return
     if args.suite in ("1", "all"):
         d1 = run_suite_d1()
         print(f"[Suite D1] {d1['queries']} queries done in {d1['elapsedSec']:.1f}s")

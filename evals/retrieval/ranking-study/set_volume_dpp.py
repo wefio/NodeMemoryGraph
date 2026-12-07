@@ -146,13 +146,13 @@ def transform_space(raw_mat: np.ndarray, repr_kind: str = "unit_norm") -> np.nda
     raise ValueError(f"Unknown representation kind: {repr_kind}")
 
 
-def exact_reg_logdet(z_mat: np.ndarray, r: np.ndarray, indices: list[int] | np.ndarray) -> float:
-    """Direct slogdet evaluation of log det(I + sum_{i in S} r_i^2 z_i z_i^T)."""
+def exact_reg_logdet(z_mat: np.ndarray, r: np.ndarray, indices: list[int] | np.ndarray, gamma: float = 1.0) -> float:
+    """Direct slogdet evaluation of log det(I + gamma * sum_{i in S} r_i^2 z_i z_i^T)."""
     idx = np.asarray(indices, dtype=np.int64)
     d = z_mat.shape[1]
-    if len(idx) == 0 or d == 0:
+    if len(idx) == 0 or d == 0 or gamma <= 0.0:
         return 0.0
-    v = z_mat[idx] * r[idx, None]
+    v = z_mat[idx] * (np.sqrt(gamma) * r[idx, None])
     h = np.eye(d, dtype=np.float64) + v.T @ v
     _, ld = np.linalg.slogdet(h)
     return float(ld)
@@ -190,22 +190,23 @@ def select_reg_logdet_sm(
     r: np.ndarray,
     k_limit: int,
     *,
+    gamma: float = 1.0,
     fallback_order: np.ndarray | None = None,
     track_memory: bool = False,
 ) -> dict:
-    """Greedy selection under log det(I + sum r_i^2 z_i z_i^T) via batch Sherman-Morrison in O(KNd + Kd^2)."""
+    """Greedy selection under log det(I + gamma * sum r_i^2 z_i z_i^T) via batch Sherman-Morrison."""
     if track_memory:
         tracemalloc.start()
     t0 = perf_counter()
     n, d = z_mat.shape
     k_eff = min(k_limit, n)
-    if d == 0 or k_eff == 0:
+    if d == 0 or k_eff == 0 or gamma <= 0.0:
         order = np.argsort(-r, kind="stable") if fallback_order is None else np.asarray(fallback_order, dtype=np.int64)
         return {"selected": order[:k_eff], "gains": np.zeros(k_eff), "order": order, "ms": 0.0, "peakBytes": 0}
 
     h_inv = np.eye(d, dtype=np.float64)
     quad = np.sum(z_mat * z_mat, axis=1)
-    r_sq = r * r
+    r_sq = gamma * (r * r)
     used = np.zeros(n, dtype=bool)
     selected = np.empty(k_eff, dtype=np.int64)
     gains = np.empty(k_eff, dtype=np.float64)
@@ -267,19 +268,22 @@ def _cholesky_rank1_update(l_mat: np.ndarray, vec: np.ndarray) -> None:
             l_mat[k + 1 :, k] = l_new
 
 
-def select_reg_logdet_chol(z_mat: np.ndarray, r: np.ndarray, k_limit: int, *, track_memory: bool = False) -> dict:
-    """Exact primal incremental-Cholesky reference solver for numerical & runtime comparison."""
+def select_reg_logdet_chol(
+    z_mat: np.ndarray, r: np.ndarray, k_limit: int, *, gamma: float = 1.0, track_memory: bool = False
+) -> dict:
+    """Exact primal incremental-Cholesky reference solver for log det(I + gamma * sum r_i^2 z_i z_i^T)."""
     if track_memory:
         tracemalloc.start()
     t0 = perf_counter()
     n, d = z_mat.shape
     k_eff = min(k_limit, n)
-    if d == 0 or k_eff == 0:
+    if d == 0 or k_eff == 0 or gamma <= 0.0:
         order = np.argsort(-r, kind="stable")
         return {"selected": order[:k_eff], "gains": np.zeros(k_eff), "order": order, "ms": 0.0, "peakBytes": 0}
 
     l_mat = np.eye(d, dtype=np.float64)
-    r_sq = r * r
+    sqrt_g = float(np.sqrt(gamma))
+    r_sq = gamma * (r * r)
     used = np.zeros(n, dtype=bool)
     selected = np.empty(k_eff, dtype=np.int64)
     gains = np.empty(k_eff, dtype=np.float64)
@@ -294,8 +298,8 @@ def select_reg_logdet_chol(z_mat: np.ndarray, r: np.ndarray, k_limit: int, *, tr
         selected[step] = pick
         gains[step] = float(marginal[pick])
         used[pick] = True
-        if r[pick] > 1e-9 and quad[pick] > 1e-18:
-            _cholesky_rank1_update(l_mat, r[pick] * z_mat[pick])
+        if sqrt_g * r[pick] > 1e-12 and quad[pick] > 1e-18:
+            _cholesky_rank1_update(l_mat, (sqrt_g * r[pick]) * z_mat[pick])
 
     rem = np.flatnonzero(~used)
     tail = rem[np.argsort(-r[rem], kind="stable")] if len(rem) else np.empty(0, dtype=np.int64)
@@ -440,32 +444,34 @@ def select_reg_logdet_budgeted(
     sizes: np.ndarray,
     budget: int,
     *,
+    gamma: float = 1.0,
     mode: str = "rubber_band",
     lam: float = 0.5,
     potential_kind: str = "quadratic",
     backfill: bool = False,
     limit: int = 100,
 ) -> dict:
-    """Budgeted regularized log-det selection supporting hard_greedy, per_char, and rubber_band with stop vs backfill."""
+    """Budgeted regularized log-det selection with continuous diversity strength gamma."""
     t0 = perf_counter()
     n, d = z_mat.shape
-    h_inv = np.eye(d, dtype=np.float64) if d > 0 else np.zeros((0, 0), dtype=np.float64)
-    quad = np.sum(z_mat * z_mat, axis=1) if d > 0 else np.zeros(n, dtype=np.float64)
-    r_sq = r * r
+    eff_d = d if (d > 0 and gamma > 0.0) else 0
+    h_inv = np.eye(eff_d, dtype=np.float64) if eff_d > 0 else np.zeros((0, 0), dtype=np.float64)
+    quad = np.sum(z_mat * z_mat, axis=1) if eff_d > 0 else np.zeros(n, dtype=np.float64)
+    r_sq = gamma * (r * r)
     used = np.zeros(n, dtype=bool)
     chosen: list[int] = []
     consumed = 0.0
     stopped_early = False
 
     # Normalize Delta F against first-step scale so elastic lambda operates in matched dimensionless units.
-    first_gains = np.log1p(np.maximum(0.0, r_sq * quad)) if d > 0 else r.copy()
+    first_gains = np.log1p(np.maximum(0.0, r_sq * quad)) if eff_d > 0 else r.copy()
     gain_scale = max(1e-6, float(np.max(first_gains))) if n else 1.0
 
     for _ in range(min(limit, n)):
         fit = (~used) & (consumed + sizes <= budget)
         if not np.any(fit):
             break
-        raw_df = np.log1p(np.maximum(0.0, r_sq * quad)) if d > 0 else r.copy()
+        raw_df = np.log1p(np.maximum(0.0, r_sq * quad)) if eff_d > 0 else r.copy()
         df_norm = raw_df / gain_scale
         if mode == "hard_greedy":
             val = df_norm
@@ -498,7 +504,7 @@ def select_reg_logdet_budgeted(
         used[pick] = True
         chosen.append(pick)
         consumed += float(sizes[pick])
-        if d > 0 and r_sq[pick] > 1e-18 and quad[pick] > 1e-18:
+        if eff_d > 0 and r_sq[pick] > 1e-18 and quad[pick] > 1e-18:
             zp = z_mat[pick]
             u_vec = h_inv @ zp
             alpha = 1.0 + float(r_sq[pick]) * float(np.dot(zp, u_vec))
@@ -515,7 +521,31 @@ def select_reg_logdet_budgeted(
     }
 
 
-def set_geometry_stats(z_mat: np.ndarray, r: np.ndarray, selected: np.ndarray) -> dict[str, float]:
+def adaptive_gamma_from_dispersion(
+    z_mat: np.ndarray,
+    r: np.ndarray,
+    top_k: int = 20,
+    gamma_min: float = 0.01,
+    gamma_max: float = 0.50,
+) -> float:
+    """Label-free smooth gamma(Q) from top-K relevance candidates' pairwise cosine dispersion."""
+    n = len(r)
+    k_eff = min(top_k, n)
+    if k_eff < 2 or z_mat.shape[1] == 0:
+        return gamma_min
+    top_idx = np.argpartition(-r, k_eff - 1)[:k_eff]
+    sub = z_mat[top_idx]
+    norms = np.linalg.norm(sub, axis=1, keepdims=True)
+    sub_u = np.divide(sub, norms, out=np.zeros_like(sub), where=norms > 1e-12)
+    cos_m = sub_u @ sub_u.T
+    mean_cos = float(np.mean(cos_m[np.triu_indices(k_eff, k=1)]))
+    disp = float(np.clip(1.0 - mean_cos, 0.0, 1.0))
+    return float(gamma_min + (gamma_max - gamma_min) * disp)
+
+
+def set_geometry_stats(
+    z_mat: np.ndarray, r: np.ndarray, selected: np.ndarray, gamma: float = 1.0
+) -> dict[str, float]:
     """Compute effective rank, participation ratio, Gram log-det, regularized log-det, mean r, and mean cosine."""
     idx = np.asarray(selected, dtype=np.int64)
     if len(idx) == 0 or z_mat.shape[1] == 0:
@@ -535,7 +565,7 @@ def set_geometry_stats(z_mat: np.ndarray, r: np.ndarray, selected: np.ndarray) -
         eff_rank = 0.0
         pr = 0.0
 
-    reg_ld = exact_reg_logdet(z_mat, r, idx)
+    reg_ld = exact_reg_logdet(z_mat, r, idx, gamma=gamma)
     gram = sub_u @ sub_u.T + 1e-6 * np.eye(len(idx), dtype=np.float64)
     _, gram_ld = np.linalg.slogdet(gram)
     if len(idx) >= 2:

@@ -198,4 +198,17 @@ theorem budget_feasible_step (used size cap : Int) (h_fit : used + size ≤ cap)
     used ≤ used + size ∧ used + size ≤ cap := by
   omega
 
+/-- 8. Continuous diversity strength `gamma >= 0` preserves monotone determinant factor >= 1. -/
+theorem gamma_reg_monotone_factor (gamma r q : Int) (hg : 0 ≤ gamma) (hq : 0 ≤ q) :
+    1 ≤ 1 + gamma * ((r * r) * q) := by
+  have hr : 0 ≤ r * r := int_sq_nonneg r
+  have hp : 0 ≤ (r * r) * q := Int.mul_nonneg hr hq
+  have hgp : 0 ≤ gamma * ((r * r) * q) := Int.mul_nonneg hg hp
+  omega
+
+/-- 9. At `gamma = 0`, set volume factor collapses identically to `1` (pure zero marginal penalty). -/
+theorem gamma_zero_collapses_factor (r q : Int) :
+    1 + 0 * ((r * r) * q) = 1 := by
+  omega
+
 end SubmodularityMonotonicityAndTransform
