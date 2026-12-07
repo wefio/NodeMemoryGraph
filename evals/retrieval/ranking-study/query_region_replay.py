@@ -53,7 +53,7 @@ def inputs(item, content, parts, executor):
     return {"terms": term, "time": temporal, "stats": shared}, cov @ qw, intervals, query
 
 
-def projections(item, store, c, p, verify):
+def projections(item, store, c, p, verify, *, extra_regions=None):
     geometry = {}
     fixed, pool, state, _, _, _, matrix, e, executor, work = paired_expansion(
         item, store, c, p[0], projection=geometry)
@@ -61,6 +61,8 @@ def projections(item, store, c, p, verify):
     scores = {"production": None, "simplePool": pool, "fixed67IDF": fixed, "inherit": inherited}
     start = perf_counter()
     regions, term_score, intervals, query = inputs(item, c, p, executor)
+    if extra_regions is not None:
+        regions.update(extra_regions(item, c))
     values = np.column_stack([reg.values for reg in regions.values()])
     masks = np.column_stack([reg.observed for reg in regions.values()])
     mean, centered = centered_target(values, masks)

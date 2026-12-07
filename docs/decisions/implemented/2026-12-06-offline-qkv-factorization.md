@@ -63,6 +63,10 @@ Test [query-region backprojection](../../experiments/retrieval/qkv-query-region-
 after the same expansion. Use the retained basis to project centered, masked
 targets and compare region coverage with linear and unprojected readouts.
 
+Use the [support-region ablation](../../experiments/retrieval/qkv-query-support-2026-12-07.md)
+to distinguish a captured scalar semantic lane from a query-addressed graph
+region and from a joint embedding-space region.
+
 ## Alternatives considered
 
 Running the generated bank in the product would mix experimental

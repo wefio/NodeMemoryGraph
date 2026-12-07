@@ -149,6 +149,9 @@ Chinese is a repeated check on previously observed data.
 
 [Machine-readable results](qkv-query-region-results-2026-12-07.json)
 
+The [support-region ablation](qkv-query-support-2026-12-07.md) extends the
+same readout with the captured scalar semantic signal and graph-address support.
+
 ### Matched retrieval results
 
 The tables give corpus-macro percentages for 2,639 English and 628 repeated
