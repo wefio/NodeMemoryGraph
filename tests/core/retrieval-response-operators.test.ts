@@ -1,11 +1,16 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  anchoredChannelCorrection,
   channelPoolOperator,
   channelProfileMixOperator,
   projectChannelDirection,
 } from "../../src/engine/operators/channel-directions.ts";
 import { createChannelTopologyGraph } from "../../src/engine/operators/channel-topology.ts";
+import {
+  channelPropertyOperator,
+  selectChannelColumns,
+} from "../../src/engine/operators/channel-properties.ts";
 import { selectExpectedCoverage } from "../../src/engine/operators/expected-coverage.ts";
 import { offsetResponseOperator } from "../../src/engine/operators/offset-response.ts";
 import {
@@ -87,6 +92,47 @@ test("PoolA projects TensorIDF and the folded family mix preserves direction nor
   const mixed = channelProfileMixOperator({ default: base }, context, {}) as Direction;
   assert.ok(Math.abs(Math.hypot(...mixed.weights.slice(0, 2)) - Math.SQRT1_2) < 1e-12);
   assert.ok(Math.abs(Math.hypot(...mixed.weights.slice(2)) - Math.SQRT1_2) < 1e-12);
+});
+
+test("anchored Bidir is centered and perpendicular to the score prior", () => {
+  const columns = [channel([0, 1, 0, 3]), channel([0, 0, 1, 2]), channel([1, 1, 0, 1])];
+  const context = { queryText: "", candidates: [] };
+  const base = channelPoolOperator({ default: columns }, context, {}) as Parameters<
+    typeof anchoredChannelCorrection
+  >[0];
+  const prior = channel([0.2, -0.3, 0.5, 1]);
+  const delta = anchoredChannelCorrection(base, prior);
+  assert.ok(Math.hypot(...delta) > 1e-6);
+  assert.ok(Math.abs(delta.reduce((sum, value, i) => sum + value * prior[i]!, 0)) < 1e-12);
+  assert.ok(Math.abs(delta.reduce((sum, value) => sum + value, 0)) < 1e-12);
+  const disabled = createChannelTopologyGraph("off", "b", {
+    anchoredRay: { prior: "anchor", gain: 0 },
+  });
+  assert.deepEqual(disabled, createChannelTopologyGraph("off", "b"));
+});
+
+test("metadata responses use explicit years and visible relation targets, and basis selection drops exact duplicates", () => {
+  const first = {
+    ...record("a", "", 1, "one"),
+    eventTime: "2025-03-01",
+    relatedMemoryIds: ["b", "hidden", "a"],
+  };
+  const second = record("b", "", 2, "one");
+  const base = [channel([1, 2]), channel([0.25, 0.75])];
+  assert.deepEqual(
+    channelPropertyOperator(
+      { default: base },
+      { candidates: [first, second], queryText: "in 2025" },
+      { mask: 3 },
+    ),
+    [...base, channel([1, 0]), channel([0.75, 0])],
+  );
+  const independent = [channel([0, 1, 1, 0]), channel([1, 0, 1, 0]), channel([1, 1, 0, 0])];
+  const duplicate = channel([0, 2, 2, 0]);
+  assert.deepEqual(
+    selectChannelColumns([...independent.slice(0, 2), duplicate, independent[2]!], 3),
+    independent,
+  );
 });
 
 test("length density and expected coverage select within the hard character budget", () => {

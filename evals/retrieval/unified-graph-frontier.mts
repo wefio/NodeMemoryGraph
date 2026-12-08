@@ -19,6 +19,7 @@ import { MemoryEngine } from "../../src/engine/engine.ts";
 import {
   createSnapshotPort,
   hydrateCandidates,
+  inEventWindow,
   type MemoryQueryOptions,
 } from "../../src/engine/hydration.ts";
 import {
@@ -36,6 +37,11 @@ import {
   type ChannelTopology,
 } from "../../src/engine/operators/channel-topology.ts";
 import { createChannelResponseGraph } from "../../src/engine/operators/channel-response-graph.ts";
+import { searchableMemory } from "../../src/engine/model.ts";
+import { channelPropertyOperator } from "../../src/engine/operators/channel-properties.ts";
+import { offsetResponseColumns } from "../../src/engine/operators/offset-response.ts";
+import { toRerankCandidateFromRecord } from "../../src/engine/operators/page-stitch-operators.ts";
+import { standardizeResponse } from "../../src/engine/operators/response-readout.ts";
 import type { MemorySearchResult } from "../../src/engine/types.ts";
 import { NMG_NAMED_RECIPES } from "../../src/scheduler/config/runtime-config.ts";
 import { displayExcerpt, SOURCE_EXCERPT_CHARS } from "../../src/surface/evidence-projection.ts";
@@ -87,6 +93,8 @@ function score(
   timings?: ReadonlyMap<string, number>,
 ) {
   return {
+    questionId: question.id,
+    returnedChars: results.reduce((sum, { memory }) => sum + memory.statement.length, 0),
     ranked: scoreQuestion({ ...question, candidates: results.map(parts), durationMs }, direction),
     budgeted: budgets.map((budget) => {
       let used = 0;
@@ -252,7 +260,7 @@ class AuditedBackend extends SqliteMemoryBackend {
 
   override allHybridCandidates(...args: Parameters<SqliteMemoryBackend["allHybridCandidates"]>) {
     const page = super.allHybridCandidates(...args);
-    if (values["candidate-audit"]) this.pages.push(page);
+    if (values["candidate-audit"] || values["geometry"]) this.pages.push(page);
     return page;
   }
 
@@ -328,6 +336,65 @@ async function withStore(
 function createEngines(backend: SqliteMemoryBackend, plans: readonly LivePlan[]) {
   return plans.map((plan) => new MemoryEngine(backend, () => EVAL_NOW, plan));
 }
+const channelGeometry: {
+  readonly questionId: string;
+  readonly candidates: number;
+  readonly names: readonly string[];
+  readonly correlation: readonly number[][];
+}[] = [];
+
+function normalizedCorrelation(columns: readonly Float64Array[]): number[][] {
+  const z = columns.map(standardizeResponse);
+  return z.map((x) =>
+    z.map((y) => x.reduce((sum, value, i) => sum + value * y[i]!, 0) / Math.max(1, x.length)),
+  );
+}
+
+function collectGeometry(
+  page: MemoryHybridPage,
+  question: EvalQuestion,
+  options: MemoryQueryOptions = {},
+) {
+  const rows = page.candidates.flatMap(
+    ({ entity: { value: memory }, sourceSessionId, turnOrdinal, bm25, recordScore }) =>
+      searchableMemory(memory, options, options.now ?? EVAL_NOW) &&
+      inEventWindow(memory, options) &&
+      memory.tier <= (options.maxTier ?? 3)
+        ? [
+            toRerankCandidateFromRecord(memory, 0, {
+              sessionId: memory.sourceSessionId ?? memory.sessionId ?? sourceSessionId,
+              turnOrdinal,
+              bm25,
+              vectorScore: recordScore,
+            }),
+          ]
+        : [],
+  );
+  const base = [
+    Float64Array.from(rows, ({ bm25 }) => bm25 ?? 0),
+    Float64Array.from(rows, ({ vectorScore }) => vectorScore ?? 0),
+  ];
+  const columns = [...base, ...offsetResponseColumns(rows, base[0], base[1])];
+  const full = channelPropertyOperator(
+    { default: columns },
+    { candidates: rows, queryText: question.query },
+    { mask: 3 },
+  ) as Float64Array[];
+  const names = [
+    "bm25",
+    "dense",
+    ...columns.slice(2).map((_, i) => "offset." + i),
+    ...(full.length > columns.length + 1 ? ["eventYear"] : []),
+    "relatedDense",
+  ];
+  channelGeometry.push({
+    questionId: question.id,
+    candidates: rows.length,
+    names,
+    correlation: normalizedCorrelation(full),
+  });
+}
+
 async function evaluate(
   backend: AuditedBackend,
   engines: readonly MemoryEngine[],
@@ -366,6 +433,9 @@ async function evaluate(
         : { mode: "hybrid", indexId, vector },
     );
     const elapsed = performance.now() - started;
+    const snapshot = backend.pages[0];
+    if (values.geometry && plans[arm]!.id === "b" && snapshot)
+      collectGeometry(snapshot, question, options);
     const audit = values["candidate-audit"]
       ? await candidateAudit(backend, backend.pages, question, direction, parts, options)
       : undefined;
@@ -485,6 +555,11 @@ const { values } = parseArgs({
     generations: { type: "string" },
     "candidate-audit": { type: "boolean" },
     "channel-topologies": { type: "boolean" },
+    "channel-b-study": { type: "boolean" },
+    "b-search-id": { type: "string" },
+    "queries-out": { type: "string" },
+    geometry: { type: "boolean" },
+    budget: { type: "string" },
     "chinese-release": { type: "string" },
     "chinese-stores": { type: "string" },
     "chinese-vectors": { type: "string" },
@@ -534,6 +609,80 @@ function topologyExecution(topology: ChannelTopology, budget?: number, exponent 
   });
 }
 
+const studyBudget = values.budget === undefined ? undefined : Number(values.budget);
+assert(studyBudget === undefined || budgets.some((item) => item === studyBudget));
+
+type BGraphOptions = NonNullable<Parameters<typeof createChannelTopologyGraph>[2]>;
+const studyVariants: Record<string, BGraphOptions> = {
+  "b-bidir": { anchoredRay: { prior: "anchor", gain: 0.1 } },
+  "b-f0-ray": { anchoredRay: { prior: "f0", gain: 0.1 } },
+  "b-properties": { propertyMask: 3 },
+  "b-time": { propertyMask: 1 },
+  "b-relations": { propertyMask: 2 },
+  "b-basis": { columnLimit: 6 },
+  "b-no-rank": { useRankNorm: false },
+  "b-profile-mix": { profileMix: true },
+};
+
+function studyBPlan(
+  id: string,
+  options: BGraphOptions,
+  budget = studyBudget,
+  density = 0.5,
+  set = false,
+): LivePlan {
+  return {
+    id,
+    searchGraph: topologyExecution(set ? "d" : "b", budget, density),
+    rerankGraph: createChannelTopologyGraph(id, "b", options),
+  };
+}
+
+function replaySearchedBPlan(id: string): LivePlan {
+  const parts = id.split("/");
+  assert(parts.length === 9 && parts[0] === "b-search", "Expected a canonical B search ID");
+  const [properties, width, strength, rank] = parts.slice(1, 5).map(Number);
+  const [gain, density, set] = parts.slice(6).map(Number);
+  assert([properties, width, strength, rank, gain, density, set].every(Number.isFinite));
+  const plan = searchedBPlan({
+    properties: properties!,
+    width: width!,
+    strength: strength!,
+    rank: rank!,
+    prior: parts[5] === "f0" ? 1 : 0,
+    gain: gain!,
+    density: density!,
+    set: set!,
+  });
+  assert.equal(plan.id, id, "Use a canonical ID printed by the B study");
+  return plan;
+}
+
+const studyPlans: LivePlan[] = [
+  ...(values["b-search-id"] ? [replaySearchedBPlan(values["b-search-id"])] : []),
+  {
+    id: "packed",
+    searchGraph: topologyExecution("b", studyBudget),
+    rerankGraph: NMG_NAMED_RECIPES["smooth-packed-lexical-v1"]!,
+  },
+  ...(["bm25", "embedding", "channel-fusion"] as const).map((mode) => ({
+    id: mode,
+    searchGraph: createUnifiedSearchGraph("snapshot", undefined, {
+      channels: mode === "channel-fusion" ? undefined : mode,
+      rawScores: true,
+      characterBudget: studyBudget,
+      lengthExponent: 0.5,
+    }),
+    rerankGraph: baseline,
+  })),
+  ...(["a", "b"] as const).map((topology) => ({
+    id: topology,
+    searchGraph: topologyExecution(topology, studyBudget),
+    rerankGraph: NMG_NAMED_RECIPES[`channel-topology-${topology}-v1`]!,
+  })),
+  ...Object.entries(studyVariants).map(([id, options]) => studyBPlan(id, options)),
+  ...(studyBudget ? [studyBPlan("b-expected", {}, studyBudget, 0.5, true)] : []),
+];
 const topologyPlans: LivePlan[] = [
   {
     id: "topology-c-pool",
@@ -660,13 +809,26 @@ const operatorPlans = [
   ),
 ];
 const selectedIds = values.plan?.split(",");
-assert(!values["channel-topologies"] || values.operators, "Channel topologies require --operators");
+assert(
+  !(values["channel-topologies"] || values["channel-b-study"]) || values.operators,
+  "Channel studies require --operators",
+);
 const plans = (
-  values["channel-topologies"] ? topologyPlans : values.operators ? operatorPlans : candidatePlans
+  values["channel-b-study"]
+    ? studyPlans
+    : values["channel-topologies"]
+      ? topologyPlans
+      : values.operators
+        ? operatorPlans
+        : candidatePlans
 ).filter(({ id }) => !selectedIds || selectedIds.includes(id));
 assert(plans.length, "Unknown plan " + values.plan);
 const sample = values.sample === undefined ? undefined : Number(values.sample);
 assert(sample === undefined || (Number.isInteger(sample) && sample > 0));
+assert(
+  !values.geometry || (sample && plans.some(({ id }) => id === "b")),
+  "Geometry requires a bounded sample of B",
+);
 assert(!values.dataset || DATASET_NAMES.some((name) => name === values.dataset));
 const root = values.root ? resolve(values.root) : undefined;
 const release = values["chinese-release"];
@@ -720,7 +882,39 @@ async function evaluatePlans(activePlans: readonly LivePlan[], log: boolean) {
       corpora,
     };
   });
-  return { datasets: datasets.map(({ name, sha256 }) => ({ name, sha256 })), arms };
+  return { datasets: datasets.map(({ name, sha256 }) => ({ name, sha256 })), arms, runs: datasets };
+}
+
+function writeQueryResults(runs: readonly DatasetRun[], path: string): void {
+  writeJsonAtomic(resolve(path), {
+    budget: studyBudget ?? null,
+    arms: plans.map(({ id }) => id),
+    corpora: Object.fromEntries(
+      runs.map(({ name, rows }) => [
+        name,
+        rows.map((arm) =>
+          arm.map((row) => [
+            row.questionId,
+            row.ranked.category,
+            row.ranked.rankedGoldRanks,
+            row.budgeted.map(({ rankedGoldRanks }) => rankedGoldRanks),
+            row.ranked.durationMs,
+            row.returnedChars,
+            row.timings ? Object.fromEntries(row.timings) : null,
+          ]),
+        ),
+      ]),
+    ),
+    fields: [
+      "questionId",
+      "category",
+      "goldRanks",
+      "budgetGoldRanks",
+      "latencyMs",
+      "returnedChars",
+      "phaseMs",
+    ],
+  });
 }
 
 type MeasuredArm = Awaited<ReturnType<typeof evaluatePlans>>["arms"][number];
@@ -782,6 +976,53 @@ function channelGraphForParameters(parameters: Readonly<Record<string, number>>)
   };
 }
 
+function searchedBPlan(parameters: Readonly<Record<string, number>>): LivePlan {
+  const gain = parameters.gain!;
+  const prior = gain ? (parameters.prior === 1 ? "f0" : "anchor") : undefined;
+  const propertyMask = parameters.properties!;
+  const available = 10 + Number(Boolean(propertyMask & 1)) + Number(Boolean(propertyMask & 2));
+  const columnLimit = parameters.width! >= available ? 0 : parameters.width!;
+  const strength = parameters.strength!;
+  const rank = parameters.rank === 1;
+  const density = parameters.density!;
+  const set = parameters.set === 1;
+  const id = [
+    "b-search",
+    propertyMask,
+    columnLimit,
+    strength,
+    +rank,
+    prior ?? "-",
+    gain,
+    density,
+    +set,
+  ].join("/");
+  return studyBPlan(
+    id,
+    {
+      propertyMask,
+      columnLimit,
+      strength,
+      useRankNorm: rank,
+      ...(prior ? { anchoredRay: { prior, gain } } : {}),
+    },
+    studyBudget ?? 16000,
+    density,
+    set,
+  );
+}
+
+const studyParameters = [
+  { name: "properties", min: 0, max: 3, integer: true },
+  { name: "width", min: 6, max: 12, integer: true },
+  { name: "strength", min: 0.05, max: 0.3 },
+  { name: "rank", min: 0, max: 1, integer: true },
+  { name: "prior", min: 0, max: 1, integer: true },
+  { name: "gain", min: 0, max: 0.2 },
+  { name: "density", min: 0.25, max: 0.75 },
+  { name: "set", min: 0, max: 1, integer: true },
+];
+
 const channelSearchParameters = [
   { name: "topology", min: 0, max: 3, integer: true },
   { name: "strength", min: 0.05, max: 0.35 },
@@ -806,27 +1047,43 @@ async function searchGraphs(generations: number) {
   const measured: MeasuredArm[] = [];
   const evaluated = new Map<string, Promise<MeasuredArm>>();
   const channels = values["channel-topologies"];
+  const study = values["channel-b-study"];
   const found = await runParetoSearch({
-    parameters: channels ? channelSearchParameters : searchParameters,
+    parameters: study ? studyParameters : channels ? channelSearchParameters : searchParameters,
     objectives,
     populationSize: 6,
     generations,
-    initialCandidates: channels
-      ? topologyKeys.map((_, topology) => ({
-          topology,
+    initialCandidates: study
+      ? [0, 3].map((properties) => ({
+          properties,
+          width: 12,
           strength: 0.15,
-          density: 0.5,
-          mix: 0,
           rank: 1,
-          bidir: 1,
+          prior: 0,
+          gain: properties ? 0.1 : 0,
+          density: 0.5,
+          set: 0,
         }))
-      : [
-          { mask: 0, strength: 0.15, static: 0, lexical: 0, shortlist: 0, pack: 0 },
-          { mask: 7, strength: 0.25, static: 1, lexical: 0, shortlist: 0, pack: 0 },
-          { mask: 7, strength: 0.25, static: 1, lexical: 0, shortlist: 0, pack: 1 },
-        ],
+      : channels
+        ? topologyKeys.map((_, topology) => ({
+            topology,
+            strength: 0.15,
+            density: 0.5,
+            mix: 0,
+            rank: 1,
+            bidir: 1,
+          }))
+        : [
+            { mask: 0, strength: 0.15, static: 0, lexical: 0, shortlist: 0, pack: 0 },
+            { mask: 7, strength: 0.25, static: 1, lexical: 0, shortlist: 0, pack: 0 },
+            { mask: 7, strength: 0.25, static: 1, lexical: 0, shortlist: 0, pack: 1 },
+          ],
     evaluate: (params) => {
-      const plan = channels ? channelGraphForParameters(params) : graphForParameters(params);
+      const plan = study
+        ? searchedBPlan(params)
+        : channels
+          ? channelGraphForParameters(params)
+          : graphForParameters(params);
       const previous = evaluated.get(plan.id);
       if (previous) return previous;
       const incoming = queue.then(async () => {
@@ -846,7 +1103,12 @@ async function searchGraphs(generations: number) {
 
 try {
   const generations = Number(values.generations ?? 0);
-  const { datasets, arms } = await evaluatePlans(plans, true);
+  assert(
+    !values["channel-b-study"] || !release || !generations,
+    "Fit B-study parameters on English data and replay frozen plans on Chinese data",
+  );
+  const { datasets, arms, runs } = await evaluatePlans(plans, true);
+  if (values["queries-out"]) writeQueryResults(runs, values["queries-out"]);
   const frontier = findParetoOptimalGraphs(
     arms,
     objectives.map(({ value }) => value),
@@ -859,11 +1121,14 @@ try {
     maxProcessRssBytes: process.resourceUsage().maxRSS * 1024,
     node: process.version,
     shortlistOrderedIdParity: !values.operators && plans.length > 1 ? true : null,
-    mode: values["channel-topologies"]
-      ? "channel-topology-frontier"
-      : values.operators
-        ? "operator-frontier"
-        : "extent-frontier",
+    budget: studyBudget,
+    mode: values["channel-b-study"]
+      ? "channel-b-study"
+      : values["channel-topologies"]
+        ? "channel-topology-frontier"
+        : values.operators
+          ? "operator-frontier"
+          : "extent-frontier",
     termPool: "snapshot exhausts the terms; shortlist preserves the historical cap",
     candidateAudit: values["candidate-audit"] ?? false,
     scope: "Complete MemoryEngine search with cached query embeddings supplied before timing.",
@@ -880,6 +1145,7 @@ try {
         }
       : {}),
     arms,
+    ...(values.geometry ? { channelGeometry } : {}),
     frontier,
   });
 } finally {

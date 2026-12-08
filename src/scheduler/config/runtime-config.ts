@@ -125,6 +125,9 @@ export const NMG_NAMED_RECIPES: Readonly<Record<string, ComputeGraphSpec>> = {
   }),
   "channel-topology-a-v1": createChannelTopologyGraph("channel-topology-a-v1", "a"),
   "channel-topology-b-v1": createChannelTopologyGraph("channel-topology-b-v1", "b"),
+  "channel-topology-b-tidf-v1": createChannelTopologyGraph("channel-topology-b-tidf-v1", "b", {
+    useRankNorm: false,
+  }),
   "channel-topology-c-v1": createChannelTopologyGraph("channel-topology-c-v1", "c"),
   "channel-topology-d-v1": createChannelTopologyGraph("channel-topology-d-v1", "d"),
   "channel-topology-c-mix-v1": createChannelTopologyGraph("channel-topology-c-mix-v1", "c", {

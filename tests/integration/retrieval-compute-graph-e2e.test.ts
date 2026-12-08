@@ -437,6 +437,17 @@ test("unified SQLite hybrid evaluation scores eligible memories outside the chan
   );
   assert.equal(budgeted.results.length, 1);
   assert.ok(budgeted.results[0]!.memory.statement.length <= 60);
+  const budgetedChannel = await engine.search(query, {
+    limit: 5,
+    searchGraph: createUnifiedSearchGraph("snapshot", undefined, {
+      channels: "bm25",
+      rawScores: true,
+      characterBudget: 60,
+      lengthExponent: 0.5,
+    }),
+  });
+  assert.equal(budgetedChannel.results.length, 1);
+  assert.ok(budgetedChannel.results[0]!.memory.statement.length <= 60);
   for (const topology of ["a", "b", "c", "d"] as const) {
     const response = await engine.search(
       query,

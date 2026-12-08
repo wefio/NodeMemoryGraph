@@ -386,7 +386,7 @@ function evaluateRawResponses(
   port: MemorySnapshotPort,
   page: MemoryHybridPage,
   { options, limit }: AnalyzedSearchQuery,
-  channels: unknown,
+  params: Readonly<Record<string, unknown>>,
 ): Promise<MemorySearchResult[]> {
   const signals = new Map(page.candidates.map((item) => [item.entity.value.id, item]));
   return hydrateCandidates(
@@ -395,8 +395,8 @@ function evaluateRawResponses(
     options,
     false,
     (rows) => {
-      const lexical = channels === "bm25";
-      const semantic = channels === "embedding";
+      const lexical = params.channels === "bm25";
+      const semantic = params.channels === "embedding";
       const scores =
         lexical || semantic
           ? rows
@@ -409,7 +409,18 @@ function evaluateRawResponses(
               const { bm25, recordScore } = signals.get(memory.id)!;
               return { id: memory.id, bm25, vectorScore: recordScore };
             });
-      return scores.slice(0, limit).map(({ candidate, score }) => {
+      const chosen =
+        typeof params.characterBudget === "number"
+          ? lengthAwareSelection(
+              scores,
+              ({ score }) => score,
+              ({ candidate }) => candidate.memory.statement.length,
+              params.characterBudget,
+              typeof params.lengthExponent === "number" ? params.lengthExponent : 0,
+              limit,
+            )
+          : scores.slice(0, limit);
+      return chosen.map(({ candidate, score }) => {
         const { bm25, recordScore } = signals.get(candidate.memory.id)!;
         return {
           ...candidate,
@@ -911,7 +922,7 @@ function buildSearchRegistry(): ComputeRegistry<MemorySnapshotPort> {
       const page = inputs.page as MemoryHybridPage | undefined;
       if (page && params.rawScores === true) {
         return {
-          results: await evaluateRawResponses(port, page, analysis, params.channels),
+          results: await evaluateRawResponses(port, page, analysis, params),
           exactMiss: false,
         };
       }
@@ -1099,9 +1110,11 @@ function validateResponsePlan(extent: "snapshot" | "shortlist", response: Search
   }
   if (
     characterBudget !== undefined &&
-    (!Number.isSafeInteger(characterBudget) || characterBudget < 1 || rawScores)
+    (!Number.isSafeInteger(characterBudget) ||
+      characterBudget < 1 ||
+      (rawScores && response.setObjective === "expected-coverage"))
   ) {
-    throw new RangeError("A positive character budget requires an evaluation readout");
+    throw new RangeError("A positive character budget must use a compatible selection objective");
   }
   if (lengthExponent !== undefined && (!Number.isFinite(lengthExponent) || lengthExponent < 0)) {
     throw new RangeError("Length exponent must be finite and nonnegative");

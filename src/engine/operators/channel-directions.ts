@@ -1,6 +1,6 @@
 import type { ComputeOperator } from "../../compute/compute-graph.ts";
 import { matchQueryNeeds } from "./query-coverage.ts";
-import { fitTensorIdfColumn, standardizeResponse } from "./response-readout.ts";
+import { fitTensorIdfColumn, responseScale, standardizeResponse } from "./response-readout.ts";
 import type { RerankContext } from "./rerank-types.ts";
 
 type Columns = readonly Float64Array[];
@@ -91,20 +91,43 @@ function reverseTarget(
 /** One #222 forward contrast and the reverse leave-one-out contrast, in the live channel space. */
 export const channelBidirOperator: ComputeOperator<RerankContext> = (inputs): ChannelDirection => {
   const { frame } = inputs.default as ChannelDirection;
-  const { columns, direction, idf } = frame;
-  const base = projectColumns(columns, direction);
-  const top = poolWeights(base, 1);
-  const low = poolWeights(base, -1);
+  const base = projectColumns(frame.columns, frame.direction);
+  return { frame, weights: bidirectionalWeights(frame, base, frame.direction) };
+};
+
+function bidirectionalWeights(frame: PooledFrame, prior: Float64Array, axis: Float64Array) {
+  const { columns, idf } = frame;
+  const top = poolWeights(prior, 1);
+  const low = poolWeights(prior, -1);
   const center = moments(columns, top);
   const lower = moments(columns, low);
   const forward = orthogonalUnit(
     center.map((value, j) => (value - lower[j]!) * idf[j]! ** 2),
-    direction,
+    axis,
   );
   const reverse = reverseTarget(columns, top, low, center);
-  const back = orthogonalUnit(moments(columns, standardizeResponse(reverse)), direction);
-  return { frame, weights: direction.map((value, j) => value + 0.25 * (forward[j]! + back[j]!)) };
-};
+  const back = orthogonalUnit(moments(columns, standardizeResponse(reverse)), axis);
+  return axis.map((value, j) => value + 0.25 * (forward[j]! + back[j]!));
+}
+
+/** Observe the field from a live prior and return only its projected, orthogonal correction. */
+export function anchoredChannelCorrection(
+  { frame }: ChannelDirection,
+  prior: Float64Array,
+): Float64Array {
+  const z = standardizeResponse(prior);
+  const axis = unit(moments(frame.columns, z));
+  const direction = bidirectionalWeights(frame, prior, axis);
+  const correction = projectColumns(
+    frame.columns,
+    direction.map((value, i) => value - axis[i]!),
+  );
+  const { mean } = responseScale(correction);
+  const centered = correction.map((value) => value - mean);
+  const mass = dot(z, z);
+  const overlap = mass > 0 ? dot(centered, z) / mass : 0;
+  return centered.map((value, i) => value - overlap * z[i]!);
+}
 
 /** The mean of scaled profiles on the two input families collapses to one weight vector. */
 export const channelProfileMixOperator: ComputeOperator<RerankContext> = (
