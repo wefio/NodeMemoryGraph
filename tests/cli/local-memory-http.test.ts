@@ -331,7 +331,13 @@ test("HTTP search reuses query embeddings across cutoffs", { timeout: 30_000 }, 
   t.after(() => removeTempDirectory(dir));
   const configPath = join(dir, "http.json");
   const sharedConfigPath = join(dir, "nmg.config.json");
-  await writeFile(sharedConfigPath, "{}");
+  await writeFile(
+    sharedConfigPath,
+    JSON.stringify({
+      allowAlgorithmicOverrides: true,
+      bindings: { "memory.search": { recipeId: "unified-search-snapshot-v1" } },
+    }),
+  );
   await writeFile(configPath, JSON.stringify({ port: 0, databasePath: "memory.sqlite" }));
   const active = await startHttp(configPath, sharedConfigPath, {
     NMG_EMBED_PROVIDER: "openai",

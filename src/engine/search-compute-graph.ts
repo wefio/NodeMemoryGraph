@@ -41,6 +41,7 @@ import {
   isAdjacentTurnResult,
   toRerankCandidateFromRecord,
 } from "./operators/page-stitch-operators.ts";
+import { CONSERVATIVE_SMOOTH_KSENSITIVE_RERANK_GRAPH } from "./operators/smooth-ksensitive-rerank.ts";
 import { rankCandidatesForSearch } from "./operators/piecewise-rerank.ts";
 import { expandTierThreeAssociativeCues } from "./operators/tiered-associative-cues.ts";
 import {
@@ -129,6 +130,20 @@ async function selectStandardHybrid(
     .map(({ id, combinedScore }) => ({ ...byId.get(id)!, combinedScore }));
 }
 
+function fullCandidateRerankGraph(
+  graph: ComputeGraphSpec | false = CONSERVATIVE_SMOOTH_KSENSITIVE_RERANK_GRAPH,
+): ComputeGraphSpec | false {
+  if (graph === false) return false;
+  return {
+    ...graph,
+    nodes: graph.nodes.map((node) =>
+      node.op === "smooth_ksensitive_rank"
+        ? { ...node, params: { ...node.params, fullCandidateTermPool: true } }
+        : node,
+    ),
+  };
+}
+
 async function selectLocalHybrid(
   candidates: readonly SearchCandidate[],
   page: MemoryHybridPage,
@@ -144,7 +159,13 @@ async function selectLocalHybrid(
   }).map(({ candidate, score }) => ({ ...candidate, combinedScore: score }));
   const selected = shortlist
     ? evidenceShortlist(ranked, page.vectorIds, page.lexicalIds, limit)
-    : await selectStandardHybrid(ranked, text, limit, rerankGraph, byId);
+    : await selectStandardHybrid(
+        ranked,
+        text,
+        limit,
+        page.exhaustive ? fullCandidateRerankGraph(rerankGraph) : rerankGraph,
+        byId,
+      );
   const query = normalize(text);
   const terms = searchTerms(query);
   return selected.map((candidate) => {
@@ -166,6 +187,44 @@ async function selectLocalHybrid(
   });
 }
 
+function evaluateHybridPage(
+  port: MemorySnapshotPort,
+  page: MemoryHybridPage,
+  text: string,
+  options: MemoryQueryOptions,
+  limit: number,
+): Promise<MemorySearchResult[]> {
+  return hydrateCandidates(
+    port,
+    page.candidates.map(({ entity }) => entity),
+    options,
+    false,
+    (candidates) =>
+      selectLocalHybrid(
+        candidates,
+        page,
+        text,
+        options.evidenceShortlist,
+        options.rerankGraph,
+        limit,
+      ),
+  );
+}
+
+function readHybridPage(
+  port: MemorySnapshotPort,
+  analysis: AnalyzedSearchQuery,
+  exhaustive: boolean,
+  shortlistLimit = 100,
+): MemoryHybridPage | undefined {
+  const { semantic, options, text, baseQuery } = analysis;
+  if (semantic?.mode !== "hybrid") return undefined;
+  if (exhaustive && !options.evidenceShortlist && port.allHybridCandidates) {
+    return port.allHybridCandidates({ ...baseQuery, text }, semantic);
+  }
+  return port.hybridCandidates?.({ ...baseQuery, text, limit: shortlistLimit }, semantic);
+}
+
 async function semanticRecall(
   port: MemorySnapshotPort,
   text: string,
@@ -179,21 +238,7 @@ async function semanticRecall(
   }
   if (semantic.mode === "hybrid" && port.hybridCandidates) {
     const page = port.hybridCandidates({ ...query, text, limit: 100 }, semantic);
-    return hydrateCandidates(
-      port,
-      page.candidates.map(({ entity }) => entity),
-      options,
-      false,
-      (candidates) =>
-        selectLocalHybrid(
-          candidates,
-          page,
-          text,
-          options.evidenceShortlist,
-          options.rerankGraph,
-          limit,
-        ),
-    );
+    return evaluateHybridPage(port, page, text, options, limit);
   }
   const semanticLimit = semantic.mode === "vector" ? 512 : 256;
   const vectors = port.vectorCandidates({ ...query, limit: semanticLimit }, semantic);
@@ -641,28 +686,81 @@ function buildSearchRegistry(): ComputeRegistry<MemorySnapshotPort> {
   );
 
   registry.register(
+    "read_hybrid_response_page",
+    (inputs, port, params) =>
+      readHybridPage(
+        port,
+        inputs.default as AnalyzedSearchQuery,
+        params.extent === "snapshot",
+        typeof params.shortlistLimit === "number" ? params.shortlistLimit : undefined,
+      ),
+    readOp("memory.candidate_recall"),
+  );
+
+  registry.register(
+    "evaluate_search_response_page",
+    async (inputs, port, params): Promise<SearchBatchState> => {
+      const analysis = inputs.analysis as AnalyzedSearchQuery;
+      const { text, options, limit, baseQuery, semantic, exact } = analysis;
+      const page = inputs.page as MemoryHybridPage | undefined;
+      const results = page
+        ? await evaluateHybridPage(port, page, text, options, limit)
+        : await executeChannelRecall(
+            port,
+            text,
+            baseQuery,
+            options,
+            limit,
+            params.$loweredTarget === "sqlite_pushdown",
+            semantic,
+            exact,
+          );
+      return { results, exactMiss: Boolean(exact && !results.length) };
+    },
+    {
+      ...readOp("memory.candidate_recall"),
+      lowering: {
+        target: "sqlite",
+        exprKind: "relational_query",
+        operation: "lexical_search_page",
+      },
+    },
+  );
+
+  registry.register(
     "recall_temporal_window",
     async (inputs, port, params): Promise<SearchBatchState> => {
       const state = inputs.candidates as SearchBatchState;
       const analysis = inputs.analysis as AnalyzedSearchQuery;
       if (state.exactMiss || analysis.exact || !analysis.temporalWindow) return state;
-      const windowed = await executeChannelRecall(
-        port,
-        analysis.text,
-        {
-          ...analysis.baseQuery,
-          eventTimeFrom: analysis.temporalWindow.from,
-          eventTimeTo: analysis.temporalWindow.to,
-        },
-        {
-          ...analysis.options,
-          eventTimeFrom: analysis.temporalWindow.from,
-          eventTimeTo: analysis.temporalWindow.to,
-        },
-        analysis.limit,
-        params.$loweredTarget === "sqlite_pushdown",
-        analysis.semantic,
-      );
+      const window = {
+        eventTimeFrom: analysis.temporalWindow.from,
+        eventTimeTo: analysis.temporalWindow.to,
+      };
+      const baseQuery = { ...analysis.baseQuery, ...window };
+      const options = { ...analysis.options, ...window };
+      const shortlistLimit =
+        typeof params.shortlistLimit === "number" ? params.shortlistLimit : undefined;
+      const page =
+        params.extent === "snapshot" || shortlistLimit !== undefined
+          ? readHybridPage(
+              port,
+              { ...analysis, baseQuery, options },
+              params.extent === "snapshot",
+              shortlistLimit,
+            )
+          : undefined;
+      const windowed = page
+        ? await evaluateHybridPage(port, page, analysis.text, options, analysis.limit)
+        : await executeChannelRecall(
+            port,
+            analysis.text,
+            baseQuery,
+            options,
+            analysis.limit,
+            params.$loweredTarget === "sqlite_pushdown",
+            analysis.semantic,
+          );
       return {
         exactMiss: false,
         results: mergeTemporalWindow(state.results, windowed, analysis.limit),
@@ -764,11 +862,55 @@ export const DEFAULT_ENGINE_SEARCH_GRAPH: ComputeGraphSpec = {
   output: "assemble",
 };
 
+/** Bind the same evaluator to different physical hybrid response sources. */
+export function createUnifiedSearchGraph(
+  extent: "snapshot" | "shortlist",
+  shortlistLimit?: number,
+): ComputeGraphSpec {
+  if (
+    shortlistLimit !== undefined &&
+    (!Number.isSafeInteger(shortlistLimit) || shortlistLimit < 1)
+  ) {
+    throw new RangeError("Shortlist limit must be a positive integer");
+  }
+  const base = DEFAULT_ENGINE_SEARCH_GRAPH;
+  const suffix = shortlistLimit === undefined ? "" : "-width-" + shortlistLimit;
+  const params = shortlistLimit === undefined ? { extent } : { extent, shortlistLimit };
+  return {
+    ...base,
+    id: `engine-unified-search-${extent}${suffix}-v1`,
+    nodes: [
+      ...base.nodes.filter(({ id }) => id !== "recall" && id !== "temporal"),
+      {
+        id: "read",
+        op: "read_hybrid_response_page",
+        contract: "memory.candidate_recall",
+        params,
+      },
+      { id: "recall", op: "evaluate_search_response_page", contract: "memory.candidate_recall" },
+      {
+        id: "temporal",
+        op: "recall_temporal_window",
+        contract: "memory.candidate_recall",
+        params,
+      },
+    ],
+    edges: [
+      ...base.edges.filter(({ to }) => to !== "recall"),
+      { from: "analyze", to: "read" },
+      { from: "read", to: "recall", port: "page" },
+      { from: "analyze", to: "recall", port: "analysis" },
+    ],
+  };
+}
+
+export const PRODUCTION_ENGINE_SEARCH_GRAPH = createUnifiedSearchGraph("shortlist");
+
 /** Execute the production MemoryEngine search ComputeGraph against a narrow snapshot port. */
 export function executeEngineSearchGraph(
   input: EngineSearchInput,
   port: MemorySnapshotPort,
-  spec: ComputeGraphSpec = DEFAULT_ENGINE_SEARCH_GRAPH,
+  spec: ComputeGraphSpec = PRODUCTION_ENGINE_SEARCH_GRAPH,
   registry: ComputeRegistry<MemorySnapshotPort> = ENGINE_SEARCH_REGISTRY,
   memo?: ComputeMemoCache,
   planOptions?: PhysicalPlanOptions,

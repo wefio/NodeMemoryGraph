@@ -44,7 +44,7 @@ import {
   readSqliteLeafPeers,
 } from "./sqlite-leaves.ts";
 import { SqliteMemoryVectors } from "./sqlite-vectors.ts";
-import { openVectorDatabase } from "./sqlite-vec-index.ts";
+import { INDEXABLE_MEMORY, openVectorDatabase } from "./sqlite-vec-index.ts";
 import { SqliteSecretStore } from "./sqlite-secrets.ts";
 import type { ImplicitCfRecordInput } from "../../engine/operators/implicit-cf-graph.ts";
 import {
@@ -66,6 +66,8 @@ import {
 import { ensureAuthoritativeRelationalSchema } from "./sqlite-entity-migration.ts";
 import { writeRelationalCommit } from "./sqlite-relational-writes.ts";
 import {
+  buildMemoryQueryFilter,
+  MEMORY_SELECT_COLUMNS,
   projectRelationalMemories,
   projectRelationalMemoriesWithTopology,
   readRelationalCounts,
@@ -324,6 +326,45 @@ export class SqliteMemoryBackend implements MemoryBackend {
       vectorIds: [...vectorById.keys()],
       lexicalIds,
       candidates: withSourceTurnMetadata(db, this.namespace, candidates),
+    };
+  }
+
+  allHybridCandidates(
+    view: MemoryReadView,
+    query: MemoryEntityQuery & { text: string },
+    semantic: MemoryVectorQuery,
+  ): MemoryHybridPage {
+    const db = this.reader(view);
+    const filter = buildMemoryQueryFilter(this.namespace, query, "m");
+    const rows = db
+      .prepare(
+        `SELECT ${MEMORY_SELECT_COLUMNS} FROM nmg_memories m
+          WHERE ${filter.sql} AND ${INDEXABLE_MEMORY} ORDER BY m.id`,
+      )
+      .all(...filter.bind);
+    const { memories } = hydrateMemoriesFromRows(db, this.namespace, rows);
+    const ids = memories.map(({ id }) => id);
+    const vector = this.vectorIndex.scoresFor(view, ids, semantic);
+    const lexical = readCrossBm25(
+      db,
+      this.namespace,
+      ftsExpression(query.text),
+      surfaceTrigramExpression(query.text),
+      ids,
+    );
+    return {
+      exhaustive: true,
+      vectorIds: [],
+      lexicalIds: [],
+      candidates: withSourceTurnMetadata(
+        db,
+        this.namespace,
+        memories.map((value) => ({
+          entity: { kind: "memory", value },
+          bm25: lexical.get(value.id) ?? 0,
+          recordScore: vector.get(value.id) ?? 0,
+        })),
+      ),
     };
   }
 

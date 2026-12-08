@@ -49,6 +49,32 @@ function makeCandidate(
   };
 }
 
+test("exhaustive term statistics let a memory beyond the base score pool win", () => {
+  const candidates = Array.from({ length: 200 }, (_, i) =>
+    makeCandidate("filler-" + i, "A mundane weather note.", 0.5),
+  );
+  candidates.push(makeCandidate("match", "Espresso grinder bearing.", 0.4));
+  const options = {
+    bm25fWeight: 1,
+    coverageWeight: 0,
+    proximityWeight: 0,
+    recencyStart: 0,
+    recencyPeak: 0,
+    turnMax: 0,
+    sessionMax: 0,
+    lineageMax: 0,
+    conceptMax: 0,
+  };
+  const winner = (fullCandidateTermPool: boolean) =>
+    rerankCandidatesWithGraph(
+      candidates,
+      "espresso grinder",
+      createSmoothKSensitiveRerankGraph({ ...options, fullCandidateTermPool }),
+    )[0]?.id;
+  assert.notEqual(winner(false), "match");
+  assert.equal(winner(true), "match");
+});
+
 test("DEFAULT_SMOOTH_KSENSITIVE_RERANK_GRAPH preserves candidates/score scale, boosts head precision, and lifts adjacent turns", async () => {
   const candidates: RerankCandidate[] = [
     makeCandidate("anchor", "Alice visited Kyoto with her sister in spring.", 0.95, {

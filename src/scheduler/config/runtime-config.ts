@@ -15,7 +15,12 @@ import {
   TAIL_SESSION_TEMPORAL_SUBGRAPH,
   createPiecewiseRerankGraph,
 } from "../../engine/operators/piecewise-rerank.ts";
-import { DEFAULT_ENGINE_SEARCH_GRAPH } from "../../engine/search-compute-graph.ts";
+import { STATIC_MEAN_CURVE_RERANK_GRAPH } from "../../engine/operators/smooth-ksensitive-rerank.ts";
+import {
+  createUnifiedSearchGraph,
+  DEFAULT_ENGINE_SEARCH_GRAPH,
+  PRODUCTION_ENGINE_SEARCH_GRAPH,
+} from "../../engine/search-compute-graph.ts";
 import {
   ASSOCIATIVE_CMR_SEARCH_GRAPH,
   ASSOCIATIVE_GNN_SEARCH_GRAPH,
@@ -68,7 +73,7 @@ export interface EffectiveNmgConfig extends EffectiveParameterConfig {
 }
 
 export const NMG_L0_CONTRACT_GRAPHS: Readonly<Record<string, ComputeGraphSpec>> = {
-  "memory.search": DEFAULT_ENGINE_SEARCH_GRAPH,
+  "memory.search": PRODUCTION_ENGINE_SEARCH_GRAPH,
   "memory.candidate_rerank": CONSERVATIVE_SMOOTH_KSENSITIVE_RERANK_GRAPH,
   "memory.get_context": DEFAULT_GET_CONTEXT_GRAPH,
   "memory.neighborhood": DEFAULT_NEIGHBORHOOD_GRAPH,
@@ -82,10 +87,14 @@ export const NMG_L0_CONTRACT_GRAPHS: Readonly<Record<string, ComputeGraphSpec>> 
 };
 
 export const NMG_NAMED_RECIPES: Readonly<Record<string, ComputeGraphSpec>> = {
+  "unified-search-snapshot-v1": createUnifiedSearchGraph("snapshot"),
+  "unified-search-shortlist-v1": PRODUCTION_ENGINE_SEARCH_GRAPH,
+  "legacy-engine-search-v1": DEFAULT_ENGINE_SEARCH_GRAPH,
   "piecewise-qtf-default": DEFAULT_PIECEWISE_RERANK_GRAPH,
   "piecewise-bm25f": createPiecewiseRerankGraph({ id: "piecewise-bm25f", bm25fWeight: 0.1 }),
   "smooth-ksensitive-v1": DEFAULT_SMOOTH_KSENSITIVE_RERANK_GRAPH,
   "smooth-ksensitive-conservative": CONSERVATIVE_SMOOTH_KSENSITIVE_RERANK_GRAPH,
+  "smooth-static-mean-curve-v1": STATIC_MEAN_CURVE_RERANK_GRAPH,
   "head-qtf-r3": HEAD_QTF_R3_SUBGRAPH,
   "head-bm25f-r3": HEAD_BM25F_R3_SUBGRAPH,
   "mid-dedup-recency": MID_DEDUP_RECENCY_SUBGRAPH,

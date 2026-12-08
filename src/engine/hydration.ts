@@ -118,6 +118,7 @@ export interface MemorySnapshotPort {
     query: MemoryEntityQuery & { text: string },
     semantic: MemoryVectorQuery,
   ) => MemoryHybridPage;
+  readonly allHybridCandidates?: MemorySnapshotPort["hybridCandidates"];
   readonly vectorCandidates?: (
     query: MemoryEntityQuery,
     semantic: MemoryVectorQuery,
@@ -215,6 +216,12 @@ function optionalQueryMethods(
     ...(backend.orderedGetPage
       ? { orderedGetPage: (query) => backend.orderedGetPage!(view, query) }
       : {}),
+    ...(backend.allHybridCandidates
+      ? {
+          allHybridCandidates: (query, semantic) =>
+            backend.allHybridCandidates!(view, query, semantic),
+        }
+      : {}),
     ...(backend.hybridCandidates
       ? { hybridCandidates: (query, semantic) => backend.hybridCandidates!(view, query, semantic) }
       : {}),
@@ -267,13 +274,18 @@ export async function searchNodeIds(
   );
 }
 
-export function readNodesForMemories(
+export async function readNodesForMemories(
   port: MemorySnapshotPort,
   memories: readonly MemoryRecord[],
 ): Promise<MemoryEntity[]> {
   const ids = [...new Set(memories.map((memory) => memory.nodeId).filter(Boolean))];
-  if (!ids.length) return Promise.resolve([] as MemoryEntity[]);
-  return port.scan({ kind: "node", ids, limit: 512 });
+  const nodes: MemoryEntity[] = [];
+  for (let offset = 0; offset < ids.length; offset += 512) {
+    nodes.push(
+      ...(await port.scan({ kind: "node", ids: ids.slice(offset, offset + 512), limit: 512 })),
+    );
+  }
+  return nodes;
 }
 
 export async function readHistoriesBatch(
