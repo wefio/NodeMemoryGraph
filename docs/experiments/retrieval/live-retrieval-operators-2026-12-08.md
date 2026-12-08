@@ -199,6 +199,116 @@ per-corpus digests. The control and optimized run both used `--operators
 The direct numerical comparison includes a 500-turn run, short runs,
 missing turns, duplicate ordinals and session boundaries.
 
+## Serial and parallel channel topologies
+
+The live comparison fixes the SQLite full snapshot, exact dense response, FTS
+BM25, deferred node hydration, and evidence protocol. The unbudgeted arms
+report R@K through 100. A separate live pass runs each arm's actual 16K
+selector with the same 100-record ceiling. In the unbudgeted output, 4K and
+16K mean static first-fit coverage of that output.
+
+| Topology | Dependency path |
+| --- | --- |
+| A | Two raw channels → TensorIDF and RankNorm in parallel → F0 residual |
+| B | Two raw channels and eight masked Offset columns → the same parallel readout |
+| C | Expanded frame → TensorIDF PoolA → bidirectional direction → projection |
+| D | C → query-demand residual projection → length-weighted Expected Recall with rubber-band cost and backfill under budget |
+
+A and B use the existing log-odds fusion and residual strength 0.15.
+For C and D, PoolA is a unit TensorIDF direction in the min–max response
+frame. The forward contrast uses the IDF-weighted difference between
+positive and negative softmax pools, projected perpendicular to A. The
+reverse contrast uses the two leave-one-out centroids and maps the
+candidate-level signal back by a centered moment in the response frame.
+The directional readout is a single projection with fixed amplitude 0.25
+per unit contrast. This is a reduced Bidir port with the forward pool
+contrast and reverse leave-one-out component. The original shared Q/M
+rays, spectral basis and analytical light-cone brightness remain research
+references.
+
+Let \(X\) contain the normalized response columns and let \(a\) be the
+unit IDF direction. Write \(g_\pm=\operatorname{softmax}(\pm 2 Z(Xa))\),
+\(p_\pm=X^\top g_\pm\), and \(u_i=(X_i-p_+)/\|X_i-p_+\|_2\) with zero
+vectors for zero norm. The reverse contrast is
+\[
+r_i=\frac{u_i^\top\sum_j g_{+,j}u_j-g_{+,i}\|u_i\|^2}{1-g_{+,i}}
+    -\frac{u_i^\top\sum_j g_{-,j}u_j-g_{-,i}\|u_i\|^2}{1-g_{-,i}}.
+\]
+The implementation floors both denominators. The forward and reverse vectors
+are the unit projections into \(a^\perp\) of
+\(\mathrm{IDF}^2\odot(p_+-p_-)\) and \(X^\top Z(r)\), respectively.
+A zero projected norm contributes a zero vector.
+
+D estimates unsatisfied binary term needs using the current positive pool.
+The standardized need response is mapped back into the same response frame
+and made orthogonal to the direction it corrects. Its matching and Expected
+Recall use the existing term matcher. This experimental arm pays for lexical
+need matching in both its response and set nodes. Its live set selector
+normalizes marginal net gain by length to the power 0.5. A–C and the packed
+control use length density with the same exponent. New scored graphs pass
+their actual score gaps to the selector. Historical graphs returning ranked
+IDs continue to use their existing score-assignment contract.
+
+The LowRank comparison averages a pair of unit family profiles over raw and
+offset coordinates, folding the mean into a single projection. It tests
+family balancing in the new frame. The production-frame profile coefficients
+from the original LowRank experiment remain tied to that frame. The Pareto
+search uses the existing tool to vary topology, RankNorm and Bidir presence,
+family balancing, residual strength, and the length exponent. Graph-equivalent
+parameters share the same evaluated plan.
+
+The eight Offset coordinates are the fixed QKV expansion for this round.
+S20, adaptive K expansion, query region overlap, DPP and OED remain
+research comparators. The current frame has at most ten explicit coordinates.
+The measured D topology uses Expected Recall as the set-family representative.
+
+English full run, 2,639 questions. Chinese full repeat, 628 questions. All arms use the same candidate extent. The benchmark ran the language processes concurrently for part of the run. The rotation inside each language pairs timing across arms.
+
+| No explicit budget | EN micro R@20 | EN P95 ms | ZH micro R@20 | ZH P95 ms |
+| --- | ---: | ---: | ---: | ---: |
+| Packed production | 57.17% | 89.58 | 30.47% | 403.19 |
+| Previous parallel graph | 56.35% | 26.47 | 30.38% | 170.89 |
+| A | 55.60% | 25.33 | 29.87% | 161.20 |
+| B | 57.05% | 27.14 | 30.55% | 167.56 |
+| C | 39.18% | 27.61 | 11.66% | 160.86 |
+| C with LowRank mix | 48.26% | 27.82 | 20.51% | 185.78 |
+| D | 43.86% | 36.48 | 11.91% | 238.07 |
+
+| Live 16K selector | EN coverage | EN P95 ms | ZH coverage | ZH P95 ms |
+| --- | ---: | ---: | ---: | ---: |
+| Packed production | 69.56% | 85.10 | 35.83% | 395.52 |
+| A | 68.00% | 19.98 | 35.40% | 154.70 |
+| B | 69.64% | 22.41 | 35.83% | 171.97 |
+| C | 59.37% | 22.88 | 19.91% | 171.89 |
+| D | 63.47% | 44.54 | 20.09% | 268.50 |
+
+The runs retain the packed lexical graph as the production control. The optional recipes are `channel-topology-a-v1` through `channel-topology-d-v1` and `channel-topology-c-mix-v1`. For the measured 16K settings use `channel-length-16000-v1` with A–C or `channel-expected-length-16000-v1` with D.
+
+B gave the closest overall quality to the production reference among A–D.
+Its full unbudgeted micro R@20 changed by −0.12 points in English and
++0.08 points in Chinese. Its live 16K coverage changed by +0.08 and 0.00
+points respectively. Both languages place A, B and the packed control on
+the matched 16K frontier. The C family mix recovered 9.08 and 8.85 points
+of unbudgeted micro R@20 relative to C, and the query residual recovered
+4.68 and 0.25. C and D still trailed B. This comparison supports keeping
+B as the optional low-latency quality configuration.
+
+In the direction ablation on 60 English and 24 Chinese repeat questions,
+PoolA alone reached 45.52% and 20.00% micro R@20. The reduced Bidir correction
+changed those values to 39.55% and 12.00%. Balancing the two families after
+Bidir reached 44.03% and 20.00%. The query residual raised C to 42.54% and
+14.00% on the same samples. This isolates the direction change from the
+budget selector. It also indicates that PoolA by itself accounts for part
+of the gap to B.
+
+The actual 4K pass sampled 40 English and 16 Chinese repeat questions.
+A and the packed baseline had the same aggregate budget coverage in each
+language (46.96% and 27.59%). A's measured P95 was 16.49 ms and 142.77 ms,
+against 75.41 ms and 418.25 ms for the packed baseline. The bounded search
+evaluated 14 distinct plans on the English sample, and its 16K frontier
+contained only A and B topologies. These sampled frontiers describe the
+tested parameter menu.
+
 ## Reproduction
 
 ```sh
@@ -206,6 +316,8 @@ node --experimental-strip-types evals/retrieval/unified-graph-frontier.mts --ope
 node --experimental-strip-types evals/retrieval/unified-graph-frontier.mts --operators --generations 2 --plan production --sample 6 --dataset locomo --root <root> --out <search.json>
 node --experimental-strip-types evals/retrieval/unified-graph-frontier.mts --operators --profile --plan production,packed-lexical --root <root> --out <physical.json>
 node --experimental-strip-types evals/retrieval/unified-graph-frontier.mts --operators --profile --plan packed-deferred,channel-anchor,channel-residual --root <root> --out <channel-full.json>
+node --experimental-strip-types evals/retrieval/unified-graph-frontier.mts --operators --channel-topologies --profile --plan packed-deferred,channel-residual,topology-a,topology-b,topology-c,topology-d,topology-c-mix,packed-16000,topology-a-16000,topology-b-16000,topology-c-16000,topology-d-16000 --root <root> --out <topology-full.json>
+node --experimental-strip-types evals/retrieval/unified-graph-frontier.mts --operators --channel-topologies --profile --sample 8 --generations 2 --plan packed-4096,topology-a-4096,topology-b-4096,topology-c-4096,topology-d-4096 --root <root> --out <topology-search.json>
 ```
 
 For Chinese supply the release, stores and query vectors from the existing

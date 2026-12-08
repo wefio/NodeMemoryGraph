@@ -37,6 +37,12 @@ Register length-density and lexical Noisy-OR budget plans. Both operate before
 materializing selected source evidence. Their budget charges statement UTF-16
 length; the existing surface contract still controls rendered context.
 
+Optional channel topology recipes expose independent Offset coordinates to
+TensorIDF/PoolA, RankNorm and a reduced bidirectional direction. Their
+explicit score outputs preserve score gaps for the budget selector. The
+existing result contract still hydrates only the selected evidence. The
+packed production recipe remains the regression control for these recipes.
+
 ## Alternatives considered
 
 The alternate eligible SQL vector scan preserves exact scores, but its vector
