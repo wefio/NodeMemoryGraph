@@ -10,7 +10,11 @@ import {
   SqliteMemoryBackend,
 } from "../../src/backends/sqlite/sqlite-backend.ts";
 import type { MemoryHybridPage } from "../../src/backends/backend.ts";
-import { findParetoOptimalGraphs } from "../../src/compute/compute-graph.ts";
+import {
+  findParetoOptimalGraphs,
+  runParetoSearch,
+  type ComputeGraphSpec,
+} from "../../src/compute/compute-graph.ts";
 import { MemoryEngine } from "../../src/engine/engine.ts";
 import {
   createSnapshotPort,
@@ -23,9 +27,12 @@ import {
 } from "../../src/engine/search-compute-graph.ts";
 import {
   CONSERVATIVE_SMOOTH_KSENSITIVE_RERANK_GRAPH,
+  createResidualRetrievalGraph,
+  type RetrievalResidual,
   STATIC_MEAN_CURVE_RERANK_GRAPH,
 } from "../../src/engine/operators/smooth-ksensitive-rerank.ts";
 import type { MemorySearchResult } from "../../src/engine/types.ts";
+import { NMG_NAMED_RECIPES } from "../../src/scheduler/config/runtime-config.ts";
 import { displayExcerpt, SOURCE_EXCERPT_CHARS } from "../../src/surface/evidence-projection.ts";
 import { writeJsonAtomic } from "../../scripts/lib/fs.ts";
 import { percentileNearestRank } from "../../scripts/lib/stats.ts";
@@ -40,7 +47,7 @@ const rankers = [
   ["mean-curve", STATIC_MEAN_CURVE_RERANK_GRAPH],
 ] as const;
 const budgets = [4096, 16000] as const;
-const ks = [1, 5, 10, 20, 50];
+const ks = [1, 5, 10, 20, 50, 100];
 const noRemote = async (): Promise<number[][]> => {
   throw new Error("Embedding cache miss");
 };
@@ -51,6 +58,12 @@ interface CandidateAudit {
   readonly hits: number;
   readonly pageReads: number;
   readonly exhaustiveReads: number;
+}
+
+interface LivePlan {
+  readonly id: string;
+  readonly searchGraph: ComputeGraphSpec;
+  readonly rerankGraph: ComputeGraphSpec;
 }
 
 interface DatasetRun {
@@ -66,6 +79,7 @@ function score(
   durationMs: number,
   parts: MatchParts = matchParts,
   audit?: CandidateAudit,
+  timings?: ReadonlyMap<string, number>,
 ) {
   return {
     ranked: scoreQuestion({ ...question, candidates: results.map(parts), durationMs }, direction),
@@ -88,11 +102,28 @@ function score(
     }),
     rssBytes: process.memoryUsage.rss(),
     ...(audit ? { audit } : {}),
+    ...(timings ? { timings } : {}),
   };
 }
 function summarize(rows: readonly ReturnType<typeof score>[]) {
   const ranked = rows.map((row) => row.ranked);
   const metrics = aggregate(ranked, ks);
+  const phases = new Set(rows.flatMap(({ timings }) => [...(timings?.keys() ?? [])]));
+  const phaseMs = Object.fromEntries(
+    [...phases].map((phase) => {
+      const times = rows.flatMap(({ timings }) =>
+        timings?.has(phase) ? [timings.get(phase)!] : [],
+      );
+      return [
+        phase,
+        {
+          invocations: times.length,
+          p50: percentileNearestRank(times, 0.5),
+          p95: percentileNearestRank(times, 0.95),
+        },
+      ];
+    }),
+  );
   const audits = rows.flatMap(({ audit }) => (audit ? [audit] : []));
   const audit = audits.length
     ? {
@@ -104,6 +135,7 @@ function summarize(rows: readonly ReturnType<typeof score>[]) {
     : undefined;
   return {
     ...metrics,
+    ...(phases.size ? { phaseMs } : {}),
     ...(audit ? { candidateAudit: audit } : {}),
     latencyMs: {
       ...metrics.latencyMs,
@@ -153,23 +185,27 @@ function summarizeMacro(corpora: readonly ReturnType<typeof summarize>[]) {
     ),
   };
 }
+function sampleEvenly<T>(rows: readonly T[], sample?: number): T[] {
+  const count = Math.min(sample ?? rows.length, rows.length);
+  assert(count > 0);
+  return Array.from(
+    { length: count },
+    (_, i) => rows[Math.floor(((i + 0.5) * rows.length) / count)]!,
+  );
+}
 async function runDataset(
   root: string,
   dataset: DatasetSpec,
   cache: CachedOmniEmbeddingClient,
   sample: number | undefined,
+  plans: readonly LivePlan[],
 ) {
   const paths = join(root, "retrieval-stores");
   const manifest = JSON.parse(readFileSync(join(paths, dataset.name + ".ingest.json"), "utf8"));
   assert.equal(manifest.sha256, dataset.sha256);
   assert.equal(manifest.sampleNote, dataset.sampleNote);
   const eligible = dataset.questions.filter((question) => question.golds.length);
-  const count = Math.min(sample ?? eligible.length, eligible.length);
-  assert(count > 0);
-  const questions = Array.from(
-    { length: count },
-    (_, i) => eligible[Math.floor(((i + 0.5) * eligible.length) / count)]!,
-  );
+  const questions = sampleEvenly(eligible, sample);
   const vectors = await cache.embedQueries(questions.map(({ query }) => query));
   const groups = new Map<string, number[]>();
   questions.forEach(({ userId }, i) => groups.set(userId, [...(groups.get(userId) ?? []), i]));
@@ -181,11 +217,12 @@ async function runDataset(
       LOCAL_MEMORY_NAMESPACE,
       async (backend) => {
         assert(backend.vectorIndex.has(BGE_SMALL_INDEX_ID, 384));
-        const engines = createEngines(backend);
+        const engines = createEngines(backend, plans);
         for (const i of indices) {
           await evaluate(
             backend,
             engines,
+            plans,
             rows,
             questions[i]!,
             i,
@@ -277,12 +314,13 @@ async function withStore(
     removeTempDirectory(directory);
   }
 }
-function createEngines(backend: SqliteMemoryBackend) {
+function createEngines(backend: SqliteMemoryBackend, plans: readonly LivePlan[]) {
   return plans.map((plan) => new MemoryEngine(backend, () => EVAL_NOW, plan));
 }
 async function evaluate(
   backend: AuditedBackend,
   engines: readonly MemoryEngine[],
+  plans: readonly LivePlan[],
   rows: ReturnType<typeof score>[][],
   question: EvalQuestion,
   rotation: number,
@@ -296,20 +334,41 @@ async function evaluate(
   for (let offset = 0; offset < engines.length; offset++) {
     const arm = (offset + rotation) % engines.length;
     backend.pages.length = 0;
+    const timings = values.profile ? new Map<string, number>() : undefined;
     const started = performance.now();
     const page = await engines[arm]!.search(
       question.query,
-      { ...options, limit: 100 },
-      { mode: "hybrid", indexId, vector },
+      {
+        ...options,
+        limit: 100,
+        ...(timings
+          ? {
+              evaluationTrace: (phase: string, ms: number) =>
+                timings.set(phase, (timings.get(phase) ?? 0) + ms),
+            }
+          : {}),
+      },
+      plans[arm]!.searchGraph.nodes.some(
+        ({ id, params }) => id === "read" && params?.channels === "bm25",
+      )
+        ? undefined
+        : { mode: "hybrid", indexId, vector },
     );
     const elapsed = performance.now() - started;
     const audit = values["candidate-audit"]
       ? await candidateAudit(backend, backend.pages, question, direction, parts, options)
       : undefined;
-    rows[arm]!.push(score(question, direction, page.results, elapsed, parts, audit));
+    rows[arm]!.push(score(question, direction, page.results, elapsed, parts, audit, timings));
     ids[arm] = page.results.map(({ memory }) => memory.id);
   }
-  if (ids.length > 1) assert.deepEqual(ids[1], ids[0], "Shortlist graph drift on " + question.id);
+  const baseline = plans.findIndex(({ id }) => id === "production");
+  for (const id of ["eligible-scan", "deferred-nodes", "vocabulary", "packed-lexical"]) {
+    const optimized = plans.findIndex((plan) => plan.id === id);
+    if (baseline >= 0 && optimized >= 0)
+      assert.deepEqual(ids[optimized], ids[baseline], id + " drift on " + question.id);
+  }
+  if (!values.operators && ids.length > 1)
+    assert.deepEqual(ids[1], ids[0], "Shortlist graph drift on " + question.id);
 }
 function readJsonl<T>(path: string): T[] {
   return readFileSync(path, "utf8")
@@ -332,7 +391,13 @@ interface ChineseTurn {
   readonly 轮次: number;
   readonly 逻辑时间: string;
 }
-async function runChinese(release: string, stores: string, vectorPath: string, sample?: number) {
+async function runChinese(
+  release: string,
+  stores: string,
+  vectorPath: string,
+  sample: number | undefined,
+  plans: readonly LivePlan[],
+) {
   const examPath = join(release, "exam-inputs.jsonl");
   const keys = new Map(
     readJsonl<ChineseKey>(join(release, "review-only/answer-key.jsonl")).map(
@@ -349,17 +414,19 @@ async function runChinese(release: string, stores: string, vectorPath: string, s
     );
     const turns = new Map([...times].map(([turn, time]) => [time, turn]));
     const rows = plans.map(() => [] as ReturnType<typeof score>[]);
-    const queries = exams.filter(({ persona }) => persona === name).slice(0, sample);
+    const questions = exams.filter(({ persona }) => persona === name);
+    const queries = values.operators ? sampleEvenly(questions, sample) : questions.slice(0, sample);
     await withStore(join(stores, name + ".sqlite"), "bench22-" + name, async (backend) => {
       const indexId = "Qwen/Qwen3-Embedding-0.6B@e84bb38b824d";
       assert(backend.vectorIndex.has(indexId, 1024));
-      const engines = createEngines(backend);
+      const engines = createEngines(backend, plans);
       for (const [i, query] of queries.entries()) {
         const cutoff = times.get(query.cutoff_turn);
         assert(cutoff && vectors[query.id]);
         await evaluate(
           backend,
           engines,
+          plans,
           rows,
           {
             id: query.id,
@@ -401,6 +468,10 @@ const { values } = parseArgs({
     dataset: { type: "string" },
     "shortlist-widths": { type: "string" },
     plan: { type: "string" },
+    profile: { type: "boolean" },
+    operators: { type: "boolean" },
+    strengths: { type: "string" },
+    generations: { type: "string" },
     "candidate-audit": { type: "boolean" },
     "chinese-release": { type: "string" },
     "chinese-stores": { type: "string" },
@@ -431,7 +502,75 @@ const candidatePlans = [
   ),
 ];
 
-const plans = candidatePlans.filter(({ id }) => !values.plan || values.plan === id);
+const baseline = CONSERVATIVE_SMOOTH_KSENSITIVE_RERANK_GRAPH;
+const useRecipe = (id: string, search: string, rerankGraph = baseline) => ({
+  id,
+  searchGraph: NMG_NAMED_RECIPES[search]!,
+  rerankGraph,
+});
+const strengths = [...new Set(values.strengths?.split(",").map(Number) ?? [0.15, 0.25])];
+assert(strengths.every((x) => Number.isFinite(x) && x >= 0));
+const operatorPlans = [
+  useRecipe("bm25", "unified-bm25-v1"),
+  useRecipe("embedding", "unified-embedding-v1"),
+  useRecipe("channel-fusion", "unified-channel-fusion-v1"),
+  useRecipe("lexical-math", "unified-lexical-math-v1"),
+  useRecipe("production", "unified-search-snapshot-v1"),
+  useRecipe(
+    "packed-lexical",
+    "unified-search-snapshot-v1",
+    NMG_NAMED_RECIPES["smooth-packed-lexical-v1"]!,
+  ),
+  {
+    id: "eligible-scan",
+    searchGraph: createUnifiedSearchGraph("snapshot", undefined, { vectorRead: "eligible-scan" }),
+    rerankGraph: baseline,
+  },
+  useRecipe("deferred-nodes", "unified-snapshot-deferred-v1"),
+  useRecipe("vocabulary", "unified-snapshot-vocabulary-v1"),
+  useRecipe("mean-curve", "unified-search-snapshot-v1", STATIC_MEAN_CURVE_RERANK_GRAPH),
+  useRecipe(
+    "grouped-tidf",
+    "unified-search-snapshot-v1",
+    NMG_NAMED_RECIPES["grouped-tidf-readout-v1"]!,
+  ),
+  ...["profile-mix", "grouped-rank", "source-offset"].map((name) =>
+    useRecipe(name, "unified-search-snapshot-v1", NMG_NAMED_RECIPES[name + "-readout-v1"]!),
+  ),
+  ...strengths.flatMap((strength) =>
+    ([undefined, "mean-curve"] as const).map((selection) => {
+      const id = `combined-${selection ?? "position"}-${strength}`;
+      return useRecipe(
+        id,
+        "unified-search-snapshot-v1",
+        createResidualRetrievalGraph(
+          id,
+          ["profile-mix", "grouped-rank", "source-offset"],
+          strength,
+          selection,
+        ),
+      );
+    }),
+  ),
+  ...budgets.map((budget) =>
+    useRecipe(
+      `length-${budget}`,
+      `unified-length-${budget}-v1`,
+      NMG_NAMED_RECIPES["compact-residual-readout-v1"]!,
+    ),
+  ),
+  ...budgets.map((budget) =>
+    useRecipe(
+      `expected-coverage-${budget}`,
+      `unified-expected-coverage-${budget}-v1`,
+      NMG_NAMED_RECIPES["compact-residual-readout-v1"]!,
+    ),
+  ),
+];
+const selectedIds = values.plan?.split(",");
+const plans = (values.operators ? operatorPlans : candidatePlans).filter(
+  ({ id }) => !selectedIds || selectedIds.includes(id),
+);
 assert(plans.length, "Unknown plan " + values.plan);
 const sample = values.sample === undefined ? undefined : Number(values.sample);
 assert(sample === undefined || (Number.isInteger(sample) && sample > 0));
@@ -450,23 +589,29 @@ const cache = release
       },
       { cacheOnly: true },
     );
-try {
+async function evaluatePlans(activePlans: readonly LivePlan[], log: boolean) {
   const datasets: DatasetRun[] = [];
   if (release) {
     assert(values["chinese-stores"] && values["chinese-vectors"]);
     datasets.push(
-      ...(await runChinese(release, values["chinese-stores"], values["chinese-vectors"], sample)),
+      ...(await runChinese(
+        release,
+        values["chinese-stores"],
+        values["chinese-vectors"],
+        sample,
+        activePlans,
+      )),
     );
   }
   for (const name of DATASET_NAMES.filter(
     (name) => !release && (!values.dataset || name === values.dataset),
   )) {
     const dataset = loadDataset(name, {}, join(root!, "official/OmniMemEval/data"));
-    const rows = await runDataset(root!, dataset, cache!, sample);
+    const rows = await runDataset(root!, dataset, cache!, sample, activePlans);
     datasets.push({ name, sha256: dataset.sha256, rows });
-    process.stdout.write(`${name} ${rows[0]!.length}\n`);
+    if (log) process.stdout.write(`${name} ${rows[0]!.length}\n`);
   }
-  const arms = plans.map(({ id, searchGraph, rerankGraph }, index) => {
+  const arms = activePlans.map(({ id, searchGraph, rerankGraph }, index) => {
     const corpora = Object.fromEntries(
       datasets.map(({ name, rows }) => [name, summarize(rows[index]!)]),
     );
@@ -482,22 +627,116 @@ try {
       corpora,
     };
   });
-  const frontier = findParetoOptimalGraphs(arms, [
-    (arm) => arm.macroR20,
-    (arm) => arm.micro.budgets[16000]!.recall,
-    (arm) => -arm.micro.latencyMs.p95,
-  ]).map(({ id }) => id);
+  return { datasets: datasets.map(({ name, sha256 }) => ({ name, sha256 })), arms };
+}
+
+type MeasuredArm = Awaited<ReturnType<typeof evaluatePlans>>["arms"][number];
+
+const objectives = [
+  { name: "macroR20", value: (arm: MeasuredArm) => arm.macroR20 },
+  { name: "budget16k", value: (arm: MeasuredArm) => arm.micro.budgets[16000]!.recall },
+  { name: "negativeP95", value: (arm: MeasuredArm) => -arm.micro.latencyMs.p95 },
+];
+
+function graphForParameters(parameters: Readonly<Record<string, number>>): LivePlan {
+  const residuals: readonly RetrievalResidual[] = [
+    "profile-mix",
+    "grouped-rank",
+    "source-offset",
+    "tensor-idf",
+  ];
+  const selected = residuals.filter((_, i) => (parameters.mask! & (1 << i)) !== 0);
+  const lexical = parameters.lexical === 1;
+  const extent = !lexical && parameters.shortlist === 1 ? "shortlist" : "snapshot";
+  const selection = parameters.static === 1 ? "mean-curve" : undefined;
+  const id = Object.values(parameters).join("/");
+  const budget = parameters.pack === 1 ? { characterBudget: 16000, lengthExponent: 0.75 } : {};
+  return {
+    id,
+    searchGraph: createUnifiedSearchGraph(
+      extent,
+      undefined,
+      lexical ? { ...budget, channels: "bm25" } : budget,
+    ),
+    rerankGraph: createResidualRetrievalGraph(
+      "search-" + id,
+      selected,
+      parameters.strength!,
+      selection,
+    ),
+  };
+}
+
+const searchParameters = [
+  { name: "mask", min: 0, max: 15, integer: true },
+  { name: "strength", min: 0.05, max: 0.35 },
+  { name: "static", min: 0, max: 1, integer: true },
+  { name: "lexical", min: 0, max: 1, integer: true },
+  { name: "shortlist", min: 0, max: 1, integer: true },
+  { name: "pack", min: 0, max: 1, integer: true },
+];
+
+async function searchGraphs(generations: number) {
+  assert(sample && values.operators, "Pass --sample and --operators for a bounded live search");
+  let queue: Promise<unknown> = Promise.resolve();
+  const measured: MeasuredArm[] = [];
+  const found = await runParetoSearch({
+    parameters: searchParameters,
+    objectives,
+    populationSize: 6,
+    generations,
+    initialCandidates: [
+      { mask: 0, strength: 0.15, static: 0, lexical: 0, shortlist: 0, pack: 0 },
+      { mask: 7, strength: 0.25, static: 1, lexical: 0, shortlist: 0, pack: 0 },
+      { mask: 7, strength: 0.25, static: 1, lexical: 0, shortlist: 0, pack: 1 },
+    ],
+    evaluate: (params) => {
+      const incoming = queue.then(async () => {
+        const plan = graphForParameters(params);
+        const { arms } = await evaluatePlans([plan], false);
+        const arm = arms[0]!;
+        measured.push(arm);
+        process.stdout.write(`evaluated ${plan.id}\n`);
+        return arm;
+      });
+      queue = incoming;
+      return incoming;
+    },
+  });
+  return { history: found.history, evaluations: found.evaluations, measured };
+}
+
+try {
+  const generations = Number(values.generations ?? 0);
+  const { datasets, arms } = await evaluatePlans(plans, true);
+  const frontier = findParetoOptimalGraphs(
+    arms,
+    objectives.map(({ value }) => value),
+  ).map(({ id }) => id);
+  const search = generations > 0 ? await searchGraphs(generations) : undefined;
   writeJsonAtomic(resolve(values.out), {
     at: new Date().toISOString(),
     language: release ? "zh" : "en",
     sample,
     maxProcessRssBytes: process.resourceUsage().maxRSS * 1024,
     node: process.version,
-    shortlistOrderedIdParity: plans.length > 1 ? true : null,
+    shortlistOrderedIdParity: !values.operators && plans.length > 1 ? true : null,
+    mode: values.operators ? "operator-frontier" : "extent-frontier",
     termPool: "snapshot exhausts the terms; shortlist preserves the historical cap",
     candidateAudit: values["candidate-audit"] ?? false,
     scope: "Complete MemoryEngine search with cached query embeddings supplied before timing.",
-    datasets: datasets.map(({ name, sha256 }) => ({ name, sha256 })),
+    datasets,
+    ...(search
+      ? {
+          search: {
+            ...search,
+            frontier: findParetoOptimalGraphs(
+              [...arms, ...search.measured],
+              objectives.map(({ value }) => value),
+            ).map(({ id }) => id),
+          },
+        }
+      : {}),
     arms,
     frontier,
   });
