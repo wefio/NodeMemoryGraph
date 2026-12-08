@@ -120,12 +120,64 @@ are SQLite file measurements.
 
 In separate processes, peak RSS on the same 50 English queries was 1,700 MiB for the string keys and 1,681 MiB for packed keys. These totals include fixture loading.
 
+## Ablation without per-candidate lexical refinement
+
+The channel-only graph reads full-snapshot BM25, exact embedding responses and
+source-turn metadata. It uses the existing log-odds score as the anchor and
+applies Offset, RankNorm and TensorIDF to the two raw channels. Each residual
+is standardized before aggregation, with strength 0.15. The graph skips the
+grouped feature producer, including BM25F, QTF, coverage and proximity. A
+display lexical score is still computed for selected candidates. Bidir is
+outside this ablation. This comparison replaces the whole grouped evaluator,
+including its intent and temporal signals. Its quality difference measures a
+graph replacement. The trace identifies the computation that was removed.
+
+All arms use the same full eligible candidate set. The packed lexical control
+below shares deferred node hydration with the new arms. Each language uses its
+existing candidate stores and query-embedding cache. The matched samples contain
+120 English questions and 48 Chinese repeat questions.
+
+| Graph | EN micro R@20 | EN P95 ms | ZH micro R@20 | ZH P95 ms |
+| --- | ---: | ---: | ---: | ---: |
+| Packed lexical, deferred nodes | 51.92% | 100.01 | 29.03% | 387.03 |
+| Channel anchor | 49.36% | 26.93 | 29.03% | 128.00 |
+| Channel Offset | 50.00% | 34.99 | 30.11% | 150.01 |
+| Channel RankNorm | 50.32% | 28.13 | 30.11% | 134.96 |
+| Channel TensorIDF | 50.96% | 27.85 | 29.03% | 130.69 |
+| All three channel operators | 51.92% | 36.34 | 30.11% | 156.56 |
+
+For the three-operator graph, static 4K/16K character-budget coverage is
+45.51%/58.33% in English and 32.26%/39.78% in Chinese.
+Applying length-density selection at 16K reaches 66.35% in English and
+36.56% in Chinese. Its cross-language effect is mixed. Offset is the most
+expensive added operator, with P95 of 7.71 ms and 25.07 ms respectively in
+the combined graph. Stage percentiles are measured separately.
+
+The full paired run covered 2,639 English questions and 628 Chinese repeat
+questions. Each arm used the same deferred node reads.
+
+| Corpus | Graph | Macro R@20 | Micro R@20 | 4K | 16K | P95 ms |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| English | Packed lexical | 64.55% | 57.17% | 52.32% | 65.68% | 77.70 |
+| English | Channel anchor | 62.87% | 55.45% | 51.46% | 65.07% | 20.81 |
+| English | Three operators | 63.50% | 56.35% | 52.26% | 65.83% | 27.57 |
+| Chinese | Packed lexical | 30.40% | 30.47% | 31.91% | 36.51% | 384.88 |
+| Chinese | Channel anchor | 29.97% | 30.04% | 31.32% | 35.57% | 136.77 |
+| Chinese | Three operators | 30.31% | 30.38% | 31.66% | 36.34% | 159.11 |
+
+The combined graph reduced P95 by 64.5% in English and 58.7% in Chinese.
+The micro R@20 difference was −0.82 and −0.09 percentage points. HaluMem and
+BEAM had the largest English corpus-level percentage-point decreases. The graph is available as the
+optional `channel-residual-readout-v1` recipe for `memory.candidate_rerank`.
+The default uses the packed lexical graph to preserve its higher full-run R@20.
+
 ## Reproduction
 
 ```sh
 node --experimental-strip-types evals/retrieval/unified-graph-frontier.mts --operators --profile --sample 24 --root <root> --out <english.json>
 node --experimental-strip-types evals/retrieval/unified-graph-frontier.mts --operators --generations 2 --plan production --sample 6 --dataset locomo --root <root> --out <search.json>
 node --experimental-strip-types evals/retrieval/unified-graph-frontier.mts --operators --profile --plan production,packed-lexical --root <root> --out <physical.json>
+node --experimental-strip-types evals/retrieval/unified-graph-frontier.mts --operators --profile --plan packed-deferred,channel-anchor,channel-residual --root <root> --out <channel-full.json>
 ```
 
 For Chinese supply the release, stores and query vectors from the existing
