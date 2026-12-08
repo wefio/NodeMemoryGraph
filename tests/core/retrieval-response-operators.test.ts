@@ -95,6 +95,80 @@ test("offset addressing stops at missing ordinals and session boundaries", () =>
   );
 });
 
+function directOffsetCoefficients(delta: number): readonly (readonly [number, number])[] {
+  const d = Math.abs(delta);
+  const decay = Math.exp(-d / 8);
+  return [
+    [Number(delta < 0 && d <= 8), 0],
+    [Number(delta > 0 && d <= 8), 0],
+    [Math.exp(-0.5 * (d / 3) ** 2), 0],
+    [Math.exp(-0.5 * (d / 12) ** 2), 0],
+    [Math.exp(-d / 20), 0],
+    [d <= 16 ? Math.sign(delta) : 0, 0],
+    [0, 1],
+    delta < 0 ? [decay, 0] : [0, decay],
+  ];
+}
+
+function directOffsetResponse(
+  candidates: readonly RerankCandidate[],
+  runs: readonly (readonly RerankCandidate[])[],
+): Float64Array {
+  const indices = new Map(candidates.map((candidate, i) => [candidate.id, i]));
+  const columns = Array.from({ length: 8 }, () => new Float64Array(candidates.length));
+  const words = standardizeResponse(candidates.map(({ bm25 }) => bm25 ?? 0));
+  const vectors = standardizeResponse(candidates.map(({ vectorScore }) => vectorScore ?? 0));
+  for (const run of runs) {
+    for (const [i, target] of run.entries()) {
+      const sums = new Float64Array(8);
+      const masses = new Float64Array(8);
+      for (const [j, source] of run.entries()) {
+        if (j === i) continue;
+        const index = indices.get(source.id)!;
+        for (const [k, [word, vector]] of directOffsetCoefficients(j - i).entries()) {
+          sums[k] = sums[k]! + word * words[index]! + vector * vectors[index]!;
+          masses[k] = masses[k]! + Math.abs(word) + Math.abs(vector);
+        }
+      }
+      for (const [k, column] of columns.entries()) {
+        column[indices.get(target.id)!] = masses[k]! > 0 ? sums[k]! / masses[k]! : 0;
+      }
+    }
+  }
+  const normalized = columns.map(standardizeResponse);
+  return standardizeResponse(
+    candidates.map((_, i) => normalized.reduce((sum, col) => sum + Math.max(0, col[i]!), 0) / 8),
+  );
+}
+
+test("offset convolution and prefix kernels match direct evaluation across masked runs", () => {
+  const range = (session: string, start: number, size: number) =>
+    Array.from({ length: size }, (_, i) => ({
+      ...record(`${session}:${i + start}`, "", i + start, session),
+      bm25: (13 * i) % 27,
+      vectorScore: Math.sin(0.71 * i),
+    }));
+  const runs = [
+    range("long", 1, 500),
+    range("gaps", 3, 2),
+    range("gaps", 6, 18),
+    range("duplicates", 1, 4),
+    range("duplicates", 6, 3),
+  ];
+  const candidates = [
+    ...runs.flat(),
+    record("isolated", "", 5, "isolated"),
+    record("duplicate-a", "", 5, "duplicates"),
+    record("duplicate-b", "", 5, "duplicates"),
+    { ...record("missing", "", 5, "gaps"), turnOrdinal: null },
+  ].reverse();
+  const actual = offsetResponseOperator({}, { queryText: "", candidates }, {}) as Float64Array;
+  const reference = directOffsetResponse(candidates, runs);
+  for (const [i, score] of actual.entries()) {
+    assert.ok(Math.abs(score - reference[i]!) <= 1e-9, candidates[i]!.id);
+  }
+});
+
 test("the residual graph prunes a zero-strength branch and cached lexical fields preserve live ranking", () => {
   const candidates = [
     record("a", "小满记得韩阿姨回来，带来了新的兰花。", 1, "one"),

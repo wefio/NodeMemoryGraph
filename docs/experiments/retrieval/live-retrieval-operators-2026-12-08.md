@@ -171,6 +171,34 @@ BEAM had the largest English corpus-level percentage-point decreases. The graph 
 optional `channel-residual-readout-v1` recipe for `memory.candidate_rerank`.
 The default uses the packed lexical graph to preserve its higher full-run R@20.
 
+## Offset kernel execution
+
+The eight Offset channels retain their signed, self-excluding weights and
+per-candidate boundary normalization. Three box or signed windows use prefix
+differences, the semantic mean uses the sum over the other turns, and two
+exponential channels use forward and backward recurrences. For a one-sided
+exponential with decay `a`, both the numerator and mass update as
+`s[i+1] = a (s[i] + x[i])`, with `x[i] = 1` for the mass.
+Each Gaussian uses symmetric direct convolution and a boundary mass computed
+from the tap prefixes. It retains every positive Float64 coefficient from the
+previous formula. Reordered sums agree within numerical tolerance.
+
+For a contiguous run of length N, six channels take O(N) time. The Gaussian
+work is O(N times the smaller of N and the last represented tap distance).
+The normalization, gaps, duplicate-turn masks and session boundaries stay
+the same. FFT was outside this comparison.
+
+| Paired sample | Offset P95 before → after | Engine P95 before → after |
+| --- | ---: | ---: |
+| English, 120 questions | 6.87 → 2.31 ms | 34.54 → 27.97 ms |
+| Chinese repeat, 48 questions | 29.02 → 9.98 ms | 211.08 → 158.61 ms |
+
+All ordered IDs matched at the requested limit of 100, verified through
+per-corpus digests. The control and optimized run both used `--operators
+--profile --sample 24 --plan channel-residual` on the two revisions.
+The direct numerical comparison includes a 500-turn run, short runs,
+missing turns, duplicate ordinals and session boundaries.
+
 ## Reproduction
 
 ```sh

@@ -101,6 +101,9 @@ function score(
         direction,
       );
     }),
+    rankedIdsDigest: createHash("sha256")
+      .update(JSON.stringify(results.map(({ memory }) => memory.id)))
+      .digest("hex"),
     rssBytes: process.memoryUsage.rss(),
     ...(audit ? { audit } : {}),
     ...(timings ? { timings } : {}),
@@ -136,6 +139,9 @@ function summarize(rows: readonly ReturnType<typeof score>[]) {
     : undefined;
   return {
     ...metrics,
+    orderedResultsDigest: createHash("sha256")
+      .update(rows.map(({ rankedIdsDigest }) => rankedIdsDigest).join(""))
+      .digest("hex"),
     ...(phases.size ? { phaseMs } : {}),
     ...(audit ? { candidateAudit: audit } : {}),
     latencyMs: {
