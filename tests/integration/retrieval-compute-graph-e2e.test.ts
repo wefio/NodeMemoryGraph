@@ -14,7 +14,10 @@ import {
 } from "../../src/compute/compute-graph.ts";
 import type { EmbeddingClient } from "../../src/providers/embedding-provider.ts";
 import { MemoryEngine } from "../../src/engine/engine.ts";
-import { DEFAULT_ENGINE_SEARCH_GRAPH } from "../../src/engine/search-compute-graph.ts";
+import {
+  createUnifiedSearchGraph,
+  DEFAULT_ENGINE_SEARCH_GRAPH,
+} from "../../src/engine/search-compute-graph.ts";
 import { openMemoryBackend } from "../../src/backends/open.ts";
 import { SqliteMemoryBackend } from "../../src/backends/sqlite/sqlite-backend.ts";
 import {
@@ -324,6 +327,50 @@ test("unified SQLite hybrid evaluation scores eligible memories outside the chan
   assert.equal(readShortlist.mock.callCount(), 0);
   assert.equal(readSnapshot.mock.callCount(), 1);
   assert.equal(readSnapshot.mock.calls[0]!.result?.candidates.length, 120);
+  for (const execution of [
+    { vectorRead: "eligible-scan" } as const,
+    { deferredNodes: true },
+    { cacheVocabulary: true },
+  ]) {
+    const searchGraph = createUnifiedSearchGraph("snapshot", undefined, execution);
+    assert.deepEqual(await engine.search(query, { limit: 5, searchGraph }, semantic), exhaustive);
+  }
+  for (const channels of ["bm25", "embedding"] as const) {
+    const phases = new Set<string>();
+    const searchGraph = createUnifiedSearchGraph("snapshot", undefined, {
+      channels,
+      rawScores: true,
+    });
+    const retrieval = await engine.search(
+      query,
+      {
+        limit: 5,
+        searchGraph,
+        evaluationTrace: (phase) => {
+          phases.add(phase);
+        },
+      },
+      channels === "embedding" ? semantic : undefined,
+    );
+    assert.equal(retrieval.results.length, 5);
+    assert.equal(phases.has("sqliteBm25Responses"), channels === "bm25");
+    assert.equal(phases.has("sqliteVectorResponses"), channels === "embedding");
+    assert.equal(phases.has("groupedFeatures"), false);
+  }
+  const lexicalEngine = new MemoryEngine(backend, undefined, {
+    searchGraph: createUnifiedSearchGraph("snapshot", undefined, {
+      channels: "bm25",
+      rawScores: true,
+    }),
+  });
+  const encode = t.mock.fn(embedder.embedQueries.bind(embedder));
+  const lexicalService = new HttpMemoryService(lexicalEngine, {
+    ...embedder,
+    embedQueries: encode,
+  });
+  assert.equal((await lexicalService.searchFeature(query, 5)).results.length, 5);
+  assert.equal(encode.mock.callCount(), 0);
+  assert.equal(await engine.precomputeHybridLexical(query), undefined);
   assert.equal(exhaustive.results.length, 5);
   assert.ok(exhaustive.results.every(({ evidence }) => evidence.content.includes("Espresso")));
 });

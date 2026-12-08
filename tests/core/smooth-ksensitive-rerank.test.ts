@@ -189,11 +189,11 @@ test("SQLite MemoryEngine.search executes smooth-ksensitive named recipes cleanl
   }
 });
 
-test("memory.candidate_rerank defaults to CONSERVATIVE_SMOOTH_KSENSITIVE_RERANK_GRAPH", () => {
+test("memory.candidate_rerank defaults to the lossless packed lexical graph", () => {
   const resolved = resolveEffectiveNmgConfig({ environment: {} }).resolveGraph(
     "memory.candidate_rerank",
   );
-  assert.equal(resolved.id, CONSERVATIVE_SMOOTH_KSENSITIVE_RERANK_GRAPH.id);
+  assert.equal(resolved.id, "smooth-packed-lexical-v1");
 });
 
 test("fast unsorted pool helpers match operator score deltas on ASCII and CJK candidates", () => {

@@ -108,6 +108,26 @@ function measureCoverageAndProximity(
   return { coverage, proximity };
 }
 
+/** Sparse query-need incidences over the same matching vocabulary as coverage. */
+export function matchQueryNeeds(
+  statements: readonly string[],
+  query: string,
+): {
+  readonly needs: readonly number[][];
+  readonly count: number;
+} {
+  const indices = new Map([...queryTermSet(query)].map((term, i) => [term, i]));
+  const needs = statements.map((statement) => {
+    const hits = new Set<number>();
+    for (const term of extractTermsFromNormalized(normalize(statement))) {
+      const index = indices.get(term);
+      if (index !== undefined) hits.add(index);
+    }
+    return [...hits];
+  });
+  return { needs, count: indices.size };
+}
+
 /**
  * Compute per-candidate query coverage and term proximity features in one pass over candidates.
  */

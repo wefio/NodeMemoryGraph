@@ -1,3 +1,5 @@
+import type { RetrievalVocabulary } from "./retrieval-vocabulary.ts";
+import { measureEvaluation, type EvaluationTrace } from "../../compute/evaluation-timing.ts";
 import {
   ComputeRegistry,
   INPUT_NODE_ID,
@@ -21,6 +23,12 @@ import { queryCoverageScoreOperator } from "./query-coverage.ts";
 import {
   CONSERVATIVE_SMOOTH_KSENSITIVE_RERANK_GRAPH,
   createSmoothKSensitiveRankOperator,
+  createGroupedRetrievalFeatures,
+  groupedRankNormOperator,
+  offsetResponseOperator,
+  profileMixResidualOperator,
+  residualReadoutOperator,
+  tensorIdfOperator,
 } from "./smooth-ksensitive-rerank.ts";
 import {
   baseScored,
@@ -223,6 +231,14 @@ function resolveBands(params: Readonly<Record<string, unknown>>): readonly BandS
   ];
 }
 
+function traceOperator(
+  name: string,
+  op: import("../../compute/compute-graph.ts").ComputeOperator<RerankContext>,
+): typeof op {
+  return (input, context, params) =>
+    measureEvaluation(context.trace, name, () => op(input, context, params));
+}
+
 function buildRerankRegistry(): ComputeRegistry<RerankContext> {
   const registry = new ComputeRegistry<RerankContext>();
   const rerankMeta = (opVersion = "1.0.0") => ({
@@ -373,6 +389,40 @@ function buildRerankRegistry(): ComputeRegistry<RerankContext> {
     rerankMeta(),
   );
 
+  registry.register(
+    "grouped_retrieval_features",
+    createGroupedRetrievalFeatures({
+      intentOp: registry.get("r3_intent_boost")!,
+      recencyOp: registry.get("r5_recency_boost")!,
+      sessionOp: registry.get("w_session_pivot")!,
+    }),
+    rerankMeta(),
+  );
+  registry.register(
+    "profile_mix_residual",
+    traceOperator("profile_mix_residual", profileMixResidualOperator),
+    rerankMeta(),
+  );
+  registry.register(
+    "grouped_rank_norm",
+    traceOperator("grouped_rank_norm", groupedRankNormOperator),
+    rerankMeta(),
+  );
+  registry.register(
+    "grouped_tensor_idf",
+    traceOperator("grouped_tensor_idf", tensorIdfOperator),
+    rerankMeta(),
+  );
+  registry.register(
+    "source_offset_response",
+    traceOperator("source_offset_response", offsetResponseOperator),
+    rerankMeta(),
+  );
+  registry.register(
+    "residual_retrieval_readout",
+    traceOperator("residual_retrieval_readout", residualReadoutOperator),
+    rerankMeta(),
+  );
   return registry;
 }
 
@@ -662,12 +712,14 @@ function rankIds(
   candidates: readonly RerankCandidate[],
   queryText: string,
   graph: ComputeGraphSpec,
+  trace?: EvaluationTrace,
+  vocabulary?: RetrievalVocabulary,
 ): string[] {
   return evaluateSyncComputeGraph<readonly ScoredCandidateId[], string[], RerankContext>(
     graph,
     RERANK_COMPUTE_REGISTRY,
     baseScored(candidates),
-    { queryText, candidates },
+    { queryText, candidates, trace, vocabulary },
   );
 }
 
@@ -724,14 +776,18 @@ export async function rankCandidatesForSearch(
   candidates: readonly RerankCandidate[],
   queryText: string,
   graph: ComputeGraphSpec = CONSERVATIVE_SMOOTH_KSENSITIVE_RERANK_GRAPH,
+  trace?: EvaluationTrace,
+  vocabulary?: RetrievalVocabulary,
 ): Promise<RerankCandidate[]> {
   if (
+    trace ||
+    vocabulary ||
     graph !== CONSERVATIVE_SMOOTH_KSENSITIVE_RERANK_GRAPH ||
     candidates.length < 2 ||
     RERANK_COMPUTE_REGISTRY.generation !== builtinRankingGeneration ||
     !getRuntimeScheduler().exceedsOffloadFloor(RANK_IDS_OP, rankCost, candidates.length)
   ) {
-    return rerankCandidatesWithGraph(candidates, queryText, graph);
+    return rerankCandidatesWithGraph(candidates, queryText, graph, trace, vocabulary);
   }
   const ids = await executeComputeGraph<RankRequest, string[]>(
     rankingGraph,
@@ -751,9 +807,11 @@ export function rerankCandidatesWithGraph<T extends RerankCandidate>(
   candidates: readonly T[],
   queryText: string,
   graph: ComputeGraphSpec = CONSERVATIVE_SMOOTH_KSENSITIVE_RERANK_GRAPH,
+  trace?: EvaluationTrace,
+  vocabulary?: RetrievalVocabulary,
 ): T[] {
   if (candidates.length < 2) return [...candidates];
-  return applyRanks(candidates, rankIds(candidates, queryText, graph));
+  return applyRanks(candidates, rankIds(candidates, queryText, graph, trace, vocabulary));
 }
 
 function applyRanks<T extends RerankCandidate>(

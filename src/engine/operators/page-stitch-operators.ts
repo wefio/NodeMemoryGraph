@@ -67,6 +67,8 @@ export function toRerankCandidateFromRecord(
     nodeId: memory.nodeId,
     evidenceId: memory.evidenceId,
     turnOrdinal: extra.turnOrdinal,
+    bm25: extra.bm25,
+    vectorScore: extra.vectorScore,
     markers: memory.markers,
     stateKey: memory.stateKey,
     predicateKey: memory.predicateKey,

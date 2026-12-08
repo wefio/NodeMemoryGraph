@@ -306,7 +306,9 @@ export interface MemoryBackend {
   allHybridCandidates?(
     view: MemoryReadView,
     query: MemoryEntityQuery & { text: string },
-    semantic: MemoryVectorQuery,
+    semantic?: MemoryVectorQuery,
+    channels?: MemoryResponseChannels,
+    execution?: SnapshotResponseExecution,
   ): MemoryHybridPage;
   /** Read the requested pages in order from the same snapshot. */
   scanBatch?(
@@ -351,6 +353,13 @@ export interface MemoryVectorCursor {
 export interface MemoryVectorCandidate {
   entity: Extract<MemoryEntity, { kind: "memory" }>;
   recordScore: number;
+}
+
+export type MemoryResponseChannels = "bm25" | "embedding" | "hybrid";
+
+export interface SnapshotResponseExecution {
+  readonly vectorRead?: "eligible-scan";
+  readonly trace?: (phase: string, milliseconds: number) => void;
 }
 
 export interface MemoryHybridPage {

@@ -389,6 +389,17 @@ export class PortableMemoryService {
     options: MemoryQueryOptions & { limit: number },
     signal: AbortSignal | undefined,
   ): Promise<PortableSearchContext> {
+    if (!shared.usesSearchEmbedding(options) && !project?.usesSearchEmbedding(options)) {
+      return this.searchSequentialLocal(
+        shared,
+        project,
+        queries,
+        { ...input, retrievalMode: "fts5" },
+        options,
+        [],
+        signal,
+      );
+    }
     const indexes = collectVectorIndexes(shared, project);
     if (input.autoRecall && input.retrievalMode !== "fts5" && queries.length === 1) {
       return this.searchAutoRecallOverlapped(
@@ -453,10 +464,10 @@ export class PortableMemoryService {
       };
     };
     const canPrecompute = Boolean(
-      shared.backend.precomputeHybridLexical || project?.backend.precomputeHybridLexical,
+      shared.usesLexicalPrecompute(options) || project?.usesLexicalPrecompute(options),
     );
     return executeOverlappedRecall<QueryEmbedding, PortableSearchContext, OverlapLexicalState>({
-      overlapLexical: true,
+      overlapLexical: canPrecompute,
       embed: () => this.embeddings.queries([query], input, indexes, signal).then((res) => res[0]!),
       hasSemantic: (embedding) => Boolean(embedding.semantic),
       lexicalSearch: async () => {

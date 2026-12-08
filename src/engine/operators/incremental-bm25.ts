@@ -1,3 +1,4 @@
+import { lexicalTermKey, packedBigram } from "./search-ranking.ts";
 import type { ComputeOperator } from "../../compute/compute-graph.ts";
 import { eventDateIndexText, normalize } from "../memory-normalization.ts";
 import { recallTriggersFromStoredMarkers } from "../../scheduler/orchestration/recall-triggers.ts";
@@ -445,16 +446,17 @@ export class IncrementalBm25Index {
 function tallyRawTokens(
   rawTokens: readonly string[],
   hasCjk: boolean,
-  qIndexByTerm: ReadonlyMap<string, number>,
+  qIndexByTerm: ReadonlyMap<string | number, number>,
   tfGrid: Int32Array,
   rowOffset: number,
+  packed: boolean,
 ): number {
   let dl = 0;
   for (const token of rawTokens) {
     if (token.length >= 2 && !STOP_WORDS.has(token)) {
       dl += 1;
       const term = ASCII_ALPHA_RE.test(token) ? porterStemAscii(token) : token;
-      const tIdx = qIndexByTerm.get(term);
+      const tIdx = qIndexByTerm.get(packed ? lexicalTermKey(term) : term);
       if (tIdx !== undefined) tfGrid[rowOffset + tIdx] = tfGrid[rowOffset + tIdx]! + 1;
     }
     if (!hasCjk) continue;
@@ -463,12 +465,29 @@ function tallyRawTokens(
       const bigrams = run.length - 1;
       dl += bigrams;
       for (let i = 0; i < bigrams; i += 1) {
-        const tIdx = qIndexByTerm.get(run.slice(i, i + 2));
+        const tIdx = qIndexByTerm.get(packed ? packedBigram(run, i) : run.slice(i, i + 2));
         if (tIdx !== undefined) tfGrid[rowOffset + tIdx] = tfGrid[rowOffset + tIdx]! + 1;
       }
     }
   }
   return dl;
+}
+
+function tallyCachedFields(
+  vocabulary: import("./retrieval-vocabulary.ts").RetrievalVocabulary,
+  fields: readonly string[],
+  query: ReadonlyMap<string, number>,
+  grid: Int32Array,
+  offset: number,
+): number {
+  let length = 0;
+  for (const text of fields) {
+    const field = vocabulary.field("qtf", text, () => tokenizeForIncrementalBm25(text));
+    length += field.length;
+    for (const [term, i] of query)
+      grid[offset + i] = grid[offset + i]! + (field.frequencies.get(term) ?? 0);
+  }
+  return length;
 }
 
 function tallyCandidateTokens(
@@ -477,18 +496,44 @@ function tallyCandidateTokens(
   qIndexByTerm: ReadonlyMap<string, number>,
   tfGrid: Int32Array,
   rowOffset: number,
+  packedQuery?: ReadonlyMap<string | number, number>,
 ): number {
   const stmt = index.normalizedStatements()[candIdx]!;
   const trig = index.normalizedTriggers()[candIdx]!;
   const date = index.normalizedEventDates()[candIdx]!;
+  if (index.vocabulary) {
+    return tallyCachedFields(index.vocabulary, [stmt, trig, date], qIndexByTerm, tfGrid, rowOffset);
+  }
   const hasCjk =
     CJK_DETECT_RE.test(stmt) ||
     (trig.length > 0 && CJK_DETECT_RE.test(trig)) ||
     (date.length > 0 && CJK_DETECT_RE.test(date));
+  const query = packedQuery ?? qIndexByTerm;
   return (
-    tallyRawTokens(index.statementWordTokens()[candIdx]!, hasCjk, qIndexByTerm, tfGrid, rowOffset) +
-    tallyRawTokens(index.triggerWordTokens()[candIdx]!, hasCjk, qIndexByTerm, tfGrid, rowOffset) +
-    tallyRawTokens(index.eventDateWordTokens()[candIdx]!, hasCjk, qIndexByTerm, tfGrid, rowOffset)
+    tallyRawTokens(
+      index.statementWordTokens()[candIdx]!,
+      hasCjk,
+      query,
+      tfGrid,
+      rowOffset,
+      Boolean(packedQuery),
+    ) +
+    tallyRawTokens(
+      index.triggerWordTokens()[candIdx]!,
+      hasCjk,
+      query,
+      tfGrid,
+      rowOffset,
+      Boolean(packedQuery),
+    ) +
+    tallyRawTokens(
+      index.eventDateWordTokens()[candIdx]!,
+      hasCjk,
+      query,
+      tfGrid,
+      rowOffset,
+      Boolean(packedQuery),
+    )
   );
 }
 
@@ -587,6 +632,9 @@ export function computeIncrementalBm25RawPoolScores(
   if (n === 0) return undefined;
 
   const index = getRerankCandidateIndex(candidates);
+  const packedQuery = index.packedLexical
+    ? new Map([...qIndexByTerm].map(([term, coordinate]) => [lexicalTermKey(term), coordinate]))
+    : undefined;
 
   const tfGrid = new Int32Array(n * qLen);
   const dlArr = new Int32Array(n);
@@ -596,7 +644,7 @@ export function computeIncrementalBm25RawPoolScores(
   for (let p = 0; p < n; p += 1) {
     const candIdx = poolIndices ? poolIndices[p]! : p;
     const rowOffset = p * qLen;
-    const dl = tallyCandidateTokens(candIdx, index, qIndexByTerm, tfGrid, rowOffset);
+    const dl = tallyCandidateTokens(candIdx, index, qIndexByTerm, tfGrid, rowOffset, packedQuery);
     dlArr[p] = dl;
     totalDl += dl;
     for (let t = 0; t < qLen; t += 1) {

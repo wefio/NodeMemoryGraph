@@ -1,3 +1,5 @@
+import type { RetrievalVocabulary } from "./retrieval-vocabulary.ts";
+import type { EvaluationTrace } from "../../compute/evaluation-timing.ts";
 import { eventDateIndexText, normalize } from "../memory-normalization.ts";
 import { recallTriggersFromStoredMarkers } from "../../scheduler/orchestration/recall-triggers.ts";
 import type { MemoryMarker } from "../types.ts";
@@ -6,6 +8,8 @@ export interface RerankCandidate {
   readonly id: string;
   readonly statement: string;
   readonly combinedScore: number;
+  readonly bm25?: number;
+  readonly vectorScore?: number;
   readonly eventTime: string | null;
   readonly createdAt?: string;
   readonly sessionId: string | null;
@@ -26,12 +30,17 @@ export interface ScoredCandidateId {
 
 export interface RerankContext {
   readonly queryText: string;
+  readonly trace?: EvaluationTrace;
+  readonly vocabulary?: RetrievalVocabulary;
+  readonly packedLexical?: boolean;
   readonly candidates: readonly RerankCandidate[];
   readonly sessionKeyOf?: (candidate: RerankCandidate) => string;
 }
 
 export interface RerankCandidateIndex {
   readonly byId: ReadonlyMap<string, RerankCandidate>;
+  readonly vocabulary?: RetrievalVocabulary;
+  readonly packedLexical?: boolean;
   readonly timestampMs: ReadonlyMap<string, number | null>;
   readonly maxTimestampMs: number;
   readonly maxTurnOrdinal: number;
@@ -103,11 +112,22 @@ function buildEventDays(candidates: readonly RerankCandidate[]): Map<string, str
  * Lazily build and memoize a shared index over `context.candidates` (WeakMap by array identity)
  * so multi-operator rerank DAGs parse timestamps and build `byId` lookup tables once.
  */
+function matchesLexicalExecution(
+  index: RerankCandidateIndex,
+  vocabulary: RetrievalVocabulary | undefined,
+  packedLexical: boolean | undefined,
+): boolean {
+  if (vocabulary === undefined && packedLexical === undefined) return true;
+  return index.vocabulary === vocabulary && index.packedLexical === packedLexical;
+}
+
 export function getRerankCandidateIndex(
   candidates: readonly RerankCandidate[],
+  vocabulary?: RetrievalVocabulary,
+  packedLexical?: boolean,
 ): RerankCandidateIndex {
   const cached = RERANK_INDEX_CACHE.get(candidates);
-  if (cached) return cached;
+  if (cached && matchesLexicalExecution(cached, vocabulary, packedLexical)) return cached;
 
   const byId = new Map<string, RerankCandidate>();
   const timestampMs = new Map<string, number | null>();
@@ -143,6 +163,8 @@ export function getRerankCandidateIndex(
 
   const index: RerankCandidateIndex = {
     byId,
+    vocabulary,
+    packedLexical,
     timestampMs,
     maxTimestampMs: maxMs,
     maxTurnOrdinal: maxOrd,

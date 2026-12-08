@@ -1,3 +1,4 @@
+import { measureEvaluation } from "../../compute/evaluation-timing.ts";
 import { existsSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -10,6 +11,8 @@ import type {
   MemoryEntity,
   MemoryEntityQuery,
   MemoryHybridPage,
+  MemoryResponseChannels,
+  SnapshotResponseExecution,
   MemoryLexicalSearchQuery,
   MemoryOrderedGetQuery,
   MemoryReadView,
@@ -332,38 +335,58 @@ export class SqliteMemoryBackend implements MemoryBackend {
   allHybridCandidates(
     view: MemoryReadView,
     query: MemoryEntityQuery & { text: string },
-    semantic: MemoryVectorQuery,
+    semantic?: MemoryVectorQuery,
+    channels: MemoryResponseChannels = "hybrid",
+    { vectorRead, trace }: SnapshotResponseExecution = {},
   ): MemoryHybridPage {
     const db = this.reader(view);
     const filter = buildMemoryQueryFilter(this.namespace, query, "m");
-    const rows = db
-      .prepare(
-        `SELECT ${MEMORY_SELECT_COLUMNS} FROM nmg_memories m
+    const rows = measureEvaluation(trace, "sqliteCandidateRows", () =>
+      db
+        .prepare(
+          `SELECT ${MEMORY_SELECT_COLUMNS} FROM nmg_memories m
           WHERE ${filter.sql} AND ${INDEXABLE_MEMORY} ORDER BY m.id`,
-      )
-      .all(...filter.bind);
-    const { memories } = hydrateMemoriesFromRows(db, this.namespace, rows);
-    const ids = memories.map(({ id }) => id);
-    const vector = this.vectorIndex.scoresFor(view, ids, semantic);
-    const lexical = readCrossBm25(
-      db,
-      this.namespace,
-      ftsExpression(query.text),
-      surfaceTrigramExpression(query.text),
-      ids,
+        )
+        .all(...filter.bind),
     );
+    const { memories } = measureEvaluation(trace, "sqliteRecordHydration", () =>
+      hydrateMemoriesFromRows(db, this.namespace, rows),
+    );
+    const ids = memories.map(({ id }) => id);
+    const vector =
+      semantic && channels !== "bm25"
+        ? measureEvaluation(trace, "sqliteVectorResponses", () =>
+            vectorRead === "eligible-scan"
+              ? this.vectorIndex.scoreEligibleSnapshot(view, filter, semantic)
+              : this.vectorIndex.scoresFor(view, ids, semantic),
+          )
+        : undefined;
+    const lexical =
+      channels === "embedding"
+        ? undefined
+        : measureEvaluation(trace, "sqliteBm25Responses", () =>
+            readCrossBm25(
+              db,
+              this.namespace,
+              ftsExpression(query.text),
+              surfaceTrigramExpression(query.text),
+              ids,
+            ),
+          );
     return {
       exhaustive: true,
       vectorIds: [],
       lexicalIds: [],
-      candidates: withSourceTurnMetadata(
-        db,
-        this.namespace,
-        memories.map((value) => ({
-          entity: { kind: "memory", value },
-          bm25: lexical.get(value.id) ?? 0,
-          recordScore: vector.get(value.id) ?? 0,
-        })),
+      candidates: measureEvaluation(trace, "sqliteTurnMetadata", () =>
+        withSourceTurnMetadata(
+          db,
+          this.namespace,
+          memories.map((value) => ({
+            entity: { kind: "memory", value },
+            bm25: lexical?.get(value.id) ?? 0,
+            recordScore: vector?.get(value.id) ?? 0,
+          })),
+        ),
       ),
     };
   }
