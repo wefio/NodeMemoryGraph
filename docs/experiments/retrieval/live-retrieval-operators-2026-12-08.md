@@ -309,6 +309,96 @@ evaluated 14 distinct plans on the English sample, and its 16K frontier
 contained only A and B topologies. These sampled frontiers describe the
 tested parameter menu.
 
+## B as the research baseline
+
+B evaluates the complete eligible SQLite snapshot. BM25, Dense and F0 serve as
+responses and a prior, and the graph expands eight Offset columns once.
+The two readouts consume that shared frame. The English screening sample had
+30 questions across five corpora. NSGA-II searched 15 canonical live plans
+over two generations, using that English sample only. The Chinese results
+replay frozen parameters and are a transfer check on a previously used set.
+They provide no parameter fitting data.
+
+| Family | Mapping and evaluation in the B frame |
+| --- | --- |
+| Bidir | Pool around B or F0, combine the forward IDF contrast and reverse leave-one-out contrast, project out the prior, then add the bounded correction to B. PoolA and the anchored ray share a fitted frame. The original spectral and analytic light-cone variants remain research references. |
+| Shared Q/M and relations | Explicit query years match event-year metadata. The relationship column aggregates Dense responses on authorized outgoing memory references and supersedes links. This is a temporal match and a directed response transfer. The matched embedding itself supplies the only direct semantic column in this experiment. |
+| K expansion, S20 and compression | Metadata branches can be disabled. Year output is absent when the query has no year. Pivoted centered columns retain BM25 and Dense, then admit the largest innovation among the other columns. This executes after Offset and may reduce downstream sorts. It incurs the original expansion cost. Full S20 and ray-guided K expansion were outside this experiment. |
+| RankNorm, TensorIDF, PoolA, LowRank | RankNorm has a graph-level removal. TensorIDF/PoolA share column fitting. A family-balanced profile projection is an alternate input to the anchored TensorIDF readout. Its two profile evaluations fold into one weight vector. |
+| Query residual and region backprojection | The previous token-demand residual remains callable. Region backprojection additionally needs shared region geometry with masks and common scales. The year and link columns here do not furnish that geometry for general queries. |
+| DPP and OED | These require candidate property vectors to survive through the set-selection boundary and use different log-volume or information-gain objectives. Their earlier implementations remain references. This round's live set ablation used Expected Recall. |
+| Expected Recall | The existing Noisy-OR marginal selector runs after B, with length weighting, budget cost and backfill. |
+
+If \(z\) is the centered prior and \(r\) the centered response obtained by
+projecting the bidirectional direction, the correction is
+\(r-z(z^\top r)/(z^\top z)\) for a nonzero prior. The fraction-free identity
+\(\langle z,\|z\|^2 r - \langle z,r\rangle z\rangle=0\) is checked in
+`BidirectionalRayInvariants.lean`. A zero gain prunes the entire ray branch.
+The TypeScript checks cover the floating-point projection, exact duplicate
+column selection and excluded relationship targets. Orthogonality describes
+score vectors. A later ranking can still change.
+
+The normalized English Gram matrices gave a median numerical rank of 10,
+a median rank covering 90% of energy of 5, and median maximum absolute
+off-diagonal correlation of 0.9986. The threshold for squared singular
+values was \(10^{-9}\) relative to the largest. The time and relationship
+columns were inactive in this geometry sample. The full property ablation
+changed ordered IDs in one English corpus while preserving the number of
+hits at 20 in aggregate. Chinese full ordered IDs matched B. These results
+separate numerical dependence and task evidence. They give no estimate of
+task effective rank or of the value of metadata in corpora rich in links.
+
+### Full-run decision
+
+All rows below used the same full SQLite cohort, evidence matching and
+requested limit of 100. The packed arm at 4K ran in a separate process.
+Its coverage is comparable. Treat latency across these separate runs as
+descriptive. The packed 16K row is the prior live B comparison on the
+same fixtures.
+
+| Scope | Graph | EN micro | ZH micro |
+| --- | --- | ---: | ---: |
+| No budget, R@20 | Packed lexical | 57.167% | 30.468% |
+| No budget, R@20 | B | 57.055% | 30.553% |
+| No budget, R@20 | B without RankNorm | 57.185% | 30.383% |
+| No budget, R@20 | B with metadata | 57.055% | 30.553% |
+| Actual 4K, evidence coverage | Packed lexical | 55.676% | 31.574% |
+| Actual 4K, evidence coverage | B | 55.545% | 30.638% |
+| Actual 4K, evidence coverage | B without RankNorm | 55.694% | 30.894% |
+| Actual 4K, evidence coverage | B with metadata | 55.545% | 30.638% |
+| Actual 16K, evidence coverage | Packed lexical, prior paired run | 69.56% | 35.83% |
+| Actual 16K, evidence coverage | B | 69.637% | 35.830% |
+| Actual 16K, evidence coverage | B without RankNorm | 69.487% | 35.830% |
+| Actual 16K, evidence coverage | B with metadata | 69.655% | 35.830% |
+| Actual 16K, evidence coverage | Frozen English-search profile | 69.301% | 35.319% |
+
+Paired unbudgeted P95 for packed lexical, B and B without RankNorm was
+81.85 / 22.33 / 21.25 ms in English and 458.70 / 157.60 / 145.54 ms in Chinese.
+Removing RankNorm gained 20 and lost 13 English evidence slots at R@20.
+On Chinese replay it gained 2 and lost 4. The frozen search profile reached
+73.24% on the 30-question English 16K sample and fell below B on both full
+runs. Family balancing preserved sample R@20 and 16K coverage on the same 30
+English questions. Expected Recall did not improve 16K sample coverage and
+had higher P95 than length-only B in both languages.
+
+Isolated 20-query LoCoMo runs had a peak RSS of 231.6 MiB for packed, 226.9 MiB
+for B and 231.8 MiB for B without RankNorm, including the process and fixture.
+The 160-record write control measured identical 3,256,320-byte database
+growth and 19,607,112-byte WAL for B, B without RankNorm and B with metadata.
+The report keeps raw write timings, which vary under concurrent workloads.
+
+Keep B as the quality/latency research reference. Register
+`channel-topology-b-tidf-v1` as the optional graph that elides RankNorm.
+The B default trial changed HTTP recent-update ordering and long-list
+neighborhood completion. The packed default remains in place after the
+trial, and the product suite passes with it. Batch retrieval metrics and
+product-contract regressions are separate rollout criteria.
+
+[Query-level results](live-retrieval-b-query-results-2026-12-08.json.gz)
+contain corpus and question identifiers, evidence ranks, actual selected
+characters, total latency and phase timings for the fixed arms and frozen
+full replay. Query text, records and evidence content are excluded.
+
 ## Reproduction
 
 ```sh
@@ -319,6 +409,22 @@ node --experimental-strip-types evals/retrieval/unified-graph-frontier.mts --ope
 node --experimental-strip-types evals/retrieval/unified-graph-frontier.mts --operators --channel-topologies --profile --plan packed-deferred,channel-residual,topology-a,topology-b,topology-c,topology-d,topology-c-mix,packed-16000,topology-a-16000,topology-b-16000,topology-c-16000,topology-d-16000 --root <root> --out <topology-full.json>
 node --experimental-strip-types evals/retrieval/unified-graph-frontier.mts --operators --channel-topologies --profile --sample 8 --generations 2 --plan packed-4096,topology-a-4096,topology-b-4096,topology-c-4096,topology-d-4096 --root <root> --out <topology-search.json>
 ```
+
+The B study reproduces the English-only search and the fixed full runs with:
+
+```sh
+node --experimental-strip-types evals/retrieval/unified-graph-frontier.mts --operators --channel-b-study --profile --sample 6 --generations 2 --budget 16000 --plan b,packed,bm25,embedding,channel-fusion,a,b-no-rank,b-properties,b-bidir,b-expected --root <root> --out <english-search.json>
+node --experimental-strip-types evals/retrieval/unified-graph-frontier.mts --operators --channel-b-study --profile --plan packed,b,b-no-rank,b-properties --queries-out <queries.json> --root <root> --out <unbudgeted.json>
+node --experimental-strip-types evals/retrieval/unified-graph-frontier.mts --operators --channel-b-study --profile --budget 4096 --plan b,b-no-rank,b-properties --queries-out <queries-4k.json> --root <root> --out <budget-4k.json>
+node --experimental-strip-types evals/retrieval/unified-graph-writes.mts <writes.json> --channel-b-study
+lean evals/retrieval/ranking-study/BidirectionalRayInvariants.lean
+```
+
+Repeat the budget command with 16000 and the same fixed variants. Replay a
+canonical ID from the English search using `--b-search-id <id> --plan <id>`.
+Switch to the Chinese fixture arguments and omit `--generations` for transfer
+evaluation. For the Gram matrices add `--geometry --sample 6 --plan b` and
+compute eigenvalues of the B submatrix or its residualized blocks.
 
 For Chinese supply the release, stores and query vectors from the existing
 [production frontier protocol](unified-retrieval-frontier-2026-12-08.md).
