@@ -87,8 +87,8 @@ export const NMG_L0_CONTRACT_GRAPHS: Readonly<Record<string, ComputeGraphSpec>> 
 };
 
 export const NMG_NAMED_RECIPES: Readonly<Record<string, ComputeGraphSpec>> = {
-  "unified-search-snapshot-v1": createUnifiedSearchGraph("snapshot"),
-  "unified-search-shortlist-v1": PRODUCTION_ENGINE_SEARCH_GRAPH,
+  "unified-search-snapshot-v1": PRODUCTION_ENGINE_SEARCH_GRAPH,
+  "unified-search-shortlist-v1": createUnifiedSearchGraph("shortlist"),
   "legacy-engine-search-v1": DEFAULT_ENGINE_SEARCH_GRAPH,
   "piecewise-qtf-default": DEFAULT_PIECEWISE_RERANK_GRAPH,
   "piecewise-bm25f": createPiecewiseRerankGraph({ id: "piecewise-bm25f", bm25fWeight: 0.1 }),

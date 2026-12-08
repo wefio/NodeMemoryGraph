@@ -91,10 +91,12 @@ comparison isolates the initial upstream admission change.
 
 The full protocol contains 2,639 English questions across five corpora and 628
 Chinese questions across two personas. All 3,267 queries passed ordered ID
-parity on the shortlist plans. Relative to the production shortlist, the
+parity on the shortlist plans. Relative to the shortlist plan, the
 position-sensitive snapshot gained 0.12 percentage points of English micro R@20
 at an additional 33.50 ms P95. Chinese micro R@20 fell by 0.51 percentage points
-and P95 increased by 502.31 ms. The shortlist remains the default. Its P95 was
+and P95 increased by 502.31 ms. The production binding defaults to snapshot
+execution so all eligible SQLite memories can participate in hybrid evaluation.
+The explicit shortlist's P95 was
 0.55 ms above rollback on English and 1.44 ms below it on Chinese, both small
 differences in these local runs. The Chinese rerun applies causal cutoffs over
 the final indexes and regenerates the query embeddings with the same model

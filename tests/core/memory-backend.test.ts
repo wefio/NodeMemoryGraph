@@ -3,7 +3,8 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { DatabaseSync, type SQLInputValue } from "node:sqlite";
+import { DatabaseSync } from "node:sqlite";
+import { SqliteMemoryBackend } from "../../src/backends/sqlite/sqlite-backend.ts";
 import { openMemoryBackend } from "../../src/backends/open.ts";
 import type { MemoryCommitRequest, MemoryEntity } from "../../src/backends/backend.ts";
 import { MemoryEngine } from "../../src/engine/engine.ts";
@@ -477,7 +478,7 @@ test("SQLite batches write lookups and keeps earlier items visible inside the ba
 test("SQLite hybrid search restricts vector scoring to the named node and reads selected evidence", async (t) => {
   const directory = mkdtempSync(join(tmpdir(), "nmg-sqlite-rank-before-evidence-"));
   const path = join(directory, "memory.sqlite");
-  const backend = await openMemoryBackend({ kind: "sqlite", path, namespace: "tenant" });
+  const backend = new SqliteMemoryBackend(path, "tenant");
   t.after(async () => {
     await backend.close();
     removeTempDirectory(directory);
@@ -510,20 +511,12 @@ test("SQLite hybrid search restricts vector scoring to the named node and reads 
     if (args[1].kind === "history") loaded.push(...(args[1].ids ?? []));
     return load(...args);
   });
+  const index = backend.vectorIndex;
+  const score = index.scoresFor.bind(index);
   const evaluated: string[] = [];
-  const prepare = DatabaseSync.prototype.prepare;
-  t.mock.method(DatabaseSync.prototype, "prepare", function (this: DatabaseSync, sql: string) {
-    const statement = prepare.call(this, sql);
-    if (sql.startsWith("WITH eligible AS MATERIALIZED") && sql.includes("nmg_memory_vectors")) {
-      const iterate = statement.iterate.bind(statement);
-      t.mock.method(statement, "iterate", function* (...args: SQLInputValue[]) {
-        for (const row of iterate(...args)) {
-          evaluated.push(String(row.id));
-          yield row;
-        }
-      });
-    }
-    return statement;
+  t.mock.method(index, "scoresFor", (...args: Parameters<typeof score>) => {
+    evaluated.push(...args[1]);
+    return score(...args);
   });
   const result = await engine.search(
     "Atlas search",

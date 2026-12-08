@@ -14,11 +14,9 @@ import {
 } from "../../src/compute/compute-graph.ts";
 import type { EmbeddingClient } from "../../src/providers/embedding-provider.ts";
 import { MemoryEngine } from "../../src/engine/engine.ts";
-import {
-  createUnifiedSearchGraph,
-  DEFAULT_ENGINE_SEARCH_GRAPH,
-} from "../../src/engine/search-compute-graph.ts";
+import { DEFAULT_ENGINE_SEARCH_GRAPH } from "../../src/engine/search-compute-graph.ts";
 import { openMemoryBackend } from "../../src/backends/open.ts";
+import { SqliteMemoryBackend } from "../../src/backends/sqlite/sqlite-backend.ts";
 import {
   DEFAULT_PIECEWISE_RERANK_GRAPH,
   RERANK_COMPUTE_REGISTRY,
@@ -29,6 +27,7 @@ import {
 import { DEFAULT_HTTP_SEARCH_GRAPH } from "../../src/host/http/http-search-graph.ts";
 import { sourceHttpMessageId } from "../../src/host/http/memory-http-protocol.ts";
 import { HttpMemoryService } from "../../src/host/http/memory-http-service.ts";
+import { resolveEffectiveNmgConfig } from "../../src/scheduler/config/runtime-config.ts";
 import { removeTempDirectory } from "../helpers/temp-directory.ts";
 
 function createDeterministicEmbedder(): EmbeddingClient {
@@ -247,11 +246,7 @@ test("end-to-end retrieval pipeline combines dates FTS5, optional nodes, HTTP se
 
 test("unified SQLite hybrid evaluation scores eligible memories outside the channel shortlist", async (t) => {
   const directory = mkdtempSync(join(tmpdir(), "nmg-unified-hybrid-"));
-  const backend = await openMemoryBackend({
-    kind: "sqlite",
-    path: join(directory, "memory.sqlite"),
-    namespace: "unified:user",
-  });
+  const backend = new SqliteMemoryBackend(join(directory, "memory.sqlite"), "unified:user");
   t.after(async () => {
     await backend.close();
     removeTempDirectory(directory);
@@ -279,7 +274,6 @@ test("unified SQLite hybrid evaluation scores eligible memories outside the chan
   };
   const view = await backend.openRead();
   try {
-    assert.ok(backend.allHybridCandidates && backend.hybridCandidates);
     const filter = { kind: "memory" as const, text: query, limit: 1 };
     const full = backend.allHybridCandidates(view, filter, semantic);
     const short = backend.hybridCandidates(view, filter, semantic);
@@ -303,18 +297,33 @@ test("unified SQLite hybrid evaluation scores eligible memories outside the chan
     { limit: 5, searchGraph: DEFAULT_ENGINE_SEARCH_GRAPH },
     semantic,
   );
+  const shortlistBinding = resolveEffectiveNmgConfig({
+    environment: {},
+    l1: {
+      allowedAlgorithmicVariants: ["unified-search-shortlist-v1"],
+      bindings: { "memory.search": { recipeId: "unified-search-shortlist-v1" } },
+    },
+  }).resolveGraph("memory.search");
   const shortlisted = await engine.search(
     query,
-    { limit: 5, searchGraph: createUnifiedSearchGraph("shortlist") },
+    { limit: 5, searchGraph: shortlistBinding },
     semantic,
   );
   assert.deepEqual(shortlisted, baseline);
-  assert.deepEqual(await engine.search(query, { limit: 5 }, semantic), baseline);
   const exhaustive = await engine.search(
     query,
-    { limit: 5, searchGraph: createUnifiedSearchGraph("snapshot") },
+    {
+      limit: 5,
+      searchGraph: resolveEffectiveNmgConfig({ environment: {} }).resolveGraph("memory.search"),
+    },
     semantic,
   );
+  const readSnapshot = t.mock.method(backend, "allHybridCandidates");
+  const readShortlist = t.mock.method(backend, "hybridCandidates");
+  assert.deepEqual(await engine.search(query, { limit: 5 }, semantic), exhaustive);
+  assert.equal(readShortlist.mock.callCount(), 0);
+  assert.equal(readSnapshot.mock.callCount(), 1);
+  assert.equal(readSnapshot.mock.calls[0]!.result?.candidates.length, 120);
   assert.equal(exhaustive.results.length, 5);
   assert.ok(exhaustive.results.every(({ evidence }) => evidence.content.includes("Espresso")));
 });

@@ -20,12 +20,13 @@ limit. The registered graph requires the eligible snapshot capability for full
 evaluation and uses existing recall for unsupported backends or explicit
 evidence shortlists. Final results remain limited by the request.
 
-Use `unified-search-shortlist-v1` as the production binding. Ordered memory IDs
-match `legacy-engine-search-v1` on 2,639 English and 628 Chinese queries.
+Use `unified-search-snapshot-v1` as the production binding so every eligible
+SQLite memory can participate in hybrid evaluation. The explicit shortlist
+matched legacy ordered memory IDs on 2,639 English and 628 Chinese queries.
 The full snapshot with position-sensitive ranking gained 0.12 percentage points
 in English micro R@20 and added 33.50 ms P95. Chinese micro R@20 fell by
 0.51 percentage points and P95 increased by 502.31 ms.
-Snapshot execution and the legacy path remain selectable.
+The shortlist and legacy execution remain explicit rollback recipes.
 
 Bind `memory.search` to the desired recipe in `nmg.config.json`, and allow that
 recipe through `allowedAlgorithmicVariants` when required by the runtime policy.

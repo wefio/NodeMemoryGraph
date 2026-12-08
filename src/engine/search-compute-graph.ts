@@ -505,6 +505,7 @@ async function collectMatchingSourceNeighbors(
   if (!options.expandSourceContext || semantic?.mode !== "hybrid") return out;
   if (!port.adjacentSources || !out.length || limit < 10) return out;
   const terms = searchTerms(normalize(text)).filter((term) => /\p{L}/u.test(term));
+  const existingRanks = new Map(out.slice(1).map(({ memory }, index) => [memory.id, index + 1]));
   const seen = new Set(out.map(({ memory }) => memory.id));
   const matches: Array<SourceNeighbor & { overlap: number }> = [];
   for (const [anchorIndex, anchor] of out.slice(0, 2).entries()) {
@@ -514,6 +515,14 @@ async function collectMatchingSourceNeighbors(
       limit: 8,
     })) {
       const { id, statement } = neighbor.entity.value;
+      const existingRank = existingRanks.get(id);
+      if (existingRank !== undefined) {
+        const existing = out[existingRank]!;
+        out[existingRank] = {
+          ...existing,
+          neighborhood: existing.neighborhood ?? neighbor.relation,
+        };
+      }
       if (seen.has(id)) continue;
       seen.add(id);
       const tokens = new Set(searchTerms(normalize(statement)));
@@ -904,7 +913,7 @@ export function createUnifiedSearchGraph(
   };
 }
 
-export const PRODUCTION_ENGINE_SEARCH_GRAPH = createUnifiedSearchGraph("shortlist");
+export const PRODUCTION_ENGINE_SEARCH_GRAPH = createUnifiedSearchGraph("snapshot");
 
 /** Execute the production MemoryEngine search ComputeGraph against a narrow snapshot port. */
 export function executeEngineSearchGraph(
