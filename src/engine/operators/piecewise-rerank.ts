@@ -24,6 +24,7 @@ import {
   channelReadoutOperator,
   channelTensorIdfOperator,
 } from "./channel-response-graph.ts";
+import { matchStudyOperators } from "./match-response.ts";
 import { channelTopologyOperators } from "./channel-topology.ts";
 import { incrementalBm25ScoreOperator } from "./incremental-bm25.ts";
 import { queryCoverageScoreOperator } from "./query-coverage.ts";
@@ -451,7 +452,10 @@ function buildRerankRegistry(): ComputeRegistry<RerankContext> {
     traceOperator("channel_readout", channelReadoutOperator),
     rerankMeta(),
   );
-  for (const [name, operator] of Object.entries(channelTopologyOperators)) {
+  for (const [name, operator] of Object.entries({
+    ...channelTopologyOperators,
+    ...matchStudyOperators,
+  })) {
     registry.register(name, traceOperator(name, operator), rerankMeta());
   }
   return registry;

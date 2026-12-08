@@ -4,7 +4,7 @@ import type { RerankCandidate, RerankContext } from "./rerank-types.ts";
 
 type IndexedTurn = { index: number; turn: number };
 
-function contiguousRuns(candidates: readonly RerankCandidate[]): IndexedTurn[][] {
+export function contiguousRuns(candidates: readonly RerankCandidate[]): IndexedTurn[][] {
   const groups = new Map<string, IndexedTurn[]>();
   for (const [index, candidate] of candidates.entries()) {
     const turn = candidate.turnOrdinal;

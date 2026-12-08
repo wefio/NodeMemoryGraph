@@ -39,6 +39,12 @@ import {
 import { createChannelResponseGraph } from "../../src/engine/operators/channel-response-graph.ts";
 import { searchableMemory } from "../../src/engine/model.ts";
 import { channelPropertyOperator } from "../../src/engine/operators/channel-properties.ts";
+import {
+  createMatchStudyGraph,
+  matchStudyOperators,
+  type MatchColumn,
+  type MatchStudyOptions,
+} from "../../src/engine/operators/match-response.ts";
 import { offsetResponseColumns } from "../../src/engine/operators/offset-response.ts";
 import { toRerankCandidateFromRecord } from "../../src/engine/operators/page-stitch-operators.ts";
 import { standardizeResponse } from "../../src/engine/operators/response-readout.ts";
@@ -341,12 +347,36 @@ const channelGeometry: {
   readonly candidates: number;
   readonly names: readonly string[];
   readonly correlation: readonly number[][];
+  readonly termGeometry?: Readonly<Record<string, number[][]>>;
 }[] = [];
 
 function normalizedCorrelation(columns: readonly Float64Array[]): number[][] {
   const z = columns.map(standardizeResponse);
   return z.map((x) =>
     z.map((y) => x.reduce((sum, value, i) => sum + value * y[i]!, 0) / Math.max(1, x.length)),
+  );
+}
+
+function matchGeometry(
+  context: Parameters<typeof matchStudyOperators.match_frequency>[1],
+): Readonly<Record<string, number[][]>> {
+  const frame = matchStudyOperators.match_frequency({}, context, {});
+  const specs = {
+    raw: {},
+    saturationThenTurn: { address: "turn", transform: "saturated" },
+    turnThenSaturation: { address: "turn", transform: "saturated", propagateFirst: true },
+  };
+  return Object.fromEntries(
+    Object.entries(specs).map(([name, params]) => {
+      const { lexical } = matchStudyOperators.match_response(
+        { default: frame },
+        context,
+        params,
+      ) as {
+        readonly lexical: readonly MatchColumn[];
+      };
+      return [name, normalizedCorrelation(lexical.map(({ values }) => values))];
+    }),
   );
 }
 
@@ -392,6 +422,9 @@ function collectGeometry(
     candidates: rows.length,
     names,
     correlation: normalizedCorrelation(full),
+    ...(values["match-study"]
+      ? { termGeometry: matchGeometry({ candidates: rows, queryText: question.query }) }
+      : {}),
   });
 }
 
@@ -556,6 +589,7 @@ const { values } = parseArgs({
     "candidate-audit": { type: "boolean" },
     "channel-topologies": { type: "boolean" },
     "channel-b-study": { type: "boolean" },
+    "match-study": { type: "boolean" },
     "b-search-id": { type: "string" },
     "queries-out": { type: "string" },
     geometry: { type: "boolean" },
@@ -683,6 +717,37 @@ const studyPlans: LivePlan[] = [
   ...Object.entries(studyVariants).map(([id, options]) => studyBPlan(id, options)),
   ...(studyBudget ? [studyBPlan("b-expected", {}, studyBudget, 0.5, true)] : []),
 ];
+const matchVariants: Record<string, MatchStudyOptions> = {
+  "exact-bm25-control": { exactControl: true },
+  "literal-tidf": { matcher: "literal" },
+  "literal-offset-tidf": { matcher: "literal", address: "turn" },
+  "raw-tidf": {},
+  "raw-offset-tidf": { address: "turn" },
+  "norm-offset-tidf": { transform: "normalized", address: "turn" },
+  "sat-offset-tidf": { transform: "saturated", address: "turn" },
+  "offset-sat-tidf": { transform: "saturated", address: "turn", propagateFirst: true },
+  "sat-tidf": { transform: "saturated" },
+  "sat-term-idf": { transform: "saturated", idf: "term" },
+  "sat-no-idf": { transform: "saturated", idf: "none" },
+  "multi-offset-tidf": {
+    transform: "saturated",
+    address: "turn-relation",
+    multi: true,
+    unique: true,
+  },
+};
+function matchPlan(id: string, options: MatchStudyOptions): LivePlan {
+  return {
+    id,
+    searchGraph: topologyExecution("b", studyBudget),
+    rerankGraph: createMatchStudyGraph(id, options),
+  };
+}
+const matchPlans = [
+  ...studyPlans.filter(({ id }) => ["packed", "b", "b-no-rank"].includes(id)),
+  ...Object.entries(matchVariants).map(([id, options]) => matchPlan(id, options)),
+];
+
 const topologyPlans: LivePlan[] = [
   {
     id: "topology-c-pool",
@@ -810,17 +875,20 @@ const operatorPlans = [
 ];
 const selectedIds = values.plan?.split(",");
 assert(
-  !(values["channel-topologies"] || values["channel-b-study"]) || values.operators,
+  !(values["channel-topologies"] || values["channel-b-study"] || values["match-study"]) ||
+    values.operators,
   "Channel studies require --operators",
 );
 const plans = (
-  values["channel-b-study"]
-    ? studyPlans
-    : values["channel-topologies"]
-      ? topologyPlans
-      : values.operators
-        ? operatorPlans
-        : candidatePlans
+  values["match-study"]
+    ? matchPlans
+    : values["channel-b-study"]
+      ? studyPlans
+      : values["channel-topologies"]
+        ? topologyPlans
+        : values.operators
+          ? operatorPlans
+          : candidatePlans
 ).filter(({ id }) => !selectedIds || selectedIds.includes(id));
 assert(plans.length, "Unknown plan " + values.plan);
 const sample = values.sample === undefined ? undefined : Number(values.sample);
@@ -1032,6 +1100,53 @@ const channelSearchParameters = [
   { name: "bidir", min: 0, max: 1, integer: true },
 ];
 
+const matchTransforms = ["raw", "normalized", "saturated"] as const;
+const matchAddresses = ["none", "turn", "relation", "turn-relation"] as const;
+const matchIdfs = ["none", "term", "tensor"] as const;
+
+function searchedMatchPlan(p: Readonly<Record<string, number>>): LivePlan {
+  const strength = p.strength!;
+  if (strength === 0) return matchPlan("match-search/base", { strength });
+  const transform = matchTransforms[p.transform!]!;
+  const idf = matchIdfs[p.idf!]!;
+  const address = matchAddresses[p.address!]!;
+  const propagateFirst = transform === "saturated" && address !== "none" && p.before === 1;
+  const multi = p.multi === 1;
+  const unique = p.unique === 1;
+  const matcher = p.literal === 1 ? "literal" : "frequency";
+  const id = [
+    "match-search",
+    transform,
+    idf,
+    address,
+    +propagateFirst,
+    +multi,
+    +unique,
+    strength,
+  ].join("/");
+  return matchPlan(id + (matcher === "literal" ? "/literal" : ""), {
+    transform,
+    idf,
+    address,
+    propagateFirst,
+    multi,
+    unique,
+    strength,
+    matcher,
+  });
+}
+
+const matchParameters = [
+  { name: "transform", min: 0, max: 2, integer: true },
+  { name: "idf", min: 0, max: 2, integer: true },
+  { name: "address", min: 0, max: 3, integer: true },
+  { name: "before", min: 0, max: 1, integer: true },
+  { name: "multi", min: 0, max: 1, integer: true },
+  { name: "unique", min: 0, max: 1, integer: true },
+  { name: "literal", min: 0, max: 1, integer: true },
+  { name: "strength", min: 0, max: 0.25 },
+];
+
 const searchParameters = [
   { name: "mask", min: 0, max: 15, integer: true },
   { name: "strength", min: 0.05, max: 0.35 },
@@ -1048,42 +1163,62 @@ async function searchGraphs(generations: number) {
   const evaluated = new Map<string, Promise<MeasuredArm>>();
   const channels = values["channel-topologies"];
   const study = values["channel-b-study"];
+  const matching = values["match-study"];
   const found = await runParetoSearch({
-    parameters: study ? studyParameters : channels ? channelSearchParameters : searchParameters,
+    parameters: matching
+      ? matchParameters
+      : study
+        ? studyParameters
+        : channels
+          ? channelSearchParameters
+          : searchParameters,
     objectives,
     populationSize: 6,
     generations,
-    initialCandidates: study
-      ? [0, 3].map((properties) => ({
-          properties,
-          width: 12,
+    initialCandidates: matching
+      ? [0, 2].map((transform) => ({
+          transform,
+          idf: 2,
+          address: 1,
+          before: 0,
+          multi: 0,
+          unique: 0,
+          literal: Number(transform === 0),
           strength: 0.15,
-          rank: 1,
-          prior: 0,
-          gain: properties ? 0.1 : 0,
-          density: 0.5,
-          set: 0,
         }))
-      : channels
-        ? topologyKeys.map((_, topology) => ({
-            topology,
+      : study
+        ? [0, 3].map((properties) => ({
+            properties,
+            width: 12,
             strength: 0.15,
-            density: 0.5,
-            mix: 0,
             rank: 1,
-            bidir: 1,
+            prior: 0,
+            gain: properties ? 0.1 : 0,
+            density: 0.5,
+            set: 0,
           }))
-        : [
-            { mask: 0, strength: 0.15, static: 0, lexical: 0, shortlist: 0, pack: 0 },
-            { mask: 7, strength: 0.25, static: 1, lexical: 0, shortlist: 0, pack: 0 },
-            { mask: 7, strength: 0.25, static: 1, lexical: 0, shortlist: 0, pack: 1 },
-          ],
-    evaluate: (params) => {
-      const plan = study
-        ? searchedBPlan(params)
         : channels
-          ? channelGraphForParameters(params)
-          : graphForParameters(params);
+          ? topologyKeys.map((_, topology) => ({
+              topology,
+              strength: 0.15,
+              density: 0.5,
+              mix: 0,
+              rank: 1,
+              bidir: 1,
+            }))
+          : [
+              { mask: 0, strength: 0.15, static: 0, lexical: 0, shortlist: 0, pack: 0 },
+              { mask: 7, strength: 0.25, static: 1, lexical: 0, shortlist: 0, pack: 0 },
+              { mask: 7, strength: 0.25, static: 1, lexical: 0, shortlist: 0, pack: 1 },
+            ],
+    evaluate: (params) => {
+      const plan = matching
+        ? searchedMatchPlan(params)
+        : study
+          ? searchedBPlan(params)
+          : channels
+            ? channelGraphForParameters(params)
+            : graphForParameters(params);
       const previous = evaluated.get(plan.id);
       if (previous) return previous;
       const incoming = queue.then(async () => {
@@ -1104,7 +1239,7 @@ async function searchGraphs(generations: number) {
 try {
   const generations = Number(values.generations ?? 0);
   assert(
-    !values["channel-b-study"] || !release || !generations,
+    !(values["channel-b-study"] || values["match-study"]) || !release || !generations,
     "Fit B-study parameters on English data and replay frozen plans on Chinese data",
   );
   const { datasets, arms, runs } = await evaluatePlans(plans, true);
@@ -1122,13 +1257,15 @@ try {
     node: process.version,
     shortlistOrderedIdParity: !values.operators && plans.length > 1 ? true : null,
     budget: studyBudget,
-    mode: values["channel-b-study"]
-      ? "channel-b-study"
-      : values["channel-topologies"]
-        ? "channel-topology-frontier"
-        : values.operators
-          ? "operator-frontier"
-          : "extent-frontier",
+    mode: values["match-study"]
+      ? "match-study"
+      : values["channel-b-study"]
+        ? "channel-b-study"
+        : values["channel-topologies"]
+          ? "channel-topology-frontier"
+          : values.operators
+            ? "operator-frontier"
+            : "extent-frontier",
     termPool: "snapshot exhausts the terms; shortlist preserves the historical cap",
     candidateAudit: values["candidate-audit"] ?? false,
     scope: "Complete MemoryEngine search with cached query embeddings supplied before timing.",

@@ -38,3 +38,14 @@ example : contract [(1, 8)] ≠ contract ([] : List (Int × Int)) := by decide
 
 #print axioms matching_independence
 #print axioms shell_offset_equivalence
+
+/-- A fixed term coefficient can pass through linear contraction on the addressing axis. -/
+theorem fixed_coefficient_contraction (scale : Int) (xs : List (Int × Int)) :
+    contract (xs.map fun p => (p.1, scale * p.2)) = scale * contract xs := by
+  induction xs with
+  | nil => simp [contract]
+  | cons p ps ih =>
+      simp only [contract, List.map_cons, List.sum_cons] at *
+      rw [ih, Int.mul_add, ← Int.mul_assoc, Int.mul_comm p.1 scale, Int.mul_assoc]
+
+#print axioms fixed_coefficient_contraction

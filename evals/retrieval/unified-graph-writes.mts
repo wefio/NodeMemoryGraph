@@ -8,6 +8,7 @@ import {
 } from "../../src/backends/sqlite/sqlite-backend.ts";
 import { MemoryEngine } from "../../src/engine/engine.ts";
 import { createChannelTopologyGraph } from "../../src/engine/operators/channel-topology.ts";
+import { createMatchStudyGraph } from "../../src/engine/operators/match-response.ts";
 import {
   createUnifiedSearchGraph,
   DEFAULT_ENGINE_SEARCH_GRAPH,
@@ -106,7 +107,22 @@ async function measure(
 const output = process.argv[2];
 if (!output) throw new Error("Expected an output JSON path");
 const arms = [];
-if (process.argv.includes("--channel-b-study")) {
+if (process.argv.includes("--match-study")) {
+  const graph = createUnifiedSearchGraph("snapshot", undefined, { deferredNodes: true });
+  arms.push(await measure(graph, createChannelTopologyGraph("b", "b")));
+  arms.push(
+    await measure(
+      graph,
+      createMatchStudyGraph("saturation-turn", { transform: "saturated", address: "turn" }),
+    ),
+  );
+  arms.push(
+    await measure(
+      graph,
+      createMatchStudyGraph("literal-turn", { matcher: "literal", address: "turn" }),
+    ),
+  );
+} else if (process.argv.includes("--channel-b-study")) {
   const graph = createUnifiedSearchGraph("snapshot", undefined, { deferredNodes: true });
   arms.push(await measure(graph, createChannelTopologyGraph("b", "b")));
   arms.push(

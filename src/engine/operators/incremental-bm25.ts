@@ -613,11 +613,20 @@ export function computeIncrementalBm25PoolScores(
   );
 }
 
-export function computeIncrementalBm25RawPoolScores(
+export interface TermFrequencyFrame {
+  readonly qTerms: ReadonlyArray<readonly [string, number]>;
+  readonly tfGrid: Int32Array;
+  readonly dlArr: Int32Array;
+  readonly dfArr: Int32Array;
+  readonly avg: number;
+}
+
+/** Candidate rows by query terms, before document normalization or saturation. */
+export function collectTermFrequencyFrame(
   candidates: readonly RerankCandidate[],
   queryText: string,
-  options?: Bm25QueryOptions & { readonly poolIndices?: readonly number[] },
-): Bm25PoolScores | undefined {
+  poolIndices?: readonly number[],
+): TermFrequencyFrame | undefined {
   if (candidates.length < 2) return undefined;
   const queryTokens = tokenizeForIncrementalBm25(queryText);
   if (!queryTokens.length) return undefined;
@@ -627,7 +636,6 @@ export function computeIncrementalBm25RawPoolScores(
   const qLen = qTerms.length;
   const qIndexByTerm = new Map(qTerms.map(([term], idx) => [term, idx]));
 
-  const poolIndices = options?.poolIndices;
   const n = poolIndices ? poolIndices.length : candidates.length;
   if (n === 0) return undefined;
 
@@ -652,11 +660,26 @@ export function computeIncrementalBm25RawPoolScores(
     }
   }
 
-  const avg = Math.max(1e-9, totalDl / n);
+  return { qTerms, tfGrid, dlArr, dfArr, avg: Math.max(1e-9, totalDl / n) };
+}
+
+export function readTermFrequencyFrame(
+  { qTerms, tfGrid, dlArr, dfArr, avg }: TermFrequencyFrame,
+  options?: Bm25QueryOptions,
+): Bm25PoolScores {
   const cfg = resolveDefaults(options);
   return cfg.variant === "bm25_qtf"
     ? scoreQtfPoolFromTfGrid(qTerms, tfGrid, dlArr, dfArr, avg, cfg)
-    : scorePoolFromTfGrid(n, qTerms, tfGrid, dlArr, dfArr, avg, cfg);
+    : scorePoolFromTfGrid(dlArr.length, qTerms, tfGrid, dlArr, dfArr, avg, cfg);
+}
+
+export function computeIncrementalBm25RawPoolScores(
+  candidates: readonly RerankCandidate[],
+  queryText: string,
+  options?: Bm25QueryOptions & { readonly poolIndices?: readonly number[] },
+): Bm25PoolScores | undefined {
+  const frame = collectTermFrequencyFrame(candidates, queryText, options?.poolIndices);
+  return frame && readTermFrequencyFrame(frame, options);
 }
 
 function candidateDocumentText(candidate: RerankCandidate): string {
