@@ -399,6 +399,146 @@ contain corpus and question identifiers, evidence ranks, actual selected
 characters, total latency and phase timings for the fixed arms and frozen
 full replay. Query text, records and evidence content are excluded.
 
+## Matching and mathematical operators
+
+The small reconstruction controls validate decomposition. Graph selection uses
+live recall, character coverage and cost. All evaluated matching graphs retain
+the full eligible axis. New match signals enter as a residual on B-TIDF, with
+strength 0.15 in the fixed menu. The plain candidate-pool BM25 control reads
+the same frequency frame through its existing scorer. The FTS5 control is a
+separate fixture, since production word and trigram matching use different
+tokenizers, corpus statistics and phrase semantics. [SQLite FTS5 BM25](https://sqlite.org/fts5.html#the_bm25_function)
+
+| Lane | Required observations | Mathematical readout |
+| --- | --- | --- |
+| SQLite FTS5 | Query phrases, per-field phrase instances, document token counts, full-table row and phrase frequencies | Weighted frequency, length-scaled saturation and clamped Robertson IDF per phrase, then sum. The fixture checks known phrases, field weights and order against native FTS5. |
+| Production grouped BM25F | Field presence bits for statement, triggers and event-date text, distinct field lengths and union DF | Field-specific length normalization, sum across fields, saturation per query term, IDF and reduction. The legacy separate BM25F path also has a full-count path. |
+| QTF and plain candidate-pool BM25 | Per-query-term frequencies, document lengths, candidate-pool DF and query counts | Length scaling, saturation, IDF and sum, with a query-frequency multiplier for QTF. Production grouped QTF and BM25F divide by their respective pool maxima. |
+| TBM25 | Typed event and mention intervals with granularity and per-record interval-bag frequencies | Bucket intervals, count query matches, then apply length normalization and BM25 weighting. Interval overlap and endpoint distance require endpoints before reduction. |
+| Neighborhood BM25 | Frequency vectors and a masked address relation | Joint scores apply saturation after adding neighborhood counts. Independent scores saturate first, then aggregate. |
+| Multisource live prototype | Query-term hits, Dense record scores, explicit event-year demand and directed visible record links | Shared candidate-aligned projections with interval and Dense adapters. The Dense score is already aggregated upstream. The prototype does not expose vector chunks or general interval mentions. |
+
+The multiplicative term path needs counts and a length denominator, saturation,
+a term weight and a sum. Match supplies the statistics, including positions and
+fields when the query grammar needs them. A collapsed score cannot recover
+phrase positions, field membership, chunk scores, interval endpoints or typed
+edges. The opt-in frame preserves discrete frequencies and has an optional
+observed mask for continuous responses. Lexical zero is an observed non-match.
+The time adapter retains missing-year metadata as unobserved. The current
+Dense boundary supplies zero in some absent-vector cases, so downstream
+operators cannot recover the missingness in those cases.
+
+For fixed adjacency and mask, \((PX)w=P(Xw)\) when \(w\) is fixed along the
+candidate axis. The finite scaled-contraction identity is checked in
+`QkvIdentities.lean`. With \(h(x)=x/(1+x)\) and a uniform mean over \(x=(1,0)\),
+\(h(Px)=1/3\), while \(Ph(x)=1/4\). Recomputed IDF and normalization that
+depend on the transformed data also change the weights. The live comparison
+holds the original document-length normalization fixed and switches only
+the neighborhood mean and saturation. Turn addresses use a self-including
+window within each contiguous session run. The directed relation pass uses
+explicit visible links and the row itself. A composed pass applies turn
+addressing before the relation pass. An unavailable value is excluded
+from that coordinate's denominator.
+
+For a nonconstant binary column, continuous TensorIDF becomes
+\(\log((N+1)/(\mathrm{DF}+1))\). The current QTF lane uses
+\(\log((N+1)/(\mathrm{DF}+0.5))\), while FTS5 has a different prior and floor.
+For real responses, TensorIDF uses the total min–max normalized response,
+which changes after saturation or propagation even when support is unchanged.
+The no-IDF arm has the same min–max fit. Exact duplicate columns can amplify
+one direction in the ordinary normalization. The dedup arm merges identical
+responses, masks and, when term IDF is selected, DF. Near-collinear columns
+and task redundancy require separate analysis.
+
+The full token matcher reuses the production QTF statistics collector.
+The lightweight literal matcher tests normalized statement substring
+presence. It avoids full-document tokenization and discards token-boundary,
+field and repeated-frequency information. The current experiment materializes
+only the query-term slice, but it still allocates a dense slice. No new index
+or write hook was introduced.
+
+### Screening and full replay
+
+The English search screened 40 questions across five corpora and used the
+existing Pareto evaluator for 9 token-graph configurations and 8 literal-graph
+configurations. The fixed menu included the production-style packed reference,
+B, B-TIDF, and the term-IDF and no-IDF controls. The 16K screen gave 66.09%
+for saturation before turn propagation and 65.22% for the reverse order. The
+raw screen gave the reverse order a higher R@20. Normalization, saturation,
+addressing and the readout can each move the quality–cost tradeoff. This
+screening does not identify a universal order or establish that response
+rarity can replace term rarity. The literal screen gave 66.96% for turn
+propagation and 62.61% for self-only addressing against B's 65.22%.
+
+The following paired full runs use the real MemoryEngine path with cached query
+vectors. English covers 2,639 queries across five corpora. Chinese uses 628
+queries from M01 and M02 and the same frozen graphs. English includes the
+screening items. Each row compares B with one trial under the same character
+budget. Coverage is micro-averaged over evidence slots. P95 includes the full
+search using the supplied query vectors. Encoding and application transport are
+outside the timer. The raw run is an unbudgeted retrieval reference.
+
+| Language | Matching | Budget | R@20 | Budget coverage | P95 (ms) |
+| --- | --- | ---: | ---: | ---: | ---: |
+| English | Frequency | 4096 | 52.88% → 53.76% | 55.55% → 56.01% | 21.30 → 43.41 |
+| English | Frequency | 16000 | 56.31% → 57.35% | 69.64% → 69.88% | 18.19 → 30.87 |
+| English | Frequency | None | 57.05% → 57.93% | — | 44.59 → 66.40 |
+| English | Literal presence | 4096 | 52.88% → 53.55% | 55.55% → 55.88% | 17.97 → 19.51 |
+| English | Literal presence | 16000 | 56.31% → 56.74% | 69.64% → 69.69% | 25.22 → 29.04 |
+| English | Literal presence | None | 57.05% → 57.69% | — | 18.96 → 21.34 |
+| Chinese | Frequency | 4096 | 26.89% → 26.38% | 30.64% → 30.89% | 169.10 → 323.95 |
+| Chinese | Frequency | 16000 | 29.70% → 29.11% | 35.83% → 36.17% | 140.79 → 252.58 |
+| Chinese | Frequency | None | 30.55% → 30.64% | — | 259.57 → 372.29 |
+| Chinese | Literal presence | 4096 | 26.89% → 26.81% | 30.64% → 31.23% | 155.82 → 180.14 |
+| Chinese | Literal presence | 16000 | 29.70% → 29.62% | 35.83% → 36.17% | 290.56 → 355.01 |
+| Chinese | Literal presence | None | 30.55% → 30.72% | — | 136.57 → 165.71 |
+
+At 16K in English, the frequency graph gained 130 gold slots in the top 20
+and lost 74. Literal presence gained 104 and lost 81. Chinese counts were
+4 gained and 11 lost, and 8 gained and 9 lost, respectively. On English
+multiple-gold questions, the net changes were +32 and −1. The event-ordering
+slice changed by +6 and −1 slots across 40 BEAM questions.
+
+Term extraction dominated the extra cost. At 16K for the saturation graph,
+English P95 was 18.00 ms in match frequency, 0.86 ms in response transforms
+and 0.48 ms in the readout. Chinese reported 113.77, 8.34 and 3.63 ms in those
+phases. Literal presence cut match-stage P95 to 6.44 ms in its English pairing
+and 56.25 ms in Chinese. Phase percentiles cannot be added; workload and host
+timing vary between runs. Both trial graphs retain the B-TIDF FTS and Dense
+dependencies, so the results measure adding pre-reduction matching and
+propagation. Replacing either dependency remains untested. The new branches start from
+B-TIDF, which omits RankNorm, so the comparison to B includes that substitution.
+In the prior replay under the same 16K protocol B-TIDF scored 69.49% in English
+and 35.83% in Chinese. Those quality references are in `baselineBStudy`.
+
+A separate 30-question audit found equal eligible evidence coverage (98.59%)
+before ranking, with 471.3 eligible records per question on average.
+The query-term block had median width 9, median numerical rank 8.5 and
+median 90%-energy dimension 7 before propagation. The latter was 7.5 for
+saturation then turn mean, and 7 for the reverse order. Median maximum absolute
+off-diagonal correlation rose from 0.428 to 0.472 and 0.481, respectively.
+These are sample statistics for term responses. Task-effective dimension and
+an independent comparison of relation and temporal sources remain unresolved.
+The report includes event-ordering, multi-session, multi-hop and multiple-gold
+slices. These labels describe task groups and do not certify that a particular
+metadata channel was active. The synthetic masked year/link fixture directly
+checks this activation behavior and excludes links outside eligible scope.
+
+All arms share the same persisted indexes. In 40 HTTP-service write batches
+of four messages, each produced 19,607,112 WAL bytes under a pinned snapshot
+and 3,256,320 bytes of measured database growth. Tail write timings varied
+widely under concurrent runs, so the byte comparison is the useful result
+from this fixture. Isolated LoCoMo sample RSS is included in the machine
+report, along with per-corpus raw, 4K and 16K replay, latency breakdowns and
+paired evidence gains and losses.
+
+For the tested deployment choice, B remains the preferred configuration.
+The new branches increase coverage in some budgets at additional cost, and
+Chinese head recall is weaker in the 16K run. The matching algebra still
+provides a shared execution contract for frequency and continuous responses.
+Broader interval matching, vector chunks, alternative relationship kernels,
+sparse execution and version-priority behavior need separate validation.
+
 ## Reproduction
 
 ```sh
@@ -425,6 +565,25 @@ canonical ID from the English search using `--b-search-id <id> --plan <id>`.
 Switch to the Chinese fixture arguments and omit `--generations` for transfer
 evaluation. For the Gram matrices add `--geometry --sample 6 --plan b` and
 compute eigenvalues of the B submatrix or its residualized blocks.
+
+### Match-operator study
+
+```sh
+node --experimental-strip-types evals/retrieval/unified-graph-frontier.mts --operators --match-study --profile --sample 8 --generations 1 --root <root> --out <match-screen.json>
+node --experimental-strip-types evals/retrieval/unified-graph-frontier.mts --operators --match-study --profile --sample 8 --generations 1 --budget 16000 --plan b,b-no-rank,literal-tidf,literal-offset-tidf,sat-offset-tidf --root <root> --out <match-literal-screen.json>
+node --experimental-strip-types evals/retrieval/unified-graph-frontier.mts --operators --match-study --profile --budget 16000 --plan b,sat-offset-tidf --queries-out <match-queries.json> --root <root> --out <match-full.json>
+node --experimental-strip-types evals/retrieval/unified-graph-frontier.mts --operators --match-study --profile --candidate-audit --geometry --sample 6 --plan b,sat-offset-tidf --root <root> --out <match-geometry.json>
+node --experimental-strip-types evals/retrieval/unified-graph-writes.mts <match-writes.json> --match-study
+lean evals/retrieval/scorecard-study/QkvIdentities.lean
+```
+
+Use the default plan with `--budget 16000` for the token-budget screening.
+For each full pair, repeat with `--budget 4096` and with the budget flag
+omitted. Use `--plan b,literal-offset-tidf` for the literal pair.
+Keep the same plans and omit `--generations` when switching to the Chinese
+fixtures. Query sidecars expose anonymized evidence slots for paired analysis.
+The candidate audit is a separate run so its extra reads stay out of the
+latency comparison.
 
 For Chinese supply the release, stores and query vectors from the existing
 [production frontier protocol](unified-retrieval-frontier-2026-12-08.md).
