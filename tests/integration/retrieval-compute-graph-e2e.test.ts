@@ -371,6 +371,20 @@ test("unified SQLite hybrid evaluation scores eligible memories outside the chan
   assert.equal((await lexicalService.searchFeature(query, 5)).results.length, 5);
   assert.equal(encode.mock.callCount(), 0);
   assert.equal(await engine.precomputeHybridLexical(query), undefined);
+  const budgeted = await engine.search(
+    query,
+    {
+      limit: 5,
+      rerankGraph: false,
+      searchGraph: createUnifiedSearchGraph("snapshot", undefined, {
+        characterBudget: 60,
+        lengthExponent: 0.75,
+      }),
+    },
+    semantic,
+  );
+  assert.equal(budgeted.results.length, 1);
+  assert.ok(budgeted.results[0]!.memory.statement.length <= 60);
   assert.equal(exhaustive.results.length, 5);
   assert.ok(exhaustive.results.every(({ evidence }) => evidence.content.includes("Espresso")));
 });

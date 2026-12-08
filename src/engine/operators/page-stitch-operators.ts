@@ -10,7 +10,10 @@ export interface DualChannelCandidateInput {
 
 /** True when a search result was injected as an adjacent source dialogue turn. */
 export function isAdjacentTurnResult(result: MemorySearchResult): boolean {
-  return result.neighborhood === "previous_turn" || result.neighborhood === "next_turn";
+  return (
+    !result.rankedNeighborhood &&
+    (result.neighborhood === "previous_turn" || result.neighborhood === "next_turn")
+  );
 }
 
 /** True when a search result belongs to the supplemental tail slot category. */

@@ -158,27 +158,25 @@ async function selectStandardHybrid<T extends RankableMemory>(
   trace?: SnapshotResponseExecution["trace"],
   vocabulary?: MemorySnapshotPort["retrievalVocabulary"],
 ): Promise<T[]> {
-  if (rerankGraph === false) return ranked.slice(0, limit);
+  if (rerankGraph === false && !budget) return ranked.slice(0, limit);
   const byId = new Map(ranked.map((candidate) => [candidate.memory.id, candidate]));
-  const ordered = await rankCandidatesForSearch(
-    ranked.map((candidate) => {
-      const meta = turnMeta?.get(candidate.memory.id);
-      return toRerankCandidateFromRecord(candidate.memory, candidate.combinedScore, {
-        sessionId:
-          candidate.memory.sourceSessionId ??
-          candidate.memory.sessionId ??
-          meta?.sourceSessionId ??
-          null,
-        turnOrdinal: meta?.turnOrdinal ?? null,
-        bm25: meta?.bm25,
-        vectorScore: meta?.recordScore,
-      });
-    }),
-    text,
-    rerankGraph,
-    trace,
-    vocabulary,
-  );
+  const candidates = ranked.map((candidate) => {
+    const meta = turnMeta?.get(candidate.memory.id);
+    return toRerankCandidateFromRecord(candidate.memory, candidate.combinedScore, {
+      sessionId:
+        candidate.memory.sourceSessionId ??
+        candidate.memory.sessionId ??
+        meta?.sourceSessionId ??
+        null,
+      turnOrdinal: meta?.turnOrdinal ?? null,
+      bm25: meta?.bm25,
+      vectorScore: meta?.recordScore,
+    });
+  });
+  const ordered =
+    rerankGraph === false
+      ? candidates
+      : await rankCandidatesForSearch(candidates, text, rerankGraph, trace, vocabulary);
   const chosen = budget
     ? selectBudgetedResponse(ordered, text, budget, limit)
     : ordered.slice(0, limit);
@@ -717,10 +715,7 @@ async function collectMatchingSourceNeighbors(
       const existingRank = existingRanks.get(id);
       if (existingRank !== undefined) {
         const existing = out[existingRank]!;
-        out[existingRank] = {
-          ...existing,
-          neighborhood: existing.neighborhood ?? neighbor.relation,
-        };
+        out[existingRank] = markRankedNeighborhood(existing, neighbor.relation);
       }
       if (seen.has(id)) continue;
       seen.add(id);
@@ -749,6 +744,14 @@ async function collectMatchingSourceNeighbors(
     ),
   );
   return out;
+}
+
+function markRankedNeighborhood(
+  result: MemorySearchResult,
+  relation: SourceNeighbor["relation"],
+): MemorySearchResult {
+  if (result.neighborhood !== undefined) return result;
+  return { ...result, neighborhood: relation, rankedNeighborhood: true };
 }
 
 async function spliceDueReminders(
