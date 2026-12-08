@@ -4,6 +4,7 @@ import {
   type SubgraphOverrideSpec,
 } from "./capability-config.ts";
 import type { ComputeGraphSpec } from "../../compute/compute-graph.ts";
+import { createChannelResponseGraph } from "../../engine/operators/channel-response-graph.ts";
 import type { MemoryEngineGraphOptions } from "../../engine/engine.ts";
 import {
   CONSERVATIVE_SMOOTH_KSENSITIVE_RERANK_GRAPH,
@@ -121,6 +122,11 @@ export const NMG_NAMED_RECIPES: Readonly<Record<string, ComputeGraphSpec>> = {
     characterBudget: 16000,
     lengthExponent: 0.75,
   }),
+  "channel-residual-readout-v1": createChannelResponseGraph(
+    "channel-residual-readout-v1",
+    ["offset", "rank-norm", "tensor-idf"],
+    0.15,
+  ),
   "grouped-tidf-readout-v1": createResidualRetrievalGraph(
     "grouped-tidf-readout-v1",
     ["tensor-idf"],

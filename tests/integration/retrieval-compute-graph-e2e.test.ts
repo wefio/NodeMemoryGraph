@@ -13,6 +13,7 @@ import {
   type ComputeGraphSpec,
 } from "../../src/compute/compute-graph.ts";
 import type { EmbeddingClient } from "../../src/providers/embedding-provider.ts";
+import { createChannelResponseGraph } from "../../src/engine/operators/channel-response-graph.ts";
 import { MemoryEngine } from "../../src/engine/engine.ts";
 import {
   createUnifiedSearchGraph,
@@ -30,7 +31,10 @@ import {
 import { DEFAULT_HTTP_SEARCH_GRAPH } from "../../src/host/http/http-search-graph.ts";
 import { sourceHttpMessageId } from "../../src/host/http/memory-http-protocol.ts";
 import { HttpMemoryService } from "../../src/host/http/memory-http-service.ts";
-import { resolveEffectiveNmgConfig } from "../../src/scheduler/config/runtime-config.ts";
+import {
+  NMG_NAMED_RECIPES,
+  resolveEffectiveNmgConfig,
+} from "../../src/scheduler/config/runtime-config.ts";
 import { removeTempDirectory } from "../helpers/temp-directory.ts";
 
 function createDeterministicEmbedder(): EmbeddingClient {
@@ -357,6 +361,54 @@ test("unified SQLite hybrid evaluation scores eligible memories outside the chan
     assert.equal(phases.has("sqliteVectorResponses"), channels === "embedding");
     assert.equal(phases.has("groupedFeatures"), false);
   }
+  const trace = new Set<string>();
+  const channelResults = await engine.search(
+    query,
+    {
+      limit: 5,
+      searchGraph: NMG_NAMED_RECIPES["unified-snapshot-deferred-v1"]!,
+      rerankGraph: NMG_NAMED_RECIPES["channel-residual-readout-v1"]!,
+      evaluationTrace: (phase) => {
+        trace.add(phase);
+      },
+    },
+    semantic,
+  );
+  assert.equal(channelResults.results.length, 5);
+  assert.equal(readSnapshot.mock.calls.at(-1)?.result?.candidates.length, 120);
+  assert.equal(readShortlist.mock.callCount(), 0);
+  for (const phase of [
+    "sqliteBm25Responses",
+    "sqliteVectorResponses",
+    "source_offset_response",
+    "channel_columns",
+    "channel_rank_norm",
+    "channel_tensor_idf",
+    "channel_readout",
+  ]) {
+    assert.ok(trace.has(phase), phase);
+  }
+  for (const phase of ["groupedFeatures", "bm25fAndQtf", "coverageAndProximity"]) {
+    assert.equal(trace.has(phase), false, phase);
+  }
+  const raw = await engine.search(
+    query,
+    { limit: 5, searchGraph: NMG_NAMED_RECIPES["unified-channel-fusion-v1"]! },
+    semantic,
+  );
+  const anchor = await engine.search(
+    query,
+    {
+      limit: 5,
+      searchGraph: NMG_NAMED_RECIPES["unified-snapshot-deferred-v1"]!,
+      rerankGraph: createChannelResponseGraph("test-channel-anchor", [], 0),
+    },
+    semantic,
+  );
+  assert.deepEqual(
+    anchor.results.map(({ memory }) => memory.id),
+    raw.results.map(({ memory }) => memory.id),
+  );
   const lexicalEngine = new MemoryEngine(backend, undefined, {
     searchGraph: createUnifiedSearchGraph("snapshot", undefined, {
       channels: "bm25",

@@ -31,6 +31,7 @@ import {
   type RetrievalResidual,
   STATIC_MEAN_CURVE_RERANK_GRAPH,
 } from "../../src/engine/operators/smooth-ksensitive-rerank.ts";
+import { createChannelResponseGraph } from "../../src/engine/operators/channel-response-graph.ts";
 import type { MemorySearchResult } from "../../src/engine/types.ts";
 import { NMG_NAMED_RECIPES } from "../../src/scheduler/config/runtime-config.ts";
 import { displayExcerpt, SOURCE_EXCERPT_CHARS } from "../../src/surface/evidence-projection.ts";
@@ -514,6 +515,37 @@ const operatorPlans = [
   useRecipe("bm25", "unified-bm25-v1"),
   useRecipe("embedding", "unified-embedding-v1"),
   useRecipe("channel-fusion", "unified-channel-fusion-v1"),
+  useRecipe(
+    "packed-deferred",
+    "unified-snapshot-deferred-v1",
+    NMG_NAMED_RECIPES["smooth-packed-lexical-v1"]!,
+  ),
+  useRecipe(
+    "channel-anchor",
+    "unified-snapshot-deferred-v1",
+    createChannelResponseGraph("channel-anchor", [], 0),
+  ),
+  ...(["offset", "rank-norm", "tensor-idf"] as const).map((name) =>
+    useRecipe(
+      `channel-${name}`,
+      "unified-snapshot-deferred-v1",
+      createChannelResponseGraph(`channel-${name}`, [name], 0.15),
+    ),
+  ),
+  useRecipe(
+    "channel-residual",
+    "unified-snapshot-deferred-v1",
+    NMG_NAMED_RECIPES["channel-residual-readout-v1"]!,
+  ),
+  ...budgets.map((budget) => ({
+    id: `channel-length-${budget}`,
+    searchGraph: createUnifiedSearchGraph("snapshot", undefined, {
+      deferredNodes: true,
+      characterBudget: budget,
+      lengthExponent: 0.75,
+    }),
+    rerankGraph: NMG_NAMED_RECIPES["channel-residual-readout-v1"]!,
+  })),
   useRecipe("lexical-math", "unified-lexical-math-v1"),
   useRecipe("production", "unified-search-snapshot-v1"),
   useRecipe(

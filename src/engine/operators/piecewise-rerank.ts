@@ -18,6 +18,12 @@ import {
   temporalPivotOperator,
   turnPivotOperator,
 } from "./bm25f-neighborhoods.ts";
+import {
+  channelColumnsOperator,
+  channelRankNormOperator,
+  channelReadoutOperator,
+  channelTensorIdfOperator,
+} from "./channel-response-graph.ts";
 import { incrementalBm25ScoreOperator } from "./incremental-bm25.ts";
 import { queryCoverageScoreOperator } from "./query-coverage.ts";
 import {
@@ -421,6 +427,26 @@ function buildRerankRegistry(): ComputeRegistry<RerankContext> {
   registry.register(
     "residual_retrieval_readout",
     traceOperator("residual_retrieval_readout", residualReadoutOperator),
+    rerankMeta(),
+  );
+  registry.register(
+    "channel_columns",
+    traceOperator("channel_columns", channelColumnsOperator),
+    rerankMeta(),
+  );
+  registry.register(
+    "channel_rank_norm",
+    traceOperator("channel_rank_norm", channelRankNormOperator),
+    rerankMeta(),
+  );
+  registry.register(
+    "channel_tensor_idf",
+    traceOperator("channel_tensor_idf", channelTensorIdfOperator),
+    rerankMeta(),
+  );
+  registry.register(
+    "channel_readout",
+    traceOperator("channel_readout", channelReadoutOperator),
     rerankMeta(),
   );
   return registry;
