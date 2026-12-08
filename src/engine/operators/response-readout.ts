@@ -66,21 +66,27 @@ export function lengthAwareSelection<T>(
   return selected;
 }
 
+export function fitTensorIdfColumn(column: Float64Array) {
+  let min = Infinity;
+  let max = -Infinity;
+  for (const value of column) {
+    min = Math.min(min, value);
+    max = Math.max(max, value);
+  }
+  if (!column.length || max - min <= 1e-12) return undefined;
+  const normalized = column.map((value) => (value - min) / (max - min));
+  const df = normalized.reduce((sum, value) => sum + value, 0);
+  return { normalized, weight: Math.log((column.length + 1) / (df + 1)) };
+}
+
 /** PoolA from continuous tensor IDF on the supplied response coordinates. */
 export function tensorIdfResponse(columns: readonly Float64Array[]): Float64Array {
   const out = new Float64Array(columns[0]?.length ?? 0);
   let weightSquared = 0;
   for (const column of columns) {
-    let min = Infinity;
-    let max = -Infinity;
-    for (const value of column) {
-      min = Math.min(min, value);
-      max = Math.max(max, value);
-    }
-    if (!column.length || max - min <= 1e-12) continue;
-    const normalized = column.map((value) => (value - min) / (max - min));
-    const df = normalized.reduce((sum, value) => sum + value, 0);
-    const weight = Math.log((column.length + 1) / (df + 1));
+    const fitted = fitTensorIdfColumn(column);
+    if (!fitted) continue;
+    const { normalized, weight } = fitted;
     weightSquared += weight * weight;
     for (let i = 0; i < out.length; i++) out[i] = out[i]! + weight * normalized[i]!;
   }

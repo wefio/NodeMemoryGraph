@@ -24,6 +24,7 @@ import {
   channelReadoutOperator,
   channelTensorIdfOperator,
 } from "./channel-response-graph.ts";
+import { channelTopologyOperators } from "./channel-topology.ts";
 import { incrementalBm25ScoreOperator } from "./incremental-bm25.ts";
 import { queryCoverageScoreOperator } from "./query-coverage.ts";
 import {
@@ -45,6 +46,7 @@ import {
   type RerankCandidate,
   type RerankContext,
   type ScoredCandidateId,
+  type ScoredRanking,
 } from "./rerank-types.ts";
 
 export type { RerankCandidate, RerankContext, ScoredCandidateId } from "./rerank-types.ts";
@@ -449,6 +451,9 @@ function buildRerankRegistry(): ComputeRegistry<RerankContext> {
     traceOperator("channel_readout", channelReadoutOperator),
     rerankMeta(),
   );
+  for (const [name, operator] of Object.entries(channelTopologyOperators)) {
+    registry.register(name, traceOperator(name, operator), rerankMeta());
+  }
   return registry;
 }
 
@@ -734,19 +739,23 @@ export function createPiecewiseRerankGraph(
 
 export const DEFAULT_PIECEWISE_RERANK_GRAPH: ComputeGraphSpec = createPiecewiseRerankGraph();
 
-function rankIds(
+function rankGraphResult(
   candidates: readonly RerankCandidate[],
   queryText: string,
   graph: ComputeGraphSpec,
   trace?: EvaluationTrace,
   vocabulary?: RetrievalVocabulary,
-): string[] {
-  return evaluateSyncComputeGraph<readonly ScoredCandidateId[], string[], RerankContext>(
-    graph,
-    RERANK_COMPUTE_REGISTRY,
-    baseScored(candidates),
-    { queryText, candidates, trace, vocabulary },
-  );
+): string[] | ScoredRanking {
+  return evaluateSyncComputeGraph<
+    readonly ScoredCandidateId[],
+    string[] | ScoredRanking,
+    RerankContext
+  >(graph, RERANK_COMPUTE_REGISTRY, baseScored(candidates), {
+    queryText,
+    candidates,
+    trace,
+    vocabulary,
+  });
 }
 
 const RANK_IDS_OP = "piecewise_rank_ids";
@@ -758,7 +767,11 @@ interface RankRequest {
 }
 const rankIdsOp = (inputs: Readonly<Record<string, unknown>>) => {
   const { candidates, queryText } = inputs.default as RankRequest;
-  return rankIds(candidates, queryText, CONSERVATIVE_SMOOTH_KSENSITIVE_RERANK_GRAPH);
+  return rankGraphResult(
+    candidates,
+    queryText,
+    CONSERVATIVE_SMOOTH_KSENSITIVE_RERANK_GRAPH,
+  ) as string[];
 };
 defineLocalWorkerOperator(RANK_IDS_OP, rankIdsOp, import.meta.url);
 
@@ -828,7 +841,7 @@ export async function rankCandidatesForSearch(
   return applyRanks(candidates, ids);
 }
 
-/** Reorder candidates with a causal rerank ComputeGraphSpec, preserving score scale. */
+/** Apply explicit score readouts or preserve the score scale of legacy ID-only graphs. */
 export function rerankCandidatesWithGraph<T extends RerankCandidate>(
   candidates: readonly T[],
   queryText: string,
@@ -837,7 +850,25 @@ export function rerankCandidatesWithGraph<T extends RerankCandidate>(
   vocabulary?: RetrievalVocabulary,
 ): T[] {
   if (candidates.length < 2) return [...candidates];
-  return applyRanks(candidates, rankIds(candidates, queryText, graph, trace, vocabulary));
+  const result = rankGraphResult(candidates, queryText, graph, trace, vocabulary);
+  return Array.isArray(result)
+    ? applyRanks(candidates, result)
+    : applyScoredRanking(candidates, result);
+}
+
+function applyScoredRanking<T extends RerankCandidate>(
+  candidates: readonly T[],
+  { scores }: ScoredRanking,
+): T[] {
+  const byId = new Map(candidates.map((candidate) => [candidate.id, candidate]));
+  const ordered: T[] = [];
+  for (const { id, score } of scores) {
+    const candidate = byId.get(id);
+    if (!candidate || !Number.isFinite(score)) continue;
+    ordered.push({ ...candidate, combinedScore: score });
+    byId.delete(id);
+  }
+  return [...ordered, ...byId.values()];
 }
 
 function applyRanks<T extends RerankCandidate>(

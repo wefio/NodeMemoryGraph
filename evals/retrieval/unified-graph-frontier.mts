@@ -31,6 +31,10 @@ import {
   type RetrievalResidual,
   STATIC_MEAN_CURVE_RERANK_GRAPH,
 } from "../../src/engine/operators/smooth-ksensitive-rerank.ts";
+import {
+  createChannelTopologyGraph,
+  type ChannelTopology,
+} from "../../src/engine/operators/channel-topology.ts";
 import { createChannelResponseGraph } from "../../src/engine/operators/channel-response-graph.ts";
 import type { MemorySearchResult } from "../../src/engine/types.ts";
 import { NMG_NAMED_RECIPES } from "../../src/scheduler/config/runtime-config.ts";
@@ -480,6 +484,7 @@ const { values } = parseArgs({
     strengths: { type: "string" },
     generations: { type: "string" },
     "candidate-audit": { type: "boolean" },
+    "channel-topologies": { type: "boolean" },
     "chinese-release": { type: "string" },
     "chinese-stores": { type: "string" },
     "chinese-vectors": { type: "string" },
@@ -517,6 +522,55 @@ const useRecipe = (id: string, search: string, rerankGraph = baseline) => ({
 });
 const strengths = [...new Set(values.strengths?.split(",").map(Number) ?? [0.15, 0.25])];
 assert(strengths.every((x) => Number.isFinite(x) && x >= 0));
+const topologyKeys = ["a", "b", "c", "d"] as const;
+
+function topologyExecution(topology: ChannelTopology, budget?: number, exponent = 0.5) {
+  return createUnifiedSearchGraph("snapshot", undefined, {
+    deferredNodes: true,
+    ...(budget ? { characterBudget: budget, lengthExponent: exponent } : {}),
+    ...(budget && topology === "d"
+      ? { setObjective: "expected-coverage", budgetPenalty: 0.5, budgetBackfill: true }
+      : {}),
+  });
+}
+
+const topologyPlans: LivePlan[] = [
+  {
+    id: "topology-c-pool",
+    searchGraph: topologyExecution("c"),
+    rerankGraph: createChannelTopologyGraph("channel-topology-c-pool", "c", {
+      refineDirection: false,
+    }),
+  },
+  useRecipe(
+    "packed-deferred",
+    "unified-snapshot-deferred-v1",
+    NMG_NAMED_RECIPES["smooth-packed-lexical-v1"]!,
+  ),
+  useRecipe(
+    "channel-residual",
+    "unified-snapshot-deferred-v1",
+    NMG_NAMED_RECIPES["channel-residual-readout-v1"]!,
+  ),
+  useRecipe(
+    "topology-c-mix",
+    "unified-snapshot-deferred-v1",
+    NMG_NAMED_RECIPES["channel-topology-c-mix-v1"]!,
+  ),
+  ...[undefined, ...budgets].flatMap((budget) =>
+    topologyKeys.map((topology) => ({
+      id: "topology-" + topology + (budget ? "-" + budget : ""),
+      searchGraph: topologyExecution(topology, budget),
+      rerankGraph: NMG_NAMED_RECIPES[`channel-topology-${topology}-v1`]!,
+    })),
+  ),
+  ...budgets.map((budget) => ({
+    id: "packed-" + budget,
+    searchGraph: topologyExecution("a", budget),
+    rerankGraph: NMG_NAMED_RECIPES["smooth-packed-lexical-v1"]!,
+  })),
+];
+
 const operatorPlans = [
   useRecipe("bm25", "unified-bm25-v1"),
   useRecipe("embedding", "unified-embedding-v1"),
@@ -606,9 +660,10 @@ const operatorPlans = [
   ),
 ];
 const selectedIds = values.plan?.split(",");
-const plans = (values.operators ? operatorPlans : candidatePlans).filter(
-  ({ id }) => !selectedIds || selectedIds.includes(id),
-);
+assert(!values["channel-topologies"] || values.operators, "Channel topologies require --operators");
+const plans = (
+  values["channel-topologies"] ? topologyPlans : values.operators ? operatorPlans : candidatePlans
+).filter(({ id }) => !selectedIds || selectedIds.includes(id));
 assert(plans.length, "Unknown plan " + values.plan);
 const sample = values.sample === undefined ? undefined : Number(values.sample);
 assert(sample === undefined || (Number.isInteger(sample) && sample > 0));
@@ -705,6 +760,37 @@ function graphForParameters(parameters: Readonly<Record<string, number>>): LiveP
   };
 }
 
+function channelGraphForParameters(parameters: Readonly<Record<string, number>>): LivePlan {
+  const topology = topologyKeys[parameters.topology!]!;
+  const pooled = topology === "c" || topology === "d";
+  const strength = pooled ? 0 : parameters.strength!;
+  const rank = !pooled && parameters.rank === 1;
+  const mix = pooled && parameters.mix === 1;
+  const bidir = pooled && parameters.bidir === 1;
+  const id = ["channel-search", topology, parameters.density, strength, +rank, +mix, +bidir].join(
+    "/",
+  );
+  return {
+    id,
+    searchGraph: topologyExecution(topology, 16000, parameters.density!),
+    rerankGraph: createChannelTopologyGraph(id, topology, {
+      strength,
+      profileMix: mix,
+      useRankNorm: rank,
+      refineDirection: bidir,
+    }),
+  };
+}
+
+const channelSearchParameters = [
+  { name: "topology", min: 0, max: 3, integer: true },
+  { name: "strength", min: 0.05, max: 0.35 },
+  { name: "density", min: 0.25, max: 0.75 },
+  { name: "mix", min: 0, max: 1, integer: true },
+  { name: "rank", min: 0, max: 1, integer: true },
+  { name: "bidir", min: 0, max: 1, integer: true },
+];
+
 const searchParameters = [
   { name: "mask", min: 0, max: 15, integer: true },
   { name: "strength", min: 0.05, max: 0.35 },
@@ -718,19 +804,32 @@ async function searchGraphs(generations: number) {
   assert(sample && values.operators, "Pass --sample and --operators for a bounded live search");
   let queue: Promise<unknown> = Promise.resolve();
   const measured: MeasuredArm[] = [];
+  const evaluated = new Map<string, Promise<MeasuredArm>>();
+  const channels = values["channel-topologies"];
   const found = await runParetoSearch({
-    parameters: searchParameters,
+    parameters: channels ? channelSearchParameters : searchParameters,
     objectives,
     populationSize: 6,
     generations,
-    initialCandidates: [
-      { mask: 0, strength: 0.15, static: 0, lexical: 0, shortlist: 0, pack: 0 },
-      { mask: 7, strength: 0.25, static: 1, lexical: 0, shortlist: 0, pack: 0 },
-      { mask: 7, strength: 0.25, static: 1, lexical: 0, shortlist: 0, pack: 1 },
-    ],
+    initialCandidates: channels
+      ? topologyKeys.map((_, topology) => ({
+          topology,
+          strength: 0.15,
+          density: 0.5,
+          mix: 0,
+          rank: 1,
+          bidir: 1,
+        }))
+      : [
+          { mask: 0, strength: 0.15, static: 0, lexical: 0, shortlist: 0, pack: 0 },
+          { mask: 7, strength: 0.25, static: 1, lexical: 0, shortlist: 0, pack: 0 },
+          { mask: 7, strength: 0.25, static: 1, lexical: 0, shortlist: 0, pack: 1 },
+        ],
     evaluate: (params) => {
+      const plan = channels ? channelGraphForParameters(params) : graphForParameters(params);
+      const previous = evaluated.get(plan.id);
+      if (previous) return previous;
       const incoming = queue.then(async () => {
-        const plan = graphForParameters(params);
         const { arms } = await evaluatePlans([plan], false);
         const arm = arms[0]!;
         measured.push(arm);
@@ -738,6 +837,7 @@ async function searchGraphs(generations: number) {
         return arm;
       });
       queue = incoming;
+      evaluated.set(plan.id, incoming);
       return incoming;
     },
   });
@@ -759,7 +859,11 @@ try {
     maxProcessRssBytes: process.resourceUsage().maxRSS * 1024,
     node: process.version,
     shortlistOrderedIdParity: !values.operators && plans.length > 1 ? true : null,
-    mode: values.operators ? "operator-frontier" : "extent-frontier",
+    mode: values["channel-topologies"]
+      ? "channel-topology-frontier"
+      : values.operators
+        ? "operator-frontier"
+        : "extent-frontier",
     termPool: "snapshot exhausts the terms; shortlist preserves the historical cap",
     candidateAudit: values["candidate-audit"] ?? false,
     scope: "Complete MemoryEngine search with cached query embeddings supplied before timing.",

@@ -10,6 +10,7 @@ interface CoverageState {
   readonly sizes: readonly number[];
   readonly needs: readonly number[][];
   readonly gates: Float64Array;
+  readonly densityCost: readonly number[];
   readonly unmet: Float64Array;
   readonly used: Uint8Array;
 }
@@ -28,7 +29,7 @@ function findMarginalWinner(
     const marginal =
       state.gates[i]! * state.needs[i]!.reduce((sum, need) => sum + state.unmet[need]!, 0);
     const delta = ((consumed + cost) / budget) ** 2 - (consumed / budget) ** 2;
-    const value = marginal - penalty * delta;
+    const value = (marginal - penalty * delta) / state.densityCost[i]!;
     if (value > best) {
       winner = i;
       best = value;
@@ -43,7 +44,12 @@ export function selectExpectedCoverage<T extends CoverageCandidate>(
   query: string,
   budget: number,
   limit: number,
-  options: { readonly alpha: number; readonly penalty: number; readonly backfill: boolean },
+  options: {
+    readonly alpha: number;
+    readonly penalty: number;
+    readonly backfill: boolean;
+    readonly lengthExponent?: number;
+  },
 ): T[] {
   const statements = ordered.map(({ statement }) => statement);
   const { needs, count } = matchQueryNeeds(statements, query);
@@ -53,7 +59,7 @@ export function selectExpectedCoverage<T extends CoverageCandidate>(
       ({ combinedScore }) => combinedScore,
       ({ statement }) => statement.length,
       available,
-      1,
+      options.lengthExponent ?? 1,
       slots,
     );
   if (!count || options.alpha <= 0) return fallback(ordered, budget, limit);
@@ -64,6 +70,9 @@ export function selectExpectedCoverage<T extends CoverageCandidate>(
     gates: z.map((value) => Math.min(1, options.alpha / (1 + Math.exp(-value)))),
     unmet: new Float64Array(count).fill(1 / count),
     used: new Uint8Array(ordered.length),
+    densityCost: statements.map(
+      ({ length }) => Math.max(1, length) ** (options.lengthExponent ?? 0),
+    ),
   };
   const chosen: T[] = [];
   let consumed = 0;

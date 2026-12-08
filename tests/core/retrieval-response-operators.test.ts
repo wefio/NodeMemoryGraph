@@ -1,5 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import {
+  channelPoolOperator,
+  channelProfileMixOperator,
+  projectChannelDirection,
+} from "../../src/engine/operators/channel-directions.ts";
+import { createChannelTopologyGraph } from "../../src/engine/operators/channel-topology.ts";
 import { selectExpectedCoverage } from "../../src/engine/operators/expected-coverage.ts";
 import { offsetResponseOperator } from "../../src/engine/operators/offset-response.ts";
 import {
@@ -22,6 +28,43 @@ import {
 
 const channel = (values: number[]) => Float64Array.from(values);
 
+test("channel topology scores retain finite ordered gaps and skip grouped lexical features", () => {
+  const candidates = Array.from({ length: 12 }, (_, i) => ({
+    ...record(`candidate-${i}`, i % 2 ? "orchid" : "iris", i + 1, "one"),
+    bm25: i % 5 === 0 ? i : 0,
+    vectorScore: Math.cos(i),
+  }));
+  for (const topology of ["a", "b", "c", "d"] as const) {
+    const trace = new Set<string>();
+    const output = rerankCandidatesWithGraph(
+      candidates,
+      "orchid iris",
+      createChannelTopologyGraph(topology, topology),
+      (phase) => {
+        trace.add(phase);
+      },
+    );
+    assert.equal(new Set(output.map(({ id }) => id)).size, candidates.length);
+    assert.ok(output.every(({ combinedScore }) => Number.isFinite(combinedScore)));
+    assert.ok(
+      output.every(
+        ({ combinedScore }, i) => i === 0 || combinedScore <= output[i - 1]!.combinedScore,
+      ),
+    );
+    assert.equal(trace.has("channel_expand_offsets"), topology !== "a");
+    assert.equal(trace.has("channel_bidir"), topology === "c" || topology === "d");
+    assert.equal(trace.has("channel_query_residual"), topology === "d");
+    for (const legacy of ["groupedFeatures", "bm25fAndQtf", "coverageAndProximity"]) {
+      assert.equal(trace.has(legacy), false);
+    }
+  }
+  const pooled = createChannelTopologyGraph("pool-only", "c", { refineDirection: false });
+  assert.deepEqual(
+    pooled.nodes.map(({ id }) => id),
+    ["base", "expanded", "pool", "order"],
+  );
+});
+
 test("reciprocal rank response preserves competition ties and ignores constant coordinates", () => {
   const result = reciprocalRankResponse([channel([5, 5, 1]), channel([8, 8, 8])]);
   assert.deepEqual(result, standardizeResponse(channel([1.5 / 61, 1.5 / 61, 1.5 / 63])));
@@ -30,6 +73,20 @@ test("reciprocal rank response preserves competition ties and ignores constant c
 test("tensor IDF normalizes the active direction and preserves constant masks", () => {
   const result = tensorIdfResponse([channel([3, 5, 7]), channel([2, 2, 2])]);
   assert.deepEqual(result, channel([0, 0.5, 1]));
+});
+
+test("PoolA projects TensorIDF and the folded family mix preserves direction norm", () => {
+  const columns = [channel([0, 1, 0]), channel([0, 0, 1]), channel([1, 1, 0])];
+  const context = { queryText: "", candidates: [] };
+  type Direction = Parameters<typeof projectChannelDirection>[0];
+  const base = channelPoolOperator({ default: columns }, context, {}) as Direction;
+  const expected = tensorIdfResponse(columns);
+  assert.ok(
+    projectChannelDirection(base).every((score, i) => Math.abs(score - expected[i]!) < 1e-12),
+  );
+  const mixed = channelProfileMixOperator({ default: base }, context, {}) as Direction;
+  assert.ok(Math.abs(Math.hypot(...mixed.weights.slice(0, 2)) - Math.SQRT1_2) < 1e-12);
+  assert.ok(Math.abs(Math.hypot(...mixed.weights.slice(2)) - Math.SQRT1_2) < 1e-12);
 });
 
 test("length density and expected coverage select within the hard character budget", () => {

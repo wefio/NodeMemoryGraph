@@ -28,6 +28,11 @@ export interface ScoredCandidateId {
   readonly score: number;
 }
 
+/** Explicit score readout for ranking graphs whose score gaps drive budget selection. */
+export interface ScoredRanking {
+  readonly scores: readonly ScoredCandidateId[];
+}
+
 export interface RerankContext {
   readonly queryText: string;
   readonly trace?: EvaluationTrace;

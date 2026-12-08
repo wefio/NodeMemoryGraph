@@ -437,6 +437,30 @@ test("unified SQLite hybrid evaluation scores eligible memories outside the chan
   );
   assert.equal(budgeted.results.length, 1);
   assert.ok(budgeted.results[0]!.memory.statement.length <= 60);
+  for (const topology of ["a", "b", "c", "d"] as const) {
+    const response = await engine.search(
+      query,
+      {
+        limit: 5,
+        searchGraph: createUnifiedSearchGraph("snapshot", undefined, {
+          deferredNodes: true,
+          characterBudget: 120,
+          lengthExponent: 0.5,
+          setObjective: topology === "d" ? "expected-coverage" : undefined,
+          budgetBackfill: true,
+        }),
+        rerankGraph: NMG_NAMED_RECIPES[`channel-topology-${topology}-v1`]!,
+      },
+      semantic,
+    );
+    assert.ok(response.results.length > 0, topology);
+    assert.ok(
+      response.results.reduce((chars, { memory }) => chars + memory.statement.length, 0) <= 120,
+      topology,
+    );
+    assert.equal(readSnapshot.mock.calls.at(-1)?.result?.candidates.length, 120);
+  }
+  assert.equal(readShortlist.mock.callCount(), 0);
   assert.equal(exhaustive.results.length, 5);
   assert.ok(exhaustive.results.every(({ evidence }) => evidence.content.includes("Espresso")));
 });

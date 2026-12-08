@@ -108,7 +108,7 @@ async function lexicalRecall(
 
 interface ResponseBudget {
   readonly characters: number;
-  readonly exponent: number;
+  readonly exponent?: number;
   readonly expectedCoverage: boolean;
   readonly penalty: number;
   readonly backfill: boolean;
@@ -125,6 +125,7 @@ function selectBudgetedResponse(
       alpha: 1,
       penalty: budget.penalty,
       backfill: budget.backfill,
+      lengthExponent: budget.exponent,
     });
   }
   return lengthAwareSelection(
@@ -132,7 +133,7 @@ function selectBudgetedResponse(
     (row) => row.combinedScore,
     (row) => row.statement.length,
     budget.characters,
-    budget.exponent,
+    budget.exponent ?? 0,
     limit,
   );
 }
@@ -293,7 +294,7 @@ function evaluateHybridPage(
     typeof params.characterBudget === "number"
       ? {
           characters: params.characterBudget,
-          exponent: typeof params.lengthExponent === "number" ? params.lengthExponent : 0,
+          exponent: typeof params.lengthExponent === "number" ? params.lengthExponent : undefined,
           expectedCoverage: params.setObjective === "expected-coverage",
           penalty: typeof params.budgetPenalty === "number" ? params.budgetPenalty : 0,
           backfill: params.budgetBackfill === true,

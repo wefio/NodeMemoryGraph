@@ -4,6 +4,7 @@ import {
   type SubgraphOverrideSpec,
 } from "./capability-config.ts";
 import type { ComputeGraphSpec } from "../../compute/compute-graph.ts";
+import { createChannelTopologyGraph } from "../../engine/operators/channel-topology.ts";
 import { createChannelResponseGraph } from "../../engine/operators/channel-response-graph.ts";
 import type { MemoryEngineGraphOptions } from "../../engine/engine.ts";
 import {
@@ -121,6 +122,26 @@ export const NMG_NAMED_RECIPES: Readonly<Record<string, ComputeGraphSpec>> = {
   "unified-length-16000-v1": createUnifiedSearchGraph("snapshot", undefined, {
     characterBudget: 16000,
     lengthExponent: 0.75,
+  }),
+  "channel-topology-a-v1": createChannelTopologyGraph("channel-topology-a-v1", "a"),
+  "channel-topology-b-v1": createChannelTopologyGraph("channel-topology-b-v1", "b"),
+  "channel-topology-c-v1": createChannelTopologyGraph("channel-topology-c-v1", "c"),
+  "channel-topology-d-v1": createChannelTopologyGraph("channel-topology-d-v1", "d"),
+  "channel-topology-c-mix-v1": createChannelTopologyGraph("channel-topology-c-mix-v1", "c", {
+    profileMix: true,
+  }),
+  "channel-length-16000-v1": createUnifiedSearchGraph("snapshot", undefined, {
+    deferredNodes: true,
+    characterBudget: 16000,
+    lengthExponent: 0.5,
+  }),
+  "channel-expected-length-16000-v1": createUnifiedSearchGraph("snapshot", undefined, {
+    deferredNodes: true,
+    characterBudget: 16000,
+    setObjective: "expected-coverage",
+    lengthExponent: 0.5,
+    budgetPenalty: 0.5,
+    budgetBackfill: true,
   }),
   "channel-residual-readout-v1": createChannelResponseGraph(
     "channel-residual-readout-v1",

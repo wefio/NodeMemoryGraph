@@ -151,18 +151,28 @@ function evaluateRun(
   }
 }
 
+/** Candidate-aligned offset coordinates before their scalar readout. */
+export function offsetResponseColumns(
+  candidates: readonly RerankCandidate[],
+  rawLexical: ArrayLike<number> = candidates.map(({ bm25 }) => bm25 ?? 0),
+  rawSemantic: ArrayLike<number> = candidates.map(({ vectorScore }) => vectorScore ?? 0),
+): Float64Array[] {
+  const columns = Array.from({ length: 8 }, () => new Float64Array(candidates.length));
+  const lexical = standardizeResponse(rawLexical);
+  const semantic = standardizeResponse(rawSemantic);
+  for (const run of contiguousRuns(candidates)) evaluateRun(run, columns, lexical, semantic);
+  return columns;
+}
+
 /** Masked signed-offset bank on the live lexical and vector response channels. */
 export const offsetResponseOperator: ComputeOperator<RerankContext> = (_inputs, { candidates }) => {
-  const columns = Array.from({ length: 8 }, () => new Float64Array(candidates.length));
-  const lexical = standardizeResponse(candidates.map(({ bm25 }) => bm25 ?? 0));
-  const semantic = standardizeResponse(candidates.map(({ vectorScore }) => vectorScore ?? 0));
-  for (const run of contiguousRuns(candidates)) evaluateRun(run, columns, lexical, semantic);
-  const standardized = columns.map(standardizeResponse);
+  const standardized = offsetResponseColumns(candidates).map(standardizeResponse);
   return standardizeResponse(
     Float64Array.from(
       candidates,
       (_, i) =>
-        standardized.reduce((sum, column) => sum + Math.max(0, column[i]!), 0) / columns.length,
+        standardized.reduce((sum, column) => sum + Math.max(0, column[i]!), 0) /
+        standardized.length,
     ),
   );
 };
