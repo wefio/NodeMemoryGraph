@@ -1,0 +1,112 @@
+import { mkdtempSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import {
+  LOCAL_MEMORY_NAMESPACE,
+  SqliteMemoryBackend,
+} from "../../src/backends/sqlite/sqlite-backend.ts";
+import { MemoryEngine } from "../../src/engine/engine.ts";
+import {
+  createUnifiedSearchGraph,
+  DEFAULT_ENGINE_SEARCH_GRAPH,
+} from "../../src/engine/search-compute-graph.ts";
+import { HttpMemoryService } from "../../src/host/http/memory-http-service.ts";
+import { sourceHttpMessageId } from "../../src/host/http/memory-http-protocol.ts";
+import type { EmbeddingClient } from "../../src/providers/embedding-provider.ts";
+import { writeJsonAtomic } from "../../scripts/lib/fs.ts";
+import { percentileNearestRank } from "../../scripts/lib/stats.ts";
+import { removeTempDirectory } from "../../tests/helpers/temp-directory.ts";
+
+const embed = async (entries: string[]) =>
+  entries.map((entry) => Array.from({ length: 384 }, (_, i) => Math.sin(i * 0.027 + entry.length)));
+const embeddings: EmbeddingClient = {
+  indexId: "write-fixture-384",
+  model: "write-fixture",
+  profile: "default",
+  embed,
+  embedDocuments: embed,
+  embedQueries: embed,
+};
+
+const batches = Array.from({ length: 40 }, (_, batch) =>
+  Array.from({ length: 4 }, (_, offset) => ({
+    role: "user" as const,
+    source_message_id: sourceHttpMessageId("write-run", batch * 4 + offset),
+    content: "Espresso grinder inspection report. Unit " + (batch * 4 + offset),
+  })),
+);
+const payloadBytes = batches
+  .flat()
+  .reduce((sum, message) => sum + Buffer.byteLength(message.content), 0);
+
+function truncateWal(path: string) {
+  const db = new DatabaseSync(path);
+  try {
+    db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+  } finally {
+    db.close();
+  }
+}
+
+async function measure(searchGraph: typeof DEFAULT_ENGINE_SEARCH_GRAPH) {
+  const directory = mkdtempSync(join(tmpdir(), "nmg-retrieval-write-"));
+  const path = join(directory, "store.sqlite");
+  try {
+    const backend = new SqliteMemoryBackend(path, LOCAL_MEMORY_NAMESPACE, true);
+    try {
+      backend.activateSnapshot();
+      truncateWal(path);
+      const baseBytes = statSync(path).size;
+      const engine = new MemoryEngine(backend, () => "2026-01-01T00:00:00.000Z", { searchGraph });
+      const service = new HttpMemoryService(engine, embeddings);
+      const durations: number[] = [];
+      // Keep the WAL from recycling frames during measurement.
+      const reader = new DatabaseSync(path, { readOnly: true });
+      try {
+        reader.exec("BEGIN");
+        reader.prepare("SELECT count(*) FROM nmg_memories").get();
+        for (const [i, messages] of batches.entries()) {
+          const start = performance.now();
+          await service.rememberBatch("benchmark", "session", "write-" + i, messages);
+          durations.push(performance.now() - start);
+        }
+      } finally {
+        reader.close();
+      }
+      const walBytes = statSync(path + "-wal").size;
+      truncateWal(path);
+      return {
+        graph: searchGraph.id,
+        rows: batches.flat().length,
+        payloadBytes,
+        walBytes,
+        databaseGrowthBytes: statSync(path).size - baseBytes,
+        walPerPayloadByte: walBytes / payloadBytes,
+        p50Ms: percentileNearestRank(durations, 0.5),
+        p95Ms: percentileNearestRank(durations, 0.95),
+        p99Ms: percentileNearestRank(durations, 0.99),
+      };
+    } finally {
+      await backend.close();
+    }
+  } finally {
+    removeTempDirectory(directory);
+  }
+}
+
+const output = process.argv[2];
+if (!output) throw new Error("Expected an output JSON path");
+const arms = [];
+for (const graph of [
+  DEFAULT_ENGINE_SEARCH_GRAPH,
+  createUnifiedSearchGraph("shortlist"),
+  createUnifiedSearchGraph("snapshot"),
+]) {
+  arms.push(await measure(graph));
+}
+writeJsonAtomic(output, {
+  scope:
+    "HTTP service write path, 40 batches of four messages, deterministic embeddings and a pinned read snapshot. WAL-to-statement ratio excludes physical filesystem writes.",
+  arms,
+});
