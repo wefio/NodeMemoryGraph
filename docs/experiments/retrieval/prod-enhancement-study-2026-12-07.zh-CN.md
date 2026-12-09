@@ -46,6 +46,17 @@
 - `MIP_bounded`（限制改判 `|Δs_i| <= 0.25 std`）= **`0.6768`**；`MIP_unconstrained`（全局改判）= **`0.9747`**。
 - **瓶颈拆解**：`expressionInsufficiency = -0.1465`（现有 20D/67D 特征在阶段-1 候选池内已充分可表达），而 **`searchInsufficiency = +0.2980`**、**`evaluationInsufficiency = +0.0455`**。证明**瓶颈并非特征维数或线性表达不足，而是围绕生产排序的无标注方向搜索与幅度校准问题**。
 
+### 更正（2026-12-09）：Suite P1 瓶颈分解口径作废说明
+
+经源码核查，`evals/retrieval/prod-enhancement/incremental_space.py::solve_additive_coverage_mip` 与 `prod_enhancement_experiments.py` 存在以下五项口径问题，故上述 `expressionInsufficiency = -0.1465` / `searchInsufficiency = +0.2980` / `evaluationInsufficiency = +0.0455` 拆解结果**宣布作废**（原 JSON 数值保持不动，仅于顶层 `"correction"` 字段标注）：
+1. **候选池范围不一致**：`Stage1PoolCeiling`（`0.8283`）按生产排序取前 `100` 条，而 MIP 内部按基础分取前 `250` 条，导致 `MIP_unc (0.9747) > Stage1Ceiling (0.8283)` 并出现无意义的负值 `-0.1465`。
+2. **受限与无约束同时改变两类边界**：`MIP_bounded` 使用 `w_bound = 2.0` 且 `|Δs_i| <= 0.25 std`，而 `MIP_unconstrained` 同时放大了 `w_bound = 5.0` 并撤销了改判幅度限制，把权重区间变化与允许改判幅度混在 `0.2980` 之中。
+3. **求解时限过短且静默回退**：`time_limit = 3.0s`、`mip_rel_gap = 0.0`，超时直接返回当前解，无解时（`res.x is None`）静默回退为生产排序覆盖数，导致受限一侧被系统性拉低。
+4. **未全数由真实排序复核**：`cov_best = max(实测覆盖, MILP 目标值)` 取两者较大值，可能把未被 `base_c + xd @ w_sol` 真实排序验证的目标值记作可达覆盖。
+5. **逐题高自由度混淆上界性质**：逐题利用正确答案拟合 20D/67D 权重反映的是池内可分离性上界，并非任何可部署方法可直接获取的收益。
+
+统一前 `250` 候选池口径、基于评分区间推导的解析可达性上界 `R_slot` / `R_box`、20 秒时限且仅计真实排序复核结果的 MIP 曲线以及按存储库分组交叉验证结果，已发表于新报告 [direction-reachability-2026-12-09.zh-CN.md](direction-reachability-2026-12-09.zh-CN.md)。
+
 ---
 
 ## 4. 生产排序驱动的光照与 K 展开对照
