@@ -38,7 +38,10 @@ export interface MatchStudyOptions {
   readonly multi?: boolean;
   readonly exactControl?: boolean;
   readonly strength?: number;
-  readonly matcher?: "frequency" | "literal";
+  readonly matcher?: "frequency" | "literal" | "indexed" | "binary";
+  readonly standalone?: boolean;
+  readonly dense?: boolean;
+  readonly jensen?: boolean;
 }
 
 export function propagateMatchColumn(column: MatchColumn, addresses: Addressing): MatchColumn {
@@ -82,10 +85,13 @@ function relationAddress(candidates: RerankContext["candidates"]): Addressing {
   });
 }
 
-function termColumns(frame: TermFrequencyFrame): MatchColumn[] {
+function termColumns(frame: TermFrequencyFrame, binary = false): MatchColumn[] {
   const width = frame.qTerms.length;
   return frame.qTerms.map((_, j) => ({
-    values: Float64Array.from(frame.dlArr, (_, i) => frame.tfGrid[i * width + j]!),
+    values: Float64Array.from(frame.dlArr, (_, i) => {
+      const tf = frame.tfGrid[i * width + j]!;
+      return binary ? Number(tf > 0) : tf;
+    }),
     frequency: frame.dfArr[j]!,
   }));
 }
@@ -136,7 +142,7 @@ export function reduceMatchColumns(
   for (const column of retained) {
     const fit = fitObserved(column);
     if (!fit) continue;
-    const weight = matchWeight(mode, column, fit.weight);
+    const weight = matchWeight(mode, column.values.length, column.frequency, fit.weight);
     norm += weight * weight;
     for (let i = 0; i < output.length; i++) output[i] = output[i]! + weight * fit.normalized[i]!;
   }
@@ -144,21 +150,25 @@ export function reduceMatchColumns(
   return scale > 0 ? output.map((value) => value / scale) : output;
 }
 
-function matchWeight(mode: MatchIdf, column: MatchColumn, tensorWeight: number): number {
+function matchWeight(
+  mode: MatchIdf,
+  size: number,
+  frequency: number | undefined,
+  tensorWeight: number,
+): number {
   if (mode === "none") return 1;
-  if (mode === "term" && column.frequency !== undefined)
-    return bm25Idf(column.values.length, column.frequency);
+  if (mode === "term" && frequency !== undefined) return bm25Idf(size, frequency);
   return tensorWeight;
 }
 
 /** A live adapter exposes an explicit year match and the already-aggregated dense response. */
-function otherSources({ candidates, queryText }: RerankContext): MatchColumn[] {
+function otherSources({ candidates, queryText }: RerankContext, includeTime = true): MatchColumn[] {
   const years = new Set(queryText.match(/(?<![0-9])(?:19|20)[0-9]{2}(?![0-9])/gu) ?? []);
   const semantic: MatchColumn = {
     values: Float64Array.from(candidates, ({ vectorScore }) => vectorScore ?? 0),
     observed: Uint8Array.from(candidates, ({ vectorScore }) => Number(vectorScore !== undefined)),
   };
-  if (!years.size) return [semantic];
+  if (!includeTime || !years.size) return [semantic];
   return [
     semantic,
     {
@@ -173,6 +183,7 @@ function otherSources({ candidates, queryText }: RerankContext): MatchColumn[] {
 interface MatchResponses {
   readonly lexical: readonly MatchColumn[];
   readonly other: readonly MatchColumn[];
+  readonly projected?: Float64Array;
 }
 
 function literalFrame({ candidates, queryText }: RerankContext): TermFrequencyFrame | undefined {
@@ -200,6 +211,7 @@ function literalFrame({ candidates, queryText }: RerankContext): TermFrequencyFr
 }
 
 const frequencyOperator: ComputeOperator<RerankContext> = (_inputs, context, params) => {
+  if (params.matcher === "indexed") return undefined;
   if (params.matcher === "literal") return literalFrame(context);
   getRerankCandidateIndex(context.candidates, undefined, true);
   return collectTermFrequencyFrame(context.candidates, context.queryText);
@@ -212,6 +224,84 @@ function addressPasses(context: RerankContext, address: MatchAddress): Addressin
   if (address === "relation" || address === "turn-relation")
     passes.push(relationAddress(context.candidates));
   return passes;
+}
+
+type Propagate = (columns: readonly MatchColumn[]) => readonly MatchColumn[];
+
+function responseSources(context: RerankContext, options: MatchStudyOptions, propagate: Propagate) {
+  return options.multi || options.dense ? propagate(otherSources(context, options.multi)) : [];
+}
+
+function indexedResponses(
+  { candidates }: RerankContext,
+  options: MatchStudyOptions,
+  propagate: Propagate,
+  other: readonly MatchColumn[],
+): MatchResponses {
+  const postings = new Map<string, number[]>();
+  for (const [i, candidate] of candidates.entries()) {
+    if (!candidate.matchedTerms) throw new Error("Indexed match requires term postings");
+    for (const term of candidate.matchedTerms) {
+      const list = postings.get(term);
+      if (list) list.push(i);
+      else postings.set(term, [i]);
+    }
+  }
+  const size = candidates.length;
+  if (!options.address || options.address === "none") {
+    return {
+      other,
+      lexical: [],
+      projected: options.jensen
+        ? new Float64Array(size)
+        : reduceBinaryPostings(postings.values(), size, options.idf ?? "tensor", options.unique),
+    };
+  }
+  const lexical = Array.from(postings.values(), (indices) => {
+    const values = new Float64Array(size);
+    for (const i of indices) values[i] = 1;
+    return { values, frequency: indices.length };
+  });
+  return { other, lexical: options.jensen ? jensenTerms(lexical, propagate) : propagate(lexical) };
+}
+
+/** Min–max leaves each nonconstant binary column unchanged. */
+export function reduceBinaryPostings(
+  postings: Iterable<readonly number[]>,
+  size: number,
+  mode: MatchIdf,
+  unique = false,
+) {
+  const projected = new Float64Array(size);
+  const seen = new Set<string>();
+  let norm = 0;
+  for (const indices of postings) {
+    const frequency = indices.length;
+    if (!frequency || frequency === size) continue;
+    if (unique) {
+      const key = indices.join(",");
+      if (seen.has(key)) continue;
+      seen.add(key);
+    }
+    const weight = matchWeight(mode, size, frequency, Math.log((size + 1) / (frequency + 1)));
+    norm += weight * weight;
+    for (const i of indices) projected[i] = projected[i]! + weight;
+  }
+  const scale = Math.sqrt(norm);
+  return scale ? projected.map((value) => value / scale) : projected;
+}
+
+function jensenTerms(columns: readonly MatchColumn[], propagate: Propagate): MatchColumn[] {
+  const saturate = (column: MatchColumn) => ({
+    ...column,
+    values: column.values.map((tf) => bm25TfFraction(tf, 1.5)),
+  });
+  const mean = propagate(columns).map(saturate);
+  const meanSaturated = propagate(columns.map(saturate));
+  return mean.map((column, j) => ({
+    ...column,
+    values: column.values.map((tf, i) => Math.max(0, tf - meanSaturated[j]!.values[i]!)),
+  }));
 }
 
 const responseOperator: ComputeOperator<RerankContext> = (
@@ -227,7 +317,12 @@ const responseOperator: ComputeOperator<RerankContext> = (
       (values, pass) => values.map((column) => propagateMatchColumn(column, pass)),
       columns,
     );
-  const original = frame ? termColumns(frame) : [];
+  const other = responseSources(context, params, apply);
+  if (params.matcher === "indexed") return indexedResponses(context, params, apply, other);
+  const original = frame ? termColumns(frame, params.matcher === "binary") : [];
+  if (params.jensen && frame) {
+    return { lexical: jensenTerms(transformTerms(original, frame, "normalized"), apply), other };
+  }
   const maps = (columns: readonly MatchColumn[]) =>
     frame ? transformTerms(columns, frame, params.transform ?? "raw") : [];
   const lexical =
@@ -237,7 +332,7 @@ const responseOperator: ComputeOperator<RerankContext> = (
           values: column.values.map((term) => bm25TfFraction(term, 1.5)),
         }))
       : apply(maps(original));
-  return { lexical, other: params.multi ? apply(otherSources(context)) : [] };
+  return { lexical, other };
 };
 
 function score(candidates: RerankContext["candidates"], values: Float64Array): ScoredRanking {
@@ -253,10 +348,17 @@ const exactOperator: ComputeOperator<RerankContext> = (inputs, { candidates }) =
 };
 
 const reduceOperator: ComputeOperator<RerankContext> = (inputs, { candidates }, params) => {
-  const { lexical, other } = inputs.match as MatchResponses;
+  const { lexical, other, projected } = inputs.match as MatchResponses;
   const mode = params.idf as MatchIdf;
-  const terms = standardizeResponse(reduceMatchColumns(lexical, mode, params.unique === true));
+  const terms = standardizeResponse(
+    projected ?? reduceMatchColumns(lexical, mode, params.unique === true),
+  );
   const extra = standardizeResponse(reduceMatchColumns(other, mode, params.unique === true));
+  if (inputs.anchor === undefined)
+    return score(
+      candidates,
+      Float64Array.from(candidates, (_, i) => (terms[i] ?? 0) + (extra[i] ?? 0)),
+    );
   const anchor = inputs.anchor as Float64Array;
   const amplitude = numParam(params, "strength", 0.15) * responseScale(anchor).std;
   const delta = standardizeResponse(
@@ -275,7 +377,19 @@ export const matchStudyOperators = {
   match_reduce: reduceOperator,
 };
 
+function validateIndexedMatch(options: MatchStudyOptions) {
+  if (options.matcher !== "indexed") return;
+  if (
+    !options.standalone ||
+    options.exactControl ||
+    (options.transform && options.transform !== "raw")
+  ) {
+    throw new RangeError("Indexed matching requires an independent graph with binary inputs");
+  }
+}
+
 export function createMatchStudyGraph(id: string, options: MatchStudyOptions): ComputeGraphSpec {
+  validateIndexedMatch(options);
   const match = {
     id: "frequency",
     op: "match_frequency",
@@ -286,6 +400,21 @@ export function createMatchStudyGraph(id: string, options: MatchStudyOptions): C
       id,
       nodes: [match, { id: "rank", op: "match_exact_bm25" }],
       edges: [{ from: "frequency", to: "rank" }],
+      output: "rank",
+    };
+  }
+  if (options.standalone) {
+    return {
+      id,
+      nodes: [
+        ...(options.matcher === "indexed" ? [] : [match]),
+        { id: "match", op: "match_response", params: { ...options } },
+        { id: "rank", op: "match_reduce", params: { idf: "tensor", ...options } },
+      ],
+      edges: [
+        ...(options.matcher === "indexed" ? [] : [{ from: "frequency", to: "match" }]),
+        { from: "match", to: "rank", port: "match" },
+      ],
       output: "rank",
     };
   }

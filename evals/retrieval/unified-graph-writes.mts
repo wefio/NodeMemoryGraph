@@ -107,7 +107,25 @@ async function measure(
 const output = process.argv[2];
 if (!output) throw new Error("Expected an output JSON path");
 const arms = [];
-if (process.argv.includes("--match-study")) {
+if (process.argv.includes("--standalone-match")) {
+  const baseline = createUnifiedSearchGraph("snapshot", undefined, { deferredNodes: true });
+  const indexed = createUnifiedSearchGraph("snapshot", undefined, {
+    channels: "match",
+    termPostings: true,
+    deferredNodes: true,
+  });
+  arms.push(await measure(baseline, createChannelTopologyGraph("b", "b")));
+  arms.push(
+    await measure(
+      indexed,
+      createMatchStudyGraph("index-turn", {
+        standalone: true,
+        matcher: "indexed",
+        address: "turn",
+      }),
+    ),
+  );
+} else if (process.argv.includes("--match-study")) {
   const graph = createUnifiedSearchGraph("snapshot", undefined, { deferredNodes: true });
   arms.push(await measure(graph, createChannelTopologyGraph("b", "b")));
   arms.push(

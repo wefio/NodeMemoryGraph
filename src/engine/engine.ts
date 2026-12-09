@@ -366,7 +366,8 @@ export class MemoryEngine {
   }
 
   usesSearchEmbedding(options: MemoryQueryOptions = {}): boolean {
-    return this.searchResponseReader(options)?.channels !== "bm25";
+    const channels = this.searchResponseReader(options)?.channels;
+    return channels !== "bm25" && channels !== "match";
   }
 
   usesLexicalPrecompute(options: MemoryQueryOptions = {}): boolean {

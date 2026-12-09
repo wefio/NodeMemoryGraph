@@ -10,6 +10,7 @@ export interface RerankCandidate {
   readonly combinedScore: number;
   readonly bm25?: number;
   readonly vectorScore?: number;
+  readonly matchedTerms?: readonly string[];
   readonly eventTime: string | null;
   readonly createdAt?: string;
   readonly sessionId: string | null;

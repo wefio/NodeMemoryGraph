@@ -13,6 +13,7 @@ import {
   type ComputeGraphSpec,
 } from "../../src/compute/compute-graph.ts";
 import type { EmbeddingClient } from "../../src/providers/embedding-provider.ts";
+import { createMatchStudyGraph } from "../../src/engine/operators/match-response.ts";
 import { createChannelResponseGraph } from "../../src/engine/operators/channel-response-graph.ts";
 import { MemoryEngine } from "../../src/engine/engine.ts";
 import {
@@ -251,6 +252,38 @@ test("end-to-end retrieval pipeline combines dates FTS5, optional nodes, HTTP se
   assert.ok(projection.edges.some((e) => e.kind === "co_occurrence"));
 });
 
+async function checkIndexedMatch(
+  engine: MemoryEngine,
+  query: string,
+  snapshot: () => ReturnType<SqliteMemoryBackend["allHybridCandidates"]> | undefined,
+) {
+  const matchSearch = createUnifiedSearchGraph("snapshot", undefined, {
+    channels: "match",
+    termPostings: true,
+    deferredNodes: true,
+    characterBudget: 120,
+  });
+  assert.equal(engine.usesSearchEmbedding({ searchGraph: matchSearch }), false);
+  const indexedTrace = new Set<string>();
+  const matchPage = await engine.search(query, {
+    limit: 5,
+    searchGraph: matchSearch,
+    rerankGraph: createMatchStudyGraph("test-indexed", { standalone: true, matcher: "indexed" }),
+    evaluationTrace: (name) => indexedTrace.add(name),
+  });
+  assert.ok(matchPage.results.length > 0);
+  assert.equal(matchPage.retrieval?.mode, "lexical");
+  assert.ok(indexedTrace.has("sqliteTermPostings"));
+  assert.ok(indexedTrace.has("match_response"));
+  assert.ok(!indexedTrace.has("sqliteBm25Responses"));
+  assert.ok(!indexedTrace.has("sqliteVectorResponses"));
+  assert.ok(!indexedTrace.has("channel_anchor_score"));
+  const postings = snapshot();
+  assert.ok(postings);
+  assert.ok(postings.candidates.some(({ matchedTerms }) => matchedTerms?.includes("espresso")));
+  assert.ok(postings.candidates.every(({ bm25, vectorObserved }) => bm25 === 0 && !vectorObserved));
+}
+
 test("unified SQLite hybrid evaluation scores eligible memories outside the channel shortlist", async (t) => {
   const directory = mkdtempSync(join(tmpdir(), "nmg-unified-hybrid-"));
   const backend = new SqliteMemoryBackend(join(directory, "memory.sqlite"), "unified:user");
@@ -423,6 +456,8 @@ test("unified SQLite hybrid evaluation scores eligible memories outside the chan
   assert.equal((await lexicalService.searchFeature(query, 5)).results.length, 5);
   assert.equal(encode.mock.callCount(), 0);
   assert.equal(await engine.precomputeHybridLexical(query), undefined);
+
+  await checkIndexedMatch(engine, query, () => readSnapshot.mock.calls.at(-1)?.result);
   const budgeted = await engine.search(
     query,
     {

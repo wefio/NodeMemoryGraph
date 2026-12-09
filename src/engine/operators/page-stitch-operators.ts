@@ -72,6 +72,7 @@ export function toRerankCandidateFromRecord(
     turnOrdinal: extra.turnOrdinal,
     bm25: extra.bm25,
     vectorScore: extra.vectorScore,
+    ...(extra.matchedTerms ? { matchedTerms: extra.matchedTerms } : {}),
     markers: memory.markers,
     stateKey: memory.stateKey,
     predicateKey: memory.predicateKey,

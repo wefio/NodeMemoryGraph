@@ -355,18 +355,22 @@ export interface MemoryVectorCandidate {
   recordScore: number;
 }
 
-export type MemoryResponseChannels = "bm25" | "embedding" | "hybrid";
+export type MemoryResponseChannels = "bm25" | "embedding" | "hybrid" | "match" | "match-dense";
 
 export interface SnapshotResponseExecution {
   readonly vectorRead?: "eligible-scan";
+  readonly termPostings?: boolean;
   readonly trace?: (phase: string, milliseconds: number) => void;
 }
 
 export interface MemoryHybridPage {
   readonly exhaustive?: true;
+  readonly independentMatch?: true;
   candidates: Array<
     MemoryVectorCandidate & {
       bm25: number;
+      matchedTerms?: readonly string[];
+      vectorObserved?: boolean;
       sourceSessionId?: string | null;
       turnOrdinal?: number | null;
     }

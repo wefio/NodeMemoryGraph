@@ -49,3 +49,25 @@ theorem fixed_coefficient_contraction (scale : Int) (xs : List (Int × Int)) :
       rw [ih, Int.mul_add, ← Int.mul_assoc, Int.mul_comm p.1 scale, Int.mul_assoc]
 
 #print axioms fixed_coefficient_contraction
+
+/-- Polynomial certificate for the reciprocal tangent remainder after clearing denominators. -/
+theorem reciprocal_remainder_numerator (a d : Int) :
+    (a + d) * (a - d) + d * d = a * a := by
+  simp only [Int.add_mul, Int.mul_sub, Int.mul_comm d a]
+  omega
+
+/-- An invariant domain for each generator contains the action of every word. -/
+theorem generator_word_closed {X : Type} (inside : X → Prop) (start : X)
+    (generators : List (X → X)) (hstart : inside start)
+    (closed : ∀ f ∈ generators, ∀ x, inside x → inside (f x)) :
+    inside (generators.foldl (fun x f => f x) start) := by
+  induction generators generalizing start with
+  | nil => exact hstart
+  | cons head tail ih =>
+      apply ih (head start)
+      · exact closed head (by simp) start hstart
+      · intro f hf
+        exact closed f (by simp [hf])
+
+#print axioms reciprocal_remainder_numerator
+#print axioms generator_word_closed

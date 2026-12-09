@@ -247,9 +247,16 @@ function collapse(value: unknown): string {
 }
 
 export function ftsExpression(query: string): string {
-  return searchTerms(normalize(query))
-    .map((term) => `"${term.replaceAll('"', '""')}"`)
+  return ftsTermExpressions(query)
+    .map(({ expression }) => expression)
     .join(" OR ");
+}
+
+export function ftsTermExpressions(query: string) {
+  return searchTerms(normalize(query)).map((term) => ({
+    term,
+    expression: `"${term.replaceAll('"', '""')}"`,
+  }));
 }
 
 const CJK_RUN_PATTERN =

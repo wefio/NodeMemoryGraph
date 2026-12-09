@@ -9,6 +9,7 @@ import {
   createMatchStudyGraph,
   matchStudyOperators,
   propagateMatchColumn,
+  reduceBinaryPostings,
   reduceMatchColumns,
   type MatchColumn,
 } from "../../src/engine/operators/match-response.ts";
@@ -142,4 +143,52 @@ test("duplicate match coordinates change ordinary TensorIDF and collapse in the 
   );
   const graph = createMatchStudyGraph("zero", { strength: 0, address: "turn", multi: true });
   assert.ok(graph.nodes.every(({ op }) => !op.startsWith("match_")));
+});
+
+test("sparse binary projection agrees with dense reduction and saturated binary axes", () => {
+  const postings = [[0, 2], [2], [0, 2], [0, 1, 2]];
+  const columns = postings.map((indices) => ({
+    values: Float64Array.from({ length: 3 }, (_, i) => Number(indices.includes(i))),
+    frequency: indices.length,
+  }));
+  for (const idf of ["none", "tensor", "term"] as const) {
+    const sparse = reduceBinaryPostings(postings, 3, idf, true);
+    const dense = reduceMatchColumns(columns, idf, true);
+    const saturated = reduceMatchColumns(
+      columns.map((column) => ({
+        ...column,
+        values: column.values.map((x) => x / (1.5 + x)),
+      })),
+      idf,
+      true,
+    );
+    assert.deepEqual(sparse, dense);
+    assert.deepEqual(dense, saturated);
+  }
+});
+
+test("binary Jensen response detects mixing with known-zero neighbors", () => {
+  const candidates = [
+    { ...record("a", ""), sessionId: "s", turnOrdinal: 1, matchedTerms: ["fern"] },
+    { ...record("b", ""), sessionId: "s", turnOrdinal: 2, matchedTerms: [] },
+    { ...record("c", ""), sessionId: "other", turnOrdinal: 1, matchedTerms: ["fern"] },
+  ];
+  const { lexical } = matchStudyOperators.match_response(
+    {},
+    { candidates, queryText: "fern" },
+    {
+      matcher: "indexed",
+      address: "turn",
+      jensen: true,
+    },
+  ) as { readonly lexical: readonly MatchColumn[] };
+  assert.ok(Math.abs(lexical[0]!.values[0]! - 0.05) < 1e-15);
+  assert.equal(lexical[0]!.values[0], lexical[0]!.values[1]);
+  assert.equal(lexical[0]!.values[2], 0);
+  const identity = matchStudyOperators.match_response(
+    {},
+    { candidates, queryText: "fern" },
+    { matcher: "indexed", jensen: true },
+  ) as { projected: Float64Array };
+  assert.deepEqual(identity.projected, col([0, 0, 0]));
 });

@@ -153,6 +153,8 @@ async function selectStandardHybrid<T extends RankableMemory>(
       turnOrdinal?: number | null;
       bm25?: number;
       recordScore?: number;
+      matchedTerms?: readonly string[];
+      vectorObserved?: boolean;
     }
   >,
   budget?: ResponseBudget,
@@ -171,7 +173,8 @@ async function selectStandardHybrid<T extends RankableMemory>(
         null,
       turnOrdinal: meta?.turnOrdinal ?? null,
       bm25: meta?.bm25,
-      vectorScore: meta?.recordScore,
+      vectorScore: meta?.vectorObserved === false ? undefined : meta?.recordScore,
+      matchedTerms: meta?.matchedTerms,
     });
   });
   const ordered =
@@ -252,10 +255,8 @@ async function evaluateDeferredNodes(
         inEventWindow(memory, options) &&
         memory.tier <= (options.maxTier ?? 3),
     );
-  const ranked = rankHybridResponses(
-    eligible.map((memory) => ({ memory, combinedScore: 0 })),
-    signals,
-  );
+  const unscored = eligible.map((memory) => ({ memory, combinedScore: 0 }));
+  const ranked = page.independentMatch ? unscored : rankHybridResponses(unscored, signals);
   const selected = await selectStandardHybrid(
     ranked,
     text,
@@ -331,6 +332,7 @@ function evaluateHybridPage(
 
 export interface SearchResponsePlan {
   readonly channels?: MemoryResponseChannels;
+  readonly termPostings?: boolean;
   readonly rawScores?: boolean;
   readonly characterBudget?: number;
   readonly lengthExponent?: number;
@@ -346,7 +348,19 @@ function readSnapshotExecution(
   params: Readonly<Record<string, unknown>>,
   trace: SnapshotResponseExecution["trace"],
 ): SnapshotResponseExecution {
-  return { vectorRead: params.vectorRead === "eligible-scan" ? "eligible-scan" : undefined, trace };
+  return {
+    vectorRead: params.vectorRead === "eligible-scan" ? "eligible-scan" : undefined,
+    ...(params.termPostings === true ? { termPostings: true } : {}),
+    trace,
+  };
+}
+
+function isIndependentChannel(value: unknown): value is Exclude<MemoryResponseChannels, "hybrid"> {
+  return value === "bm25" || value === "embedding" || value === "match" || value === "match-dense";
+}
+
+function needsDense(channels: MemoryResponseChannels) {
+  return channels === "embedding" || channels === "match-dense";
 }
 
 function readHybridPage(
@@ -355,11 +369,10 @@ function readHybridPage(
   params: Readonly<Record<string, unknown>>,
 ): MemoryHybridPage | undefined {
   const { semantic, options, text, baseQuery, exact } = analysis;
-  const channels =
-    params.channels === "bm25" || params.channels === "embedding" ? params.channels : undefined;
+  const { channels } = params;
   const execution = readSnapshotExecution(params, options.evaluationTrace);
-  if (channels && !exact) {
-    if (!port.allHybridCandidates || (channels === "embedding" && !semantic)) {
+  if (isIndependentChannel(channels) && !exact) {
+    if (!port.allHybridCandidates || (needsDense(channels) && !semantic)) {
       throw new Error(
         "The selected response plan requires an eligible SQLite snapshot and its configured channels",
       );
@@ -1041,7 +1054,10 @@ function buildSearchRegistry(): ComputeRegistry<MemorySnapshotPort> {
         relations: expanded.relations ?? [],
         chainEdges: projectResultChains(port, results, stepOptions.sessionId),
         retrieval: {
-          mode: params.channels === "bm25" ? "lexical" : analysis.semantic ? "hybrid" : "lexical",
+          mode:
+            params.channels === "bm25" || params.channels === "match" || !analysis.semantic
+              ? "lexical"
+              : "hybrid",
           degraded: false,
         },
         ...(tesserae.length ? { tesserae } : {}),
@@ -1095,6 +1111,7 @@ function responsePlanSuffix(response: SearchResponsePlan): string {
     : "";
   return (
     channels +
+    (response.termPostings ? "-postings" : "") +
     budget +
     set +
     (response.vectorRead ? "-scan" : "") +
@@ -1103,8 +1120,18 @@ function responsePlanSuffix(response: SearchResponsePlan): string {
   );
 }
 
+function validateMatchPlan(response: SearchResponsePlan) {
+  const match = response.channels === "match" || response.channels === "match-dense";
+  if (match && (!response.deferredNodes || response.rawScores)) {
+    throw new RangeError("Match responses require deferred graph evaluation");
+  }
+  if (response.termPostings && !match)
+    throw new RangeError("Term postings require a match response channel");
+}
+
 function validateResponsePlan(extent: "snapshot" | "shortlist", response: SearchResponsePlan) {
   const { channels, rawScores, characterBudget, lengthExponent } = response;
+  validateMatchPlan(response);
   if (extent === "shortlist" && channels && channels !== "hybrid") {
     throw new RangeError("Independent response channels require the full snapshot reader");
   }

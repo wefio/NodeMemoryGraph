@@ -348,6 +348,7 @@ const channelGeometry: {
   readonly names: readonly string[];
   readonly correlation: readonly number[][];
   readonly termGeometry?: Readonly<Record<string, number[][]>>;
+  readonly indexedBlocks?: Readonly<Record<string, { width: number; correlation: number[][] }>>;
 }[] = [];
 
 function normalizedCorrelation(columns: readonly Float64Array[]): number[][] {
@@ -380,13 +381,52 @@ function matchGeometry(
   );
 }
 
+function indexedGeometry(context: Parameters<typeof matchStudyOperators.match_frequency>[1]) {
+  const terms = new Set(context.candidates.flatMap(({ matchedTerms }) => matchedTerms ?? []));
+  const raw = Array.from(terms, (term) =>
+    Float64Array.from(context.candidates, ({ matchedTerms }) =>
+      Number(matchedTerms?.includes(term)),
+    ),
+  );
+  const specs = {
+    turn: { address: "turn" },
+    relation: { address: "relation" },
+    jointAddress: { address: "turn-relation" },
+    jensen: { address: "turn", jensen: true },
+  };
+  const blocks = Object.entries(specs).map(([key, params]) => {
+    const { lexical } = matchStudyOperators.match_response({}, context, {
+      ...params,
+      matcher: "indexed",
+    }) as { readonly lexical: readonly MatchColumn[] };
+    return [key, lexical.map(({ values }) => values)] as const;
+  });
+  return Object.fromEntries(
+    [
+      ["raw", raw] as const,
+      ...blocks,
+      ["joint", [...raw, ...blocks.flatMap(([, columns]) => columns)]] as const,
+    ].map(([key, columns]) => [
+      key,
+      { width: columns.length, correlation: normalizedCorrelation(columns) },
+    ]),
+  );
+}
+
 function collectGeometry(
   page: MemoryHybridPage,
   question: EvalQuestion,
   options: MemoryQueryOptions = {},
 ) {
   const rows = page.candidates.flatMap(
-    ({ entity: { value: memory }, sourceSessionId, turnOrdinal, bm25, recordScore }) =>
+    ({
+      entity: { value: memory },
+      sourceSessionId,
+      turnOrdinal,
+      bm25,
+      recordScore,
+      matchedTerms,
+    }) =>
       searchableMemory(memory, options, options.now ?? EVAL_NOW) &&
       inEventWindow(memory, options) &&
       memory.tier <= (options.maxTier ?? 3)
@@ -396,6 +436,7 @@ function collectGeometry(
               turnOrdinal,
               bm25,
               vectorScore: recordScore,
+              matchedTerms,
             }),
           ]
         : [],
@@ -424,6 +465,9 @@ function collectGeometry(
     correlation: normalizedCorrelation(full),
     ...(values["match-study"]
       ? { termGeometry: matchGeometry({ candidates: rows, queryText: question.query }) }
+      : {}),
+    ...(page.independentMatch
+      ? { indexedBlocks: indexedGeometry({ candidates: rows, queryText: question.query }) }
       : {}),
   });
 }
@@ -460,14 +504,15 @@ async function evaluate(
           : {}),
       },
       plans[arm]!.searchGraph.nodes.some(
-        ({ id, params }) => id === "read" && params?.channels === "bm25",
+        ({ id, params }) =>
+          id === "read" && (params?.channels === "bm25" || params?.channels === "match"),
       )
         ? undefined
         : { mode: "hybrid", indexId, vector },
     );
     const elapsed = performance.now() - started;
     const snapshot = backend.pages[0];
-    if (values.geometry && plans[arm]!.id === "b" && snapshot)
+    if (values.geometry && (plans[arm]!.id === "b" || plans[arm]!.id === "index-turn") && snapshot)
       collectGeometry(snapshot, question, options);
     const audit = values["candidate-audit"]
       ? await candidateAudit(backend, backend.pages, question, direction, parts, options)
@@ -590,6 +635,8 @@ const { values } = parseArgs({
     "channel-topologies": { type: "boolean" },
     "channel-b-study": { type: "boolean" },
     "match-study": { type: "boolean" },
+    "standalone-match": { type: "boolean" },
+    "standalone-id": { type: "string" },
     "b-search-id": { type: "string" },
     "queries-out": { type: "string" },
     geometry: { type: "boolean" },
@@ -743,6 +790,63 @@ function matchPlan(id: string, options: MatchStudyOptions): LivePlan {
     rerankGraph: createMatchStudyGraph(id, options),
   };
 }
+function standalonePlan(id: string, options: MatchStudyOptions): LivePlan {
+  const dense = options.dense === true || options.multi === true;
+  return {
+    id,
+    searchGraph: createUnifiedSearchGraph("snapshot", undefined, {
+      deferredNodes: true,
+      channels: dense ? "match-dense" : "match",
+      termPostings: options.matcher === "indexed",
+      ...(studyBudget ? { characterBudget: studyBudget, lengthExponent: 0.5 } : {}),
+    }),
+    rerankGraph: createMatchStudyGraph(id, { ...options, standalone: true }),
+  };
+}
+
+const standaloneVariants: Record<string, MatchStudyOptions> = {
+  "index-match": { matcher: "indexed", unique: true },
+  "index-count": { matcher: "indexed", unique: true, idf: "none" },
+  "index-turn": { matcher: "indexed", unique: true, address: "turn" },
+  "index-jensen": { matcher: "indexed", unique: true, address: "turn", jensen: true },
+  "index-dense": { matcher: "indexed", unique: true, dense: true },
+  "index-dense-turn": { matcher: "indexed", unique: true, dense: true, address: "turn" },
+  "index-properties": { matcher: "indexed", unique: true, multi: true, address: "turn-relation" },
+  "literal-only": { matcher: "literal", unique: true },
+  "binary-only": { matcher: "binary", unique: true },
+  "frequency-only": { matcher: "frequency", unique: true },
+  "frequency-saturation": { matcher: "frequency", unique: true, transform: "saturated" },
+  "frequency-jensen": { matcher: "frequency", unique: true, address: "turn", jensen: true },
+  "frequency-dense": { matcher: "frequency", unique: true, dense: true },
+};
+const matchTransforms = ["raw", "normalized", "saturated"] as const;
+const matchAddresses = ["none", "turn", "relation", "turn-relation"] as const;
+const matchIdfs = ["none", "term", "tensor"] as const;
+const standaloneMatchers = ["indexed", "literal", "binary", "frequency"] as const;
+
+function replayStandalonePlan(id: string): LivePlan {
+  const [prefix, matcher, address, idf, transform, before, jensen, source] = id.split("/");
+  assert.equal(prefix, "standalone", "Expected a canonical standalone search ID");
+  const plan = searchedStandalonePlan({
+    matcher: standaloneMatchers.findIndex((value) => value === matcher),
+    address: matchAddresses.findIndex((value) => value === address),
+    idf: matchIdfs.findIndex((value) => value === idf),
+    transform: matchTransforms.findIndex((value) => value === transform),
+    order: jensen === "1" ? 2 : Number(before),
+    source: Number(source),
+  });
+  assert.equal(plan.id, id, "Use a canonical ID printed by the standalone search");
+  return plan;
+}
+
+const standalonePlans = [
+  ...(values["standalone-id"] ? [replayStandalonePlan(values["standalone-id"])] : []),
+  ...studyPlans.filter(({ id }) =>
+    ["packed", "b", "b-no-rank", "bm25", "embedding", "channel-fusion"].includes(id),
+  ),
+  ...Object.entries(standaloneVariants).map(([id, options]) => standalonePlan(id, options)),
+];
+
 const matchPlans = [
   ...studyPlans.filter(({ id }) => ["packed", "b", "b-no-rank"].includes(id)),
   ...Object.entries(matchVariants).map(([id, options]) => matchPlan(id, options)),
@@ -875,27 +979,33 @@ const operatorPlans = [
 ];
 const selectedIds = values.plan?.split(",");
 assert(
-  !(values["channel-topologies"] || values["channel-b-study"] || values["match-study"]) ||
-    values.operators,
+  !(
+    values["channel-topologies"] ||
+    values["channel-b-study"] ||
+    values["match-study"] ||
+    values["standalone-match"]
+  ) || values.operators,
   "Channel studies require --operators",
 );
 const plans = (
-  values["match-study"]
-    ? matchPlans
-    : values["channel-b-study"]
-      ? studyPlans
-      : values["channel-topologies"]
-        ? topologyPlans
-        : values.operators
-          ? operatorPlans
-          : candidatePlans
+  values["standalone-match"]
+    ? standalonePlans
+    : values["match-study"]
+      ? matchPlans
+      : values["channel-b-study"]
+        ? studyPlans
+        : values["channel-topologies"]
+          ? topologyPlans
+          : values.operators
+            ? operatorPlans
+            : candidatePlans
 ).filter(({ id }) => !selectedIds || selectedIds.includes(id));
 assert(plans.length, "Unknown plan " + values.plan);
 const sample = values.sample === undefined ? undefined : Number(values.sample);
 assert(sample === undefined || (Number.isInteger(sample) && sample > 0));
 assert(
-  !values.geometry || (sample && plans.some(({ id }) => id === "b")),
-  "Geometry requires a bounded sample of B",
+  !values.geometry || (sample && plans.some(({ id }) => id === "b" || id === "index-turn")),
+  "Geometry requires a bounded sample of B or indexed turn matches",
 );
 assert(!values.dataset || DATASET_NAMES.some((name) => name === values.dataset));
 const root = values.root ? resolve(values.root) : undefined;
@@ -1100,10 +1210,6 @@ const channelSearchParameters = [
   { name: "bidir", min: 0, max: 1, integer: true },
 ];
 
-const matchTransforms = ["raw", "normalized", "saturated"] as const;
-const matchAddresses = ["none", "turn", "relation", "turn-relation"] as const;
-const matchIdfs = ["none", "term", "tensor"] as const;
-
 function searchedMatchPlan(p: Readonly<Record<string, number>>): LivePlan {
   const strength = p.strength!;
   if (strength === 0) return matchPlan("match-search/base", { strength });
@@ -1136,6 +1242,61 @@ function searchedMatchPlan(p: Readonly<Record<string, number>>): LivePlan {
   });
 }
 
+// Indexed binary saturation without addressing normalizes back to the source
+// column. Jensen with identity addressing is identically zero.
+function searchedStandalonePlan(p: Readonly<Record<string, number>>): LivePlan {
+  const matcher = standaloneMatchers[p.matcher!]!;
+  const address = matchAddresses[p.address!]!;
+  const indexed = matcher === "indexed";
+  const transform = indexed ? "raw" : matchTransforms[p.transform!]!;
+  assert(
+    matcher &&
+      address &&
+      transform &&
+      Number.isInteger(p.source) &&
+      p.source! >= 0 &&
+      p.source! <= 2,
+    "Invalid standalone graph parameters",
+  );
+  const jensen = address !== "none" && p.order === 2;
+  const propagateFirst =
+    !jensen && transform === "saturated" && address !== "none" && p.order === 1;
+  const actualTransform = jensen ? "raw" : transform;
+  const source = p.source!;
+  const idf = matchIdfs[p.idf!]!;
+  assert(idf, "Invalid standalone IDF");
+  const id = [
+    "standalone",
+    matcher,
+    address,
+    idf,
+    actualTransform,
+    +propagateFirst,
+    +jensen,
+    source,
+  ].join("/");
+  return standalonePlan(id, {
+    matcher,
+    address,
+    idf,
+    transform: actualTransform,
+    propagateFirst,
+    jensen,
+    dense: source === 1,
+    multi: source === 2,
+    unique: true,
+  });
+}
+
+const standaloneParameters = [
+  { name: "matcher", min: 0, max: 3, integer: true },
+  { name: "address", min: 0, max: 3, integer: true },
+  { name: "idf", min: 0, max: 2, integer: true },
+  { name: "transform", min: 0, max: 2, integer: true },
+  { name: "order", min: 0, max: 2, integer: true },
+  { name: "source", min: 0, max: 2, integer: true },
+];
+
 const matchParameters = [
   { name: "transform", min: 0, max: 2, integer: true },
   { name: "idf", min: 0, max: 2, integer: true },
@@ -1163,62 +1324,76 @@ async function searchGraphs(generations: number) {
   const evaluated = new Map<string, Promise<MeasuredArm>>();
   const channels = values["channel-topologies"];
   const study = values["channel-b-study"];
+  const independent = values["standalone-match"];
   const matching = values["match-study"];
   const found = await runParetoSearch({
-    parameters: matching
-      ? matchParameters
-      : study
-        ? studyParameters
-        : channels
-          ? channelSearchParameters
-          : searchParameters,
+    parameters: independent
+      ? standaloneParameters
+      : matching
+        ? matchParameters
+        : study
+          ? studyParameters
+          : channels
+            ? channelSearchParameters
+            : searchParameters,
     objectives,
     populationSize: 6,
     generations,
-    initialCandidates: matching
-      ? [0, 2].map((transform) => ({
-          transform,
+    initialCandidates: independent
+      ? [0, 1, 2].map((source) => ({
+          matcher: 0,
+          address: 0,
           idf: 2,
-          address: 1,
-          before: 0,
-          multi: 0,
-          unique: 0,
-          literal: Number(transform === 0),
-          strength: 0.15,
+          transform: 0,
+          order: 0,
+          source,
         }))
-      : study
-        ? [0, 3].map((properties) => ({
-            properties,
-            width: 12,
+      : matching
+        ? [0, 2].map((transform) => ({
+            transform,
+            idf: 2,
+            address: 1,
+            before: 0,
+            multi: 0,
+            unique: 0,
+            literal: Number(transform === 0),
             strength: 0.15,
-            rank: 1,
-            prior: 0,
-            gain: properties ? 0.1 : 0,
-            density: 0.5,
-            set: 0,
           }))
-        : channels
-          ? topologyKeys.map((_, topology) => ({
-              topology,
-              strength: 0.15,
-              density: 0.5,
-              mix: 0,
-              rank: 1,
-              bidir: 1,
-            }))
-          : [
-              { mask: 0, strength: 0.15, static: 0, lexical: 0, shortlist: 0, pack: 0 },
-              { mask: 7, strength: 0.25, static: 1, lexical: 0, shortlist: 0, pack: 0 },
-              { mask: 7, strength: 0.25, static: 1, lexical: 0, shortlist: 0, pack: 1 },
-            ],
-    evaluate: (params) => {
-      const plan = matching
-        ? searchedMatchPlan(params)
         : study
-          ? searchedBPlan(params)
+          ? [0, 3].map((properties) => ({
+              properties,
+              width: 12,
+              strength: 0.15,
+              rank: 1,
+              prior: 0,
+              gain: properties ? 0.1 : 0,
+              density: 0.5,
+              set: 0,
+            }))
           : channels
-            ? channelGraphForParameters(params)
-            : graphForParameters(params);
+            ? topologyKeys.map((_, topology) => ({
+                topology,
+                strength: 0.15,
+                density: 0.5,
+                mix: 0,
+                rank: 1,
+                bidir: 1,
+              }))
+            : [
+                { mask: 0, strength: 0.15, static: 0, lexical: 0, shortlist: 0, pack: 0 },
+                { mask: 7, strength: 0.25, static: 1, lexical: 0, shortlist: 0, pack: 0 },
+                { mask: 7, strength: 0.25, static: 1, lexical: 0, shortlist: 0, pack: 1 },
+              ],
+    evaluate: (params) => {
+      const plan = independent
+        ? searchedStandalonePlan(params)
+        : matching
+          ? searchedMatchPlan(params)
+          : study
+            ? searchedBPlan(params)
+            : channels
+              ? channelGraphForParameters(params)
+              : graphForParameters(params);
       const previous = evaluated.get(plan.id);
       if (previous) return previous;
       const incoming = queue.then(async () => {
@@ -1239,7 +1414,9 @@ async function searchGraphs(generations: number) {
 try {
   const generations = Number(values.generations ?? 0);
   assert(
-    !(values["channel-b-study"] || values["match-study"]) || !release || !generations,
+    !(values["channel-b-study"] || values["match-study"] || values["standalone-match"]) ||
+      !release ||
+      !generations,
     "Fit B-study parameters on English data and replay frozen plans on Chinese data",
   );
   const { datasets, arms, runs } = await evaluatePlans(plans, true);
@@ -1257,15 +1434,17 @@ try {
     node: process.version,
     shortlistOrderedIdParity: !values.operators && plans.length > 1 ? true : null,
     budget: studyBudget,
-    mode: values["match-study"]
-      ? "match-study"
-      : values["channel-b-study"]
-        ? "channel-b-study"
-        : values["channel-topologies"]
-          ? "channel-topology-frontier"
-          : values.operators
-            ? "operator-frontier"
-            : "extent-frontier",
+    mode: values["standalone-match"]
+      ? "standalone-match"
+      : values["match-study"]
+        ? "match-study"
+        : values["channel-b-study"]
+          ? "channel-b-study"
+          : values["channel-topologies"]
+            ? "channel-topology-frontier"
+            : values.operators
+              ? "operator-frontier"
+              : "extent-frontier",
     termPool: "snapshot exhausts the terms; shortlist preserves the historical cap",
     candidateAudit: values["candidate-audit"] ?? false,
     scope: "Complete MemoryEngine search with cached query embeddings supplied before timing.",

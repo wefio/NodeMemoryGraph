@@ -33,7 +33,11 @@ import { graphImportRequest } from "../../engine/graph-import.ts";
 import { readLegacyClaimRows, readLegacyMemoryRows } from "./legacy/legacy-memory-snapshot.ts";
 import { requestHash } from "../../engine/model.ts";
 import { ensureLocalDaemonSchema, migrate } from "./legacy/schema.ts";
-import { ftsExpression, surfaceTrigramExpression } from "../../engine/operators/search-ranking.ts";
+import {
+  ftsExpression,
+  ftsTermExpressions,
+  surfaceTrigramExpression,
+} from "../../engine/operators/search-ranking.ts";
 import {
   ensureSqliteTextIndexes,
   rebuildSqliteTextIndexes,
@@ -337,7 +341,7 @@ export class SqliteMemoryBackend implements MemoryBackend {
     query: MemoryEntityQuery & { text: string },
     semantic?: MemoryVectorQuery,
     channels: MemoryResponseChannels = "hybrid",
-    { vectorRead, trace }: SnapshotResponseExecution = {},
+    { vectorRead, termPostings, trace }: SnapshotResponseExecution = {},
   ): MemoryHybridPage {
     const db = this.reader(view);
     const filter = buildMemoryQueryFilter(this.namespace, query, "m");
@@ -353,8 +357,15 @@ export class SqliteMemoryBackend implements MemoryBackend {
       hydrateMemoriesFromRows(db, this.namespace, rows),
     );
     const ids = memories.map(({ id }) => id);
+    const matchOnly = channels === "match" || channels === "match-dense";
+    const matched =
+      matchOnly && termPostings
+        ? measureEvaluation(trace, "sqliteTermPostings", () =>
+            readSnapshotTermMatches(db, this.namespace, query.text, ids),
+          )
+        : undefined;
     const vector =
-      semantic && channels !== "bm25"
+      semantic && channels !== "bm25" && channels !== "match"
         ? measureEvaluation(trace, "sqliteVectorResponses", () =>
             vectorRead === "eligible-scan"
               ? this.vectorIndex.scoreEligibleSnapshot(view, filter, semantic)
@@ -362,7 +373,7 @@ export class SqliteMemoryBackend implements MemoryBackend {
           )
         : undefined;
     const lexical =
-      channels === "embedding"
+      channels === "embedding" || matchOnly
         ? undefined
         : measureEvaluation(trace, "sqliteBm25Responses", () =>
             readCrossBm25(
@@ -375,6 +386,7 @@ export class SqliteMemoryBackend implements MemoryBackend {
           );
     return {
       exhaustive: true,
+      ...(matchOnly ? { independentMatch: true as const } : {}),
       vectorIds: [],
       lexicalIds: [],
       candidates: measureEvaluation(trace, "sqliteTurnMetadata", () =>
@@ -384,6 +396,8 @@ export class SqliteMemoryBackend implements MemoryBackend {
           memories.map((value) => ({
             entity: { kind: "memory", value },
             bm25: lexical?.get(value.id) ?? 0,
+            ...(matched ? { matchedTerms: matched.get(value.id) ?? [] } : {}),
+            ...(matchOnly ? { vectorObserved: vector?.has(value.id) ?? false } : {}),
             recordScore: vector?.get(value.id) ?? 0,
           })),
         ),
@@ -655,6 +669,27 @@ function collectHybridLexicalHits(
       },
     ]),
   );
+}
+
+function readSnapshotTermMatches(db: DatabaseSync, namespace: string, text: string, ids: string[]) {
+  const matches = new Map<string, string[]>();
+  if (!ids.length) return matches;
+  const eligible = new Set(ids);
+  const postings = db.prepare(
+    `SELECT substr(r.key, 8) AS id FROM nmg_memory_fts
+     CROSS JOIN nmg_memory_fts_rows r ON r.namespace=? AND r.fts_rowid=nmg_memory_fts.rowid
+     WHERE nmg_memory_fts MATCH ? AND r.key GLOB 'memory:*'`,
+  );
+  for (const { term, expression } of ftsTermExpressions(text)) {
+    for (const { id: value } of postings.iterate(namespace, expression)) {
+      const id = String(value);
+      if (!eligible.has(id)) continue;
+      const terms = matches.get(id);
+      if (terms) terms.push(term);
+      else matches.set(id, [term]);
+    }
+  }
+  return matches;
 }
 
 function readCrossBm25(
