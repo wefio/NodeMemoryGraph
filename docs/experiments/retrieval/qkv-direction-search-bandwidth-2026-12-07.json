@@ -1,0 +1,54 @@
+{
+  "runAt": "2026-12-07T08:53:21.437247+00:00",
+  "profiles": 64,
+  "batch": 8,
+  "capsMs": [
+    2,
+    5,
+    20
+  ],
+  "bandwidthAblation": {
+    "queries": 100,
+    "profiles": 64,
+    "fixedParameters": "bidir with shared seed and cutoff",
+    "widths": {
+      "0.5": {
+        "oracle": 0.8381507879352708,
+        "oraclePair": 0.8671434169278995,
+        "reachable": 165,
+        "distinctMedian": 64.0,
+        "countMedian": 64.0,
+        "searchMsP50P95": [
+          2.3378499990940327,
+          3.546984997592517
+        ],
+        "improvedQueries": 34,
+        "firstImprovementDrawP50": 4.0,
+        "firstImprovementMsP50": 0.30605000029026996,
+        "newVsHalf": 0,
+        "lostVsHalf": 0
+      },
+      "1.0": {
+        "oracle": 0.8595523030867858,
+        "oraclePair": 0.8984717868338559,
+        "reachable": 174,
+        "distinctMedian": 64.0,
+        "countMedian": 64.0,
+        "searchMsP50P95": [
+          2.330699999220087,
+          3.816890001689899
+        ],
+        "improvedQueries": 38,
+        "firstImprovementDrawP50": 5.5,
+        "firstImprovementMsP50": 0.3303500016045291,
+        "newVsHalf": 10,
+        "lostVsHalf": 1
+      }
+    }
+  },
+  "englishHashes": {
+    "en_trace": "18be14072e4e994054409901c9eb181df399ad4ff277cf7d1e691822c528fe78",
+    "en_frozen": "fb84cc5a7016d8be2c56faef7ba86c4c5084368bb5a4e6038af30ec18bda3b36",
+    "en_content": "bb762d67c4eedd5b3b2883e20f9351af5ccef652c6372c6f75e9aabcb213e05b"
+  }
+}
