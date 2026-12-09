@@ -29,6 +29,12 @@ import { channelTopologyOperators } from "./channel-topology.ts";
 import { incrementalBm25ScoreOperator } from "./incremental-bm25.ts";
 import { queryCoverageScoreOperator } from "./query-coverage.ts";
 import {
+  CONVERGED_RERANK_GRAPH,
+  convergedRerankOperator,
+  createConvergedRerankGraph,
+  type ConvergedRerankGraphOptions,
+} from "./converged-rerank.ts";
+import {
   CONSERVATIVE_SMOOTH_KSENSITIVE_RERANK_GRAPH,
   createSmoothKSensitiveRankOperator,
   createGroupedRetrievalFeatures,
@@ -458,8 +464,15 @@ function buildRerankRegistry(): ComputeRegistry<RerankContext> {
   })) {
     registry.register(name, traceOperator(name, operator), rerankMeta());
   }
+  registry.register(
+    "converged_rerank",
+    traceOperator("converged_rerank", convergedRerankOperator),
+    rerankMeta(),
+  );
   return registry;
 }
+
+export { CONVERGED_RERANK_GRAPH, createConvergedRerankGraph, type ConvergedRerankGraphOptions };
 
 export {
   CONSERVATIVE_SMOOTH_KSENSITIVE_OPTIONS,

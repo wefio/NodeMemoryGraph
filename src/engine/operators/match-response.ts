@@ -61,7 +61,7 @@ export function propagateMatchColumn(column: MatchColumn, addresses: Addressing)
   return { ...column, values, observed };
 }
 
-function turnAddress(candidates: RerankContext["candidates"]): Addressing {
+export function turnAddress(candidates: RerankContext["candidates"]): Addressing {
   const rows = candidates.map((_, i) => [i]);
   for (const run of contiguousRuns(candidates)) {
     for (const [i, { index }] of run.entries()) {

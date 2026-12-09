@@ -1,0 +1,416 @@
+import assert from "node:assert/strict";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { openMemoryBackend } from "../../src/backends/open.ts";
+import { evaluateSyncComputeGraph } from "../../src/compute/compute-graph.ts";
+import { MemoryEngine } from "../../src/engine/engine.ts";
+import {
+  CONVERGED_FEATURE_DIM,
+  CONVERGED_FEATURE_NAMES,
+  extractConvergedFeatureMatrix,
+  type ConvergedFeatureMatrix,
+} from "../../src/engine/operators/converged-features.ts";
+import {
+  CONVERGED_RERANK_GRAPH,
+  convergedRerankOperator,
+  createConvergedRerankGraph,
+} from "../../src/engine/operators/converged-rerank.ts";
+import {
+  CONVERGED_RESIDUAL_ALPHA,
+  CONVERGED_TOPOB_WEIGHT,
+  scoreConvergedCandidates,
+} from "../../src/engine/operators/converged-scorer.ts";
+import { RERANK_COMPUTE_REGISTRY } from "../../src/engine/operators/piecewise-rerank.ts";
+import type {
+  RerankCandidate,
+  RerankContext,
+  ScoredRanking,
+} from "../../src/engine/operators/rerank-types.ts";
+import {
+  NMG_NAMED_RECIPES,
+  resolveEffectiveNmgConfig,
+} from "../../src/scheduler/config/runtime-config.ts";
+import { removeTempDirectory } from "../helpers/temp-directory.ts";
+
+function makeCandidate(
+  id: string,
+  statement: string,
+  combinedScore: number,
+  extra: Partial<RerankCandidate> = {},
+): RerankCandidate {
+  return {
+    id,
+    statement,
+    combinedScore,
+    markers: [],
+    createdAt: "2025-10-01T12:00:00.000Z",
+    nodeId: `node-${id}`,
+    ...extra,
+    eventTime: extra.eventTime ?? null,
+    sessionId: extra.sessionId ?? null,
+  };
+}
+
+// Reference fixtures exported by Python `M3_mlp_bounded + 0.15 * clip(topoBTidf, -4, 4)`.
+const PARITY_FIXTURES: ReadonlyArray<{
+  readonly queryId: string;
+  readonly features: readonly (readonly number[])[];
+  readonly expectedScores: readonly number[];
+}> = [
+  {
+    queryId: "locomo_0_0",
+    features: [
+      [
+        0.0, 0.99, 42.0, 7.0044331550598145, 3.0590476989746094, 4.41090726852417,
+        3.7487173080444336, 1.0, -0.8664962649345398, 1.71611487865448, 0.9975054264068604,
+        1.380800724029541, 1.410329818725586, 1.7821153402328491, -0.5202310085296631,
+        0.06063525006175041, 2.9578261375427246, 2.2604434490203857, 5.1698760986328125,
+        7.581419944763184, 3.3710713386535645, 2.3996164798736572, 3.6821131706237793, 0.0, 1.0,
+        0.0, 0.0, -1.979013442993164, -1.1153929233551025, 0.01012103445827961, 0.55719184875488,
+        1.7917594909667969,
+      ],
+      [
+        3.14, 0.99, 42.0, 5.073195457458496, 2.7566614151000977, 3.6493136882781982,
+        3.6304612159729004, 1.0, 1.781202793121338, 0.5743548274040222, 2.4270122051239014,
+        0.9242585897445679, 0.953243613243103, -0.9112831354141235, -0.8767017126083374,
+        0.5824931859970093, 2.660107374191284, 2.0819249153137207, 5.1698760986328125,
+        4.141357421875, 3.3710713386535645, 5.347981929779053, 4.666402816772461, 0.0, 0.0, 0.0,
+        0.0, -0.33281585574150085, 1.7036917209625244, 0.01012103445827961, 0.55719184875488,
+        1.7917594909667969,
+      ],
+      [
+        6.28, 0.99, 42.0, 4.056825637817383, 2.3436391353607178, 3.0339691638946533,
+        3.36128306388855, 1.0, -0.866496205329895, 2.5614562034606934, 2.7948572635650635,
+        1.3570901155471802, 1.2516988515853882, 1.4554450511932373, -0.8231775164604187,
+        0.31018930673599243, 2.663024663925171, 2.2190401554107666, 5.1698760986328125,
+        3.403127431869507, 3.3710713386535645, 3.563026428222656, 2.7368106842041016, 0.0, 0.0, 0.0,
+        0.0, -0.33281585574150085, 1.8395270109176636, 0.01012103445827961, 0.55719184875488,
+        1.7917594909667969,
+      ],
+      [
+        9.42, 0.99, 42.0, 3.7344205379486084, 2.378589630126953, 2.979017496109009,
+        3.227599859237671, 1.0, -0.35186707973480225, -0.26446694135665894, -0.14915011823177338,
+        -0.6971672177314758, -0.7033883333206177, 0.5703409910202026, 0.44516521692276,
+        -0.13008899986743927, 0.8735344409942627, 1.084031581878662, 2.6918272972106934,
+        3.4330828189849854, 2.1470861434936523, 1.3017512559890747, 1.7066556215286255, 0.0, 0.0,
+        0.0, 0.0, -1.5978330373764038, -0.22073453664779663, 0.01012103445827961, 0.55719184875488,
+        1.7917594909667969,
+      ],
+    ],
+    expectedScores: [5.6142959361777525, 4.432955923529972, 4.151945633828514, 3.0400049739805093],
+  },
+  {
+    queryId: "locomo_0_10",
+    features: [
+      [
+        0.0, 0.99, 42.0, 2.4117980003356934, 2.899677038192749, 3.3380672931671143,
+        3.170405864715576, 1.0, 0.8310372233390808, 0.6466661691665649, 2.637491464614868,
+        1.1771873235702515, 1.3191555738449097, -0.7014428973197937, 0.8270190954208374,
+        1.1194137334823608, 2.202571392059326, 1.9685771465301514, 3.3943698406219482,
+        2.2135767936706543, 2.7427468299865723, 2.209739923477173, 1.716829538345337, 0.0, 0.0, 0.0,
+        0.0, -1.254664659500122, 1.5581293106079102, 0.05488820746541023, 0.41705936193466187,
+        1.945910096168518,
+      ],
+      [
+        3.14, 0.99, 42.0, 3.300208806991577, 2.1779704093933105, 2.923912286758423,
+        3.4137113094329834, 1.0, 2.3386242389678955, -0.6545723676681519, 1.8755443096160889,
+        1.2223206758499146, 1.3112884759902954, -0.8781132102012634, 0.43049851059913635,
+        1.1190966367721558, 2.155280351638794, 1.9316606521606445, 3.7181618213653564,
+        3.447526693344116, 2.7427468299865723, 3.3450911045074463, 2.842140197753906, 0.0, 0.0, 0.0,
+        0.0, -0.33281585574150085, 0.6379728317260742, 0.05488820746541023, 0.41705936193466187,
+        1.945910096168518,
+      ],
+      [
+        6.28, 0.99, 42.0, 2.75034761428833, 2.211859703063965, 2.800083637237549,
+        3.2939741611480713, 1.0, 0.8499851226806641, 1.5636183023452759, 2.758413314819336,
+        1.4125522375106812, 1.5455836057662964, 1.5738247632980347, 0.4259163737297058,
+        0.8387341499328613, 2.688493490219116, 2.3786051273345947, 3.7181618213653564,
+        3.0070576667785645, 2.7427468299865723, 4.872171878814697, 3.6521780490875244, 0.0, 0.0,
+        0.0, 0.0, -0.33281585574150085, 1.0460447072982788, 0.05488820746541023,
+        0.41705936193466187, 1.945910096168518,
+      ],
+      [
+        9.42, 0.99, 42.0, 2.5337979793548584, 1.967369556427002, 2.5138635635375977,
+        2.923607349395752, 1.0, -0.020467033609747887, -0.6545724272727966, -0.7104654312133789,
+        0.7272087931632996, 0.6985512375831604, -1.7384220361709595, -0.8669615983963013,
+        -0.14370271563529968, 0.4605392515659332, 0.981092631816864, 2.2598531246185303,
+        1.584089756011963, 1.2345960140228271, 1.021898627281189, 0.4403981566429138, 0.0, 0.0, 0.0,
+        0.0, 0.883083701133728, 1.3302561044692993, 0.05488820746541023, 0.41705936193466187,
+        1.945910096168518,
+      ],
+    ],
+    expectedScores: [4.31773230784895, 3.801883700842157, 4.002172335754234, 1.7415898323566799],
+  },
+  {
+    queryId: "locomo_0_25",
+    features: [
+      [
+        0.0, 0.99, 42.0, 4.7824883460998535, 3.221803903579712, 4.04856014251709,
+        3.8035402297973633, 1.0, -0.12290465831756592, 1.224649429321289, 1.5350172519683838,
+        0.5948289036750793, 0.3579661250114441, 0.7177980542182922, 0.605787456035614,
+        1.5375813245773315, 2.415224552154541, 2.1630430221557617, 8.48818302154541,
+        5.865603446960449, 4.434871673583984, 5.972316265106201, 4.0530195236206055, 0.0, 0.0, 0.0,
+        0.0, -0.5166053771972656, 2.478565216064453, 0.032319508492946625, 0.454821765422821,
+        1.6094379425048828,
+      ],
+      [
+        3.14, 0.99, 42.0, 6.5459675788879395, 2.2412519454956055, 3.664351463317871,
+        3.5211398601531982, 1.0, -0.6417604088783264, -0.5508497953414917, -0.7703120708465576,
+        0.3321533203125, 0.3102633059024811, -1.1451483964920044, -0.45406174659729004,
+        -0.24065272510051727, 1.407779574394226, 1.2755298614501953, 5.77265739440918,
+        7.414843559265137, 2.9129951000213623, 2.4138264656066895, 3.365865707397461, 0.0, 0.0, 0.0,
+        0.0, -0.7215144038200378, 0.6037948727607727, 0.032319508492946625, 0.454821765422821,
+        1.6094379425048828,
+      ],
+      [
+        6.28, 0.99, 42.0, 3.0915465354919434, 2.8545494079589844, 3.2829530239105225,
+        3.445034980773926, 1.0, 0.14047887921333313, 0.7140969038009644, 0.834713339805603,
+        0.6955452561378479, 0.6990583539009094, 0.3932746350765228, 1.3585636615753174,
+        1.1170607805252075, 1.8451133966445923, 2.069615364074707, 2.2599270343780518,
+        2.352001905441284, 1.3911186456680298, 0.5739797949790955, 0.475236713886261, 0.0, 0.0, 0.0,
+        0.0, 0.2225925475358963, 0.47331902384757996, 0.032319508492946625, 0.454821765422821,
+        1.6094379425048828,
+      ],
+      [
+        9.42, 0.99, 42.0, 3.817673921585083, 2.5475573539733887, 3.2086734771728516,
+        3.5113794803619385, 1.0, -0.6417601108551025, -0.5508503317832947, -0.7759726643562317,
+        -0.4440903663635254, -0.3844590485095978, 0.44078123569488525, -0.8304714560508728,
+        -0.1390966922044754, 0.5784434676170349, 1.1113327741622925, 2.2599270343780518,
+        3.4922969341278076, 1.3911186456680298, 1.403468370437622, 2.1806418895721436, 0.0, 1.0,
+        0.0, 0.0, -1.979013442993164, -1.1153929233551025, 0.032319508492946625, 0.454821765422821,
+        1.6094379425048828,
+      ],
+    ],
+    expectedScores: [5.012658407860267, 3.4758616737996286, 3.1453850079139074, 3.313928920599349],
+  },
+];
+
+test("scoreConvergedCandidates matches exported Python MLP parity within 1e-6 and satisfies bounded residual", () => {
+  for (const fx of PARITY_FIXTURES) {
+    const numCandidates = fx.features.length;
+    const data = new Float64Array(numCandidates * CONVERGED_FEATURE_DIM);
+    for (let i = 0; i < numCandidates; i++) {
+      data.set(fx.features[i]!, i * CONVERGED_FEATURE_DIM);
+    }
+    const matrix: ConvergedFeatureMatrix = {
+      numCandidates,
+      numFeatures: CONVERGED_FEATURE_DIM,
+      featureNames: CONVERGED_FEATURE_NAMES,
+      data,
+    };
+    const scores = scoreConvergedCandidates(matrix);
+    assert.equal(scores.length, numCandidates);
+    for (let i = 0; i < numCandidates; i++) {
+      const diff = Math.abs(scores[i]! - fx.expectedScores[i]!);
+      assert.ok(diff < 1e-6, `${fx.queryId}[${i}] diff ${diff} exceeded 1e-6`);
+      const row = fx.features[i]!;
+      const topoClip = Math.max(-4, Math.min(4, row[16]!));
+      const anchor = row[5]! + CONVERGED_TOPOB_WEIGHT * topoClip;
+      assert.ok(
+        Math.abs(scores[i]! - anchor) <= CONVERGED_RESIDUAL_ALPHA + 1e-12,
+        `${fx.queryId}[${i}] residual exceeded bound ${CONVERGED_RESIDUAL_ALPHA}`,
+      );
+    }
+  }
+});
+
+test("extractConvergedFeatureMatrix and scorer are deterministic, finite, and embedder-scale invariant", () => {
+  const baseCandidates: RerankCandidate[] = [
+    makeCandidate("a", "Elena booked an autumn bullet train to Osaka in 2025.", 3.5, {
+      bm25: 12.2,
+      vectorScore: 0.88,
+      sessionId: "s1",
+      turnOrdinal: 1,
+      eventTime: "2025-10-14T09:00:00.000Z",
+    }),
+    makeCandidate("b", "Bought drip coffee filters on Saturday.", 1.2, {
+      bm25: 0,
+      vectorScore: 0.42,
+      sessionId: "s1",
+      turnOrdinal: 2,
+    }),
+    makeCandidate("c", "Confirmed Osaka hotel check-in details for 2025.", 2.4, {
+      bm25: 6.4,
+      vectorScore: 0.75,
+      sessionId: "s1",
+      turnOrdinal: 3,
+      eventTime: "2025-10-14T10:00:00.000Z",
+    }),
+    makeCandidate("d", "Unrelated reminder about watering plants.", 0.1, {
+      bm25: 0,
+      vectorScore: 0.11,
+      sessionId: "s2",
+      turnOrdinal: 1,
+    }),
+    makeCandidate("e", "Osaka shinkansen seat 4A confirmed for October 2025.", 3.1, {
+      bm25: 9.8,
+      vectorScore: 0.84,
+      sessionId: "s1",
+      turnOrdinal: 4,
+      eventTime: "2025-10-14T11:00:00.000Z",
+    }),
+  ];
+
+  const m1 = extractConvergedFeatureMatrix({
+    queryText: "When did Elena travel to Osaka in 2025?",
+    candidates: baseCandidates,
+  });
+  const m2 = extractConvergedFeatureMatrix({
+    queryText: "When did Elena travel to Osaka in 2025?",
+    candidates: baseCandidates,
+  });
+  assert.equal(m1.numCandidates, 5);
+  assert.equal(m1.numFeatures, 32);
+  assert.deepEqual(Array.from(m1.data), Array.from(m2.data));
+  for (const val of m1.data) assert.ok(Number.isFinite(val));
+
+  // Scale raw bm25 / vectorScore / combinedScore by positive factors -> z-scored features & MLP scores invariant.
+  const scaledCandidates = baseCandidates.map((c) => ({
+    ...c,
+    bm25: (c.bm25 ?? 0) * 100,
+    vectorScore: (c.vectorScore ?? 0) * 10,
+    combinedScore: c.combinedScore * 50,
+  }));
+  const mScaled = extractConvergedFeatureMatrix({
+    queryText: "When did Elena travel to Osaka in 2025?",
+    candidates: scaledCandidates,
+  });
+  const s1 = scoreConvergedCandidates(m1);
+  const sScaled = scoreConvergedCandidates(mScaled);
+  for (let i = 0; i < s1.length; i++) {
+    assert.ok(Math.abs(s1[i]! - sScaled[i]!) < 1e-9);
+  }
+});
+
+test("convergedRerankOperator handles empty, single, tiny-pool, ties, and residualScale=0", () => {
+  const empty = evaluateSyncComputeGraph<Record<string, never>, ScoredRanking, RerankContext>(
+    CONVERGED_RERANK_GRAPH,
+    RERANK_COMPUTE_REGISTRY,
+    {},
+    { queryText: "anything", candidates: [] },
+  );
+  assert.deepEqual(empty.scores, []);
+
+  const single = evaluateSyncComputeGraph<Record<string, never>, ScoredRanking, RerankContext>(
+    CONVERGED_RERANK_GRAPH,
+    RERANK_COMPUTE_REGISTRY,
+    {},
+    { queryText: "mars", candidates: [makeCandidate("only", "Mars landing log", 2.0)] },
+  );
+  assert.equal(single.scores.length, 1);
+  assert.equal(single.scores[0]!.id, "only");
+  assert.ok(single.scores[0]!.score >= 1);
+
+  // Tiny pool (< 5) respects exact lexical match even on strong ties
+  const tiny = evaluateSyncComputeGraph<Record<string, never>, ScoredRanking, RerankContext>(
+    CONVERGED_RERANK_GRAPH,
+    RERANK_COMPUTE_REGISTRY,
+    {},
+    {
+      queryText: "scheduled on Mars",
+      candidates: [
+        makeCandidate("a2", "Project config value A is 2.", 0.5, { bm25: 0, vectorScore: 0.7 }),
+        makeCandidate("mars", "Planned future event scheduled on Mars.", 0.5, {
+          bm25: 1.2,
+          vectorScore: 0.7,
+        }),
+        makeCandidate("a1", "Project config value A is 1.", -1.5, { bm25: 0, vectorScore: 0.69 }),
+      ],
+    },
+  );
+  assert.equal(tiny.scores[0]!.id, "mars");
+  assert.ok(tiny.scores.every((item) => item.score >= 1));
+
+  // Exact ties preserve original order deterministically & residualScale=0 disables MLP delta
+  const noDelta = convergedRerankOperator(
+    {},
+    {
+      queryText: "tie test",
+      candidates: [
+        makeCandidate("first", "identical alpha beta", 1.0, { bm25: 2, vectorScore: 0.8 }),
+        makeCandidate("second", "identical alpha beta", 1.0, { bm25: 2, vectorScore: 0.8 }),
+      ],
+    },
+    { residualScale: 0 },
+  ) as ScoredRanking;
+  assert.deepEqual(
+    noDelta.scores.map((s) => s.id),
+    ["first", "second"],
+  );
+  assert.equal(noDelta.scores[0]!.score, noDelta.scores[1]!.score);
+  assert.equal(createConvergedRerankGraph({ id: "custom-conv" }).id, "custom-conv");
+});
+
+test("converged default MemoryEngine search preserves version priority, provenance, neighbors, and 4K budget", async (t) => {
+  const resolved = resolveEffectiveNmgConfig({ environment: {} });
+  assert.equal(resolved.resolveGraph("memory.candidate_rerank").id, "converged-retrieval-v1");
+  assert.equal(
+    resolved.resolveGraph("memory.search").id,
+    NMG_NAMED_RECIPES["unified-search-converged-v1"]!.id,
+  );
+
+  const dir = mkdtempSync(join(tmpdir(), "nmg-converged-e2e-"));
+  const backend = await openMemoryBackend({
+    kind: "sqlite",
+    path: join(dir, "memory.sqlite"),
+    namespace: "conv-e2e",
+  });
+  t.after(async () => {
+    await backend.close();
+    removeTempDirectory(dir);
+  });
+
+  const engine = new MemoryEngine(backend);
+  const older = await engine.remember({
+    statement: "Deploy port configuration is 3000.",
+    memoryType: "state",
+    stateKey: "deploy.port",
+    evidenceSource: { actor: "user", content: "Old port 3000", sourceMessageId: "m1" },
+  });
+  const newer = await engine.remember({
+    statement: "Deploy port configuration is 8080.",
+    memoryType: "state",
+    stateKey: "deploy.port",
+    evidenceSource: { actor: "user", content: "Updated port 8080", sourceMessageId: "m2" },
+  });
+  // Long verbose records to test budgeted selection (4096 cap)
+  for (let i = 0; i < 12; i++) {
+    await engine.remember({
+      statement: `Deploy port audit log entry ${i}: ` + "padding ".repeat(60),
+      evidenceSource: { actor: "user", content: `Audit ${i}`, sourceMessageId: `a${i}` },
+    });
+  }
+
+  const pending = backend.vectorIndex!.pending("conv-v1", 64);
+  backend.vectorIndex!.save(
+    "conv-v1",
+    pending,
+    pending.map((doc) => (doc.statement.includes("8080") ? [1, 0] : [0.7, 0.7])),
+  );
+
+  const defaultSearch = await engine.search(
+    "deploy port configuration",
+    { limit: 5 },
+    { mode: "hybrid", indexId: "conv-v1", vector: [1, 0] },
+  );
+  assert.equal(defaultSearch.results[0]?.memory.id, newer.memory.id);
+  assert.equal(
+    defaultSearch.results.some((r) => r.memory.id === older.memory.id),
+    false,
+  );
+  assert.equal(defaultSearch.results[0]?.evidence?.sourceMessageId, "m2");
+
+  const budgeted = await engine.search(
+    "deploy port configuration",
+    {
+      limit: 20,
+      searchGraph: NMG_NAMED_RECIPES["unified-converged-4096-v1"],
+    },
+    { mode: "hybrid", indexId: "conv-v1", vector: [1, 0] },
+  );
+  const totalChars = budgeted.results.reduce((sum, r) => sum + r.memory.statement.length, 0);
+  assert.ok(totalChars <= 4096, `Expected <= 4096 chars, got ${totalChars}`);
+  assert.ok(budgeted.results.length >= 1);
+});

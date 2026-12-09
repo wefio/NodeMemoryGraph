@@ -7,6 +7,8 @@ import {
   SqliteMemoryBackend,
 } from "../../src/backends/sqlite/sqlite-backend.ts";
 import { MemoryEngine } from "../../src/engine/engine.ts";
+import { CONVERGED_RERANK_GRAPH } from "../../src/engine/operators/converged-rerank.ts";
+import { PACKED_SMOOTH_KSENSITIVE_RERANK_GRAPH } from "../../src/engine/operators/smooth-ksensitive-rerank.ts";
 import { createChannelTopologyGraph } from "../../src/engine/operators/channel-topology.ts";
 import { createMatchStudyGraph } from "../../src/engine/operators/match-response.ts";
 import {
@@ -107,7 +109,17 @@ async function measure(
 const output = process.argv[2];
 if (!output) throw new Error("Expected an output JSON path");
 const arms = [];
-if (process.argv.includes("--standalone-match")) {
+if (process.argv.includes("--converged")) {
+  arms.push(
+    await measure(createUnifiedSearchGraph("snapshot"), PACKED_SMOOTH_KSENSITIVE_RERANK_GRAPH),
+  );
+  arms.push(
+    await measure(
+      createUnifiedSearchGraph("snapshot", undefined, { deferredNodes: true }),
+      CONVERGED_RERANK_GRAPH,
+    ),
+  );
+} else if (process.argv.includes("--standalone-match")) {
   const baseline = createUnifiedSearchGraph("snapshot", undefined, { deferredNodes: true });
   const indexed = createUnifiedSearchGraph("snapshot", undefined, {
     channels: "match",

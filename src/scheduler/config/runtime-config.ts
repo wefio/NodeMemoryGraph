@@ -22,10 +22,12 @@ import {
   PACKED_SMOOTH_KSENSITIVE_RERANK_GRAPH,
   STATIC_MEAN_CURVE_RERANK_GRAPH,
 } from "../../engine/operators/smooth-ksensitive-rerank.ts";
+import { CONVERGED_RERANK_GRAPH } from "../../engine/operators/converged-rerank.ts";
+import { CONVERGED_DEFAULT_LENGTH_EXPONENT } from "../../engine/operators/converged-scorer.ts";
 import {
   createUnifiedSearchGraph,
   DEFAULT_ENGINE_SEARCH_GRAPH,
-  PRODUCTION_ENGINE_SEARCH_GRAPH,
+  UNIFIED_CONVERGED_SEARCH_GRAPH,
 } from "../../engine/search-compute-graph.ts";
 import {
   ASSOCIATIVE_CMR_SEARCH_GRAPH,
@@ -79,8 +81,8 @@ export interface EffectiveNmgConfig extends EffectiveParameterConfig {
 }
 
 export const NMG_L0_CONTRACT_GRAPHS: Readonly<Record<string, ComputeGraphSpec>> = {
-  "memory.search": PRODUCTION_ENGINE_SEARCH_GRAPH,
-  "memory.candidate_rerank": PACKED_SMOOTH_KSENSITIVE_RERANK_GRAPH,
+  "memory.search": UNIFIED_CONVERGED_SEARCH_GRAPH,
+  "memory.candidate_rerank": CONVERGED_RERANK_GRAPH,
   "memory.get_context": DEFAULT_GET_CONTEXT_GRAPH,
   "memory.neighborhood": DEFAULT_NEIGHBORHOOD_GRAPH,
   "memory.graph_projection": DEFAULT_PROJECT_GRAPH,
@@ -93,9 +95,24 @@ export const NMG_L0_CONTRACT_GRAPHS: Readonly<Record<string, ComputeGraphSpec>> 
 };
 
 export const NMG_NAMED_RECIPES: Readonly<Record<string, ComputeGraphSpec>> = {
-  "unified-search-snapshot-v1": PRODUCTION_ENGINE_SEARCH_GRAPH,
+  // Converged production default & budgeted recipes
+  "unified-search-converged-v1": UNIFIED_CONVERGED_SEARCH_GRAPH,
+  "unified-converged-4096-v1": createUnifiedSearchGraph("snapshot", undefined, {
+    deferredNodes: true,
+    characterBudget: 4096,
+    lengthExponent: CONVERGED_DEFAULT_LENGTH_EXPONENT,
+  }),
+  "unified-converged-16000-v1": createUnifiedSearchGraph("snapshot", undefined, {
+    deferredNodes: true,
+    characterBudget: 16000,
+    lengthExponent: CONVERGED_DEFAULT_LENGTH_EXPONENT,
+  }),
+  "converged-retrieval-v1": CONVERGED_RERANK_GRAPH,
+  // Rollback recipes preserved for staged rollout safety
+  "unified-search-snapshot-v1": createUnifiedSearchGraph("snapshot"),
   "unified-search-shortlist-v1": createUnifiedSearchGraph("shortlist"),
   "legacy-engine-search-v1": DEFAULT_ENGINE_SEARCH_GRAPH,
+  // Optional / archived research recipes retained for reproducible ablations
   "unified-bm25-v1": createUnifiedSearchGraph("snapshot", undefined, {
     channels: "bm25",
     rawScores: true,

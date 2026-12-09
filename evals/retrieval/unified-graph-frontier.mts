@@ -89,6 +89,18 @@ interface DatasetRun {
   readonly rows: ReturnType<typeof score>[][];
 }
 
+function evaluateCoverage(
+  question: EvalQuestion,
+  direction: DatasetSpec["direction"],
+  results: readonly MemorySearchResult[],
+  parts: MatchParts,
+) {
+  const allCandidates = results.map(parts);
+  const maximum = scoreQuestion({ ...question, candidates: allCandidates }, direction);
+  const ceilingHits = maximum.rankedGoldRanks.filter((rank) => rank !== null).length;
+  return { coverageCeilingHits: ceilingHits, coverageGolds: maximum.rankedGoldRanks.length };
+}
+
 function score(
   question: EvalQuestion,
   direction: DatasetSpec["direction"],
@@ -100,6 +112,7 @@ function score(
 ) {
   return {
     questionId: question.id,
+    ...evaluateCoverage(question, direction, results, parts),
     returnedChars: results.reduce((sum, { memory }) => sum + memory.statement.length, 0),
     ranked: scoreQuestion({ ...question, candidates: results.map(parts), durationMs }, direction),
     budgeted: budgets.map((budget) => {
@@ -185,6 +198,12 @@ function summarize(rows: readonly ReturnType<typeof score>[]) {
         ];
       }),
     ),
+    corpusCeiling:
+      rows.reduce((sum, row) => sum + row.coverageCeilingHits, 0) /
+      Math.max(
+        1,
+        rows.reduce((sum, row) => sum + row.coverageGolds, 0),
+      ),
   };
 }
 function summarizeMacro(corpora: readonly ReturnType<typeof summarize>[]) {
@@ -890,6 +909,23 @@ const topologyPlans: LivePlan[] = [
 ];
 
 const operatorPlans = [
+  ...[undefined, ...budgets].map((budget) =>
+    useRecipe(
+      budget ? `converged-${budget}` : "converged",
+      budget ? `unified-converged-${budget}-v1` : "unified-search-converged-v1",
+      NMG_NAMED_RECIPES["converged-retrieval-v1"]!,
+    ),
+  ),
+  {
+    id: "b",
+    searchGraph: topologyExecution("b"),
+    rerankGraph: NMG_NAMED_RECIPES["channel-topology-b-v1"]!,
+  },
+  {
+    id: "b-literal",
+    searchGraph: topologyExecution("b"),
+    rerankGraph: createMatchStudyGraph("b-literal", { matcher: "literal" }),
+  },
   useRecipe("bm25", "unified-bm25-v1"),
   useRecipe("embedding", "unified-embedding-v1"),
   useRecipe("channel-fusion", "unified-channel-fusion-v1"),

@@ -46,7 +46,7 @@ import {
   isAdjacentTurnResult,
   toRerankCandidateFromRecord,
 } from "./operators/page-stitch-operators.ts";
-import { PACKED_SMOOTH_KSENSITIVE_RERANK_GRAPH } from "./operators/smooth-ksensitive-rerank.ts";
+import { CONVERGED_RERANK_GRAPH } from "./operators/converged-rerank.ts";
 import { rankCandidatesForSearch } from "./operators/piecewise-rerank.ts";
 import { expandTierThreeAssociativeCues } from "./operators/tiered-associative-cues.ts";
 import {
@@ -188,7 +188,7 @@ async function selectStandardHybrid<T extends RankableMemory>(
 }
 
 function fullCandidateRerankGraph(
-  graph: ComputeGraphSpec | false = PACKED_SMOOTH_KSENSITIVE_RERANK_GRAPH,
+  graph: ComputeGraphSpec | false = CONVERGED_RERANK_GRAPH,
 ): ComputeGraphSpec | false {
   if (graph === false) return false;
   return {
@@ -1220,7 +1220,11 @@ export function createUnifiedSearchGraph(
   };
 }
 
-export const PRODUCTION_ENGINE_SEARCH_GRAPH = createUnifiedSearchGraph("snapshot");
+export const UNIFIED_CONVERGED_SEARCH_GRAPH = createUnifiedSearchGraph("snapshot", undefined, {
+  deferredNodes: true,
+});
+
+export const PRODUCTION_ENGINE_SEARCH_GRAPH = UNIFIED_CONVERGED_SEARCH_GRAPH;
 
 /** Execute the production MemoryEngine search ComputeGraph against a narrow snapshot port. */
 export function executeEngineSearchGraph(
