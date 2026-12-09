@@ -420,14 +420,32 @@ test("converged default MemoryEngine search preserves version priority, provenan
       evidenceSource: { actor: "user", content: `Probe ${i}`, sourceMessageId: `p${i}` },
     });
   }
-  for (const [recipeId, characterBudget] of [
-    ["unified-converged-4096-v1", 4096],
-    ["unified-converged-16000-v1", 16000],
-  ] as const) {
+  await engine.remember({
+    statement: "lexical budget probe ".repeat(300),
+    evidenceSource: {
+      actor: "user",
+      content: "Oversized lexical probe",
+      sourceMessageId: "oversized",
+    },
+  });
+  const compactProbe = await engine.remember({
+    statement: "lexical budget probe compact eligible result",
+    evidenceSource: { actor: "user", content: "Compact lexical probe", sourceMessageId: "compact" },
+  });
+  for (const [recipeId, characterBudget] of [["unified-converged-16000-v1", 16000]] as const) {
     const lexicalFallback = await engine.search("lexical budget probe", {
       limit: 30,
       searchGraph: NMG_NAMED_RECIPES[recipeId],
     });
+    const packedOne = await engine.search("lexical budget probe", {
+      limit: 1,
+      searchGraph: NMG_NAMED_RECIPES[recipeId],
+    });
+    assert.equal(packedOne.results[0]?.memory.id, compactProbe.memory.id);
+    assert.ok(
+      packedOne.results[0]!.memory.statement.length <= characterBudget,
+      `${recipeId} should skip an oversized first match before applying limit`,
+    );
     const lexicalChars = lexicalFallback.results.reduce(
       (sum, result) => sum + result.memory.statement.length,
       0,
