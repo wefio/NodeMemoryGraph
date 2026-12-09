@@ -86,8 +86,13 @@ def calibrate_adaptive_alpha_gate(
     mode: str = "sup",
     tau: float = 1.0,
     k: int = 20,
+    response_is_transformed: bool = False,
 ) -> tuple[float, float, float]:
-    """Calibrate (b0, b1 >= 0) on training fold records via small grid maximizing micro R@20."""
+    """Calibrate (b0, b1 >= 0) on training fold records via small grid maximizing micro R@20.
+
+    Set response_is_transformed when inputs already contain bounded responses; those
+    values are scaled by alpha(q) directly without centering or another transform.
+    """
     if not train_records or alpha_max <= 0.0:
         return 0.0, 0.0, 0.0
 
@@ -103,8 +108,10 @@ def calibrate_adaptive_alpha_gate(
         _, _, _, fl = query_anchor_geometry(rec["baseC"])
         flatnesses[idx] = fl
         d = np.asarray(raw_d, dtype=np.float64)
-        dc = d - float(np.mean(d)) if len(d) else d
-        if mode == "tanh":
+        dc = d if response_is_transformed else (d - float(np.mean(d)) if len(d) else d)
+        if response_is_transformed:
+            unit_deltas.append(dc)
+        elif mode == "tanh":
             unit_deltas.append(np.tanh(dc / max(1e-6, float(tau))))
         elif mode == "clip":
             unit_deltas.append(np.clip(dc / max(1e-6, float(tau)), -1.0, 1.0))
@@ -139,8 +146,13 @@ def evaluate_adaptive_alpha_curve(
     mode: str = "sup",
     tau: float = 1.0,
     k: int = 20,
+    response_is_transformed: bool = False,
 ) -> list[int]:
-    """Return per-query covered gold slot hits under query-adaptive alpha(q) in [0, alpha_max]."""
+    """Return per-query covered gold hits under alpha(q).
+
+    Set response_is_transformed when raw_deltas are already bounded responses;
+    they are scaled directly by alpha(q), without centering or retransforming.
+    """
     hits: list[int] = []
     for rec, raw_d in zip(records, raw_deltas):
         if alpha_max <= 0.0:
@@ -149,8 +161,10 @@ def evaluate_adaptive_alpha_curve(
             _, _, _, fl = query_anchor_geometry(rec["baseC"])
             aq = adaptive_alpha_value(fl, alpha_max, b0, b1)
             d = np.asarray(raw_d, dtype=np.float64)
-            dc = d - float(np.mean(d)) if len(d) else d
-            if mode == "tanh":
+            dc = d if response_is_transformed else (d - float(np.mean(d)) if len(d) else d)
+            if response_is_transformed:
+                delta = aq * dc
+            elif mode == "tanh":
                 delta = aq * np.tanh(dc / max(1e-6, float(tau)))
             elif mode == "clip":
                 delta = aq * np.clip(dc / max(1e-6, float(tau)), -1.0, 1.0)

@@ -4,6 +4,7 @@ from __future__ import annotations
 from pathlib import Path
 import sys
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 
@@ -25,6 +26,7 @@ from spherical_optimizer import (
     normalize_unit_sphere,
     order_with_mode,
     prepare_centered_pairwise,
+    select_and_fit_spherical,
     spherical_loss_and_grad,
     transform_response,
 )
@@ -65,6 +67,42 @@ def _make_synthetic_records(seed: int = 22601, n_stores: int = 8, q_per_store: i
 
 
 class TestSphericalNavigation(unittest.TestCase):
+    def test_micro_recall_bootstrap_resamples_hits_and_gold_counts(self) -> None:
+        from spherical_navigation_experiments import _paired_micro_recall_bootstrap_ci
+
+        ci = _paired_micro_recall_bootstrap_ci(
+            np.array([1, 0], dtype=np.float64), np.array([1, 9], dtype=np.float64), n_boot=1000, seed=22610
+        )
+        self.assertAlmostEqual(ci["mean"], 0.1)
+        self.assertLess(ci["ciLow"], ci["mean"])
+        self.assertGreater(ci["ciHigh"], ci["mean"])
+        self.assertNotAlmostEqual(ci["mean"], np.mean([1.0, 0.0]))
+
+    def test_already_transformed_adaptive_response_is_scaled_without_recentering(self) -> None:
+        rec = _make_synthetic_records(seed=22611, n_stores=1, q_per_store=1)[0]
+        rec["baseC"] = np.zeros(24)
+        transformed = np.linspace(0.2, 0.9, 24)
+        hits = evaluate_adaptive_alpha_curve(
+            [rec], [transformed], alpha_max=0.8, b0=0.0, b1=0.0,
+            mode="clip", tau=1.0, response_is_transformed=True
+        )
+        expected_order = rank_descending(0.4 * transformed, rec["tieOrder"])
+        expected_hits = score_order_hits(expected_order, rec["goldPool"], k=20)[0]
+        self.assertEqual(hits, [expected_hits])
+
+    def test_tau_override_survives_missing_inner_validation(self) -> None:
+        recs = _make_synthetic_records(seed=22612, n_stores=1, q_per_store=1)
+        prior = np.ones(6, dtype=np.float64)
+        with patch("spherical_optimizer.select_lambda_and_fit", return_value=(prior, 1e-2)), patch(
+            "spherical_optimizer.fit_spherical_aligned", side_effect=lambda records, alpha, mode, **kwargs: kwargs["w_init"]
+        ) as fit:
+            result = select_and_fit_spherical(
+                recs, 1.0, "tanh", w_prior=prior, use_prior_grid=True,
+                tau_override=0.37, max_iter=1
+            )
+        self.assertEqual(result["tau"], 0.37)
+        self.assertEqual(fit.call_args.kwargs["tau"], 0.37)
+
     def test_scale_invariance_and_box_constraints(self) -> None:
         rng = np.random.default_rng(22602)
         z = rng.normal(size=(30, 8))
