@@ -432,6 +432,48 @@ test("converged default MemoryEngine search preserves version priority, provenan
     statement: "lexical budget probe compact eligible result",
     evidenceSource: { actor: "user", content: "Compact lexical probe", sourceMessageId: "compact" },
   });
+  const vectorHigh = await engine.remember({
+    statement: "semantic budget match high score",
+    evidenceSource: { actor: "user", content: "Semantic high", sourceMessageId: "vector-high" },
+  });
+  const vectorLow = await engine.remember({
+    statement: "semantic budget match low score",
+    evidenceSource: { actor: "user", content: "Semantic low", sourceMessageId: "vector-low" },
+  });
+  const vectorIndex = backend.vectorIndex!;
+  const vectorPending = vectorIndex.pending("conv-v1", 64);
+  vectorIndex.save(
+    "conv-v1",
+    vectorPending,
+    vectorPending.map((doc) =>
+      doc.id === vectorHigh.memory.id
+        ? [1, 0]
+        : doc.id === vectorLow.memory.id
+          ? [0.8, 0.6]
+          : [0, 1],
+    ),
+  );
+  const vectorBudgeted = await engine.search(
+    "unrelated vector budget probe",
+    {
+      limit: 1,
+      searchGraph: NMG_NAMED_RECIPES["unified-converged-4096-v1"],
+    },
+    { mode: "vector", indexId: "conv-v1", vector: [1, 0] },
+  );
+  assert.equal(vectorBudgeted.results[0]?.memory.id, vectorHigh.memory.id);
+
+  const shortlistBudgeted = await engine.search(
+    "deploy port configuration",
+    {
+      limit: 10,
+      evidenceShortlist: true,
+      searchGraph: NMG_NAMED_RECIPES["unified-converged-4096-v1"],
+    },
+    { mode: "hybrid", indexId: "conv-v1", vector: [1, 0] },
+  );
+  assert.ok(shortlistBudgeted.results.every((result) => result.memory.statement.length <= 4096));
+
   for (const [recipeId, characterBudget] of [["unified-converged-16000-v1", 16000]] as const) {
     const lexicalFallback = await engine.search("lexical budget probe", {
       limit: 30,
