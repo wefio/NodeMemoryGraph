@@ -287,6 +287,8 @@ def prod_driven_illumination_and_k_modes(
     order_ref: np.ndarray,
     ray_selected: np.ndarray,
     *,
+    expansion_providers: tuple[int, ...] | list[int] = (),
+    provider_columns: tuple[int, ...] | list[int] = (),
     seed: int = 223201,
 ) -> dict[str, np.ndarray]:
     """Compute Section 5 production-driven illumination + K-expansion deltas (strictly label-free).
@@ -361,8 +363,22 @@ def prod_driven_illumination_and_k_modes(
     delta_prod_prior_bidir = 0.5 * delta_prod_prior + 0.5 * delta_bidir_raw
 
     # Controls for expansion comparison (matching e_cols budget)
+    selected_provider_idx = np.asarray(expansion_providers, dtype=np.int64)
+    provider_widths = np.asarray(provider_columns, dtype=np.int64)
+    selected_provider_idx = np.asarray(expansion_providers, dtype=np.int64)
+    provider_widths = np.asarray(provider_columns, dtype=np.int64)
+    if selected_provider_idx.ndim != 1 or provider_widths.ndim != 1:
+        raise ValueError("expansion provider indices and column widths must be one-dimensional")
+    if np.any(provider_widths < 0) or int(np.sum(provider_widths)) != expanded_mat.shape[1] - values67.shape[1]:
+        raise ValueError("provider widths must describe each generated expansion column exactly")
+    if len(selected_provider_idx) and (np.any(selected_provider_idx < 0) or np.any(selected_provider_idx >= len(provider_widths))):
+        raise ValueError("selected expansion provider index is out of range")
+    adaptive_columns = min(int(e_cols.shape[1]), int(np.sum(provider_widths[selected_provider_idx])))
     n_base = values67.shape[1]
     extra_pool = expanded_mat[:, n_base:] if expanded_mat.shape[1] > n_base else np.zeros((n, 0))
+    if int(np.sum(provider_widths)) != extra_pool.shape[1]:
+        raise ValueError("provider widths must account for all generated expansion columns")
+    eligible_provider_idx = np.setdiff1d(np.arange(len(provider_widths)), selected_provider_idx)
     u_c = utility - float(np.mean(utility))
 
     def _proj_delta(cols: np.ndarray) -> np.ndarray:
@@ -374,12 +390,25 @@ def prod_driven_illumination_and_k_modes(
     delta_ctrl_fixed67 = _proj_delta(values67[:, :67])
     delta_ctrl_fixed_exp = _proj_delta(extra_pool[:, : min(n_k, extra_pool.shape[1])])
     delta_ctrl_adapt_k = _proj_delta(e_cols)
-    if n_k > 0 and extra_pool.shape[1] >= n_k:
-        rng = np.random.default_rng(seed)
-        r_idx = rng.choice(extra_pool.shape[1], size=n_k, replace=False)
-        delta_ctrl_random_k = _proj_delta(extra_pool[:, r_idx])
+    col_starts = np.r_[0, np.cumsum(provider_widths)]
+    rng = np.random.default_rng(seed)
+    candidate_cols = np.concatenate(
+        [
+            np.arange(col_starts[j], col_starts[j + 1])
+            for j in eligible_provider_idx
+            if provider_widths[j] > 0
+        ]
+    ) if len(eligible_provider_idx) else np.zeros(0, dtype=np.int64)
+    random_cols = (
+        np.sort(rng.choice(candidate_cols, size=adaptive_columns, replace=False))
+        if adaptive_columns and len(candidate_cols) >= adaptive_columns
+        else np.zeros(0, dtype=np.int64)
+    )
+    if len(random_cols):
+        delta_ctrl_random_k = _proj_delta(extra_pool[:, random_cols])
     else:
         delta_ctrl_random_k = np.zeros(n)
+    random_provider_indices = np.unique(np.searchsorted(col_starts[1:], random_cols, side="right")) if len(random_cols) else np.zeros(0, dtype=np.int64)
     k_match = min(6, n_k)
     delta_ctrl_matched_budget = _proj_delta(e_cols[:, :k_match])
 
@@ -393,5 +422,8 @@ def prod_driven_illumination_and_k_modes(
         "expand/fixed_expanded": delta_ctrl_fixed_exp,
         "expand/adaptive_K": delta_ctrl_adapt_k,
         "expand/random_K": delta_ctrl_random_k,
+        "expand/random_K_provider_indices": random_provider_indices,
+        "expand/random_K_column_indices": random_cols,
+        "expand/random_K_adaptive_columns": adaptive_columns,
         "expand/compute_matched": delta_ctrl_matched_budget,
     }

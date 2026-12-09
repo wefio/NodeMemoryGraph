@@ -13,7 +13,8 @@ sys.path.insert(0, str(HERE.parent / "ranking-study"))
 
 from prod_anchors import paired_bootstrap_ci
 from enhancement_operators import select_set_budgeted_policy
-from incremental_space import solve_additive_coverage_mip
+from incremental_space import solve_additive_coverage_mip, prod_driven_illumination_and_k_modes
+from prod_enhancement_experiments import _k_expand_oed_interaction_orders
 from goal_oed import build_pooled_target_factors
 
 
@@ -43,6 +44,47 @@ class PR223ReviewContracts(unittest.TestCase):
         sizes = np.ones(30, dtype=int)
         chosen = select_set_budgeted_policy(scores, sizes, 30, mode="rubber_band", lam=100., backfill=True, limit=5)
         self.assertLessEqual(len(chosen), 5)
+
+    def test_interaction_cells_share_fixed_oed_space_and_relevance_definition(self):
+        n = 12
+        scores = np.linspace(3., -2., n)
+        delta = np.sin(np.arange(n))
+        z = np.column_stack([np.sin(np.arange(n)), np.cos(np.arange(n))])
+        u_q = np.array([[1.], [0.]])
+        tie = np.arange(n)
+        fallback = np.arange(n)
+        x, y, xy = _k_expand_oed_interaction_orders(scores, delta, z, u_q, 5, tie, fallback)
+        np.testing.assert_array_equal(x, np.lexsort((tie, -(scores + delta))))
+        r_orig = __import__("set_volume_dpp").map_relevance(scores, "exp_temp", 1.0)
+        r_k = __import__("set_volume_dpp").map_relevance(scores + delta, "exp_temp", 1.0)
+        y_expected = __import__("goal_oed").select_oed(z, r_orig, 5, criterion="Goal", u_q=u_q, gamma=0.25, fallback_order=fallback)["order"]
+        xy_expected = __import__("goal_oed").select_oed(z, r_k, 5, criterion="Goal", u_q=u_q, gamma=0.25, fallback_order=fallback)["order"]
+        np.testing.assert_array_equal(y, y_expected)
+        np.testing.assert_array_equal(xy, xy_expected)
+        self.assertEqual(z.shape[0], n)
+
+    def test_random_k_uses_unselected_provider_columns_with_exact_budget(self):
+        n, d, extra = 8, 67, 6
+        rng = np.random.default_rng(333)
+        vals = rng.normal(size=(n, d))
+        added = rng.normal(size=(n, extra))
+        expanded = np.column_stack([vals, added])
+        e_cols = added[:, :2]
+        class State:
+            scores = rng.normal(size=(n, 2))
+            hits = np.ones((n, 2))
+        out = prod_driven_illumination_and_k_modes(
+            np.arange(n, dtype=float), vals, expanded, e_cols, State(), np.arange(n, dtype=float),
+            np.array([0, 1]), np.arange(n), np.ones(d), expansion_providers=[0, 1],
+            provider_columns=[2, 2, 2], seed=33,
+        )
+        random_cols = out["expand/random_K_column_indices"]
+        adaptive_cols = np.array([0, 1])
+        self.assertEqual(len(random_cols), e_cols.shape[1])
+        self.assertTrue(np.all(random_cols >= 4))
+        self.assertFalse(np.array_equal(random_cols, adaptive_cols))
+        self.assertEqual(out["expand/random_K_adaptive_columns"], e_cols.shape[1])
+        self.assertGreater(float(np.linalg.norm(out["expand/random_K"] - out["expand/adaptive_K"])), 1e-9)
 
     def test_mip_keeps_reachable_gold_outside_top250(self):
         n = 260

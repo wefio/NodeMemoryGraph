@@ -57,7 +57,7 @@ from prod_anchors import (
 from qkv_factor_replay import character_selection
 from query_region_replay import projections
 from residual_budget_selection import build_query_coverage
-from set_volume_dpp import transform_space
+from set_volume_dpp import map_relevance, transform_space
 
 OUT_DIR = Path(
     r"C:\Users\LEGION\.gemini\antigravity\brain\46567c3b-bb58-4002-9f27-aaf8cae8b375\scratch\pr223_study"
@@ -75,7 +75,27 @@ INTERACTION_PAIRS = (
 )
 
 
-def _eval_budget_subset(chosen: np.ndarray, gold: np.ndarray, sizes: np.ndarray) -> dict[str, float]:
+def _k_expand_oed_interaction_orders(
+    s_eff: np.ndarray,
+    delta_k: np.ndarray,
+    z_fixed: np.ndarray,
+    u_q: np.ndarray,
+    k_limit: int,
+    tie_order: np.ndarray,
+    fallback_order: np.ndarray,
+    *,
+    gamma: float = 0.25,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Return X-only, Y-only, XY orders under a fixed-space OED interaction."""
+    r_prod = map_relevance(s_eff, "exp_temp", temp=1.0)
+    r_k = map_relevance(s_eff + delta_k, "exp_temp", temp=1.0)
+    x_order = rank_descending(s_eff + delta_k, tie_order=tie_order)
+    y_order = select_oed(z_fixed, r_prod, k_limit, criterion="Goal", u_q=u_q, gamma=gamma, fallback_order=fallback_order)["order"]
+    xy_order = select_oed(z_fixed, r_k, k_limit, criterion="Goal", u_q=u_q, gamma=gamma, fallback_order=fallback_order)["order"]
+    return x_order, y_order, xy_order
+
+
+
     n_gold = max(1, gold.shape[1])
     cov = int(gold[chosen].any(axis=0).sum()) if len(chosen) else 0
     return {
@@ -212,7 +232,9 @@ def _process_stores(
             # 4. Production-driven illumination & K-expansion modes
             t0 = perf_counter()
             illum_deltas = prod_driven_illumination_and_k_modes(
-                s_eff, item["values"], matrix, e_cols, state, utility, beams, order_ref, ray
+                s_eff, item["values"], matrix, e_cols, state, utility, beams, order_ref, ray,
+                expansion_providers=paired_res[9]["providerIndices"],
+                provider_columns=paired_res[9]["providerColumns"],
             )
             stage_timings["prod_illumination"].append((perf_counter() - t0) * 1000.0)
 
@@ -236,6 +258,8 @@ def _process_stores(
 
             all_prod_orders: dict[str, np.ndarray] = {"production": order_ref}
             for mname, dvec in illum_deltas.items():
+                if mname.endswith("_indices"):
+                    continue
                 t0 = perf_counter()
                 mord = apply_scalar_delta_order("production", s_eff, dvec, tie_order, anchor_info, order_ref, alpha=0.15)
                 ms = (perf_counter() - t0) * 1000.0
@@ -314,12 +338,14 @@ def _process_stores(
                     continue
 
                 if op_y == "Goal_OED":
-                    z_raw = transform_space(item["values"], "unit_norm")
-                    r_vec = oed_out["r_vec"]
-                    tf_r = build_target_factors(z_raw, state, utility, beams, np.zeros((n, 0)), r_vec, kind="ray_softmax")
-                    ord_y_only = select_oed(z_raw, r_vec, min(100, n), criterion="Goal", u_q=tf_r["u_q"], gamma=0.25, fallback_order=order_ref)["order"]
-                    ord_x_only = all_prod_orders["K_expand"]
-                    ord_xy = all_prod_orders["Goal_OED"]
+                    z_fixed = ctx["z_expanded"]
+                    r_prod = oed_out["r_vec"]
+                    delta_k = ctx["deltas"]["K_expand"]
+                    r_k_expand = map_relevance(s_eff + delta_k, "exp_temp", temp=1.0)
+                    tf_fixed = build_target_factors(z_fixed, state, utility, beams, np.zeros((n, 0)), r_prod, kind="ray_softmax")
+                    ord_y_only = select_oed(z_fixed, r_prod, min(100, n), criterion="Goal", u_q=tf_fixed["u_q"], gamma=0.25, fallback_order=order_ref)["order"]
+                    ord_x_only = rank_descending(s_eff + delta_k, tie_order=tie_order)
+                    ord_xy = select_oed(z_fixed, r_k_expand, min(100, n), criterion="Goal", u_q=tf_fixed["u_q"], gamma=0.25, fallback_order=order_ref)["order"]
                 else:
                     ord_x_only = all_prod_orders[op_x]
                     ord_y_only = all_prod_orders[op_y]
