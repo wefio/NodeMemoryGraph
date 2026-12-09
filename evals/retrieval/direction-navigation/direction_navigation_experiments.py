@@ -12,6 +12,7 @@ from concurrent.futures import ProcessPoolExecutor, as_completed
 from datetime import datetime, timezone
 import json
 from pathlib import Path
+import pickle
 import sys
 from time import perf_counter
 
@@ -184,6 +185,8 @@ def _extract_store_shard(args: tuple[str, int, int, set | None, bool]) -> dict:
                 "tieOrder": tie,
                 "ZPool": z_pool.astype(np.float32),
                 "l3DeltasPool": l3_pool,
+                "hasTemporalQuery": bool((row.get("temporal") or {}).get("query") is not None),
+                "nQueryTerms": int(len(qw)),
                 "slotHits": slot_hits_by_a,
                 "boxHits": box_hits_by_a,
                 "unreachSlots": unreach_by_a,
@@ -372,33 +375,49 @@ def _compute_three_gaps(
     mip_full: dict,
     best_dep_test_selected: dict,
     nested_selected: dict | None = None,
+    nested_by_alpha: dict[str, dict] | None = None,
 ) -> dict:
-    """Compute unified-pool three-gap decomposition across every alpha."""
+    """Compute unified-pool three-gap decomposition across every alpha.
+
+    Primary ``navigationGapNested`` compares ``R_MIP67(alpha)`` against same-amplitude
+    deployable ``nested_cv_by_alpha[alpha]`` (restricted to ``alpha' <= alpha``).
+    Also preserves overall ``nestedDeployableOverall`` (`alpha' <= inf`) as reference.
+    """
     r_pool = bounds["poolCeiling"]["microR@20"]
-    nested_micro = None if nested_selected is None else float(nested_selected["microR@20"])
+    nested_overall = None if nested_selected is None else float(nested_selected["microR@20"])
     gaps = {}
     for ak in ALPHA_KEYS:
         r_box = bounds["R_box"][ak]["microR@20"]
         r_mip = mip_full[ak]["microR@20"] if ak in mip_full else None
         r_mip_dual = mip_full[ak]["dualUpperMicroR@20"] if ak in mip_full else None
         r_dep_opt = best_dep_test_selected[ak]["microR@20"]
+        r_nested_ak = (
+            float(nested_by_alpha[ak]["microR@20"])
+            if (nested_by_alpha is not None and ak in nested_by_alpha)
+            else nested_overall
+        )
         row = {
             "R_pool": r_pool,
             "R_slot": bounds["R_slot"][ak]["microR@20"],
             "R_box": r_box,
             "R_mip67_realized": r_mip,
             "R_mip67_dualUpper": r_mip_dual,
-            "R_nestedDeployable": nested_micro,
+            "R_nestedDeployable": r_nested_ak,
+            "R_nestedDeployableOverall": nested_overall,
             "R_bestDeployableTestSelected": r_dep_opt,
             "bestDeployableTestSelectedArm": best_dep_test_selected[ak]["arm"],
             "amplitudeCapacityGap": float(r_pool - r_box),
         }
         if r_mip is not None:
             row["spaceWeightGap"] = float(r_box - r_mip)
-            if nested_micro is not None:
-                row["navigationGapNested"] = float(r_mip - nested_micro)
+            if r_nested_ak is not None:
+                row["navigationGapNested"] = float(r_mip - r_nested_ak)
             row["navigationGapTestSelected"] = float(r_mip - r_dep_opt)
         gaps[ak] = row
+    if "0" in gaps and "navigationGapNested" in gaps["0"]:
+        assert abs(gaps["0"]["navigationGapNested"]) <= 1e-12, (
+            f"Same-amplitude navigationGapNested at alpha=0 must be 0.0, got {gaps['0']['navigationGapNested']}"
+        )
     return gaps
 
 
@@ -556,6 +575,24 @@ def _run_n1_gaps_postprocess() -> None:
         "protocolTag": "NESTED_OUTER_CV_TRAIN_SELECTED_ON_N2_OOF",
     }
 
+    n1_nested_by_alpha = {}
+    for ak in ALPHA_KEYS:
+        nh_ak = [int(oof_map[k]["nested_cv_by_alpha"][ak]) for k in q_order]
+        n1_nested_by_alpha[ak] = {
+            "microR@20": float(sum(nh_ak) / tot_g),
+            "macroR@20": float(
+                np.mean(
+                    [
+                        sum(int(oof_map[k]["nested_cv_by_alpha"][ak]) for k in ks) / max(1, sum(q_meta[k]["nGold"] for k in ks))
+                        for ks in by_c.values()
+                    ]
+                )
+            ),
+            "Any@20": float(sum(int(h >= 1) for h in nh_ak) / len(nh_ak)),
+            "alphaCap": ak,
+            "protocolTag": "NESTED_OUTER_CV_SAME_AMPLITUDE_ON_N2_OOF",
+        }
+
     # Recompute N2-OOF curves + test-selected optimistic diagnostic on N1 queries
     n2_oof_curves = {}
     best_dep_opt = {}
@@ -580,13 +617,20 @@ def _run_n1_gaps_postprocess() -> None:
             if k_op.startswith("L3/"):
                 n2_oof_curves[ak][k_op] = v_op
     best_dep_opt = _best_deployable_test_selected(n2_oof_curves)
-    three_gaps = _compute_three_gaps(n1_data["bounds"], n1_data["mipQFull67"], best_dep_opt, nested_selected=n1_nested)
+    three_gaps = _compute_three_gaps(
+        n1_data["bounds"],
+        n1_data["mipQFull67"],
+        best_dep_opt,
+        nested_selected=n1_nested,
+        nested_by_alpha=n1_nested_by_alpha,
+    )
 
     gaps_out = {
         "generatedAt": datetime.now(timezone.utc).isoformat(),
         "queries": len(q_order),
         "goldSlots": tot_g,
         "nestedDeployableN1FromN2OOF": n1_nested,
+        "nestedDeployableByAlphaN1FromN2OOF": n1_nested_by_alpha,
         "bestDeployableTestSelected": best_dep_opt,
         "directionLayersFromN2OOF": n2_oof_curves,
         "threeGaps": three_gaps,
@@ -637,11 +681,20 @@ def main() -> None:
                 "l2FallbackCount": n2_layers["l2FallbackCount"],
                 "curves": n2_layers["curves"],
                 "nestedSelected": n2_layers["nestedSelected"],
+                "nestedSelectedByAlpha": n2_layers["nestedSelectedByAlpha"],
                 "bestDeployableTestSelected": n2_best_dep,
             },
             "failureCounts": n2_fail,
         }
         (OUT_DIR / "suite_n2.json").write_bytes((json.dumps(n2_summary, indent=2) + "\n").encode("utf-8"))
+        # Cache compact pool records in scratch for Stage B rapid experiments
+        cache_keys = (
+            "corpus", "userId", "queryId", "rawCategory", "categoryKey", "nCand", "nPool", "nGold",
+            "fullCorpusHits", "poolCeilingHits", "sEffAnchorHits", "orderRefHits",
+            "baseC", "goldPool", "tieOrder", "ZPool", "l3DeltasPool", "hasTemporalQuery", "nQueryTerms",
+        )
+        with (OUT_DIR / "cache_n2_en.pkl").open("wb") as fout:
+            pickle.dump([{k: r[k] for k in cache_keys} for r in en_records], fout, protocol=pickle.HIGHEST_PROTOCOL)
         # Cache EN full L1 model & OOF perQueryHits map for N1/N3
         en_w_global = n2_layers["fullModels"]["wGlobal"]
         np.save(OUT_DIR / "en_l1_w_global.npy", en_w_global)
@@ -652,6 +705,9 @@ def main() -> None:
                     for arm in ("L1_global_cv", "L2_category_cv", "L3_best_cv")
                 },
                 "nested_cv": int(n2_layers["perQueryHits"]["nested_cv"][qi]),
+                "nested_cv_by_alpha": {
+                    ak: int(n2_layers["perQueryHits"]["nested_cv_by_alpha"][ak][qi]) for ak in ALPHA_KEYS
+                },
             }
             for qi, r in enumerate(en_records)
         }
@@ -782,17 +838,21 @@ def main() -> None:
                 "l2FallbackCount": n3_layers["l2FallbackCount"],
                 "curves": n3_layers["curves"],
                 "nestedSelected": n3_layers["nestedSelected"],
+                "nestedSelectedByAlpha": n3_layers["nestedSelectedByAlpha"],
                 "bestDeployableTestSelected": n3_best_dep,
                 "enL1Transfer": en_transfer,
             },
             "failureCounts": n3_fail,
         }
         (OUT_DIR / "suite_n3.json").write_bytes((json.dumps(n3_summary, indent=2) + "\n").encode("utf-8"))
+        cache_keys = (
+            "corpus", "userId", "queryId", "rawCategory", "categoryKey", "nCand", "nPool", "nGold",
+            "fullCorpusHits", "poolCeilingHits", "sEffAnchorHits", "orderRefHits",
+            "baseC", "goldPool", "tieOrder", "ZPool", "l3DeltasPool", "hasTemporalQuery", "nQueryTerms",
+        )
+        with (OUT_DIR / "cache_n3_zh.pkl").open("wb") as fout:
+            pickle.dump([{k: r[k] for k in cache_keys} for r in zh_records], fout, protocol=pickle.HIGHEST_PROTOCOL)
         print(f"[N3] Done in {perf_counter() - t0:.1f}s | nested_cv microR@20={n3_layers['nestedSelected']['microR@20']:.4f}")
-
-
-if __name__ == "__main__":
-    main()
 
 
 if __name__ == "__main__":

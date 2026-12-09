@@ -86,14 +86,27 @@ class TestDirectionLayers(unittest.TestCase):
         self.assertEqual(cv_res["curves"]["0"]["L3_best_cv"]["microR@20"], r0)
 
         # Nested CV cannot exceed test-selected max over (arm, alpha) on outer CV curves
+        ordered_aks = ("0", "0.5", "2", "inf")
         max_curve = max(
             cv_res["curves"][ak][arm]["microR@20"]
-            for ak in ("0", "0.5", "2", "inf")
+            for ak in ordered_aks
             for arm in ("L1_global_cv", "L2_category_cv", "L3_best_cv")
         )
         nested_micro = cv_res["nestedSelected"]["microR@20"]
         self.assertLessEqual(nested_micro, max_curve + 1e-12)
         self.assertEqual(len(cv_res["perQueryHits"]["nested_cv"]), len(records))
+
+        # Same-amplitude nestedSelectedByAlpha invariants
+        by_alpha = cv_res["nestedSelectedByAlpha"]
+        self.assertAlmostEqual(by_alpha["0"]["microR@20"], r0, places=12)
+        self.assertAlmostEqual(by_alpha["inf"]["microR@20"], nested_micro, places=12)
+        for idx, ak in enumerate(ordered_aks):
+            cap_max = max(
+                cv_res["curves"][a][arm]["microR@20"]
+                for a in ordered_aks[: idx + 1]
+                for arm in ("L1_global_cv", "L2_category_cv", "L3_best_cv")
+            )
+            self.assertLessEqual(by_alpha[ak]["microR@20"], cap_max + 1e-12)
 
         # When alphas == (0.0,), nested_cv recovers the anchor exactly
         cv_zero = evaluate_direction_layers_cv(

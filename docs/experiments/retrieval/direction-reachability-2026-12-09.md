@@ -14,7 +14,7 @@ This study resolves the miscalibrated MILP bottleneck attribution in PR #223 ([p
 - **Candidate pool**: $P_q = \text{top }\min(N, 250)$ candidates sorted descending by scalar production anchor $s_{\text{eff}}$ with `order_ref` tie breaking. All bounds, MIPs, and deployable layers are evaluated on the exact same $P_q$.
 - **Score standardization**: $\text{base}_c = (s_{\text{pool}} - \text{mean}(s_{\text{pool}})) / \max(10^{-6}, \text{std}(s_{\text{pool}}))$, so $|\delta_i| \le \alpha$ equals $|\Delta s_i| \le \alpha \sigma_s$.
 - **Perturbation grid**: $\alpha \in \{0, 0.05, 0.1, 0.25, 0.5, 1, 2, 4, \infty\}$ ($K = 20$; primary metric = gold-slot `micro R@20`, alongside `macro R@20` and `Any@20`).
-- **Deployable headline rule**: `nested_cv` selects `(arm, alpha)` strictly inside each outer store-grouped training fold and evaluates held-out validation folds (`NESTED_OUTER_CV_TRAIN_SELECTED`). Per-$\alpha$ `bestDeployableTestSelected` is marked `OPTIMISTIC_TEST_SELECTED_DIAGNOSTIC` and never used as a headline metric.
+- **Deployable headline rule**: `nested_cv(alpha)` restricts outer store-grouped training selection to `alpha' <= alpha` (`NESTED_OUTER_CV_SAME_AMPLITUDE_BOUND`) so every gap is measured under matching perturbation budgets (e.g., `navigationGapNested(0) = 0.0000`). The unconstrained cap (`alpha' <= inf`) gives the overall `nested_cv` headline (`0.6190` on EN, `0.6364` on N1, `0.5668` on ZH). Per-$\alpha$ `bestDeployableTestSelected` is marked `OPTIMISTIC_TEST_SELECTED_DIAGNOSTIC` and never used as a headline metric.
 - **Category definition**: `L2_category` uses dataset-native `row["category"]` keyed as `corpus:category`.
 
 | Verification Metric | Suite N1 (`100` EN / `198` slots) | Suite N2 (`2,639` EN / `5,365` slots) | Suite N3 (`628` ZH / `1,175` slots) |
@@ -46,25 +46,26 @@ On `100` stratified EN queries (`198` gold slots), `solve_space_mip` runs with u
 | `4` | 0.9798 | 0.9798 | 0.9798 | 0.9798 / 0.9798 | 1.00 / 0 / 0.00 | 0.9798 / 0.9798 | 1.00 / 0.00 | 0.6364 (`L2_category_cv`) |
 | `inf` | 0.9798 | 0.9798 | 0.9798 | **0.9798** / 0.9798 | 1.00 / 68 / 0.00 | **0.9798** / 0.9798 | 1.00 / 0.00 | 0.6313 (`L3_best_cv`) |
 
-### N1 Deployable Nested Headline & Corrected Three-Gap Attribution
+### N1 Same-Amplitude Nested Deployable Curve & Three-Gap Attribution
 
-Applying N2 out-of-fold (`nested_cv`) predictions to the 100 N1 queries gives a deployable headline of **`0.6364` micro R@20** (`macro R@20 = 0.6967`, `Any@20 = 0.8400`, `+2.53 pp` micro over anchor `0.6111`).
+Comparing each `R_MIP67(alpha)` against the same-amplitude deployable `nested_cv(alpha)` (`alpha' <= alpha` from N2 out-of-fold models) eliminates cross-budget mismatch (`navigationGapNested(0) = 0.0000`). Across all perturbation caps, the overall deployable `nested_cv` (`alpha' <= inf`, selecting `(L2_category, alpha=4)`) achieves `0.6364` micro R@20 (`macro 0.6967`, `Any@20 0.8400`, `+2.53 pp` over anchor `0.6111`).
 
-| $\alpha$ | `amplitudeCapacityGap` ($R_{\text{pool}} - R_{\text{box}}$) | `spaceWeightGap` ($R_{\text{box}} - R_{\text{MIP},67}$) | `navigationGapNested` ($R_{\text{MIP},67} - 0.6364$) | `navigationGapTestSelected` (Optimistic Diag.) |
-|---:|---:|---:|---:|---:|
-| `0` | `+0.3687` | `0.0000` | `-0.0253` | `0.0000` |
-| `0.05` | `+0.3434` | `0.0000` | `0.0000` | `+0.0202` |
-| `0.1` | `+0.3232` | `+0.0051` | `+0.0152` | `+0.0354` |
-| `0.25` | **`+0.2980`** | **`0.0000`** | `+0.0455` | `+0.0556` |
-| `0.5` | `+0.2273` | `+0.0051` | `+0.1111` | `+0.1212` |
-| `1` | `+0.0808` | `+0.0152` | **`+0.2475`** | **`+0.2576`** |
-| `2` | **`0.0000`** | **`0.0000`** | **`+0.3434`** | `+0.3232` |
-| `inf` | `0.0000` | `0.0000` | `+0.3434` | `+0.3485` |
+| $\alpha$ | `nested_cv(α)` (Same-Budget N1) | `amplitudeCapacityGap` ($R_{\text{pool}} - R_{\text{box}}$) | `spaceWeightGap` ($R_{\text{box}} - R_{\text{MIP},67}$) | `navigationGapNested` ($R_{\text{MIP},67} - \text{nested\_cv}(\alpha)$) | `navigationGapTestSelected` (Optimistic Diag.) |
+|---:|---:|---:|---:|---:|---:|
+| `0` | 0.6111 | `+0.3687` | `0.0000` | **`0.0000`** | `0.0000` |
+| `0.05` | 0.6162 | `+0.3434` | `0.0000` | `+0.0202` | `+0.0202` |
+| `0.1` | 0.6162 | `+0.3232` | `+0.0051` | `+0.0354` | `+0.0354` |
+| `0.25` | 0.6212 | **`+0.2980`** | **`0.0000`** | `+0.0606` | `+0.0556` |
+| `0.5` | 0.6263 | `+0.2273` | `+0.0051` | `+0.1212` | `+0.1212` |
+| `1` | 0.6162 | `+0.0808` | `+0.0152` | **`+0.2677`** | **`+0.2576`** |
+| `2` | **0.6566** | **`0.0000`** | **`0.0000`** | **`+0.3232`** | `+0.3232` |
+| `4` | 0.6364 | `0.0000` | `0.0000` | `+0.3434` | `+0.3434` |
+| `inf` | 0.6364 | `0.0000` | `0.0000` | `+0.3434` | `+0.3485` |
 
 **Diagnosis on EN**:
 1. **Linear space expressiveness is NOT the bottleneck**: across all $\alpha$, `spaceWeightGap` never exceeds `1.52 pp`, and at $\alpha = 0.25$ and $\alpha \ge 2$ it is **`0.0000`** — `Q_full67` (and by $\alpha=2$ even `Q_pc20`) achieves the exact unconstrained box upper bound (`0.9798 = PoolCeiling`).
 2. **At small bounds ($\alpha \le 0.25$), score amplitude blocks reachability**: `amplitudeCapacityGap` drops from `36.87 pp` ($\alpha=0$) to `29.80 pp` ($\alpha=0.25$) and vanishes at $\alpha = 2$.
-3. **Once amplitude allows movement ($\alpha \ge 1$), direction navigation dominates (`24.75–34.34 pp`)**: the Oracle finds per-query weights reaching `88.38%–97.98%`, whereas deployable global/category/label-free directions stay around `63.64%`.
+3. **Once amplitude allows movement ($\alpha \ge 1$), direction navigation dominates (`26.77–34.34 pp`)**: the Oracle finds per-query weights reaching `88.38%–97.98%`, whereas same-budget deployable directions stay at `61.62%–65.66%`.
 
 ---
 

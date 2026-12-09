@@ -394,48 +394,62 @@ def evaluate_direction_layers_cv(
 
         curves[akey] = alpha_out
 
-    # Nested outer-CV selection: pick (arm, alpha) maximizing train-fold micro R@20; ties -> smallest alpha
-    nested_hits = [0] * n_q
-    nested_any = [0] * n_q
-    fold_selections = []
-    # Preserve ascending alpha order from input `alphas` (sorted finite then inf)
+    # Nested outer-CV selection:
+    # 1) Global nestedSelected (alpha_cap = largest / inf)
+    # 2) Same-amplitude nestedSelectedByAlpha[alpha_cap] restricting candidate alpha <= alpha_cap
     ordered_akeys = [
         ("inf" if not np.isfinite(a) else f"{a:g}")
         for a in sorted(alphas, key=lambda x: (not np.isfinite(x), float(x)))
     ]
-    for f_idx, fm in enumerate(fold_models):
-        best_tr = -1.0
-        best_arm = "L1_global"
-        best_ak = ordered_akeys[0]
-        for ak in ordered_akeys:
-            for arm_name in ("L1_global", "L2_category", "L3_best"):
-                sc = fold_train_scores[(f_idx, arm_name, ak)]
-                if sc > best_tr + 1e-12:
-                    best_tr = sc
-                    best_arm = arm_name
-                    best_ak = ak
-        vhits = fold_val_hits[(f_idx, best_arm, best_ak)]
-        val_g = max(1, sum(golds[int(i)] for i in fm["va_idx"]))
-        val_h_sum = 0
-        for ii, hv in vhits.items():
-            nested_hits[ii] = hv
-            nested_any[ii] = int(hv >= 1)
-            val_h_sum += hv
-        sel_rec = {
-            "fold": int(f_idx),
-            "arm": best_arm,
-            "alpha": best_ak,
-            "trainMicroR@20": float(best_tr),
-            "valMicroR@20": float(val_h_sum / val_g),
-        }
-        if best_arm == "L3_best":
-            sel_rec["l3Op"] = fold_l3_ops[(f_idx, best_ak)]
-        fold_selections.append(sel_rec)
 
-    nested_summary = summarize_hits(nested_hits, golds, nested_any, corpora)
-    nested_summary["protocolTag"] = "NESTED_OUTER_CV_TRAIN_SELECTED"
-    nested_summary["foldSelections"] = fold_selections
-    per_query_hits["nested_cv"] = nested_hits
+    def _run_nested_for_cap(allowed_akeys: list[str]) -> tuple[dict, list[int]]:
+        n_hits = [0] * n_q
+        n_any = [0] * n_q
+        f_sels = []
+        for f_idx, fm in enumerate(fold_models):
+            best_tr = -1.0
+            best_arm = "L1_global"
+            best_ak = allowed_akeys[0]
+            for ak in allowed_akeys:
+                for arm_name in ("L1_global", "L2_category", "L3_best"):
+                    sc = fold_train_scores[(f_idx, arm_name, ak)]
+                    if sc > best_tr + 1e-12:
+                        best_tr = sc
+                        best_arm = arm_name
+                        best_ak = ak
+            vhits = fold_val_hits[(f_idx, best_arm, best_ak)]
+            val_g = max(1, sum(golds[int(i)] for i in fm["va_idx"]))
+            val_h_sum = 0
+            for ii, hv in vhits.items():
+                n_hits[ii] = hv
+                n_any[ii] = int(hv >= 1)
+                val_h_sum += hv
+            sel_rec = {
+                "fold": int(f_idx),
+                "arm": best_arm,
+                "alpha": best_ak,
+                "trainMicroR@20": float(best_tr),
+                "valMicroR@20": float(val_h_sum / val_g),
+            }
+            if best_arm == "L3_best":
+                sel_rec["l3Op"] = fold_l3_ops[(f_idx, best_ak)]
+            f_sels.append(sel_rec)
+        summary = summarize_hits(n_hits, golds, n_any, corpora)
+        summary["protocolTag"] = "NESTED_OUTER_CV_TRAIN_SELECTED"
+        summary["foldSelections"] = f_sels
+        return summary, n_hits
+
+    nested_by_alpha: dict[str, dict] = {}
+    nested_hits_by_alpha: dict[str, list[int]] = {}
+    for cap_idx, ak_cap in enumerate(ordered_akeys):
+        cap_summary, cap_hits = _run_nested_for_cap(ordered_akeys[: cap_idx + 1])
+        cap_summary["alphaCap"] = ak_cap
+        nested_by_alpha[ak_cap] = cap_summary
+        nested_hits_by_alpha[ak_cap] = cap_hits
+
+    nested_summary = nested_by_alpha[ordered_akeys[-1]]
+    per_query_hits["nested_cv"] = nested_hits_by_alpha[ordered_akeys[-1]]
+    per_query_hits["nested_cv_by_alpha"] = nested_hits_by_alpha
 
     return {
         "nQueries": n_q,
@@ -444,6 +458,7 @@ def evaluate_direction_layers_cv(
         "l2FallbackCount": int(l2_fallback_count),
         "curves": curves,
         "nestedSelected": nested_summary,
+        "nestedSelectedByAlpha": nested_by_alpha,
         "perQueryHits": per_query_hits,
         "fullModels": {"wGlobal": w_global_all, "lamGlobal": lam_all, "wByCat": w_by_cat_all},
     }
