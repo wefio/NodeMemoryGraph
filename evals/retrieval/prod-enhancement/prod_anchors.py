@@ -250,10 +250,13 @@ def evaluate_order_full(
         rec["gained@20"] = float(np.sum(arm_cov & ~anc_cov))
         rec["lost@20"] = float(np.sum(anc_cov & ~arm_cov))
         rec["deltaR@20"] = float((h_arm - h_anc) / max(1, n_gold))
+        rec["hitsDiff@20"] = float(h_arm - h_anc)
         rec["anchorR@20"] = ast["anchorR@20"]
         rec["anchor_nDCG@20"] = ast["anchor_nDCG@20"]
         rec["anchor_charHits@4096"] = ast["anchor_charHits@4096"]
         rec["anchor_charHits@16000"] = ast["anchor_charHits@16000"]
+        rec["ciDeltaChar4096"] = (float(gold[character_selection(order, sizes, 4096)].any(axis=0).sum()) - ast["anchor_charHits@4096"]) / max(1.0, n_gold)
+        rec["ciDeltaChar16000"] = (float(gold[character_selection(order, sizes, 16000)].any(axis=0).sum()) - ast["anchor_charHits@16000"]) / max(1.0, n_gold)
         rec["winQuery"] = 1.0 if h_arm > h_anc else 0.0
         rec["lossQuery"] = 1.0 if h_arm < h_anc else 0.0
         rec["tieQuery"] = 1.0 if h_arm == h_anc else 0.0
@@ -261,19 +264,35 @@ def evaluate_order_full(
 
 
 def paired_bootstrap_ci(
-    diffs: np.ndarray, n_boot: int = 1000, seed: int = 223001
+    hit_diffs: np.ndarray,
+    gold_counts: np.ndarray | None = None,
+    n_boot: int = 1000,
+    seed: int = 223001,
 ) -> dict[str, float]:
-    """Deterministic paired bootstrap 95% CI on per-query differences."""
-    arr = np.asarray(diffs, dtype=np.float64)
-    if len(arr) == 0:
+    """Deterministic paired bootstrap CI; ratio metrics resample hits and denominators jointly."""
+    hits = np.asarray(hit_diffs, dtype=np.float64)
+    if gold_counts is None:
+        # Equal-denominator metrics (for example per-query nDCG) use a mean bootstrap.
+        denoms = np.ones_like(hits)
+    else:
+        denoms = np.asarray(gold_counts, dtype=np.float64)
+        if denoms.shape != hits.shape:
+            raise ValueError("gold_counts must match hit_diffs shape")
+        if np.any(denoms < 0):
+            raise ValueError("gold_counts must be nonnegative")
+    if len(hits) == 0:
         return {"mean": 0.0, "ciLow": 0.0, "ciHigh": 0.0}
+    mean = float(hits.sum() / max(1.0, denoms.sum()))
     rng = np.random.default_rng(seed)
-    idx = rng.integers(0, len(arr), size=(n_boot, len(arr)))
-    means = np.mean(arr[idx], axis=1)
+    idx = rng.integers(0, len(hits), size=(n_boot, len(hits)))
+    if gold_counts is None:
+        estimates = np.mean(hits[idx], axis=1)
+    else:
+        estimates = hits[idx].sum(axis=1) / np.maximum(1.0, denoms[idx].sum(axis=1))
     return {
-        "mean": float(np.mean(arr)),
-        "ciLow": float(np.percentile(means, 2.5)),
-        "ciHigh": float(np.percentile(means, 97.5)),
+        "mean": mean,
+        "ciLow": float(np.percentile(estimates, 2.5)),
+        "ciHigh": float(np.percentile(estimates, 97.5)),
     }
 
 
@@ -304,13 +323,18 @@ def _reduce_full(recs: list[dict[str, float]]) -> dict:
         res["winRate"] = float(np.mean([r["winQuery"] for r in recs]))
         res["lossRate"] = float(np.mean([r["lossQuery"] for r in recs]))
         res["unchangedRate"] = float(np.mean([r["tieQuery"] for r in recs]))
-        res["ciDeltaR@20"] = paired_bootstrap_ci(np.array([r["deltaR@20"] for r in recs]))
+        res["ciDeltaR@20"] = paired_bootstrap_ci(
+            np.array([r["hitsDiff@20"] for r in recs]),
+            np.array([r["goldCount"] for r in recs]),
+        )
         res["ciDeltaNDCG@20"] = paired_bootstrap_ci(np.array([r["nDCG@20"] - r["anchor_nDCG@20"] for r in recs]))
         res["ciDeltaChar4096"] = paired_bootstrap_ci(
-            np.array([(r["charHits@4096"] - r["anchor_charHits@4096"]) / max(1.0, r["goldCount"]) for r in recs])
+            np.array([r["charHits@4096"] - r["anchor_charHits@4096"] for r in recs]),
+            np.array([r["goldCount"] for r in recs]),
         )
         res["ciDeltaChar16000"] = paired_bootstrap_ci(
-            np.array([(r["charHits@16000"] - r["anchor_charHits@16000"]) / max(1.0, r["goldCount"]) for r in recs])
+            np.array([r["charHits@16000"] - r["anchor_charHits@16000"] for r in recs]),
+            np.array([r["goldCount"] for r in recs]),
         )
     return res
 

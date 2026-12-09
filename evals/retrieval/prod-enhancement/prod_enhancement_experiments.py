@@ -350,9 +350,12 @@ def _process_stores(
             if run_mip:
                 loc_res = local_weight_search_oracle(s_eff, features, curves, order_ref, item["values"], gold, budget=200)
                 q20, _, _ = orthonormal_basis_with_rank(item["values"])
-                x_mip = q20[:, : min(20, q20.shape[1])]
-                mip_bnd = solve_additive_coverage_mip(s_eff, x_mip, gold, k=20, w_bound=2.0, max_delta_abs=0.25, time_limit=3.0)
-                mip_unc = solve_additive_coverage_mip(s_eff, x_mip, gold, k=20, w_bound=5.0, max_delta_abs=None, time_limit=3.0)
+                mip_candidate_idx = order_ref[: min(100, n)]
+                mip_base = np.asarray(s_eff)[mip_candidate_idx]
+                x_mip = q20[mip_candidate_idx, : min(20, q20.shape[1])]
+                mip_gold = gold[mip_candidate_idx]
+                mip_bnd = solve_additive_coverage_mip(mip_base, x_mip, mip_gold, k=20, w_bound=2.0, max_delta_abs=0.25, time_limit=3.0)
+                mip_unc = solve_additive_coverage_mip(mip_base, x_mip, mip_gold, k=20, w_bound=5.0, max_delta_abs=None, time_limit=3.0)
                 orec.update(
                     coneR20=loc_res["coneR@20"],
                     signedR20=loc_res["signedR@20"],

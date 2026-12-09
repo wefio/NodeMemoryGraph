@@ -1,3 +1,7 @@
+## Review correction status
+
+Paired micro-bootstrap, pooled single-ray target, and offline MILP candidate-universe semantics were corrected in code after the original run. Existing metrics in this report were not regenerated and must be treated as stale for those claims; do not use them as evidence for corrected analyses. K-expand/OED interaction semantics remain unresolved; corresponding interaction claims are withdrawn pending a consistently specified rerun.
+
 # Production Ranking Enhancement & Unified Retrieval Math-Operator System (PR #223)
 
 **English** · [简体中文](prod-enhancement-study-2026-12-07.zh-CN.md)
