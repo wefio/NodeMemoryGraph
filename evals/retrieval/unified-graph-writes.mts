@@ -7,6 +7,10 @@ import {
   SqliteMemoryBackend,
 } from "../../src/backends/sqlite/sqlite-backend.ts";
 import { MemoryEngine } from "../../src/engine/engine.ts";
+import { CONVERGED_RERANK_GRAPH } from "../../src/engine/operators/converged-rerank.ts";
+import { PACKED_SMOOTH_KSENSITIVE_RERANK_GRAPH } from "../../src/engine/operators/smooth-ksensitive-rerank.ts";
+import { createChannelTopologyGraph } from "../../src/engine/operators/channel-topology.ts";
+import { createMatchStudyGraph } from "../../src/engine/operators/match-response.ts";
 import {
   createUnifiedSearchGraph,
   DEFAULT_ENGINE_SEARCH_GRAPH,
@@ -49,7 +53,10 @@ function truncateWal(path: string) {
   }
 }
 
-async function measure(searchGraph: typeof DEFAULT_ENGINE_SEARCH_GRAPH) {
+async function measure(
+  searchGraph: typeof DEFAULT_ENGINE_SEARCH_GRAPH,
+  rerankGraph?: typeof DEFAULT_ENGINE_SEARCH_GRAPH,
+) {
   const directory = mkdtempSync(join(tmpdir(), "nmg-retrieval-write-"));
   const path = join(directory, "store.sqlite");
   try {
@@ -58,7 +65,10 @@ async function measure(searchGraph: typeof DEFAULT_ENGINE_SEARCH_GRAPH) {
       backend.activateSnapshot();
       truncateWal(path);
       const baseBytes = statSync(path).size;
-      const engine = new MemoryEngine(backend, () => "2026-01-01T00:00:00.000Z", { searchGraph });
+      const engine = new MemoryEngine(backend, () => "2026-01-01T00:00:00.000Z", {
+        searchGraph,
+        rerankGraph,
+      });
       const service = new HttpMemoryService(engine, embeddings);
       const durations: number[] = [];
       // Keep the WAL from recycling frames during measurement.
@@ -78,6 +88,7 @@ async function measure(searchGraph: typeof DEFAULT_ENGINE_SEARCH_GRAPH) {
       truncateWal(path);
       return {
         graph: searchGraph.id,
+        ...(rerankGraph ? { rerankGraph: rerankGraph.id } : {}),
         rows: batches.flat().length,
         payloadBytes,
         walBytes,
@@ -98,12 +109,66 @@ async function measure(searchGraph: typeof DEFAULT_ENGINE_SEARCH_GRAPH) {
 const output = process.argv[2];
 if (!output) throw new Error("Expected an output JSON path");
 const arms = [];
-for (const graph of [
-  DEFAULT_ENGINE_SEARCH_GRAPH,
-  createUnifiedSearchGraph("shortlist"),
-  createUnifiedSearchGraph("snapshot"),
-]) {
-  arms.push(await measure(graph));
+if (process.argv.includes("--converged")) {
+  arms.push(
+    await measure(createUnifiedSearchGraph("snapshot"), PACKED_SMOOTH_KSENSITIVE_RERANK_GRAPH),
+  );
+  arms.push(
+    await measure(
+      createUnifiedSearchGraph("snapshot", undefined, { deferredNodes: true }),
+      CONVERGED_RERANK_GRAPH,
+    ),
+  );
+} else if (process.argv.includes("--standalone-match")) {
+  const baseline = createUnifiedSearchGraph("snapshot", undefined, { deferredNodes: true });
+  const indexed = createUnifiedSearchGraph("snapshot", undefined, {
+    channels: "match",
+    termPostings: true,
+    deferredNodes: true,
+  });
+  arms.push(await measure(baseline, createChannelTopologyGraph("b", "b")));
+  arms.push(
+    await measure(
+      indexed,
+      createMatchStudyGraph("index-turn", {
+        standalone: true,
+        matcher: "indexed",
+        address: "turn",
+      }),
+    ),
+  );
+} else if (process.argv.includes("--match-study")) {
+  const graph = createUnifiedSearchGraph("snapshot", undefined, { deferredNodes: true });
+  arms.push(await measure(graph, createChannelTopologyGraph("b", "b")));
+  arms.push(
+    await measure(
+      graph,
+      createMatchStudyGraph("saturation-turn", { transform: "saturated", address: "turn" }),
+    ),
+  );
+  arms.push(
+    await measure(
+      graph,
+      createMatchStudyGraph("literal-turn", { matcher: "literal", address: "turn" }),
+    ),
+  );
+} else if (process.argv.includes("--channel-b-study")) {
+  const graph = createUnifiedSearchGraph("snapshot", undefined, { deferredNodes: true });
+  arms.push(await measure(graph, createChannelTopologyGraph("b", "b")));
+  arms.push(
+    await measure(graph, createChannelTopologyGraph("b-no-rank", "b", { useRankNorm: false })),
+  );
+  arms.push(
+    await measure(graph, createChannelTopologyGraph("b-properties", "b", { propertyMask: 3 })),
+  );
+} else {
+  for (const graph of [
+    DEFAULT_ENGINE_SEARCH_GRAPH,
+    createUnifiedSearchGraph("shortlist"),
+    createUnifiedSearchGraph("snapshot"),
+  ]) {
+    arms.push(await measure(graph));
+  }
 }
 writeJsonAtomic(output, {
   scope:

@@ -240,3 +240,14 @@ theorem omega_cone_scale_invariant (xi xj w : List Int) (k : Int) (hk : 0 < k) :
     exact (Int.mul_lt_mul_left hk).mpr hlt
 
 end ReverseGeometryAndBounds
+
+/-- Clearing the denominator in the prior-space projection gives a vector perpendicular to the prior. -/
+theorem anchored_correction_orthogonal (z r : List Int) (h : r.length = z.length) :
+    dot z (vecAdd (vecScale (dot z z) r) (vecScale (-(dot z r)) z)) = 0 := by
+  have lengths : (vecScale (dot z z) r).length = (vecScale (-(dot z r)) z).length := by
+    simpa [vecScale_length] using h
+  rw [dot_vecAdd_right _ _ _ lengths, dot_vecScale_right, dot_vecScale_right]
+  rw [Int.neg_mul, Int.mul_comm (dot z r) (dot z z)]
+  omega
+
+#print axioms anchored_correction_orthogonal

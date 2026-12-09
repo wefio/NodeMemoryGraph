@@ -16,6 +16,8 @@ import type {
   MemoryEntity,
   MemoryEntityQuery,
   MemoryHybridPage,
+  MemoryResponseChannels,
+  SnapshotResponseExecution,
   MemoryVectorQuery,
   SourceNeighbor,
 } from "../backends/backend.ts";
@@ -27,6 +29,7 @@ import {
   boundedGraphHops,
   expandNodeHops,
   hydrateCandidates,
+  inEventWindow,
   projectResultChains,
   searchLimit,
   searchNodeIds,
@@ -34,6 +37,8 @@ import {
   type MemorySnapshotPort,
   type SearchCandidate,
 } from "./hydration.ts";
+import { selectExpectedCoverage } from "./operators/expected-coverage.ts";
+import { lengthAwareSelection } from "./operators/response-readout.ts";
 import { rankLocalLogOdds } from "./operators/local-log-odds.ts";
 import { searchableMemory } from "./model.ts";
 import {
@@ -41,7 +46,7 @@ import {
   isAdjacentTurnResult,
   toRerankCandidateFromRecord,
 } from "./operators/page-stitch-operators.ts";
-import { CONSERVATIVE_SMOOTH_KSENSITIVE_RERANK_GRAPH } from "./operators/smooth-ksensitive-rerank.ts";
+import { CONVERGED_RERANK_GRAPH } from "./operators/converged-rerank.ts";
 import { rankCandidatesForSearch } from "./operators/piecewise-rerank.ts";
 import { expandTierThreeAssociativeCues } from "./operators/tiered-associative-cues.ts";
 import {
@@ -101,71 +106,116 @@ async function lexicalRecall(
   );
 }
 
-async function selectStandardHybrid(
-  ranked: readonly SearchCandidate[],
+interface ResponseBudget {
+  readonly characters: number;
+  readonly exponent?: number;
+  readonly expectedCoverage: boolean;
+  readonly penalty: number;
+  readonly backfill: boolean;
+}
+
+function selectBudgetedResponse(
+  ordered: readonly import("./operators/rerank-types.ts").RerankCandidate[],
+  text: string,
+  budget: ResponseBudget,
+  limit: number,
+) {
+  if (budget.expectedCoverage) {
+    return selectExpectedCoverage(ordered, text, budget.characters, limit, {
+      alpha: 1,
+      penalty: budget.penalty,
+      backfill: budget.backfill,
+      lengthExponent: budget.exponent,
+    });
+  }
+  return lengthAwareSelection(
+    ordered,
+    (row) => row.combinedScore,
+    (row) => row.statement.length,
+    budget.characters,
+    budget.exponent ?? 0,
+    limit,
+  );
+}
+
+type RankableMemory = Pick<SearchCandidate, "memory" | "combinedScore">;
+type HybridSignals = ReadonlyMap<string, MemoryHybridPage["candidates"][number]>;
+
+async function selectStandardHybrid<T extends RankableMemory>(
+  ranked: readonly T[],
   text: string,
   limit: number,
   rerankGraph: ComputeGraphSpec | false | undefined,
-  turnMeta?: ReadonlyMap<string, { sourceSessionId?: string | null; turnOrdinal?: number | null }>,
-): Promise<SearchCandidate[]> {
-  if (rerankGraph === false) return ranked.slice(0, limit);
+  turnMeta?: ReadonlyMap<
+    string,
+    {
+      sourceSessionId?: string | null;
+      turnOrdinal?: number | null;
+      bm25?: number;
+      recordScore?: number;
+      matchedTerms?: readonly string[];
+      vectorObserved?: boolean;
+    }
+  >,
+  budget?: ResponseBudget,
+  trace?: SnapshotResponseExecution["trace"],
+  vocabulary?: MemorySnapshotPort["retrievalVocabulary"],
+): Promise<T[]> {
+  if (rerankGraph === false && !budget) return ranked.slice(0, limit);
   const byId = new Map(ranked.map((candidate) => [candidate.memory.id, candidate]));
-  const ordered = await rankCandidatesForSearch(
-    ranked.map((candidate) => {
-      const meta = turnMeta?.get(candidate.memory.id);
-      return toRerankCandidateFromRecord(candidate.memory, candidate.combinedScore, {
-        sessionId:
-          candidate.memory.sourceSessionId ??
-          candidate.memory.sessionId ??
-          meta?.sourceSessionId ??
-          null,
-        turnOrdinal: meta?.turnOrdinal ?? null,
-      });
-    }),
-    text,
-    rerankGraph,
-  );
-  return ordered
-    .slice(0, limit)
-    .map(({ id, combinedScore }) => ({ ...byId.get(id)!, combinedScore }));
+  const candidates = ranked.map((candidate) => {
+    const meta = turnMeta?.get(candidate.memory.id);
+    return toRerankCandidateFromRecord(candidate.memory, candidate.combinedScore, {
+      sessionId:
+        candidate.memory.sourceSessionId ??
+        candidate.memory.sessionId ??
+        meta?.sourceSessionId ??
+        null,
+      turnOrdinal: meta?.turnOrdinal ?? null,
+      bm25: meta?.bm25,
+      vectorScore: meta?.vectorObserved === false ? undefined : meta?.recordScore,
+      matchedTerms: meta?.matchedTerms,
+    });
+  });
+  const ordered =
+    rerankGraph === false
+      ? candidates
+      : await rankCandidatesForSearch(candidates, text, rerankGraph, trace, vocabulary);
+  const chosen = budget
+    ? selectBudgetedResponse(ordered, text, budget, limit)
+    : ordered.slice(0, limit);
+  return chosen.map(({ id, combinedScore }) => ({ ...byId.get(id)!, combinedScore }));
 }
 
 function fullCandidateRerankGraph(
-  graph: ComputeGraphSpec | false = CONSERVATIVE_SMOOTH_KSENSITIVE_RERANK_GRAPH,
+  graph: ComputeGraphSpec | false = CONVERGED_RERANK_GRAPH,
 ): ComputeGraphSpec | false {
   if (graph === false) return false;
   return {
     ...graph,
     nodes: graph.nodes.map((node) =>
-      node.op === "smooth_ksensitive_rank"
+      node.op === "smooth_ksensitive_rank" || node.op === "grouped_retrieval_features"
         ? { ...node, params: { ...node.params, fullCandidateTermPool: true } }
         : node,
     ),
   };
 }
 
-async function selectLocalHybrid(
-  candidates: readonly SearchCandidate[],
-  page: MemoryHybridPage,
-  text: string,
-  shortlist: boolean | undefined,
-  rerankGraph: ComputeGraphSpec | false | undefined,
-  limit: number,
-): Promise<SearchCandidate[]> {
-  const byId = new Map(page.candidates.map((row) => [row.entity.value.id, row]));
-  const ranked = rankLocalLogOdds(candidates, ({ memory }) => {
+function rankHybridResponses<T extends RankableMemory>(
+  candidates: readonly T[],
+  byId: HybridSignals,
+): T[] {
+  return rankLocalLogOdds(candidates, ({ memory }) => {
     const { recordScore, bm25 } = byId.get(memory.id)!;
     return { id: memory.id, vectorScore: recordScore, bm25 };
   }).map(({ candidate, score }) => ({ ...candidate, combinedScore: score }));
-  const selected = shortlist
-    ? evidenceShortlist(ranked, page.vectorIds, page.lexicalIds, limit)
-    : await selectStandardHybrid(
-        ranked,
-        text,
-        limit,
-        page.exhaustive ? fullCandidateRerankGraph(rerankGraph) : rerankGraph,
-        byId,
-      );
+}
+
+function attachHybridScores(
+  selected: readonly SearchCandidate[],
+  byId: HybridSignals,
+  text: string,
+): SearchCandidate[] {
   const query = normalize(text);
   const terms = searchTerms(query);
   return selected.map((candidate) => {
@@ -187,42 +237,214 @@ async function selectLocalHybrid(
   });
 }
 
+async function evaluateDeferredNodes(
+  port: MemorySnapshotPort,
+  page: MemoryHybridPage,
+  signals: HybridSignals,
+  text: string,
+  options: MemoryQueryOptions,
+  limit: number,
+  budget?: ResponseBudget,
+  vocabulary?: MemorySnapshotPort["retrievalVocabulary"],
+): Promise<MemorySearchResult[]> {
+  const eligible = page.candidates
+    .map(({ entity }) => entity.value)
+    .filter(
+      (memory) =>
+        searchableMemory(memory, options, port.now) &&
+        inEventWindow(memory, options) &&
+        memory.tier <= (options.maxTier ?? 3),
+    );
+  const unscored = eligible.map((memory) => ({ memory, combinedScore: 0 }));
+  const ranked = page.independentMatch ? unscored : rankHybridResponses(unscored, signals);
+  const selected = await selectStandardHybrid(
+    ranked,
+    text,
+    limit,
+    fullCandidateRerankGraph(options.rerankGraph),
+    signals,
+    budget,
+    options.evaluationTrace,
+    vocabulary,
+  );
+  const scores = new Map(selected.map(({ memory, combinedScore }) => [memory.id, combinedScore]));
+  return hydrateCandidates(
+    port,
+    selected.map(({ memory }) => ({ kind: "memory", value: memory })),
+    options,
+    false,
+    (rows) =>
+      attachHybridScores(
+        rows.map((row) => ({ ...row, combinedScore: scores.get(row.memory.id)! })),
+        signals,
+        text,
+      ),
+    eligible,
+  );
+}
+
 function evaluateHybridPage(
   port: MemorySnapshotPort,
   page: MemoryHybridPage,
   text: string,
   options: MemoryQueryOptions,
   limit: number,
+  params: Readonly<Record<string, unknown>> = {},
 ): Promise<MemorySearchResult[]> {
+  const budget =
+    typeof params.characterBudget === "number"
+      ? {
+          characters: params.characterBudget,
+          exponent: typeof params.lengthExponent === "number" ? params.lengthExponent : undefined,
+          expectedCoverage: params.setObjective === "expected-coverage",
+          penalty: typeof params.budgetPenalty === "number" ? params.budgetPenalty : 0,
+          backfill: params.budgetBackfill === true,
+        }
+      : undefined;
+  const signals = new Map(page.candidates.map((row) => [row.entity.value.id, row]));
+  const vocabulary = params.cacheVocabulary === true ? port.retrievalVocabulary : undefined;
+  if (page.exhaustive && params.deferredNodes === true) {
+    return evaluateDeferredNodes(port, page, signals, text, options, limit, budget, vocabulary);
+  }
   return hydrateCandidates(
     port,
     page.candidates.map(({ entity }) => entity),
     options,
     false,
-    (candidates) =>
-      selectLocalHybrid(
-        candidates,
-        page,
-        text,
-        options.evidenceShortlist,
-        options.rerankGraph,
-        limit,
-      ),
+    async (candidates) => {
+      const ranked = rankHybridResponses(candidates, signals);
+      const selected = options.evidenceShortlist
+        ? evidenceShortlist(ranked, page.vectorIds, page.lexicalIds, limit)
+        : await selectStandardHybrid(
+            ranked,
+            text,
+            limit,
+            page.exhaustive ? fullCandidateRerankGraph(options.rerankGraph) : options.rerankGraph,
+            signals,
+            budget,
+            options.evaluationTrace,
+            vocabulary,
+          );
+      return attachHybridScores(selected, signals, text);
+    },
   );
+}
+
+export interface SearchResponsePlan {
+  readonly channels?: MemoryResponseChannels;
+  readonly termPostings?: boolean;
+  readonly rawScores?: boolean;
+  readonly characterBudget?: number;
+  readonly lengthExponent?: number;
+  readonly deferredNodes?: boolean;
+  readonly cacheVocabulary?: boolean;
+  readonly vectorRead?: SnapshotResponseExecution["vectorRead"];
+  readonly setObjective?: "expected-coverage";
+  readonly budgetPenalty?: number;
+  readonly budgetBackfill?: boolean;
+}
+
+function readSnapshotExecution(
+  params: Readonly<Record<string, unknown>>,
+  trace: SnapshotResponseExecution["trace"],
+): SnapshotResponseExecution {
+  return {
+    vectorRead: params.vectorRead === "eligible-scan" ? "eligible-scan" : undefined,
+    ...(params.termPostings === true ? { termPostings: true } : {}),
+    trace,
+  };
+}
+
+function isIndependentChannel(value: unknown): value is Exclude<MemoryResponseChannels, "hybrid"> {
+  return value === "bm25" || value === "embedding" || value === "match" || value === "match-dense";
+}
+
+function needsDense(channels: MemoryResponseChannels) {
+  return channels === "embedding" || channels === "match-dense";
 }
 
 function readHybridPage(
   port: MemorySnapshotPort,
   analysis: AnalyzedSearchQuery,
-  exhaustive: boolean,
-  shortlistLimit = 100,
+  params: Readonly<Record<string, unknown>>,
 ): MemoryHybridPage | undefined {
-  const { semantic, options, text, baseQuery } = analysis;
-  if (semantic?.mode !== "hybrid") return undefined;
-  if (exhaustive && !options.evidenceShortlist && port.allHybridCandidates) {
-    return port.allHybridCandidates({ ...baseQuery, text }, semantic);
+  const { semantic, options, text, baseQuery, exact } = analysis;
+  const { channels } = params;
+  const execution = readSnapshotExecution(params, options.evaluationTrace);
+  if (isIndependentChannel(channels) && !exact) {
+    if (!port.allHybridCandidates || (needsDense(channels) && !semantic)) {
+      throw new Error(
+        "The selected response plan requires an eligible SQLite snapshot and its configured channels",
+      );
+    }
+    return port.allHybridCandidates({ ...baseQuery, text }, semantic, channels, execution);
   }
-  return port.hybridCandidates?.({ ...baseQuery, text, limit: shortlistLimit }, semantic);
+  if (semantic?.mode !== "hybrid") return undefined;
+  if (params.extent === "snapshot" && !options.evidenceShortlist && port.allHybridCandidates) {
+    return port.allHybridCandidates({ ...baseQuery, text }, semantic, undefined, execution);
+  }
+  const limit = typeof params.shortlistLimit === "number" ? params.shortlistLimit : 100;
+  return port.hybridCandidates?.({ ...baseQuery, text, limit }, semantic);
+}
+
+function rawRecallReason(
+  bm25: number,
+  vectorScore: number,
+): NonNullable<SearchCandidate["recallReason"]> {
+  if (vectorScore <= 0) return "lexical_match";
+  return bm25 > 0 ? "hybrid_match" : "vector_match";
+}
+
+function evaluateRawResponses(
+  port: MemorySnapshotPort,
+  page: MemoryHybridPage,
+  { options, limit }: AnalyzedSearchQuery,
+  params: Readonly<Record<string, unknown>>,
+): Promise<MemorySearchResult[]> {
+  const signals = new Map(page.candidates.map((item) => [item.entity.value.id, item]));
+  return hydrateCandidates(
+    port,
+    page.candidates.map(({ entity }) => entity),
+    options,
+    false,
+    (rows) => {
+      const lexical = params.channels === "bm25";
+      const semantic = params.channels === "embedding";
+      const scores =
+        lexical || semantic
+          ? rows
+              .map((candidate) => {
+                const signal = signals.get(candidate.memory.id)!;
+                return { candidate, score: lexical ? signal.bm25 : signal.recordScore };
+              })
+              .sort((left, right) => right.score - left.score)
+          : rankLocalLogOdds(rows, ({ memory }) => {
+              const { bm25, recordScore } = signals.get(memory.id)!;
+              return { id: memory.id, bm25, vectorScore: recordScore };
+            });
+      const chosen =
+        typeof params.characterBudget === "number"
+          ? lengthAwareSelection(
+              scores,
+              ({ score }) => score,
+              ({ candidate }) => candidate.memory.statement.length,
+              params.characterBudget,
+              typeof params.lengthExponent === "number" ? params.lengthExponent : 0,
+              limit,
+            )
+          : scores.slice(0, limit);
+      return chosen.map(({ candidate, score }) => {
+        const { bm25, recordScore } = signals.get(candidate.memory.id)!;
+        return {
+          ...candidate,
+          combinedScore: score,
+          lexicalScore: bm25,
+          vectorScore: recordScore,
+          recallReason: rawRecallReason(bm25, recordScore),
+        };
+      });
+    },
+  );
 }
 
 async function semanticRecall(
@@ -518,10 +740,7 @@ async function collectMatchingSourceNeighbors(
       const existingRank = existingRanks.get(id);
       if (existingRank !== undefined) {
         const existing = out[existingRank]!;
-        out[existingRank] = {
-          ...existing,
-          neighborhood: existing.neighborhood ?? neighbor.relation,
-        };
+        out[existingRank] = markRankedNeighborhood(existing, neighbor.relation);
       }
       if (seen.has(id)) continue;
       seen.add(id);
@@ -550,6 +769,14 @@ async function collectMatchingSourceNeighbors(
     ),
   );
   return out;
+}
+
+function markRankedNeighborhood(
+  result: MemorySearchResult,
+  relation: SourceNeighbor["relation"],
+): MemorySearchResult {
+  if (result.neighborhood !== undefined) return result;
+  return { ...result, neighborhood: relation, rankedNeighborhood: true };
 }
 
 async function spliceDueReminders(
@@ -696,13 +923,7 @@ function buildSearchRegistry(): ComputeRegistry<MemorySnapshotPort> {
 
   registry.register(
     "read_hybrid_response_page",
-    (inputs, port, params) =>
-      readHybridPage(
-        port,
-        inputs.default as AnalyzedSearchQuery,
-        params.extent === "snapshot",
-        typeof params.shortlistLimit === "number" ? params.shortlistLimit : undefined,
-      ),
+    (inputs, port, params) => readHybridPage(port, inputs.default as AnalyzedSearchQuery, params),
     readOp("memory.candidate_recall"),
   );
 
@@ -712,8 +933,14 @@ function buildSearchRegistry(): ComputeRegistry<MemorySnapshotPort> {
       const analysis = inputs.analysis as AnalyzedSearchQuery;
       const { text, options, limit, baseQuery, semantic, exact } = analysis;
       const page = inputs.page as MemoryHybridPage | undefined;
+      if (page && params.rawScores === true) {
+        return {
+          results: await evaluateRawResponses(port, page, analysis, params),
+          exactMiss: false,
+        };
+      }
       const results = page
-        ? await evaluateHybridPage(port, page, text, options, limit)
+        ? await evaluateHybridPage(port, page, text, options, limit, params)
         : await executeChannelRecall(
             port,
             text,
@@ -748,19 +975,12 @@ function buildSearchRegistry(): ComputeRegistry<MemorySnapshotPort> {
       };
       const baseQuery = { ...analysis.baseQuery, ...window };
       const options = { ...analysis.options, ...window };
-      const shortlistLimit =
-        typeof params.shortlistLimit === "number" ? params.shortlistLimit : undefined;
       const page =
-        params.extent === "snapshot" || shortlistLimit !== undefined
-          ? readHybridPage(
-              port,
-              { ...analysis, baseQuery, options },
-              params.extent === "snapshot",
-              shortlistLimit,
-            )
+        params.extent === "snapshot" || params.shortlistLimit !== undefined
+          ? readHybridPage(port, { ...analysis, baseQuery, options }, params)
           : undefined;
       const windowed = page
-        ? await evaluateHybridPage(port, page, analysis.text, options, analysis.limit)
+        ? await evaluateHybridPage(port, page, analysis.text, options, analysis.limit, params)
         : await executeChannelRecall(
             port,
             analysis.text,
@@ -820,7 +1040,7 @@ function buildSearchRegistry(): ComputeRegistry<MemorySnapshotPort> {
 
   registry.register(
     "assemble_search_context",
-    async (inputs, port): Promise<MemoryContext> => {
+    async (inputs, port, params): Promise<MemoryContext> => {
       const expanded = inputs.expanded as ExpandedSearchState | ExpandedAssociativeState;
       const analysis = inputs.analysis as AnalyzedSearchQuery;
       if (expanded.exactMiss) {
@@ -831,9 +1051,15 @@ function buildSearchRegistry(): ComputeRegistry<MemorySnapshotPort> {
       const tesserae = await searchIndependentTesserae(port, analysis.text, stepOptions, results);
       return {
         results,
-        relations: expanded.relations,
+        relations: expanded.relations ?? [],
         chainEdges: projectResultChains(port, results, stepOptions.sessionId),
-        retrieval: { mode: analysis.semantic ? "hybrid" : "lexical", degraded: false },
+        retrieval: {
+          mode:
+            params.channels === "bm25" || params.channels === "match" || !analysis.semantic
+              ? "lexical"
+              : "hybrid",
+          degraded: false,
+        },
         ...(tesserae.length ? { tesserae } : {}),
         ...(expanded.associative ? { associative: expanded.associative } : {}),
         ...(expanded.associativeCues?.length ? { associativeCues: expanded.associativeCues } : {}),
@@ -871,10 +1097,62 @@ export const DEFAULT_ENGINE_SEARCH_GRAPH: ComputeGraphSpec = {
   output: "assemble",
 };
 
+function responsePlanSuffix(response: SearchResponsePlan): string {
+  const channels =
+    response.channels || response.rawScores
+      ? `-${response.channels ?? "hybrid"}-${response.rawScores ? "raw" : "evaluated"}`
+      : "";
+  const budget =
+    response.characterBudget === undefined
+      ? ""
+      : `-budget-${response.characterBudget}-length-${response.lengthExponent ?? 0}`;
+  const set = response.setObjective
+    ? `-${response.setObjective}-${response.budgetPenalty ?? 0}-${Number(response.budgetBackfill ?? false)}`
+    : "";
+  return (
+    channels +
+    (response.termPostings ? "-postings" : "") +
+    budget +
+    set +
+    (response.vectorRead ? "-scan" : "") +
+    (response.deferredNodes ? "-deferred" : "") +
+    (response.cacheVocabulary ? "-vocabulary" : "")
+  );
+}
+
+function validateMatchPlan(response: SearchResponsePlan) {
+  const match = response.channels === "match" || response.channels === "match-dense";
+  if (match && (!response.deferredNodes || response.rawScores)) {
+    throw new RangeError("Match responses require deferred graph evaluation");
+  }
+  if (response.termPostings && !match)
+    throw new RangeError("Term postings require a match response channel");
+}
+
+function validateResponsePlan(extent: "snapshot" | "shortlist", response: SearchResponsePlan) {
+  const { channels, rawScores, characterBudget, lengthExponent } = response;
+  validateMatchPlan(response);
+  if (extent === "shortlist" && channels && channels !== "hybrid") {
+    throw new RangeError("Independent response channels require the full snapshot reader");
+  }
+  if (
+    characterBudget !== undefined &&
+    (!Number.isSafeInteger(characterBudget) ||
+      characterBudget < 1 ||
+      (rawScores && response.setObjective === "expected-coverage"))
+  ) {
+    throw new RangeError("A positive character budget must use a compatible selection objective");
+  }
+  if (lengthExponent !== undefined && (!Number.isFinite(lengthExponent) || lengthExponent < 0)) {
+    throw new RangeError("Length exponent must be finite and nonnegative");
+  }
+}
+
 /** Bind the same evaluator to different physical hybrid response sources. */
 export function createUnifiedSearchGraph(
   extent: "snapshot" | "shortlist",
   shortlistLimit?: number,
+  response: SearchResponsePlan = {},
 ): ComputeGraphSpec {
   if (
     shortlistLimit !== undefined &&
@@ -882,30 +1160,59 @@ export function createUnifiedSearchGraph(
   ) {
     throw new RangeError("Shortlist limit must be a positive integer");
   }
+  validateResponsePlan(extent, response);
   const base = DEFAULT_ENGINE_SEARCH_GRAPH;
-  const suffix = shortlistLimit === undefined ? "" : "-width-" + shortlistLimit;
-  const params = shortlistLimit === undefined ? { extent } : { extent, shortlistLimit };
+  const width = shortlistLimit === undefined ? "" : "-width-" + shortlistLimit;
+  const params =
+    shortlistLimit === undefined
+      ? { extent, ...response }
+      : { extent, shortlistLimit, ...response };
+  const directAssembly = Boolean(response.rawScores || response.characterBudget !== undefined);
+  const assembleFrom = directAssembly ? "recall" : "expand";
   return {
     ...base,
-    id: `engine-unified-search-${extent}${suffix}-v1`,
+    id: `engine-unified-search-${extent}${width}${responsePlanSuffix(response)}-v1`,
     nodes: [
-      ...base.nodes.filter(({ id }) => id !== "recall" && id !== "temporal"),
+      ...base.nodes
+        .filter(
+          ({ id }) => id !== "recall" && id !== "temporal" && (!directAssembly || id !== "expand"),
+        )
+        .map((node) =>
+          node.id === "assemble" && response.channels
+            ? { ...node, params: { channels: response.channels } }
+            : node,
+        ),
       {
         id: "read",
         op: "read_hybrid_response_page",
         contract: "memory.candidate_recall",
         params,
       },
-      { id: "recall", op: "evaluate_search_response_page", contract: "memory.candidate_recall" },
       {
-        id: "temporal",
-        op: "recall_temporal_window",
+        id: "recall",
+        op: "evaluate_search_response_page",
         contract: "memory.candidate_recall",
-        params,
+        params: { ...response },
       },
+      ...(directAssembly
+        ? []
+        : [
+            {
+              id: "temporal",
+              op: "recall_temporal_window",
+              contract: "memory.candidate_recall",
+              params,
+            },
+          ]),
     ],
     edges: [
-      ...base.edges.filter(({ to }) => to !== "recall"),
+      ...base.edges.filter(
+        ({ to, port }) =>
+          to !== "recall" &&
+          (to !== "assemble" || port !== "expanded") &&
+          (!directAssembly || (to !== "temporal" && to !== "expand")),
+      ),
+      { from: assembleFrom, to: "assemble", port: "expanded" },
       { from: "analyze", to: "read" },
       { from: "read", to: "recall", port: "page" },
       { from: "analyze", to: "recall", port: "analysis" },
@@ -913,7 +1220,11 @@ export function createUnifiedSearchGraph(
   };
 }
 
-export const PRODUCTION_ENGINE_SEARCH_GRAPH = createUnifiedSearchGraph("snapshot");
+export const UNIFIED_CONVERGED_SEARCH_GRAPH = createUnifiedSearchGraph("snapshot", undefined, {
+  deferredNodes: true,
+});
+
+export const PRODUCTION_ENGINE_SEARCH_GRAPH = UNIFIED_CONVERGED_SEARCH_GRAPH;
 
 /** Execute the production MemoryEngine search ComputeGraph against a narrow snapshot port. */
 export function executeEngineSearchGraph(

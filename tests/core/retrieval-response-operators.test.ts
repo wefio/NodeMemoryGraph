@@ -1,0 +1,314 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  anchoredChannelCorrection,
+  channelPoolOperator,
+  channelProfileMixOperator,
+  projectChannelDirection,
+} from "../../src/engine/operators/channel-directions.ts";
+import { createChannelTopologyGraph } from "../../src/engine/operators/channel-topology.ts";
+import {
+  channelPropertyOperator,
+  selectChannelColumns,
+} from "../../src/engine/operators/channel-properties.ts";
+import { selectExpectedCoverage } from "../../src/engine/operators/expected-coverage.ts";
+import { offsetResponseOperator } from "../../src/engine/operators/offset-response.ts";
+import {
+  lengthAwareSelection,
+  reciprocalRankResponse,
+  standardizeResponse,
+  tensorIdfResponse,
+} from "../../src/engine/operators/response-readout.ts";
+import { RetrievalVocabulary } from "../../src/engine/operators/retrieval-vocabulary.ts";
+import { rerankCandidatesWithGraph } from "../../src/engine/operators/piecewise-rerank.ts";
+import {
+  CONSERVATIVE_SMOOTH_KSENSITIVE_RERANK_GRAPH,
+  createResidualRetrievalGraph,
+} from "../../src/engine/operators/smooth-ksensitive-rerank.ts";
+import { fusedBm25 } from "../../src/engine/operators/fused-bm25.ts";
+import {
+  getRerankCandidateIndex,
+  type RerankCandidate,
+} from "../../src/engine/operators/rerank-types.ts";
+
+const channel = (values: number[]) => Float64Array.from(values);
+
+test("channel topology scores retain finite ordered gaps and skip grouped lexical features", () => {
+  const candidates = Array.from({ length: 12 }, (_, i) => ({
+    ...record(`candidate-${i}`, i % 2 ? "orchid" : "iris", i + 1, "one"),
+    bm25: i % 5 === 0 ? i : 0,
+    vectorScore: Math.cos(i),
+  }));
+  for (const topology of ["a", "b", "c", "d"] as const) {
+    const trace = new Set<string>();
+    const output = rerankCandidatesWithGraph(
+      candidates,
+      "orchid iris",
+      createChannelTopologyGraph(topology, topology),
+      (phase) => {
+        trace.add(phase);
+      },
+    );
+    assert.equal(new Set(output.map(({ id }) => id)).size, candidates.length);
+    assert.ok(output.every(({ combinedScore }) => Number.isFinite(combinedScore)));
+    assert.ok(
+      output.every(
+        ({ combinedScore }, i) => i === 0 || combinedScore <= output[i - 1]!.combinedScore,
+      ),
+    );
+    assert.equal(trace.has("channel_expand_offsets"), topology !== "a");
+    assert.equal(trace.has("channel_bidir"), topology === "c" || topology === "d");
+    assert.equal(trace.has("channel_query_residual"), topology === "d");
+    for (const legacy of ["groupedFeatures", "bm25fAndQtf", "coverageAndProximity"]) {
+      assert.equal(trace.has(legacy), false);
+    }
+  }
+  const pooled = createChannelTopologyGraph("pool-only", "c", { refineDirection: false });
+  assert.deepEqual(
+    pooled.nodes.map(({ id }) => id),
+    ["base", "expanded", "pool", "order"],
+  );
+});
+
+test("reciprocal rank response preserves competition ties and ignores constant coordinates", () => {
+  const result = reciprocalRankResponse([channel([5, 5, 1]), channel([8, 8, 8])]);
+  assert.deepEqual(result, standardizeResponse(channel([1.5 / 61, 1.5 / 61, 1.5 / 63])));
+});
+
+test("tensor IDF normalizes the active direction and preserves constant masks", () => {
+  const result = tensorIdfResponse([channel([3, 5, 7]), channel([2, 2, 2])]);
+  assert.deepEqual(result, channel([0, 0.5, 1]));
+});
+
+test("PoolA projects TensorIDF and the folded family mix preserves direction norm", () => {
+  const columns = [channel([0, 1, 0]), channel([0, 0, 1]), channel([1, 1, 0])];
+  const context = { queryText: "", candidates: [] };
+  type Direction = Parameters<typeof projectChannelDirection>[0];
+  const base = channelPoolOperator({ default: columns }, context, {}) as Direction;
+  const expected = tensorIdfResponse(columns);
+  assert.ok(
+    projectChannelDirection(base).every((score, i) => Math.abs(score - expected[i]!) < 1e-12),
+  );
+  const mixed = channelProfileMixOperator({ default: base }, context, {}) as Direction;
+  assert.ok(Math.abs(Math.hypot(...mixed.weights.slice(0, 2)) - Math.SQRT1_2) < 1e-12);
+  assert.ok(Math.abs(Math.hypot(...mixed.weights.slice(2)) - Math.SQRT1_2) < 1e-12);
+});
+
+test("anchored Bidir is centered and perpendicular to the score prior", () => {
+  const columns = [channel([0, 1, 0, 3]), channel([0, 0, 1, 2]), channel([1, 1, 0, 1])];
+  const context = { queryText: "", candidates: [] };
+  const base = channelPoolOperator({ default: columns }, context, {}) as Parameters<
+    typeof anchoredChannelCorrection
+  >[0];
+  const prior = channel([0.2, -0.3, 0.5, 1]);
+  const delta = anchoredChannelCorrection(base, prior);
+  assert.ok(Math.hypot(...delta) > 1e-6);
+  assert.ok(Math.abs(delta.reduce((sum, value, i) => sum + value * prior[i]!, 0)) < 1e-12);
+  assert.ok(Math.abs(delta.reduce((sum, value) => sum + value, 0)) < 1e-12);
+  const disabled = createChannelTopologyGraph("off", "b", {
+    anchoredRay: { prior: "anchor", gain: 0 },
+  });
+  assert.deepEqual(disabled, createChannelTopologyGraph("off", "b"));
+});
+
+test("metadata responses use explicit years and visible relation targets, and basis selection drops exact duplicates", () => {
+  const first = {
+    ...record("a", "", 1, "one"),
+    eventTime: "2025-03-01",
+    relatedMemoryIds: ["b", "hidden", "a"],
+  };
+  const second = record("b", "", 2, "one");
+  const base = [channel([1, 2]), channel([0.25, 0.75])];
+  assert.deepEqual(
+    channelPropertyOperator(
+      { default: base },
+      { candidates: [first, second], queryText: "in 2025" },
+      { mask: 3 },
+    ),
+    [...base, channel([1, 0]), channel([0.75, 0])],
+  );
+  const independent = [channel([0, 1, 1, 0]), channel([1, 0, 1, 0]), channel([1, 1, 0, 0])];
+  const duplicate = channel([0, 2, 2, 0]);
+  assert.deepEqual(
+    selectChannelColumns([...independent.slice(0, 2), duplicate, independent[2]!], 3),
+    independent,
+  );
+});
+
+test("length density and expected coverage select within the hard character budget", () => {
+  const items = [
+    { statement: "orchid orchid orchid orchid", combinedScore: 1 },
+    { statement: "orchid", combinedScore: 1 },
+    { statement: "rose", combinedScore: 1 },
+  ];
+  const length = ({ statement }: (typeof items)[number]) => statement.length;
+  const selected = lengthAwareSelection(
+    items,
+    ({ combinedScore }) => combinedScore,
+    length,
+    10,
+    0.75,
+  );
+  assert.deepEqual(
+    selected.map(({ statement }) => statement),
+    ["rose", "orchid"],
+  );
+  const coverage = selectExpectedCoverage(items, "orchid rose", 10, 2, {
+    alpha: 1,
+    penalty: 0,
+    backfill: true,
+  });
+  assert.deepEqual(
+    coverage.map(({ statement }) => statement),
+    ["orchid", "rose"],
+  );
+});
+
+function record(
+  id: string,
+  statement: string,
+  ordinal: number,
+  sessionId: string,
+): RerankCandidate {
+  return {
+    id,
+    statement,
+    eventTime: "2026-04-01T00:00:00Z",
+    combinedScore: ordinal / 10,
+    turnOrdinal: ordinal,
+    sessionId,
+    nodeId: "plants",
+    bm25: ordinal,
+    vectorScore: 1 / ordinal,
+  };
+}
+
+test("offset addressing stops at missing ordinals and session boundaries", () => {
+  const candidates = [
+    record("a", "orchid", 1, "one"),
+    record("b", "rose", 3, "one"),
+    record("c", "ivy", 2, "two"),
+  ];
+  const run = (rows: RerankCandidate[]) =>
+    offsetResponseOperator({}, { queryText: "", candidates: rows }, {});
+  assert.deepEqual(run(candidates), channel([0, 0, 0]));
+  assert.notDeepEqual(
+    run([candidates[0]!, { ...candidates[1]!, turnOrdinal: 2 }, candidates[2]!]),
+    channel([0, 0, 0]),
+  );
+});
+
+function directOffsetCoefficients(delta: number): readonly (readonly [number, number])[] {
+  const d = Math.abs(delta);
+  const decay = Math.exp(-d / 8);
+  return [
+    [Number(delta < 0 && d <= 8), 0],
+    [Number(delta > 0 && d <= 8), 0],
+    [Math.exp(-0.5 * (d / 3) ** 2), 0],
+    [Math.exp(-0.5 * (d / 12) ** 2), 0],
+    [Math.exp(-d / 20), 0],
+    [d <= 16 ? Math.sign(delta) : 0, 0],
+    [0, 1],
+    delta < 0 ? [decay, 0] : [0, decay],
+  ];
+}
+
+function directOffsetResponse(
+  candidates: readonly RerankCandidate[],
+  runs: readonly (readonly RerankCandidate[])[],
+): Float64Array {
+  const indices = new Map(candidates.map((candidate, i) => [candidate.id, i]));
+  const columns = Array.from({ length: 8 }, () => new Float64Array(candidates.length));
+  const words = standardizeResponse(candidates.map(({ bm25 }) => bm25 ?? 0));
+  const vectors = standardizeResponse(candidates.map(({ vectorScore }) => vectorScore ?? 0));
+  for (const run of runs) {
+    for (const [i, target] of run.entries()) {
+      const sums = new Float64Array(8);
+      const masses = new Float64Array(8);
+      for (const [j, source] of run.entries()) {
+        if (j === i) continue;
+        const index = indices.get(source.id)!;
+        for (const [k, [word, vector]] of directOffsetCoefficients(j - i).entries()) {
+          sums[k] = sums[k]! + word * words[index]! + vector * vectors[index]!;
+          masses[k] = masses[k]! + Math.abs(word) + Math.abs(vector);
+        }
+      }
+      for (const [k, column] of columns.entries()) {
+        column[indices.get(target.id)!] = masses[k]! > 0 ? sums[k]! / masses[k]! : 0;
+      }
+    }
+  }
+  const normalized = columns.map(standardizeResponse);
+  return standardizeResponse(
+    candidates.map((_, i) => normalized.reduce((sum, col) => sum + Math.max(0, col[i]!), 0) / 8),
+  );
+}
+
+test("offset convolution and prefix kernels match direct evaluation across masked runs", () => {
+  const range = (session: string, start: number, size: number) =>
+    Array.from({ length: size }, (_, i) => ({
+      ...record(`${session}:${i + start}`, "", i + start, session),
+      bm25: (13 * i) % 27,
+      vectorScore: Math.sin(0.71 * i),
+    }));
+  const runs = [
+    range("long", 1, 500),
+    range("gaps", 3, 2),
+    range("gaps", 6, 18),
+    range("duplicates", 1, 4),
+    range("duplicates", 6, 3),
+  ];
+  const candidates = [
+    ...runs.flat(),
+    record("isolated", "", 5, "isolated"),
+    record("duplicate-a", "", 5, "duplicates"),
+    record("duplicate-b", "", 5, "duplicates"),
+    { ...record("missing", "", 5, "gaps"), turnOrdinal: null },
+  ].reverse();
+  const actual = offsetResponseOperator({}, { queryText: "", candidates }, {}) as Float64Array;
+  const reference = directOffsetResponse(candidates, runs);
+  for (const [i, score] of actual.entries()) {
+    assert.ok(Math.abs(score - reference[i]!) <= 1e-9, candidates[i]!.id);
+  }
+});
+
+test("the residual graph prunes a zero-strength branch and cached lexical fields preserve live ranking", () => {
+  const candidates = [
+    record("a", "小满记得韩阿姨回来，带来了新的兰花。", 1, "one"),
+    record("b", "韩阿姨浇兰花去了，兰花兰花。", 2, "one"),
+    record("c", "The gardener waters orchids every Friday.", 3, "one"),
+  ];
+  const graph = createResidualRetrievalGraph("no-effect", ["profile-mix", "source-offset"], 0);
+  assert.deepEqual(
+    graph.nodes.map(({ id }) => id),
+    ["features", "order"],
+  );
+  const baseline = CONSERVATIVE_SMOOTH_KSENSITIVE_RERANK_GRAPH;
+  const vocabulary = new RetrievalVocabulary();
+  for (const query of ["韩阿姨给兰花浇水", "orchid gardening", "兰花 2026-04-01 orchids"]) {
+    const expected = rerankCandidatesWithGraph(candidates, query, baseline);
+    assert.deepEqual(rerankCandidatesWithGraph(candidates, query, graph), expected);
+    assert.deepEqual(
+      rerankCandidatesWithGraph([...candidates], query, graph, undefined, vocabulary),
+      expected,
+    );
+  }
+});
+
+test("packed bigrams and cached fields preserve fitted BM25F and QTF scores", () => {
+  const candidates = [
+    record("a", "𠮷野と韓阿姨が花を持ってきた orchid.", 1, "one"),
+    record("b", "韓阿姨给兰花浇水，兰花兰花。", 2, "one"),
+    record("c", "The gardener waters orchids each Friday.", 3, "one"),
+  ];
+  const vocabulary = new RetrievalVocabulary();
+  for (const query of ["韓阿姨 ラン 𠮷野", "orchid gardening", "兰花 2026-04-01 orchids"]) {
+    const options = { bm25fWeight: 0.186, qtfWeight: 0.125 };
+    const normal = fusedBm25(candidates, query, options);
+    for (const mode of ["cached", "packed"] as const) {
+      const copy = [...candidates];
+      getRerankCandidateIndex(copy, mode === "cached" ? vocabulary : undefined, mode === "packed");
+      assert.deepEqual(fusedBm25(copy, query, options), normal);
+    }
+  }
+});

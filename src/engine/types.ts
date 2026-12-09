@@ -920,6 +920,8 @@ export interface MemorySearchResult {
     | "memory_relation"
     | "same_state"
     | "same_event_day";
+  /** True when adjacency was annotated on a result already selected by ranking. */
+  rankedNeighborhood?: true;
   /** Query terms that literally appear in the candidate (lexical matches).
    *  Empty for pure-semantic/route recalls. */
   hitTerms?: string[];
