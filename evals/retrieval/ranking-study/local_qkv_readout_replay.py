@@ -51,6 +51,8 @@ def paired_expansion(item, store, content, props, *, projection=None):
     matrix, _, e, _, work = local_expand(base, rules, executor, directions, observer_ms, "innovation",
                                          skip_known_span=True, provenance=roots, projection=projection)
     assert beams[0] == state.selected and len(roots) == work["roots"]
+    work["providerIndices"] = list(work["selection"])
+    work["providerColumns"] = [int(block.shape[1]) for _, block, _ in roots]
     work.pop("familyRoots")
     work.pop("familyInnovation")
     work.pop("selection")
