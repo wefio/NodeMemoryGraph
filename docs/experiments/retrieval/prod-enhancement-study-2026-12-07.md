@@ -51,6 +51,17 @@ Consolidated JSON results: [prod-enhancement-study-2026-12-07.json](prod-enhance
 - `MIP_bounded` (`|Δs_i| <= 0.25 std`, top-20 PCs of `values67`) = **`0.6768`**; `MIP_unconstrained` (`w in [-5, 5]`) = **`0.9747`**.
 - **Bottleneck Decomposition**: `expressionInsufficiency (Stage1Ceiling - MIP_unc) = -0.1465` (existing 20D/67D features already span virtually all gold inside the Stage-1 candidate pool), whereas **`searchInsufficiency (MIP_unc - MIP_bnd) = +0.2980`** and **`evaluationInsufficiency (MIP_bnd - BestLiveArm) = +0.0455`**. The bottleneck is NOT raw linear feature dimension; it is **label-free weight search & perturbation calibration** around $s_{\text{prod}}$.
 
+### Correction (2026-12-09): Superseded MIP Gap Decomposition
+
+The Suite P1 bottleneck decomposition above (`expressionInsufficiency = -0.1465`, `searchInsufficiency = +0.2980`, `evaluationInsufficiency = +0.0455`) is **withdrawn as miscalibrated** due to five methodological inconsistencies in `evals/retrieval/prod-enhancement/incremental_space.py::solve_additive_coverage_mip` and `prod_enhancement_experiments.py`:
+1. **Mismatched candidate pools**: `Stage1PoolCeiling` (`0.8283`) truncated to top `100` (`stage1_ceiling(pool_limit=100)`), whereas `solve_additive_coverage_mip` truncated internally to top `250`, causing `MIP_unc (0.9747) > Stage1Ceiling (0.8283)` and the invalid negative `expressionInsufficiency = -0.1465`.
+2. **Confounded bounds**: `MIP_bounded` used `w_bound = 2.0` plus `|Δs_i| <= 0.25 std`, whereas `MIP_unconstrained` simultaneously changed `w_bound = 5.0` and removed the perturbation bound, conflating weight-box range with score-amplitude limits.
+3. **Short solver timeout & silent fallback**: `time_limit = 3.0s` with `mip_rel_gap = 0.0` returned best incumbent on timeout and silently fell back to production coverage if `res.x is None`, pulling `MIP_bounded` downward toward `Production`.
+4. **Unverified MILP objective take-max**: `cov_best = max(cov_sol, min(max_possible, cov_inc))` could credit unverified MILP objective values not confirmed by sorting `base_c + xd @ w_sol`.
+5. **High per-query DOF**: Fitting unconstrained 20D/67D weights per query against gold labels measures per-query linear separability inside top-250, not deployable direction-search gain.
+
+The unified-pool (`250` candidates), analytic `R_slot` / `R_box` upper bounds, realized-only 20s-timeout MIP curves, and store-grouped CV navigation layers are reported in [direction-reachability-2026-12-09.md](direction-reachability-2026-12-09.md) (and recorded under `"correction"` in [prod-enhancement-study-2026-12-07.json](prod-enhancement-study-2026-12-07.json)).
+
 ---
 
 ## 4. Production-Driven Illumination & K-Expansion Controls

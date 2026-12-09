@@ -66386,5 +66386,20 @@
       "set_oed_all": 417.14948248407643
     },
     "elapsedSec": 305.6763942000034
+  },
+  "correction": {
+    "date": "2026-12-09",
+    "status": "SUPERSEDED_GAP_ATTRIBUTION",
+    "affectedField": "suiteP1_stratifiedEN_100.offlineReachabilityAndGapAttribution",
+    "originalValuesPreserved": true,
+    "issues": [
+      "mismatched_candidate_pools: stage1_ceiling used top-100 while MIP truncated to top-250, producing negative expressionInsufficiency (-0.1465)",
+      "confounded_bounds: MIP_bounded used w_bound=2.0 + |delta|<=0.25 vs MIP_unconstrained w_bound=5.0 + unbounded",
+      "short_timeout_and_silent_fallback: time_limit=3s returned incumbent and fell back to base coverage when res.x is None",
+      "unverified_take_max: max(realized, milp_obj) credited unverified objective values",
+      "per_query_oracle_dof: per-query supervised 20D/67D MILP measures pool separability, not deployable search gain"
+    ],
+    "replacementReport": "docs/experiments/retrieval/direction-reachability-2026-12-09.md",
+    "replacementJson": "docs/experiments/retrieval/direction-reachability-2026-12-09.json"
   }
 }
