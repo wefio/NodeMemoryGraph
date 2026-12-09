@@ -436,6 +436,7 @@ def _log_slot_failures(
                 mip_slot_cov[(m["qIdx"], m["alphaKey"])] = m["slotCovered"]
 
     p_hits = layers_res["perQueryHits"]
+    p_slot_hits = layers_res["perQuerySlotHits"]
     counts = {
         "totalGoldSlots": 0,
         "hitAtAnchor": 0,
@@ -486,6 +487,14 @@ def _log_slot_failures(
                     covinf = mip_slot_cov.get((qi, "inf"))
                     mip025_hit = bool(cov025[g]) if cov025 is not None else None
                     mipinf_hit = bool(covinf[g]) if covinf is not None else None
+                    deployable_025_hit = any(
+                        bool(p_slot_hits[arm]["0.25"][qi][g])
+                        for arm in ("L1_global_cv", "L2_category_cv", "L3_best_cv")
+                    )
+                    deployable_inf_hit = any(
+                        bool(p_slot_hits[arm]["inf"][qi][g])
+                        for arm in ("L1_global_cv", "L2_category_cv", "L3_best_cv")
+                    )
                     n1_missed_tax["alpha025"]["missedAtAnchor"] += 1
                     if not in_pool:
                         n1_missed_tax["alpha025"]["outOfPool"] += 1
@@ -493,14 +502,14 @@ def _log_slot_failures(
                         n1_missed_tax["alpha025"]["needsLargeAmplitude"] += 1
                     elif not mip025_hit:
                         n1_missed_tax["alpha025"]["spaceInseparable"] += 1
-                    else:
+                    elif not deployable_025_hit:
                         n1_missed_tax["alpha025"]["spaceSeparableNavFailed"] += 1
                     n1_missed_tax["alphaInf"]["missedAtAnchor"] += 1
                     if not in_pool:
                         n1_missed_tax["alphaInf"]["outOfPool"] += 1
                     elif not mipinf_hit:
                         n1_missed_tax["alphaInf"]["spaceInseparable"] += 1
-                    else:
+                    elif not deployable_inf_hit:
                         n1_missed_tax["alphaInf"]["spaceSeparableNavFailed"] += 1
 
                 row_out = {
@@ -731,6 +740,7 @@ def main() -> None:
         n1_layers_local = evaluate_direction_layers_cv(n1_records, ALPHAS, n_folds=5, k=K_TOP)
         n1_oof_from_n2 = None
         n1_nested_from_n2 = None
+        n1_nested_by_alpha_from_n2 = None
         oof_path = OUT_DIR / "en_oof_map.json"
         if oof_path.exists():
             raw_oof = json.loads(oof_path.read_text(encoding="utf-8"))
@@ -766,9 +776,22 @@ def main() -> None:
                     "Any@20": float(sum(int(h >= 1) for h in nh) / len(nh)),
                     "protocolTag": "NESTED_OUTER_CV_TRAIN_SELECTED_ON_N2_OOF",
                 }
+                n1_nested_by_alpha_from_n2 = {}
+                for ak in ALPHA_KEYS:
+                    nh_ak = [int(raw_oof[f"{r['corpus']}|{r['userId']}|{r['queryId']}"]["nested_cv_by_alpha"][ak]) for r in n1_records]
+                    n1_nested_by_alpha_from_n2[ak] = {
+                        "microR@20": float(sum(nh_ak) / tot_g_n1),
+                        "macroR@20": float(
+                            np.mean([sum(nh_ak[i] for i in idxs) / max(1, sum(n1_records[i]["nGold"] for i in idxs)) for idxs in by_c.values()])
+                        ),
+                        "Any@20": float(sum(int(h >= 1) for h in nh_ak) / len(nh_ak)),
+                        "alphaCap": ak,
+                        "protocolTag": "NESTED_OUTER_CV_SAME_AMPLITUDE_ON_N2_OOF",
+                    }
         else:
             n1_best_dep = _best_deployable_test_selected(n1_layers_local["curves"])
             n1_nested_from_n2 = n1_layers_local["nestedSelected"]
+            n1_nested_by_alpha_from_n2 = n1_layers_local["nestedSelectedByAlpha"]
 
         # Build MIP task list for both Q_full67 and Q_pc20 across alphas (skipping alpha=0 via solve_space_mip instant return)
         mip_tasks = []
@@ -789,7 +812,13 @@ def main() -> None:
 
         mip_full = _summarize_mip_results(n1_records, mip_rows, "Q_full67")
         mip_pc20 = _summarize_mip_results(n1_records, mip_rows, "Q_pc20")
-        gaps_full = _compute_three_gaps(n1_bounds, mip_full, n1_best_dep, nested_selected=n1_nested_from_n2)
+        gaps_full = _compute_three_gaps(
+            n1_bounds,
+            mip_full,
+            n1_best_dep,
+            nested_selected=n1_nested_from_n2,
+            nested_by_alpha=n1_nested_by_alpha_from_n2,
+        )
         n1_fail = _log_slot_failures(n1_records, n1_layers_local, OUT_DIR / "failures_n1_en100.jsonl", mip_rows=mip_rows)
 
         # Strip heavy arrays before saving JSON
