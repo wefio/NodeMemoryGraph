@@ -511,25 +511,44 @@ function executeChannelRecall(
   useLexicalPushdown: boolean,
   semantic?: MemoryVectorQuery,
   exact?: RegExp,
+  params: Readonly<Record<string, unknown>> = {},
 ): Promise<MemorySearchResult[]> {
-  if (semantic) return semanticRecall(port, text, query, options, semantic, limit);
-  if (useLexicalPushdown && !exact && port.lexicalSearchPage) {
-    return Promise.resolve(
-      port.lexicalSearchPage({
-        text,
-        baseQuery: query,
-        includeHistorical: options.includeHistorical,
-        sourceActor: options.sourceActor,
-        nodeName: options.nodeName,
-        eventTimeFrom: options.eventTimeFrom,
-        eventTimeTo: options.eventTimeTo,
-        maxTier: options.maxTier,
-        limit,
-        now: port.now,
-      }),
-    );
-  }
-  return lexicalRecall(port, text, query, options, limit, exact);
+  const recall = semantic
+    ? semanticRecall(port, text, query, options, semantic, limit)
+    : useLexicalPushdown && !exact && port.lexicalSearchPage
+      ? Promise.resolve(
+          port.lexicalSearchPage({
+            text,
+            baseQuery: query,
+            includeHistorical: options.includeHistorical,
+            sourceActor: options.sourceActor,
+            nodeName: options.nodeName,
+            eventTimeFrom: options.eventTimeFrom,
+            eventTimeTo: options.eventTimeTo,
+            maxTier: options.maxTier,
+            limit,
+            now: port.now,
+          }),
+        )
+      : lexicalRecall(port, text, query, options, limit, exact);
+  if (typeof params.characterBudget !== "number") return recall;
+  const terms = searchTerms(normalize(text));
+  return recall.then((results) =>
+    lengthAwareSelection(
+      results,
+      (result) =>
+        result.lexicalScore ??
+        lexicalTextScore(
+          normalize(text),
+          `${result.memory.statement} ${result.node.canonicalName} ${result.node.summary} ${recallTriggersFromStoredMarkers(result.memory.markers).join(" ")}`,
+          terms,
+        ),
+      (result) => result.memory.statement.length,
+      params.characterBudget as number,
+      typeof params.lengthExponent === "number" ? params.lengthExponent : 0,
+      limit,
+    ),
+  );
 }
 
 function mergeTemporalWindow(
@@ -950,6 +969,7 @@ function buildSearchRegistry(): ComputeRegistry<MemorySnapshotPort> {
             params.$loweredTarget === "sqlite_pushdown",
             semantic,
             exact,
+            params,
           );
       return { results, exactMiss: Boolean(exact && !results.length) };
     },
