@@ -145,4 +145,5 @@ def local_expand(base, rules, executor, directions, observer_ms, mode, *, skip_k
         "roots": len(selection), "timedRoots": capped_roots, "generationMs": generation_ms,
         "expansionMs": (perf_counter() - start) * 1000, "familyRoots": family_roots,
         "familyInnovation": family_innovation, "selection": selection,
+        "providerColumns": [int(block.shape[1]) for _, block, _ in (provenance or [])],
     }
