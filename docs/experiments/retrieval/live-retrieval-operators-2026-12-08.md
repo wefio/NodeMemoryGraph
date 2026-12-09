@@ -539,6 +539,244 @@ provides a shared execution contract for frequency and continuous responses.
 Broader interval matching, vector chunks, alternative relationship kernels,
 sparse execution and version-priority behavior need separate validation.
 
+## Independent matching and operator identities
+
+The independent graph tests whether matching responses can rank eligible
+memories without a BM25 score or F0 input. The indexed lane uses the existing
+word FTS table for per-term presence, including its tokenizer, indexed fields,
+and CJK bigrams. Eligibility is independently computed on the same read
+snapshot. Nonmatches are observed zeros. The literal arm uses normalized
+statement substrings. The token binary and frequency arms read statement term
+counts and lengths. The Dense arm consumes the existing record-level vector
+response with a presence mask. No engine mode in this experiment rewrites the
+stored fields, term positions, text, time intervals or relationships.
+
+### Exact graph reductions
+
+Let (P) be an address matrix on eligible IDs. A mask fixed for a column can
+be absorbed into its row coefficients. A row with no observed neighbors is
+unobserved. With one common fixed matrix for every column and fixed readout
+(w), ((PX)w=P(Xw)) by distributivity. Different column masks or
+recomputed weights invalidate a common fused (P). For example, in a
+two-candidate mean, a column with only its first value observed is averaged
+with weight one, while a fully observed column uses weights one-half. A
+pointwise monotone map commutes with max on nonempty supports, and a pointwise
+map with (h(0)=0) commutes with zero-padded gather when the validity mask stays
+attached. Mean does not commute with nonlinear saturation. Two fixed address
+matrices commute only on a subspace annihilated by (PQ-QP). For instance,
+let (P) copy the first row to both rows and (Q) copy the second row. Then
+(PQ=Q) and (QP=P). Uniform shared boundaries are needed before assuming
+shift-invariant convolution identities for time or session addresses.
+
+For a stochastic row (p), (k>0), and (x_jge0), put
+(mu=sum_jp_j x_j). For (h(x)=x/(k+x)), subtract the tangent at (mu)
+and sum. Since (sum_jp_j(x_j-mu)=0), the exact gap is
+
+[
+h(mu)-sum_jp_j h(x_j)
+=rac{k}{(k+mu)^2}sum_j p_jrac{(x_j-mu)^2}{k+x_j}.
+]
+
+The numerator identity follows from
+((a+d)(a-d)+d^2=a^2) with (a=k+mu), (d=x_j-mu).
+Each term is nonnegative and equality holds exactly for constant values on
+the positive-weight support. If (mle x_jle M), the gap is between
+(k,operatorname{Var}_p(X)/[(k+mu)^2(k+M)]) and the same fraction
+with (k+m). At fixed (mu), distributions with equal variance can still
+differ because of the denominator (k+x_j). For unnormalized finite
+weights these statements apply after normalization. Negative affine weights
+are outside the result. For example weights (2,-1) on values (1,0)
+give (h(2)-2h(1)<0).
+
+For binary input the formula simplifies to
+(mu(1-mu)/[(k+mu)(k+1)]). This is a nonlinear function of the hit
+proportion. It can add a linear response direction at three or more distinct
+hit proportions while carrying no extra information given that proportion.
+For continuous input, ((0,2)) and ((1,1)) with equal weights have
+identical means and different gaps. The runtime exposes Jensen as a standalone
+response and clamps tiny negative subtraction errors to zero. Lean checks
+the cleared-denominator identity and closure of words under invariant
+generators. The real-valued reductions above state the additional hypotheses.
+
+For a nonconstant binary column, a shared strictly increasing pointwise map
+followed by Min–Max yields the same binary column. The proof substitutes its
+two values (h(0),h(1)) directly into the fraction. In particular saturation
+with a common (k) can be removed. Item-specific length factors violate the
+premise, even before propagation. Constant columns remain inert under either
+path. A positive affine change (ax+b) preserves Min–Max and ordinary
+z-scores. The implementation has a variance floor, so exact z-score equality
+requires both scales to clear it, or the change to be a translation.
+With fixed positive weights, multiplying all weights by a common positive
+scalar cancels in the L2-normalized reduction.
+
+Exact duplicate response coordinates with the same mask and readout statistic
+can be assigned a single weight by policy. Ordinary TensorIDF changes when
+one column is duplicated, since both its numerator coefficient and the L2
+denominator change. A duplicate-aware graph may discard it while keeping
+the dedicated ordinary-TensorIDF ablation. Linear dependence permits exact
+change of basis under signed coefficients with correct transport of weights.
+It does not preserve a constrained nonnegative cone, automatic IDF,
+saturation or ranking under an unrelated readout. Numerical correlation and
+lossless task ablation are measured properties. In the search, indexed
+binaries use a canonical raw representative for pointwise normalization
+invariants. Orders with identity address discard a redundant order bit
+and the zero Jensen branch. Before-saturation ordering is active only when
+the selected transform has a saturation stage and a nonidentity address.
+
+### Local spaces and stopping
+
+Keep postings (X_{
+m term}:[N,T]), vector scores (X_{
+m dense}:[N,1])
+and masked time values in their local coordinates. The shared ID axis permits
+addressing and normalized family-level projections. Mapping an entire family
+to ([N]) is lossy. An address pullback sends a readout (u) to (P^*u)
+under the selected inner product. It preserves
+(langle u,Px
+angle=langle P^*u,x
+angle) for a fixed linear operator.
+General nonlinear paths have only a local Jacobian pullback where
+differentiable. In this interpretation an illumination proposal can select a
+path to probe by its adjoint response or projected innovation. A reverse cone
+for candidate inequalities transports by preimage through that same explicit
+map. Residuals outside its range cannot be attributed to a source coordinate
+without a further model. This interpretation is a design hypothesis and is
+outside the scored experiment.
+
+With fixed generators (P_1,ldots,P_m), let (U_0) be the span of the
+starting responses and build
+(U_{t+1}=U_t+sum_a P_a U_t).
+Induction gives the span of all generator words of length at most (t)
+on (U_0). If (U_{t+1}=U_t), each generator preserves (U_t) and every
+longer word stays in it. Conversely every invariant subspace containing
+(U_0) contains the iterates. There are at most (N-dim U_0) strict
+expansions in exact arithmetic. For stochastic generators one may quotient the
+constant vector for rank-only readouts since (P_amathbf 1=mathbf 1).
+Per-column or changing masks require separate fixed generators for the
+appropriate domain. This is the discrete generator version of invariant-space
+construction in geometric control. [Geometric reachability of switched linear systems](https://skoge.folk.ntnu.no/prost/proceedings/ifac2002/data/content/00296/296.pdf#page=2)
+
+An orthonormal basis (U) certifies exact closure when
+((I-UU^	op)P_a U=0) for all generators. Small floating residuals are
+diagnostics. For a fixed family of possible score corrections (e_iin[-b_i,b_i]),
+ordinary Top-K is certified unchanged when every selected lower bound
+(s_i-b_i) exceeds every excluded upper bound (s_j+b_j).
+Character packing and dynamic set objectives require their own decision
+bounds. The experiment stops algebraically equivalent graph generation.
+It does not use approximate rank to prune actual candidates.
+
+### Physical execution and protocol
+
+The independent indexed reader runs per-term FTS MATCH and resolves postings
+in the active namespace. It never asks for FTS rank. The no-address binary
+readout walks posting lists and allocates one candidate score vector. The
+propagated arm constructs query-term slices for its transforms. On the JS
+side the sparse readout takes \(O(N+H)\) time and space including postings
+for \(H\) retained hits. A dense propagation pass uses \(O((N+E)T)\)
+work for \(E\) address entries and \(T\) active terms. SQLite may visit postings
+outside the eligible set before filtering. Complete
+Node and evidence assembly is deferred to selected rows. Full MemoryRecord
+construction and its eligibility/relationship metadata reads are still paid
+through the snapshot reader. The read uses existing indexes and the same
+write path. Term frequency, field-resolved positions, raw vector chunks and
+general time intervals are not exposed by the indexed presence adapter.
+The standalone plans are opt-in, with no ranking changes to the default.
+
+### Paired results
+
+The 40-question English screen used 9 Pareto search evaluations and
+optimized macro R@20, micro 16K coverage and P95. Turn propagation moved
+indexed term presence from 53.91% coverage to 64.35%, against B's 65.22%.
+Jensen alone scored 60.87% coverage and 35.65% R@20. The frozen full
+replays use the indexed turn graph with and without Dense. Full English
+covers 2,639 queries, including screening questions. Chinese covers 628
+previously used M01/M02 questions. Counts are micro-averaged over gold
+slots. Each budget is a separate MemoryEngine call. Arm order rotated
+per query. P95 comparisons use the same paired run.
+
+| Language | Character budget | Graph | R@5 | R@10 | R@20 | Coverage | P50 / P95 / P99 (ms) |
+| --- | ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| English | 4096 | BM25 | 23.58% | 36.09% | 42.83% | 45.26% | 13.88 / 20.58 / 24.61 |
+| English | 4096 | Dense | 30.40% | 38.62% | 46.15% | 50.49% | 14.15 / 21.28 / 26.14 |
+| English | 4096 | B | 37.99% | 47.16% | 52.88% | 55.55% | 21.36 / 31.19 / 37.60 |
+| English | 4096 | B-TIDF | 38.06% | 47.42% | 52.94% | 55.69% | 20.16 / 29.80 / 35.01 |
+| English | 4096 | Index + turn | 23.93% | 37.63% | 45.39% | 48.11% | 14.92 / 22.23 / 27.44 |
+| English | 4096 | Index + Dense + turn | 31.22% | 43.47% | 50.36% | 53.05% | 18.42 / 27.50 / 34.40 |
+| English | 16000 | BM25 | 23.65% | 36.98% | 46.02% | 54.82% | 12.85 / 26.19 / 33.51 |
+| English | 16000 | Dense | 30.49% | 39.24% | 48.37% | 67.27% | 12.42 / 26.67 / 33.83 |
+| English | 16000 | B | 38.19% | 48.35% | 56.31% | 69.64% | 19.86 / 40.20 / 52.09 |
+| English | 16000 | B-TIDF | 38.30% | 48.54% | 56.31% | 69.49% | 18.65 / 38.18 / 50.06 |
+| English | 16000 | Index + turn | 23.93% | 37.91% | 47.49% | 62.33% | 14.34 / 32.46 / 41.70 |
+| English | 16000 | Index + Dense + turn | 31.18% | 43.90% | 52.66% | 67.77% | 17.23 / 39.23 / 49.31 |
+| Chinese | 4096 | BM25 | 4.00% | 7.32% | 10.47% | 19.15% | 89.52 / 185.09 / 209.67 |
+| Chinese | 4096 | Dense | 14.13% | 21.19% | 25.11% | 28.77% | 100.43 / 233.63 / 258.40 |
+| Chinese | 4096 | B | 11.83% | 21.70% | 26.89% | 30.64% | 133.01 / 290.55 / 324.93 |
+| Chinese | 4096 | B-TIDF | 12.68% | 22.04% | 26.81% | 30.89% | 125.64 / 281.35 / 314.52 |
+| Chinese | 4096 | Index + turn | 2.30% | 6.13% | 9.62% | 17.53% | 94.97 / 186.14 / 214.49 |
+| Chinese | 4096 | Index + Dense + turn | 3.83% | 9.79% | 14.98% | 21.19% | 122.75 / 262.76 / 293.46 |
+| Chinese | 16000 | BM25 | 4.00% | 7.32% | 12.77% | 26.30% | 98.62 / 208.27 / 231.73 |
+| Chinese | 16000 | Dense | 14.13% | 21.19% | 26.38% | 32.51% | 112.65 / 238.70 / 273.83 |
+| Chinese | 16000 | B | 11.83% | 21.79% | 29.70% | 35.83% | 151.15 / 304.17 / 339.48 |
+| Chinese | 16000 | B-TIDF | 12.68% | 22.13% | 29.53% | 35.83% | 142.96 / 300.16 / 331.77 |
+| Chinese | 16000 | Index + turn | 2.30% | 6.13% | 10.98% | 21.87% | 104.75 / 226.92 / 274.29 |
+| Chinese | 16000 | Index + Dense + turn | 3.83% | 9.70% | 17.19% | 27.23% | 136.39 / 291.17 / 336.64 |
+
+At 16K in English, indexed turn matching surpassed pure BM25 on character
+coverage and trailed Dense. Adding indexed turn responses to Dense gained
+0.50 points over Dense and trailed B by 1.86 points. In Chinese it lost
+5.28 points against Dense. The combination propagates both families, so the comparison
+with pure Dense does not isolate the lexical contribution. Both new graphs
+missed the full 16K frontiers.
+B remains the quality reference among the tested configurations. At 4K in
+English, indexed turns with Dense made the measured frontier at 53.05%
+coverage and 27.50 ms P95, versus B-TIDF at 55.69% and 29.80 ms. It did not
+make the Chinese 4K frontier. The frontiers use macro R@20, budget coverage
+and P95. A frontier membership is a tradeoff within this finite menu.
+
+The 30-question English audit gave both B and indexed turns 98.59% eligible
+evidence coverage before ordering, with 471.3 eligible rows on average.
+For concatenated raw, turn, relation, composed address and Jensen blocks,
+median centered Gram ranks were 8.5, 17, 17, 17 and 24 at eigenvalue
+threshold (10^{-8}). Jensen added rank on all 30 questions, with median
+increment 7.5. Its median maximum absolute cross-correlation with raw
+terms was 0.631. No rank increase from the relation blocks was seen in
+this sample. The results measure numerical directions and leave
+task-effective rank and exact closure unresolved.
+
+The indexed turn graph's English 16K phase P95s were 6.74 ms for SQLite
+postings, 7.32 ms for record hydration, 0.86 ms for the response transform
+and 1.13 ms for the readout. Phase quantiles are nonadditive. Isolated
+LoCoMo sample peak RSS for B, indexed turns and indexed turns with Dense
+was 227 / 236 / 227 MiB including the whole process. The service write fixture
+produced 19,607,112 WAL bytes and 3,256,320 database growth in each graph
+for 160 messages across 40 batches with a pinned read snapshot. Tail
+write time varies under host load.
+
+The [query archive](live-retrieval-independent-match-queries-2026-12-09.json.gz)
+contains evidence ranks, returned characters and phase measurements. The
+machine report contains macro and corpus breakdowns, paired evidence
+gains and losses, and the measured frontier.
+
+The [source runner](../../../evals/retrieval/unified-graph-frontier.mts) reuses
+the existing Pareto search and question scoring. Use the existing datasets
+and precomputed-vector setup from the reproduction section. A fixed 16K
+screen and its full paired runs can be repeated with
+
+```sh
+node --experimental-strip-types evals/retrieval/unified-graph-frontier.mts --operators --standalone-match --profile --budget 16000 --sample 8 --generations 1 --candidate-audit --root <root> --out <screen.json>
+node --experimental-strip-types evals/retrieval/unified-graph-frontier.mts --operators --standalone-match --profile --budget 16000 --plan b,b-no-rank,bm25,embedding,index-turn,index-dense-turn --queries-out <paired-queries.json> --root <root> --out <full.json>
+node --experimental-strip-types evals/retrieval/unified-graph-frontier.mts --operators --standalone-match --profile --budget 16000 --geometry --candidate-audit --sample 6 --plan b,index-turn --root <root> --out <geometry.json>
+node --experimental-strip-types evals/retrieval/unified-graph-writes.mts <writes.json> --standalone-match
+lean evals/retrieval/scorecard-study/QkvIdentities.lean
+```
+
+Replay a searched recipe by passing its canonical ID to `--standalone-id`
+and `--plan`. Repeat the full command with `--budget 4096` and the frozen Chinese
+fixture arguments separately. Gold labels enter only the offline evaluator.
+Timings cover MemoryEngine with supplied embeddings. The phase counters and
+per-question evidence ranks are available in the replay results.
+
+
 ## Reproduction
 
 ```sh
