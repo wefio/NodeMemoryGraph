@@ -7,7 +7,12 @@ import {
   normalizeBm25PoolScores,
   type Bm25PoolScores,
 } from "./bm25-pool.ts";
-import { searchTerms, searchTermsFromTokens } from "./search-ranking.ts";
+import {
+  searchTerms,
+  searchTermsFromTokens,
+  lexicalTermKey,
+  packedSearchTermsFromTokens,
+} from "./search-ranking.ts";
 import {
   compareScored,
   getRerankCandidateIndex,
@@ -270,6 +275,33 @@ function scoreBm25fDocRow(
   return total;
 }
 
+function markCachedField(
+  index: import("./rerank-types.ts").RerankCandidateIndex,
+  text: string,
+  tokens: () => readonly string[],
+  bit: number,
+  query: ReadonlyMap<string, number>,
+  mask: Uint8Array,
+  offset: number,
+  packedQuery?: ReadonlyMap<string | number, number>,
+): number {
+  if (packedQuery) {
+    const terms = packedSearchTermsFromTokens(tokens());
+    for (const term of terms) {
+      const coordinate = packedQuery.get(term);
+      if (coordinate !== undefined) mask[offset + coordinate] = mask[offset + coordinate]! | bit;
+    }
+    return terms.size;
+  }
+  if (!index.vocabulary)
+    return markQueryHits(searchTermsFromTokens(tokens()), bit, query, mask, offset);
+  const field = index.vocabulary.field("bm25f", text, () => searchTermsFromTokens(tokens()));
+  for (const [term, qIndex] of query) {
+    if (field.frequencies.has(term)) mask[offset + qIndex] = mask[offset + qIndex]! | bit;
+  }
+  return field.length;
+}
+
 function tallyBm25fPool(
   n: number,
   poolIndices: readonly number[] | undefined,
@@ -278,9 +310,9 @@ function tallyBm25fPool(
   qLen: number,
 ) {
   const index = getRerankCandidateIndex(candidates);
-  const stmtTokens = index.statementWordTokens();
-  const triggerTokens = index.triggerWordTokens();
-  const dateTokens = index.eventDateWordTokens();
+  const packed = index.packedLexical
+    ? new Map([...qIndexByTerm].map(([term, coordinate]) => [lexicalTermKey(term), coordinate]))
+    : undefined;
   const fieldMask = new Uint8Array(n * qLen);
   const dlText = new Int32Array(n);
   const dlTrig = new Int32Array(n);
@@ -293,26 +325,35 @@ function tallyBm25fPool(
   for (let p = 0; p < n; p += 1) {
     const candIdx = poolIndices ? poolIndices[p]! : p;
     const rowOffset = p * qLen;
-    const textLen = markQueryHits(
-      searchTermsFromTokens(stmtTokens[candIdx]!),
+    const textLen = markCachedField(
+      index,
+      index.normalizedStatements()[candIdx]!,
+      () => index.statementWordTokens()[candIdx]!,
       1,
       qIndexByTerm,
       fieldMask,
       rowOffset,
+      packed,
     );
-    const trigLen = markQueryHits(
-      searchTermsFromTokens(triggerTokens[candIdx]!),
+    const trigLen = markCachedField(
+      index,
+      index.normalizedTriggers()[candIdx]!,
+      () => index.triggerWordTokens()[candIdx]!,
       2,
       qIndexByTerm,
       fieldMask,
       rowOffset,
+      packed,
     );
-    const dateLen = markQueryHits(
-      searchTermsFromTokens(dateTokens[candIdx]!),
+    const dateLen = markCachedField(
+      index,
+      index.normalizedEventDates()[candIdx]!,
+      () => index.eventDateWordTokens()[candIdx]!,
       4,
       qIndexByTerm,
       fieldMask,
       rowOffset,
+      packed,
     );
     dlText[p] = textLen;
     dlTrig[p] = trigLen;

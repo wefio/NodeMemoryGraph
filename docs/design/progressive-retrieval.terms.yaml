@@ -1,0 +1,20 @@
+version: 2
+terms:
+  - term: converged reranker
+    aliases: [收敛重排器]
+    definition: >-
+      A bounded, scale-invariant learned scorer that ranks the eligible candidate pool using the
+      live 32-coordinate retrieval feature matrix and a Topology B anchor.
+      使用实时 32 维检索特征矩阵和 Topology B 锚点，对合资格候选池排序的有界、尺度不变学习评分器。
+    owner: docs/design/progressive-retrieval.md
+    anchor: Ranking implementation boundary
+    status: canonical
+  - term: candidate-pool ceiling
+    aliases: [候选池上限, 候选池 ceiling]
+    definition: >-
+      The fraction of gold evidence items present in the full eligible candidate pool before rank cutoff.
+      在 rank 截断前，完整合资格候选池中包含的 gold evidence 项占比。
+    owner: docs/design/progressive-retrieval.md
+    anchor: Evaluation boundary
+    status: canonical
+references: []

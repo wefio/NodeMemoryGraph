@@ -13,8 +13,15 @@ import {
   type ComputeGraphSpec,
 } from "../../src/compute/compute-graph.ts";
 import type { EmbeddingClient } from "../../src/providers/embedding-provider.ts";
+import { createMatchStudyGraph } from "../../src/engine/operators/match-response.ts";
+import { createChannelResponseGraph } from "../../src/engine/operators/channel-response-graph.ts";
 import { MemoryEngine } from "../../src/engine/engine.ts";
+import {
+  createUnifiedSearchGraph,
+  DEFAULT_ENGINE_SEARCH_GRAPH,
+} from "../../src/engine/search-compute-graph.ts";
 import { openMemoryBackend } from "../../src/backends/open.ts";
+import { SqliteMemoryBackend } from "../../src/backends/sqlite/sqlite-backend.ts";
 import {
   DEFAULT_PIECEWISE_RERANK_GRAPH,
   RERANK_COMPUTE_REGISTRY,
@@ -25,6 +32,10 @@ import {
 import { DEFAULT_HTTP_SEARCH_GRAPH } from "../../src/host/http/http-search-graph.ts";
 import { sourceHttpMessageId } from "../../src/host/http/memory-http-protocol.ts";
 import { HttpMemoryService } from "../../src/host/http/memory-http-service.ts";
+import {
+  NMG_NAMED_RECIPES,
+  resolveEffectiveNmgConfig,
+} from "../../src/scheduler/config/runtime-config.ts";
 import { removeTempDirectory } from "../helpers/temp-directory.ts";
 
 function createDeterministicEmbedder(): EmbeddingClient {
@@ -239,4 +250,263 @@ test("end-to-end retrieval pipeline combines dates FTS5, optional nodes, HTTP se
   assert.ok(projection.nodes.some((n) => n.dimension === "session" && n.key === "sess-roast"));
   assert.ok(projection.nodes.some((n) => n.dimension === "memoryType" && n.key === "event"));
   assert.ok(projection.edges.some((e) => e.kind === "co_occurrence"));
+});
+
+async function checkIndexedMatch(
+  engine: MemoryEngine,
+  query: string,
+  snapshot: () => ReturnType<SqliteMemoryBackend["allHybridCandidates"]> | undefined,
+) {
+  const matchSearch = createUnifiedSearchGraph("snapshot", undefined, {
+    channels: "match",
+    termPostings: true,
+    deferredNodes: true,
+    characterBudget: 120,
+  });
+  assert.equal(engine.usesSearchEmbedding({ searchGraph: matchSearch }), false);
+  const indexedTrace = new Set<string>();
+  const matchPage = await engine.search(query, {
+    limit: 5,
+    searchGraph: matchSearch,
+    rerankGraph: createMatchStudyGraph("test-indexed", { standalone: true, matcher: "indexed" }),
+    evaluationTrace: (name) => indexedTrace.add(name),
+  });
+  assert.ok(matchPage.results.length > 0);
+  assert.equal(matchPage.retrieval?.mode, "lexical");
+  assert.ok(indexedTrace.has("sqliteTermPostings"));
+  assert.ok(indexedTrace.has("match_response"));
+  assert.ok(!indexedTrace.has("sqliteBm25Responses"));
+  assert.ok(!indexedTrace.has("sqliteVectorResponses"));
+  assert.ok(!indexedTrace.has("channel_anchor_score"));
+  const postings = snapshot();
+  assert.ok(postings);
+  assert.ok(postings.candidates.some(({ matchedTerms }) => matchedTerms?.includes("espresso")));
+  assert.ok(postings.candidates.every(({ bm25, vectorObserved }) => bm25 === 0 && !vectorObserved));
+}
+
+test("unified SQLite hybrid evaluation scores eligible memories outside the channel shortlist", async (t) => {
+  const directory = mkdtempSync(join(tmpdir(), "nmg-unified-hybrid-"));
+  const backend = new SqliteMemoryBackend(join(directory, "memory.sqlite"), "unified:user");
+  t.after(async () => {
+    await backend.close();
+    removeTempDirectory(directory);
+  });
+  const engine = new MemoryEngine(backend, () => "2025-04-01T00:00:00.000Z");
+  const embedder = createDeterministicEmbedder();
+  const service = new HttpMemoryService(engine, embedder);
+  for (const offset of [0, 60]) {
+    await service.rememberBatch(
+      "user",
+      "shared",
+      "batch-" + offset,
+      Array.from({ length: 60 }, (_, i) => ({
+        role: "user" as const,
+        content: `Espresso grinder inventory has serial number ${offset + i}.`,
+        source_message_id: sourceHttpMessageId("inventory", offset + i),
+      })),
+    );
+  }
+  const query = "espresso grinder";
+  const semantic = {
+    indexId: embedder.indexId,
+    mode: "hybrid" as const,
+    vector: (await embedder.embedQueries([query]))[0]!,
+  };
+  const view = await backend.openRead();
+  try {
+    const filter = { kind: "memory" as const, text: query, limit: 1 };
+    const full = backend.allHybridCandidates(view, filter, semantic);
+    const short = backend.hybridCandidates(view, filter, semantic);
+    assert.equal(full.candidates.length, 120);
+    assert.ok(short.candidates.length < full.candidates.length);
+    assert.ok(full.candidates.every(({ bm25 }) => bm25 > 0));
+    const outside = full.candidates.find(
+      ({ entity }) => !short.candidates.some((row) => row.entity.value.id === entity.value.id),
+    );
+    assert.ok(outside);
+    assert.equal(
+      backend.allHybridCandidates(view, { ...filter, ids: [outside.entity.value.id] }, semantic)
+        .candidates[0]!.entity.value.id,
+      outside.entity.value.id,
+    );
+  } finally {
+    await backend.closeRead(view);
+  }
+  const baseline = await engine.search(
+    query,
+    { limit: 5, searchGraph: DEFAULT_ENGINE_SEARCH_GRAPH },
+    semantic,
+  );
+  const shortlistBinding = resolveEffectiveNmgConfig({
+    environment: {},
+    l1: {
+      allowedAlgorithmicVariants: ["unified-search-shortlist-v1"],
+      bindings: { "memory.search": { recipeId: "unified-search-shortlist-v1" } },
+    },
+  }).resolveGraph("memory.search");
+  const shortlisted = await engine.search(
+    query,
+    { limit: 5, searchGraph: shortlistBinding },
+    semantic,
+  );
+  assert.deepEqual(shortlisted, baseline);
+  const exhaustive = await engine.search(
+    query,
+    {
+      limit: 5,
+      searchGraph: resolveEffectiveNmgConfig({ environment: {} }).resolveGraph("memory.search"),
+    },
+    semantic,
+  );
+  const readSnapshot = t.mock.method(backend, "allHybridCandidates");
+  const readShortlist = t.mock.method(backend, "hybridCandidates");
+  assert.deepEqual(await engine.search(query, { limit: 5 }, semantic), exhaustive);
+  assert.equal(readShortlist.mock.callCount(), 0);
+  assert.equal(readSnapshot.mock.callCount(), 1);
+  assert.equal(readSnapshot.mock.calls[0]!.result?.candidates.length, 120);
+  for (const execution of [
+    { vectorRead: "eligible-scan" } as const,
+    { deferredNodes: true },
+    { cacheVocabulary: true },
+  ]) {
+    const searchGraph = createUnifiedSearchGraph("snapshot", undefined, execution);
+    assert.deepEqual(await engine.search(query, { limit: 5, searchGraph }, semantic), exhaustive);
+  }
+  for (const channels of ["bm25", "embedding"] as const) {
+    const phases = new Set<string>();
+    const searchGraph = createUnifiedSearchGraph("snapshot", undefined, {
+      channels,
+      rawScores: true,
+    });
+    const retrieval = await engine.search(
+      query,
+      {
+        limit: 5,
+        searchGraph,
+        evaluationTrace: (phase) => {
+          phases.add(phase);
+        },
+      },
+      channels === "embedding" ? semantic : undefined,
+    );
+    assert.equal(retrieval.results.length, 5);
+    assert.equal(phases.has("sqliteBm25Responses"), channels === "bm25");
+    assert.equal(phases.has("sqliteVectorResponses"), channels === "embedding");
+    assert.equal(phases.has("groupedFeatures"), false);
+  }
+  const trace = new Set<string>();
+  const channelResults = await engine.search(
+    query,
+    {
+      limit: 5,
+      searchGraph: NMG_NAMED_RECIPES["unified-snapshot-deferred-v1"]!,
+      rerankGraph: NMG_NAMED_RECIPES["channel-residual-readout-v1"]!,
+      evaluationTrace: (phase) => {
+        trace.add(phase);
+      },
+    },
+    semantic,
+  );
+  assert.equal(channelResults.results.length, 5);
+  assert.equal(readSnapshot.mock.calls.at(-1)?.result?.candidates.length, 120);
+  assert.equal(readShortlist.mock.callCount(), 0);
+  for (const phase of [
+    "sqliteBm25Responses",
+    "sqliteVectorResponses",
+    "source_offset_response",
+    "channel_columns",
+    "channel_rank_norm",
+    "channel_tensor_idf",
+    "channel_readout",
+  ]) {
+    assert.ok(trace.has(phase), phase);
+  }
+  for (const phase of ["groupedFeatures", "bm25fAndQtf", "coverageAndProximity"]) {
+    assert.equal(trace.has(phase), false, phase);
+  }
+  const raw = await engine.search(
+    query,
+    { limit: 5, searchGraph: NMG_NAMED_RECIPES["unified-channel-fusion-v1"]! },
+    semantic,
+  );
+  const anchor = await engine.search(
+    query,
+    {
+      limit: 5,
+      searchGraph: NMG_NAMED_RECIPES["unified-snapshot-deferred-v1"]!,
+      rerankGraph: createChannelResponseGraph("test-channel-anchor", [], 0),
+    },
+    semantic,
+  );
+  assert.deepEqual(
+    anchor.results.map(({ memory }) => memory.id),
+    raw.results.map(({ memory }) => memory.id),
+  );
+  const lexicalEngine = new MemoryEngine(backend, undefined, {
+    searchGraph: createUnifiedSearchGraph("snapshot", undefined, {
+      channels: "bm25",
+      rawScores: true,
+    }),
+  });
+  const encode = t.mock.fn(embedder.embedQueries.bind(embedder));
+  const lexicalService = new HttpMemoryService(lexicalEngine, {
+    ...embedder,
+    embedQueries: encode,
+  });
+  assert.equal((await lexicalService.searchFeature(query, 5)).results.length, 5);
+  assert.equal(encode.mock.callCount(), 0);
+  assert.equal(await engine.precomputeHybridLexical(query), undefined);
+
+  await checkIndexedMatch(engine, query, () => readSnapshot.mock.calls.at(-1)?.result);
+  const budgeted = await engine.search(
+    query,
+    {
+      limit: 5,
+      rerankGraph: false,
+      searchGraph: createUnifiedSearchGraph("snapshot", undefined, {
+        characterBudget: 60,
+        lengthExponent: 0.75,
+      }),
+    },
+    semantic,
+  );
+  assert.equal(budgeted.results.length, 1);
+  assert.ok(budgeted.results[0]!.memory.statement.length <= 60);
+  const budgetedChannel = await engine.search(query, {
+    limit: 5,
+    searchGraph: createUnifiedSearchGraph("snapshot", undefined, {
+      channels: "bm25",
+      rawScores: true,
+      characterBudget: 60,
+      lengthExponent: 0.5,
+    }),
+  });
+  assert.equal(budgetedChannel.results.length, 1);
+  assert.ok(budgetedChannel.results[0]!.memory.statement.length <= 60);
+  for (const topology of ["a", "b", "c", "d"] as const) {
+    const response = await engine.search(
+      query,
+      {
+        limit: 5,
+        searchGraph: createUnifiedSearchGraph("snapshot", undefined, {
+          deferredNodes: true,
+          characterBudget: 120,
+          lengthExponent: 0.5,
+          setObjective: topology === "d" ? "expected-coverage" : undefined,
+          budgetBackfill: true,
+        }),
+        rerankGraph: NMG_NAMED_RECIPES[`channel-topology-${topology}-v1`]!,
+      },
+      semantic,
+    );
+    assert.ok(response.results.length > 0, topology);
+    assert.ok(
+      response.results.reduce((chars, { memory }) => chars + memory.statement.length, 0) <= 120,
+      topology,
+    );
+    assert.equal(readSnapshot.mock.calls.at(-1)?.result?.candidates.length, 120);
+  }
+  assert.equal(readShortlist.mock.callCount(), 0);
+  assert.equal(exhaustive.results.length, 5);
+  assert.ok(exhaustive.results.every(({ evidence }) => evidence.content.includes("Espresso")));
 });

@@ -1,3 +1,5 @@
+import type { RetrievalVocabulary } from "./retrieval-vocabulary.ts";
+import { measureEvaluation, type EvaluationTrace } from "../../compute/evaluation-timing.ts";
 import {
   ComputeRegistry,
   INPUT_NODE_ID,
@@ -16,11 +18,31 @@ import {
   temporalPivotOperator,
   turnPivotOperator,
 } from "./bm25f-neighborhoods.ts";
+import {
+  channelColumnsOperator,
+  channelRankNormOperator,
+  channelReadoutOperator,
+  channelTensorIdfOperator,
+} from "./channel-response-graph.ts";
+import { matchStudyOperators } from "./match-response.ts";
+import { channelTopologyOperators } from "./channel-topology.ts";
 import { incrementalBm25ScoreOperator } from "./incremental-bm25.ts";
 import { queryCoverageScoreOperator } from "./query-coverage.ts";
 import {
+  CONVERGED_RERANK_GRAPH,
+  convergedRerankOperator,
+  createConvergedRerankGraph,
+  type ConvergedRerankGraphOptions,
+} from "./converged-rerank.ts";
+import {
   CONSERVATIVE_SMOOTH_KSENSITIVE_RERANK_GRAPH,
   createSmoothKSensitiveRankOperator,
+  createGroupedRetrievalFeatures,
+  groupedRankNormOperator,
+  offsetResponseOperator,
+  profileMixResidualOperator,
+  residualReadoutOperator,
+  tensorIdfOperator,
 } from "./smooth-ksensitive-rerank.ts";
 import {
   baseScored,
@@ -31,6 +53,7 @@ import {
   type RerankCandidate,
   type RerankContext,
   type ScoredCandidateId,
+  type ScoredRanking,
 } from "./rerank-types.ts";
 
 export type { RerankCandidate, RerankContext, ScoredCandidateId } from "./rerank-types.ts";
@@ -223,6 +246,14 @@ function resolveBands(params: Readonly<Record<string, unknown>>): readonly BandS
   ];
 }
 
+function traceOperator(
+  name: string,
+  op: import("../../compute/compute-graph.ts").ComputeOperator<RerankContext>,
+): typeof op {
+  return (input, context, params) =>
+    measureEvaluation(context.trace, name, () => op(input, context, params));
+}
+
 function buildRerankRegistry(): ComputeRegistry<RerankContext> {
   const registry = new ComputeRegistry<RerankContext>();
   const rerankMeta = (opVersion = "1.0.0") => ({
@@ -373,8 +404,75 @@ function buildRerankRegistry(): ComputeRegistry<RerankContext> {
     rerankMeta(),
   );
 
+  registry.register(
+    "grouped_retrieval_features",
+    createGroupedRetrievalFeatures({
+      intentOp: registry.get("r3_intent_boost")!,
+      recencyOp: registry.get("r5_recency_boost")!,
+      sessionOp: registry.get("w_session_pivot")!,
+    }),
+    rerankMeta(),
+  );
+  registry.register(
+    "profile_mix_residual",
+    traceOperator("profile_mix_residual", profileMixResidualOperator),
+    rerankMeta(),
+  );
+  registry.register(
+    "grouped_rank_norm",
+    traceOperator("grouped_rank_norm", groupedRankNormOperator),
+    rerankMeta(),
+  );
+  registry.register(
+    "grouped_tensor_idf",
+    traceOperator("grouped_tensor_idf", tensorIdfOperator),
+    rerankMeta(),
+  );
+  registry.register(
+    "source_offset_response",
+    traceOperator("source_offset_response", offsetResponseOperator),
+    rerankMeta(),
+  );
+  registry.register(
+    "residual_retrieval_readout",
+    traceOperator("residual_retrieval_readout", residualReadoutOperator),
+    rerankMeta(),
+  );
+  registry.register(
+    "channel_columns",
+    traceOperator("channel_columns", channelColumnsOperator),
+    rerankMeta(),
+  );
+  registry.register(
+    "channel_rank_norm",
+    traceOperator("channel_rank_norm", channelRankNormOperator),
+    rerankMeta(),
+  );
+  registry.register(
+    "channel_tensor_idf",
+    traceOperator("channel_tensor_idf", channelTensorIdfOperator),
+    rerankMeta(),
+  );
+  registry.register(
+    "channel_readout",
+    traceOperator("channel_readout", channelReadoutOperator),
+    rerankMeta(),
+  );
+  for (const [name, operator] of Object.entries({
+    ...channelTopologyOperators,
+    ...matchStudyOperators,
+  })) {
+    registry.register(name, traceOperator(name, operator), rerankMeta());
+  }
+  registry.register(
+    "converged_rerank",
+    traceOperator("converged_rerank", convergedRerankOperator),
+    rerankMeta(),
+  );
   return registry;
 }
+
+export { CONVERGED_RERANK_GRAPH, createConvergedRerankGraph, type ConvergedRerankGraphOptions };
 
 export {
   CONSERVATIVE_SMOOTH_KSENSITIVE_OPTIONS,
@@ -658,17 +756,23 @@ export function createPiecewiseRerankGraph(
 
 export const DEFAULT_PIECEWISE_RERANK_GRAPH: ComputeGraphSpec = createPiecewiseRerankGraph();
 
-function rankIds(
+function rankGraphResult(
   candidates: readonly RerankCandidate[],
   queryText: string,
   graph: ComputeGraphSpec,
-): string[] {
-  return evaluateSyncComputeGraph<readonly ScoredCandidateId[], string[], RerankContext>(
-    graph,
-    RERANK_COMPUTE_REGISTRY,
-    baseScored(candidates),
-    { queryText, candidates },
-  );
+  trace?: EvaluationTrace,
+  vocabulary?: RetrievalVocabulary,
+): string[] | ScoredRanking {
+  return evaluateSyncComputeGraph<
+    readonly ScoredCandidateId[],
+    string[] | ScoredRanking,
+    RerankContext
+  >(graph, RERANK_COMPUTE_REGISTRY, baseScored(candidates), {
+    queryText,
+    candidates,
+    trace,
+    vocabulary,
+  });
 }
 
 const RANK_IDS_OP = "piecewise_rank_ids";
@@ -680,7 +784,11 @@ interface RankRequest {
 }
 const rankIdsOp = (inputs: Readonly<Record<string, unknown>>) => {
   const { candidates, queryText } = inputs.default as RankRequest;
-  return rankIds(candidates, queryText, CONSERVATIVE_SMOOTH_KSENSITIVE_RERANK_GRAPH);
+  return rankGraphResult(
+    candidates,
+    queryText,
+    CONSERVATIVE_SMOOTH_KSENSITIVE_RERANK_GRAPH,
+  ) as string[];
 };
 defineLocalWorkerOperator(RANK_IDS_OP, rankIdsOp, import.meta.url);
 
@@ -724,14 +832,18 @@ export async function rankCandidatesForSearch(
   candidates: readonly RerankCandidate[],
   queryText: string,
   graph: ComputeGraphSpec = CONSERVATIVE_SMOOTH_KSENSITIVE_RERANK_GRAPH,
+  trace?: EvaluationTrace,
+  vocabulary?: RetrievalVocabulary,
 ): Promise<RerankCandidate[]> {
   if (
+    trace ||
+    vocabulary ||
     graph !== CONSERVATIVE_SMOOTH_KSENSITIVE_RERANK_GRAPH ||
     candidates.length < 2 ||
     RERANK_COMPUTE_REGISTRY.generation !== builtinRankingGeneration ||
     !getRuntimeScheduler().exceedsOffloadFloor(RANK_IDS_OP, rankCost, candidates.length)
   ) {
-    return rerankCandidatesWithGraph(candidates, queryText, graph);
+    return rerankCandidatesWithGraph(candidates, queryText, graph, trace, vocabulary);
   }
   const ids = await executeComputeGraph<RankRequest, string[]>(
     rankingGraph,
@@ -746,14 +858,34 @@ export async function rankCandidatesForSearch(
   return applyRanks(candidates, ids);
 }
 
-/** Reorder candidates with a causal rerank ComputeGraphSpec, preserving score scale. */
+/** Apply explicit score readouts or preserve the score scale of legacy ID-only graphs. */
 export function rerankCandidatesWithGraph<T extends RerankCandidate>(
   candidates: readonly T[],
   queryText: string,
   graph: ComputeGraphSpec = CONSERVATIVE_SMOOTH_KSENSITIVE_RERANK_GRAPH,
+  trace?: EvaluationTrace,
+  vocabulary?: RetrievalVocabulary,
 ): T[] {
   if (candidates.length < 2) return [...candidates];
-  return applyRanks(candidates, rankIds(candidates, queryText, graph));
+  const result = rankGraphResult(candidates, queryText, graph, trace, vocabulary);
+  return Array.isArray(result)
+    ? applyRanks(candidates, result)
+    : applyScoredRanking(candidates, result);
+}
+
+function applyScoredRanking<T extends RerankCandidate>(
+  candidates: readonly T[],
+  { scores }: ScoredRanking,
+): T[] {
+  const byId = new Map(candidates.map((candidate) => [candidate.id, candidate]));
+  const ordered: T[] = [];
+  for (const { id, score } of scores) {
+    const candidate = byId.get(id);
+    if (!candidate || !Number.isFinite(score)) continue;
+    ordered.push({ ...candidate, combinedScore: score });
+    byId.delete(id);
+  }
+  return [...ordered, ...byId.values()];
 }
 
 function applyRanks<T extends RerankCandidate>(

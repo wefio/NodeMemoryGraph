@@ -4,6 +4,8 @@ import {
   type SubgraphOverrideSpec,
 } from "./capability-config.ts";
 import type { ComputeGraphSpec } from "../../compute/compute-graph.ts";
+import { createChannelTopologyGraph } from "../../engine/operators/channel-topology.ts";
+import { createChannelResponseGraph } from "../../engine/operators/channel-response-graph.ts";
 import type { MemoryEngineGraphOptions } from "../../engine/engine.ts";
 import {
   CONSERVATIVE_SMOOTH_KSENSITIVE_RERANK_GRAPH,
@@ -15,7 +17,18 @@ import {
   TAIL_SESSION_TEMPORAL_SUBGRAPH,
   createPiecewiseRerankGraph,
 } from "../../engine/operators/piecewise-rerank.ts";
-import { DEFAULT_ENGINE_SEARCH_GRAPH } from "../../engine/search-compute-graph.ts";
+import {
+  createResidualRetrievalGraph,
+  PACKED_SMOOTH_KSENSITIVE_RERANK_GRAPH,
+  STATIC_MEAN_CURVE_RERANK_GRAPH,
+} from "../../engine/operators/smooth-ksensitive-rerank.ts";
+import { CONVERGED_RERANK_GRAPH } from "../../engine/operators/converged-rerank.ts";
+import { CONVERGED_DEFAULT_LENGTH_EXPONENT } from "../../engine/operators/converged-scorer.ts";
+import {
+  createUnifiedSearchGraph,
+  DEFAULT_ENGINE_SEARCH_GRAPH,
+  UNIFIED_CONVERGED_SEARCH_GRAPH,
+} from "../../engine/search-compute-graph.ts";
 import {
   ASSOCIATIVE_CMR_SEARCH_GRAPH,
   ASSOCIATIVE_GNN_SEARCH_GRAPH,
@@ -68,8 +81,8 @@ export interface EffectiveNmgConfig extends EffectiveParameterConfig {
 }
 
 export const NMG_L0_CONTRACT_GRAPHS: Readonly<Record<string, ComputeGraphSpec>> = {
-  "memory.search": DEFAULT_ENGINE_SEARCH_GRAPH,
-  "memory.candidate_rerank": CONSERVATIVE_SMOOTH_KSENSITIVE_RERANK_GRAPH,
+  "memory.search": UNIFIED_CONVERGED_SEARCH_GRAPH,
+  "memory.candidate_rerank": CONVERGED_RERANK_GRAPH,
   "memory.get_context": DEFAULT_GET_CONTEXT_GRAPH,
   "memory.neighborhood": DEFAULT_NEIGHBORHOOD_GRAPH,
   "memory.graph_projection": DEFAULT_PROJECT_GRAPH,
@@ -82,10 +95,123 @@ export const NMG_L0_CONTRACT_GRAPHS: Readonly<Record<string, ComputeGraphSpec>> 
 };
 
 export const NMG_NAMED_RECIPES: Readonly<Record<string, ComputeGraphSpec>> = {
+  // Converged production default & budgeted recipes
+  "unified-search-converged-v1": UNIFIED_CONVERGED_SEARCH_GRAPH,
+  "unified-converged-4096-v1": createUnifiedSearchGraph("snapshot", undefined, {
+    deferredNodes: true,
+    characterBudget: 4096,
+    lengthExponent: CONVERGED_DEFAULT_LENGTH_EXPONENT,
+  }),
+  "unified-converged-16000-v1": createUnifiedSearchGraph("snapshot", undefined, {
+    deferredNodes: true,
+    characterBudget: 16000,
+    lengthExponent: CONVERGED_DEFAULT_LENGTH_EXPONENT,
+  }),
+  "converged-retrieval-v1": CONVERGED_RERANK_GRAPH,
+  // Rollback recipes preserved for staged rollout safety
+  "unified-search-snapshot-v1": createUnifiedSearchGraph("snapshot"),
+  "unified-search-shortlist-v1": createUnifiedSearchGraph("shortlist"),
+  "legacy-engine-search-v1": DEFAULT_ENGINE_SEARCH_GRAPH,
+  // Optional / archived research recipes retained for reproducible ablations
+  "unified-bm25-v1": createUnifiedSearchGraph("snapshot", undefined, {
+    channels: "bm25",
+    rawScores: true,
+  }),
+  "unified-embedding-v1": createUnifiedSearchGraph("snapshot", undefined, {
+    channels: "embedding",
+    rawScores: true,
+  }),
+  "unified-channel-fusion-v1": createUnifiedSearchGraph("snapshot", undefined, { rawScores: true }),
+  "unified-snapshot-vocabulary-v1": createUnifiedSearchGraph("snapshot", undefined, {
+    cacheVocabulary: true,
+  }),
+  "unified-snapshot-deferred-v1": createUnifiedSearchGraph("snapshot", undefined, {
+    deferredNodes: true,
+  }),
+  "unified-snapshot-vector-scan-v1": createUnifiedSearchGraph("snapshot", undefined, {
+    vectorRead: "eligible-scan",
+  }),
+  "unified-lexical-math-v1": createUnifiedSearchGraph("snapshot", undefined, { channels: "bm25" }),
+  "unified-length-4096-v1": createUnifiedSearchGraph("snapshot", undefined, {
+    characterBudget: 4096,
+    lengthExponent: 0.75,
+  }),
+  "unified-length-16000-v1": createUnifiedSearchGraph("snapshot", undefined, {
+    characterBudget: 16000,
+    lengthExponent: 0.75,
+  }),
+  "channel-topology-a-v1": createChannelTopologyGraph("channel-topology-a-v1", "a"),
+  "channel-topology-b-v1": createChannelTopologyGraph("channel-topology-b-v1", "b"),
+  "channel-topology-b-tidf-v1": createChannelTopologyGraph("channel-topology-b-tidf-v1", "b", {
+    useRankNorm: false,
+  }),
+  "channel-topology-c-v1": createChannelTopologyGraph("channel-topology-c-v1", "c"),
+  "channel-topology-d-v1": createChannelTopologyGraph("channel-topology-d-v1", "d"),
+  "channel-topology-c-mix-v1": createChannelTopologyGraph("channel-topology-c-mix-v1", "c", {
+    profileMix: true,
+  }),
+  "channel-length-16000-v1": createUnifiedSearchGraph("snapshot", undefined, {
+    deferredNodes: true,
+    characterBudget: 16000,
+    lengthExponent: 0.5,
+  }),
+  "channel-expected-length-16000-v1": createUnifiedSearchGraph("snapshot", undefined, {
+    deferredNodes: true,
+    characterBudget: 16000,
+    setObjective: "expected-coverage",
+    lengthExponent: 0.5,
+    budgetPenalty: 0.5,
+    budgetBackfill: true,
+  }),
+  "channel-residual-readout-v1": createChannelResponseGraph(
+    "channel-residual-readout-v1",
+    ["offset", "rank-norm", "tensor-idf"],
+    0.15,
+  ),
+  "grouped-tidf-readout-v1": createResidualRetrievalGraph(
+    "grouped-tidf-readout-v1",
+    ["tensor-idf"],
+    0.15,
+  ),
+  "unified-expected-coverage-4096-v1": createUnifiedSearchGraph("snapshot", undefined, {
+    characterBudget: 4096,
+    setObjective: "expected-coverage",
+    budgetPenalty: 0.5,
+    budgetBackfill: true,
+  }),
+  "unified-expected-coverage-16000-v1": createUnifiedSearchGraph("snapshot", undefined, {
+    characterBudget: 16000,
+    setObjective: "expected-coverage",
+    budgetPenalty: 0.5,
+    budgetBackfill: true,
+  }),
+  "profile-mix-readout-v1": createResidualRetrievalGraph(
+    "profile-mix-readout-v1",
+    ["profile-mix"],
+    0.15,
+  ),
+  "grouped-rank-readout-v1": createResidualRetrievalGraph(
+    "grouped-rank-readout-v1",
+    ["grouped-rank"],
+    0.15,
+  ),
+  "source-offset-readout-v1": createResidualRetrievalGraph(
+    "source-offset-readout-v1",
+    ["source-offset"],
+    0.15,
+  ),
+  "compact-residual-readout-v1": createResidualRetrievalGraph(
+    "compact-residual-readout-v1",
+    ["profile-mix", "grouped-rank", "source-offset"],
+    0.25,
+    "mean-curve",
+  ),
   "piecewise-qtf-default": DEFAULT_PIECEWISE_RERANK_GRAPH,
   "piecewise-bm25f": createPiecewiseRerankGraph({ id: "piecewise-bm25f", bm25fWeight: 0.1 }),
   "smooth-ksensitive-v1": DEFAULT_SMOOTH_KSENSITIVE_RERANK_GRAPH,
   "smooth-ksensitive-conservative": CONSERVATIVE_SMOOTH_KSENSITIVE_RERANK_GRAPH,
+  "smooth-packed-lexical-v1": PACKED_SMOOTH_KSENSITIVE_RERANK_GRAPH,
+  "smooth-static-mean-curve-v1": STATIC_MEAN_CURVE_RERANK_GRAPH,
   "head-qtf-r3": HEAD_QTF_R3_SUBGRAPH,
   "head-bm25f-r3": HEAD_BM25F_R3_SUBGRAPH,
   "mid-dedup-recency": MID_DEDUP_RECENCY_SUBGRAPH,

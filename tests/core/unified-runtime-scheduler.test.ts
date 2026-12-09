@@ -414,7 +414,7 @@ test("L0 -> L1 -> L2 config inheritance, recursive subgraph override, policy gua
       bindings: {
         "memory.candidate_rerank": {
           nodeOverrides: {
-            smooth_rank: { params: { turnMax: 1.25 } },
+            converged_rank: { params: { residualScale: 0.75 } },
           },
         },
       },
@@ -430,8 +430,8 @@ test("L0 -> L1 -> L2 config inheritance, recursive subgraph override, policy gua
   assert.equal(withL1.provenance.get("runtime.profile")?.layer, "L1");
 
   const rerankSpec = withL1.resolveGraph("memory.candidate_rerank");
-  const smoothNode = rerankSpec.nodes.find((n) => n.id === "smooth_rank");
-  assert.equal(smoothNode?.params?.turnMax, 1.25);
+  const convergedNode = rerankSpec.nodes.find((n) => n.id === "converged_rank");
+  assert.equal(convergedNode?.params?.residualScale, 0.75);
 
   const inspected = withL1.inspect();
   assert.equal(inspected.boundContracts["memory.candidate_rerank"]?.layer, "L1");

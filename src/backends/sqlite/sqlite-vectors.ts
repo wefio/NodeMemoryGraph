@@ -382,6 +382,10 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
     return aggregateVectorRows(rows, cosine);
   }
 
+  scoreEligibleSnapshot(view: MemoryReadView, filter: SqlFilter, semantic: MemoryVectorQuery) {
+    return this.filteredScores(this.reader(view), filter, semantic, candidateScorer(semantic));
+  }
+
   scoresFor(view: MemoryReadView, ids: readonly string[], semantic: MemoryVectorQuery) {
     return this.scoresForIds(this.reader(view), ids, semantic, candidateScorer(semantic));
   }

@@ -34,6 +34,39 @@ arm. Charge each arm's added response production and packing under
 the same search rule and use separated ranking witnesses for MIP
 lower bounds.
 
+Treat candidate brightness as an intermediate response in offline
+feedback. Share its address plan with the existing sparse QKV kernels
+and measure the fixed-rank probability invariant before propagation.
+
+Evaluate illumination as a direction search policy. Share the
+responses, search budgets, and score readout across policies, and
+measure fixed-support reweighting separately from center movement.
+
+Use mapped observation directions to schedule operator roots in the
+adaptive expansion study. Keep the 67-coordinate input and ranking rule
+shared and distinguish emitted columns, measured rank and compute cost.
+
+Use a single observation for local allocation experiments. Compare
+fixed family probes with measured innovation feedback, and separate
+recomputed weights from inherited scores and local corrections.
+
+Evaluate query-derived targets on the same innovation basis and
+inherited scores as the ranking-derived control. Track candidate
+turnover separately from evidence gained and lost.
+
+Compare signed source-mass redistribution, masked query-property
+residuals and joint beam selection on the same single-observation
+expansion. Keep [measured readouts](../../experiments/retrieval/qkv-local-readout-2026-12-07.md)
+within the offline study.
+
+Test [query-region backprojection](../../experiments/retrieval/qkv-query-region-2026-12-07.md)
+after the same expansion. Use the retained basis to project centered, masked
+targets and compare region coverage with linear and unprojected readouts.
+
+Use the [support-region ablation](../../experiments/retrieval/qkv-query-support-2026-12-07.md)
+to distinguish a captured scalar semantic lane from a query-addressed graph
+region and from a joint embedding-space region.
+
 ## Alternatives considered
 
 Running the generated bank in the product would mix experimental

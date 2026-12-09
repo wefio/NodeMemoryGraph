@@ -1,0 +1,31 @@
+{
+  "protocol": "frozen-store full MemoryEngine evaluation; query vectors supplied before timing; live features contain no dataset categories or gold labels",
+  "en": {
+    "queries": 2639,
+    "golds": 5365,
+    "arms": {
+      "converged": {"microRecallAt5":0.40838769804287045,"microRecallAt10":0.5066169617893755,"microRecallAt20":0.5936626281453867,"corpusMacroRecallAt20":0.6554819544066754,"budgetRecall4k":0.5425908667287977,"budgetRecall16k":0.6872320596458528,"p50Ms":19.56,"p95Ms":25.52,"p99Ms":31.37,"maxSampledRssBytes":1879900160},
+      "converged-4096": {"microRecallAt5":0.36328,"microRecallAt10":0.47829,"microRecallAt20":0.5534,"budgetRecall4k":0.58434,"budgetRecall16k":0.58434,"p50Ms":16.18,"p95Ms":21.84,"p99Ms":25.57},
+      "converged-16000": {"microRecallAt5":0.36328,"microRecallAt10":0.48183,"microRecallAt20":0.56794,"budgetRecall4k":0.58434,"budgetRecall16k":0.73215,"p50Ms":17.21,"p95Ms":22.90,"p99Ms":26.53},
+      "topology-b": {"microRecallAt5":0.39031,"microRecallAt10":0.48406,"microRecallAt20":0.57055,"budgetRecall4k":0.52731,"budgetRecall16k":0.6576,"p50Ms":15.64,"p95Ms":20.43,"p99Ms":24.69},
+      "b-literal": {"microRecallAt5":0.38695,"microRecallAt10":0.47978,"microRecallAt20":0.56309,"budgetRecall4k":0.51594,"budgetRecall16k":0.64884,"p50Ms":16.48,"p95Ms":22.04,"p99Ms":28.65},
+      "packed-lexical": {"microRecallAt5":0.3877,"microRecallAt10":0.4891,"microRecallAt20":0.57167,"budgetRecall4k":0.52321,"budgetRecall16k":0.65685,"p50Ms":33.15,"p95Ms":75.20,"p99Ms":89.27}
+    }
+  },
+  "zh": {
+    "label":"REPEATED_CROSS_LINGUAL_CHECK_NOT_UNSEEN_BLIND_TEST",
+    "queries":628,
+    "golds":1175,
+    "ceilingDefinition":"Reachable gold turn-label hits in all candidates returned by the full evaluation window divided by all gold turn labels; conditional R@20 divides rank-20 raw hits by reachable hits.",
+    "arms": {
+      "converged":{"rawRecallAt20":0.3021276595744681,"corpusCeiling":0.38127659574468087,"conditionalRecallAt20":0.7924107142857142,"budgetRecall4k":0.3097872340425532,"budgetRecall16k":0.3625531914893617,"p50Ms":130.70,"p95Ms":236.00,"p99Ms":265.88,"maxSampledRssBytes":646086656},
+      "converged-4096":{"rawRecallAt20":0.2527659574468085,"corpusCeiling":0.30042553191489363,"conditionalRecallAt20":0.8413597733711048,"budgetRecall4k":0.30042553191489363,"budgetRecall16k":0.30042553191489363,"p50Ms":130.83,"p95Ms":234.32,"p99Ms":258.98},
+      "converged-16000":{"rawRecallAt20":0.27063829787234045,"corpusCeiling":0.3497872340425532,"conditionalRecallAt20":0.7832512315270936,"budgetRecall4k":0.30042553191489363,"budgetRecall16k":0.3497872340425532,"p50Ms":129.81,"p95Ms":233.94,"p99Ms":255.31},
+      "topology-b":{"rawRecallAt20":0.30553191489361703,"corpusCeiling":0.38553191489361704,"conditionalRecallAt20":0.792494481236203,"budgetRecall4k":0.3174468085106383,"budgetRecall16k":0.3676595744680851,"p50Ms":96.10,"p95Ms":184.82,"p99Ms":214.32},
+      "b-literal":{"rawRecallAt20":0.30127659574468085,"corpusCeiling":0.38382978723404254,"conditionalRecallAt20":0.7849223946784922,"budgetRecall4k":0.31659574468085105,"budgetRecall16k":0.36340425531914894,"p50Ms":114.70,"p95Ms":215.25,"p99Ms":244.84},
+      "packed-lexical":{"rawRecallAt20":0.3046808510638298,"corpusCeiling":0.38382978723404254,"conditionalRecallAt20":0.7937915742793792,"budgetRecall4k":0.3191489361702128,"budgetRecall16k":0.3651063829787234,"p50Ms":240.99,"p95Ms":519.75,"p99Ms":594.98}
+    }
+  },
+  "training":{"protocol":"English store-grouped 5-fold CV selected the bounded MLP family before the post-hoc Topology B anchor. Final combination replay is training-pool replay, not OOF.","boundedMlpFamilyOutOfFoldRecallAt20":0.5855,"finalCombinedFormulaTrainingPoolReplayRecallAt20":0.5940,"finalCombinedFormulaTrainingPoolReplayIsOutOfFold":false},
+  "writeComparison":{"rows":160,"payloadBytes":6930,"packedWalBytes":19607112,"convergedWalBytes":19607112,"packedDatabaseGrowthBytes":3256320,"convergedDatabaseGrowthBytes":3256320,"packedP95Ms":20.9728,"convergedP95Ms":87.4206,"repeatRequired":true}
+}

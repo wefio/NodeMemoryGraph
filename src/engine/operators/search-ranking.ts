@@ -247,9 +247,16 @@ function collapse(value: unknown): string {
 }
 
 export function ftsExpression(query: string): string {
-  return searchTerms(normalize(query))
-    .map((term) => `"${term.replaceAll('"', '""')}"`)
+  return ftsTermExpressions(query)
+    .map(({ expression }) => expression)
     .join(" OR ");
+}
+
+export function ftsTermExpressions(query: string) {
+  return searchTerms(normalize(query)).map((term) => ({
+    term,
+    expression: `"${term.replaceAll('"', '""')}"`,
+  }));
 }
 
 const CJK_RUN_PATTERN =
@@ -494,6 +501,28 @@ export function hierarchyWeight(row: StoreRow): number {
 const WORD_TOKEN_RE = /[\p{L}\p{N}_+.#-]+/gu;
 
 /** Derive deduplicated search terms (including CJK bigrams) from pre-split normalized word tokens. */
+/** The lexical scorer's bigrams are two UTF-16 code units. The key is lossless within that domain. */
+export function packedBigram(text: string, index = 0): number {
+  return text.charCodeAt(index) * 65536 + text.charCodeAt(index + 1);
+}
+
+export function lexicalTermKey(term: string): string | number {
+  return term.length === 2 ? packedBigram(term) : term;
+}
+
+export function packedSearchTermsFromTokens(tokens: readonly string[]): Set<string | number> {
+  const terms = new Set<string | number>();
+  for (const token of tokens) {
+    if (token.length >= 2 && !ENGLISH_SEARCH_STOP_WORDS.has(token))
+      terms.add(lexicalTermKey(token));
+    for (const match of token.matchAll(CJK_SUBSTRING_RUN_PATTERN)) {
+      const run = match[0];
+      for (let i = 0; i < run.length - 1; i++) terms.add(packedBigram(run, i));
+    }
+  }
+  return terms;
+}
+
 export function searchTermsFromTokens(tokens: readonly string[]): string[] {
   const terms = new Set<string>();
   for (const token of tokens) {

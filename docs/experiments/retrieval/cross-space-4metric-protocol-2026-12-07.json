@@ -1,0 +1,347 @@
+{
+  "generatedAt": "2026-12-07T06:45:58.791890+00:00",
+  "protocol": "unified_4_metric_cross_space_evaluation_100_stratified_queries",
+  "spaces": {
+    "S1_orig58": {
+      "queries": 100,
+      "fourMandatoryNumbers": {
+        "rawCoordCount": 58.0,
+        "meanActiveCoordCount": 37.58,
+        "meanLocalLinearRank": 27.46,
+        "searchParamCount_fixedA_B": 5
+      },
+      "geometryDetail": {
+        "rawCoordCount": 58.0,
+        "activeCoordCount": 37.58,
+        "localLinearRank": 27.46,
+        "rank90": 8.98,
+        "participationRatio": 5.407312307705002
+      },
+      "deployableArms_searchParam0": {
+        "unsup_p90_excess": {
+          "R@5": 0.4796666666666667,
+          "R@20": 0.6475,
+          "char4096": 0.638
+        },
+        "A_only_tidf": {
+          "R@5": 0.44666666666666666,
+          "R@20": 0.6305,
+          "char4096": 0.6149999999999999
+        },
+        "A_plus_B3_prop": {
+          "R@5": 0.4446666666666667,
+          "R@20": 0.6385,
+          "char4096": 0.5944999999999999
+        },
+        "A_plus_B4_addr": {
+          "R@5": 0.39099999999999996,
+          "R@20": 0.6113333333333333,
+          "char4096": 0.5921666666666667
+        },
+        "A_plus_multiB_mean": {
+          "R@5": 0.44916666666666666,
+          "R@20": 0.6405,
+          "char4096": 0.6244999999999999
+        },
+        "A_plus_multiB_roundRobin": {
+          "R@5": 0.42633333333333334,
+          "R@20": 0.6296666666666667,
+          "char4096": 0.604
+        }
+      },
+      "search5Param_fixedA": {
+        "max256": 0.8283333333333333,
+        "max20ms": 0.8583333333333334,
+        "draws20ms": 2788.16,
+        "searchParamCount": 5.0
+      },
+      "searchFullSpace": {
+        "max256": 0.9350000000000002,
+        "max20ms": 0.9641666666666667,
+        "draws20ms": 2512.32,
+        "searchParamCount": 37.58
+      },
+      "mipComparison_025s": {
+        "mip_AplusPooled5_lower": 0.8771666666666669,
+        "mip_AplusPooled5_upper": 0.9875,
+        "mip_AplusPooled5_opt": 0.85,
+        "mip_fullSpace_lower": 0.9875,
+        "mip_fullSpace_upper": 0.9875,
+        "mip_fullSpace_opt": 1.0
+      }
+    },
+    "S2_qkv67": {
+      "queries": 100,
+      "fourMandatoryNumbers": {
+        "rawCoordCount": 67.0,
+        "meanActiveCoordCount": 46.58,
+        "meanLocalLinearRank": 36.21,
+        "searchParamCount_fixedA_B": 5
+      },
+      "geometryDetail": {
+        "rawCoordCount": 67.0,
+        "activeCoordCount": 46.58,
+        "localLinearRank": 36.21,
+        "rank90": 10.22,
+        "participationRatio": 5.690744797753656
+      },
+      "deployableArms_searchParam0": {
+        "unsup_p90_excess": {
+          "R@5": 0.4741666666666666,
+          "R@20": 0.6416666666666667,
+          "char4096": 0.6199999999999999
+        },
+        "A_only_tidf": {
+          "R@5": 0.44666666666666666,
+          "R@20": 0.632,
+          "char4096": 0.5974999999999999
+        },
+        "A_plus_B3_prop": {
+          "R@5": 0.45216666666666666,
+          "R@20": 0.6351666666666665,
+          "char4096": 0.599
+        },
+        "A_plus_B4_addr": {
+          "R@5": 0.39716666666666667,
+          "R@20": 0.5968333333333333,
+          "char4096": 0.5928333333333333
+        },
+        "A_plus_multiB_mean": {
+          "R@5": 0.44166666666666665,
+          "R@20": 0.6216666666666666,
+          "char4096": 0.598
+        },
+        "A_plus_multiB_roundRobin": {
+          "R@5": 0.4233333333333333,
+          "R@20": 0.6201666666666668,
+          "char4096": 0.5996666666666666
+        }
+      },
+      "search5Param_fixedA": {
+        "max256": 0.8108333333333333,
+        "max20ms": 0.8558333333333333,
+        "draws20ms": 2792.64,
+        "searchParamCount": 5.0
+      },
+      "searchFullSpace": {
+        "max256": 0.9366666666666665,
+        "max20ms": 0.9675,
+        "draws20ms": 2419.84,
+        "searchParamCount": 46.58
+      },
+      "mipComparison_025s": {
+        "mip_AplusPooled5_lower": 0.8773333333333333,
+        "mip_AplusPooled5_upper": 0.9875,
+        "mip_AplusPooled5_opt": 0.85,
+        "mip_fullSpace_lower": 0.9775,
+        "mip_fullSpace_upper": 0.9875,
+        "mip_fullSpace_opt": 0.99
+      }
+    },
+    "S0_r3_81": {
+      "queries": 100,
+      "fourMandatoryNumbers": {
+        "rawCoordCount": 81.0,
+        "meanActiveCoordCount": 54.97,
+        "meanLocalLinearRank": 42.61,
+        "searchParamCount_fixedA_B": 5
+      },
+      "geometryDetail": {
+        "rawCoordCount": 81.0,
+        "activeCoordCount": 54.97,
+        "localLinearRank": 42.61,
+        "rank90": 10.54,
+        "participationRatio": 5.874279207870426
+      },
+      "deployableArms_searchParam0": {
+        "unsup_p90_excess": {
+          "R@5": 0.4725000000000001,
+          "R@20": 0.6194999999999999,
+          "char4096": 0.6276666666666667
+        },
+        "A_only_tidf": {
+          "R@5": 0.458,
+          "R@20": 0.6198333333333333,
+          "char4096": 0.6218333333333333
+        },
+        "A_plus_B3_prop": {
+          "R@5": 0.47383333333333333,
+          "R@20": 0.6298333333333334,
+          "char4096": 0.6358333333333334
+        },
+        "A_plus_B4_addr": {
+          "R@5": 0.42483333333333334,
+          "R@20": 0.6296666666666667,
+          "char4096": 0.5885
+        },
+        "A_plus_multiB_mean": {
+          "R@5": 0.48050000000000004,
+          "R@20": 0.6238333333333334,
+          "char4096": 0.6144999999999999
+        },
+        "A_plus_multiB_roundRobin": {
+          "R@5": 0.451,
+          "R@20": 0.6363333333333333,
+          "char4096": 0.6273333333333333
+        }
+      },
+      "search5Param_fixedA": {
+        "max256": 0.8325,
+        "max20ms": 0.84,
+        "draws20ms": 2783.04,
+        "searchParamCount": 5.0
+      },
+      "searchFullSpace": {
+        "max256": 0.9313333333333332,
+        "max20ms": 0.9583333333333333,
+        "draws20ms": 2324.8,
+        "searchParamCount": 54.97
+      },
+      "mipComparison_025s": {
+        "mip_AplusPooled5_lower": 0.8761666666666668,
+        "mip_AplusPooled5_upper": 0.9875,
+        "mip_AplusPooled5_opt": 0.84,
+        "mip_fullSpace_lower": 0.9675,
+        "mip_fullSpace_upper": 0.9875,
+        "mip_fullSpace_opt": 0.98
+      }
+    },
+    "S3_menu203": {
+      "queries": 100,
+      "fourMandatoryNumbers": {
+        "rawCoordCount": 258.0,
+        "meanActiveCoordCount": 189.13,
+        "meanLocalLinearRank": 115.91,
+        "searchParamCount_fixedA_B": 5
+      },
+      "geometryDetail": {
+        "rawCoordCount": 258.0,
+        "activeCoordCount": 189.13,
+        "localLinearRank": 115.91,
+        "rank90": 13.85,
+        "participationRatio": 7.624241851255689
+      },
+      "deployableArms_searchParam0": {
+        "unsup_p90_excess": {
+          "R@5": 0.45466666666666666,
+          "R@20": 0.6506666666666666,
+          "char4096": 0.6244999999999999
+        },
+        "A_only_tidf": {
+          "R@5": 0.42916666666666664,
+          "R@20": 0.6181666666666666,
+          "char4096": 0.5724999999999999
+        },
+        "A_plus_B3_prop": {
+          "R@5": 0.4605,
+          "R@20": 0.6303333333333333,
+          "char4096": 0.6128333333333333
+        },
+        "A_plus_B4_addr": {
+          "R@5": 0.3413333333333333,
+          "R@20": 0.5578333333333334,
+          "char4096": 0.5361666666666667
+        },
+        "A_plus_multiB_mean": {
+          "R@5": 0.43883333333333335,
+          "R@20": 0.6173333333333333,
+          "char4096": 0.5733333333333333
+        },
+        "A_plus_multiB_roundRobin": {
+          "R@5": 0.4463333333333333,
+          "R@20": 0.6196666666666667,
+          "char4096": 0.5971666666666667
+        }
+      },
+      "search5Param_fixedA": {
+        "max256": 0.7775000000000002,
+        "max20ms": 0.8366666666666667,
+        "draws20ms": 2699.52,
+        "searchParamCount": 5.0
+      },
+      "searchFullSpace": {
+        "max256": 0.9563333333333334,
+        "max20ms": 0.9641666666666667,
+        "draws20ms": 1593.92,
+        "searchParamCount": 189.13
+      },
+      "mipComparison_025s": {
+        "mip_AplusPooled5_lower": 0.8913333333333334,
+        "mip_AplusPooled5_upper": 0.9875,
+        "mip_AplusPooled5_opt": 0.86,
+        "mip_fullSpace_lower": 0.3975,
+        "mip_fullSpace_upper": 0.9875,
+        "mip_fullSpace_opt": 0.41
+      }
+    },
+    "S4_offset_full": {
+      "queries": 100,
+      "fourMandatoryNumbers": {
+        "rawCoordCount": 692.2,
+        "meanActiveCoordCount": 452.26,
+        "meanLocalLinearRank": 224.2,
+        "searchParamCount_fixedA_B": 5
+      },
+      "geometryDetail": {
+        "rawCoordCount": 692.2,
+        "activeCoordCount": 452.26,
+        "localLinearRank": 224.2,
+        "rank90": 62.0,
+        "participationRatio": 19.348276246591674
+      },
+      "deployableArms_searchParam0": {
+        "unsup_p90_excess": {
+          "R@5": 0.1928333333333333,
+          "R@20": 0.31516666666666665,
+          "char4096": 0.313
+        },
+        "A_only_tidf": {
+          "R@5": 0.1978333333333333,
+          "R@20": 0.3368333333333334,
+          "char4096": 0.316
+        },
+        "A_plus_B3_prop": {
+          "R@5": 0.19033333333333333,
+          "R@20": 0.33099999999999996,
+          "char4096": 0.379
+        },
+        "A_plus_B4_addr": {
+          "R@5": 0.19200000000000003,
+          "R@20": 0.34133333333333327,
+          "char4096": 0.33266666666666667
+        },
+        "A_plus_multiB_mean": {
+          "R@5": 0.177,
+          "R@20": 0.3381666666666667,
+          "char4096": 0.3493333333333334
+        },
+        "A_plus_multiB_roundRobin": {
+          "R@5": 0.18950000000000003,
+          "R@20": 0.3468333333333334,
+          "char4096": 0.39649999999999996
+        }
+      },
+      "search5Param_fixedA": {
+        "max256": 0.7068333333333332,
+        "max20ms": 0.7513333333333333,
+        "draws20ms": 2736.0,
+        "searchParamCount": 5.0
+      },
+      "searchFullSpace": {
+        "max256": 0.922,
+        "max20ms": 0.9671666666666667,
+        "draws20ms": 1193.6,
+        "searchParamCount": 452.26
+      },
+      "mipComparison_025s": {
+        "mip_AplusPooled5_lower": 0.888,
+        "mip_AplusPooled5_upper": 0.9875,
+        "mip_AplusPooled5_opt": 0.87,
+        "mip_fullSpace_lower": 0.1975,
+        "mip_fullSpace_upper": 0.9875,
+        "mip_fullSpace_opt": 0.17
+      }
+    }
+  },
+  "elapsedSec": 248.4254308999989
+}

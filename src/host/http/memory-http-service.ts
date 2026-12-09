@@ -317,7 +317,9 @@ export class HttpMemoryService {
     };
     const client = this.client;
     const vectorIndex = this.engine.backend.vectorIndex;
-    if (!client || !vectorIndex?.has(client.indexId)) return this.engine.search(text, options);
+    if (!this.engine.usesSearchEmbedding(options) || !client || !vectorIndex?.has(client.indexId)) {
+      return this.engine.search(text, options);
+    }
     try {
       const [vector] = await client.embedQueries([text]);
       if (vector?.length && vectorIndex.has(client.indexId, vector.length))

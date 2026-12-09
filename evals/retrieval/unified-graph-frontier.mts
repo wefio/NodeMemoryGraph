@@ -1,0 +1,1505 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { backup, DatabaseSync } from "node:sqlite";
+import { parseArgs } from "node:util";
+import {
+  LOCAL_MEMORY_NAMESPACE,
+  SqliteMemoryBackend,
+} from "../../src/backends/sqlite/sqlite-backend.ts";
+import type { MemoryHybridPage } from "../../src/backends/backend.ts";
+import {
+  findParetoOptimalGraphs,
+  runParetoSearch,
+  type ComputeGraphSpec,
+} from "../../src/compute/compute-graph.ts";
+import { MemoryEngine } from "../../src/engine/engine.ts";
+import {
+  createSnapshotPort,
+  hydrateCandidates,
+  inEventWindow,
+  type MemoryQueryOptions,
+} from "../../src/engine/hydration.ts";
+import {
+  createUnifiedSearchGraph,
+  DEFAULT_ENGINE_SEARCH_GRAPH,
+} from "../../src/engine/search-compute-graph.ts";
+import {
+  CONSERVATIVE_SMOOTH_KSENSITIVE_RERANK_GRAPH,
+  createResidualRetrievalGraph,
+  type RetrievalResidual,
+  STATIC_MEAN_CURVE_RERANK_GRAPH,
+} from "../../src/engine/operators/smooth-ksensitive-rerank.ts";
+import {
+  createChannelTopologyGraph,
+  type ChannelTopology,
+} from "../../src/engine/operators/channel-topology.ts";
+import { createChannelResponseGraph } from "../../src/engine/operators/channel-response-graph.ts";
+import { searchableMemory } from "../../src/engine/model.ts";
+import { channelPropertyOperator } from "../../src/engine/operators/channel-properties.ts";
+import {
+  createMatchStudyGraph,
+  matchStudyOperators,
+  type MatchColumn,
+  type MatchStudyOptions,
+} from "../../src/engine/operators/match-response.ts";
+import { offsetResponseColumns } from "../../src/engine/operators/offset-response.ts";
+import { toRerankCandidateFromRecord } from "../../src/engine/operators/page-stitch-operators.ts";
+import { standardizeResponse } from "../../src/engine/operators/response-readout.ts";
+import type { MemorySearchResult } from "../../src/engine/types.ts";
+import { NMG_NAMED_RECIPES } from "../../src/scheduler/config/runtime-config.ts";
+import { displayExcerpt, SOURCE_EXCERPT_CHARS } from "../../src/surface/evidence-projection.ts";
+import { writeJsonAtomic } from "../../scripts/lib/fs.ts";
+import { percentileNearestRank } from "../../scripts/lib/stats.ts";
+import { BGE_SMALL_INDEX_ID } from "../associative-gnn/bge-embedder.ts";
+import { EVAL_NOW } from "../associative-gnn/worlds.ts";
+import { CachedOmniEmbeddingClient } from "../omnimemeval/embedding-cache.ts";
+import { removeTempDirectory } from "../../tests/helpers/temp-directory.ts";
+import { DATASET_NAMES, loadDataset, type DatasetSpec, type EvalQuestion } from "./datasets.ts";
+import { aggregate, scoreQuestion } from "./score.ts";
+const rankers = [
+  ["position", CONSERVATIVE_SMOOTH_KSENSITIVE_RERANK_GRAPH],
+  ["mean-curve", STATIC_MEAN_CURVE_RERANK_GRAPH],
+] as const;
+const budgets = [4096, 16000] as const;
+const ks = [1, 5, 10, 20, 50, 100];
+const noRemote = async (): Promise<number[][]> => {
+  throw new Error("Embedding cache miss");
+};
+type MatchParts = (row: MemorySearchResult) => readonly string[];
+
+interface CandidateAudit {
+  readonly eligible: number;
+  readonly hits: number;
+  readonly pageReads: number;
+  readonly exhaustiveReads: number;
+}
+
+interface LivePlan {
+  readonly id: string;
+  readonly searchGraph: ComputeGraphSpec;
+  readonly rerankGraph: ComputeGraphSpec;
+}
+
+interface DatasetRun {
+  readonly name: string;
+  readonly sha256: string;
+  readonly rows: ReturnType<typeof score>[][];
+}
+
+function evaluateCoverage(
+  question: EvalQuestion,
+  direction: DatasetSpec["direction"],
+  results: readonly MemorySearchResult[],
+  parts: MatchParts,
+) {
+  const allCandidates = results.map(parts);
+  const maximum = scoreQuestion({ ...question, candidates: allCandidates }, direction);
+  const ceilingHits = maximum.rankedGoldRanks.filter((rank) => rank !== null).length;
+  return { coverageCeilingHits: ceilingHits, coverageGolds: maximum.rankedGoldRanks.length };
+}
+
+function score(
+  question: EvalQuestion,
+  direction: DatasetSpec["direction"],
+  results: readonly MemorySearchResult[],
+  durationMs: number,
+  parts: MatchParts = matchParts,
+  audit?: CandidateAudit,
+  timings?: ReadonlyMap<string, number>,
+) {
+  return {
+    questionId: question.id,
+    ...evaluateCoverage(question, direction, results, parts),
+    returnedChars: results.reduce((sum, { memory }) => sum + memory.statement.length, 0),
+    ranked: scoreQuestion({ ...question, candidates: results.map(parts), durationMs }, direction),
+    budgeted: budgets.map((budget) => {
+      let used = 0;
+      const chosen = results.filter((row) => {
+        const length = row.memory.statement.length;
+        if (used + length > budget) return false;
+        used += length;
+        return true;
+      });
+      return scoreQuestion(
+        {
+          ...question,
+          candidates: chosen.map(parts),
+          contextText: chosen.map((row) => row.memory.statement).join(""),
+        },
+        direction,
+      );
+    }),
+    rankedIdsDigest: createHash("sha256")
+      .update(JSON.stringify(results.map(({ memory }) => memory.id)))
+      .digest("hex"),
+    rssBytes: process.memoryUsage.rss(),
+    ...(audit ? { audit } : {}),
+    ...(timings ? { timings } : {}),
+  };
+}
+function summarize(rows: readonly ReturnType<typeof score>[]) {
+  const ranked = rows.map((row) => row.ranked);
+  const metrics = aggregate(ranked, ks);
+  const phases = new Set(rows.flatMap(({ timings }) => [...(timings?.keys() ?? [])]));
+  const phaseMs = Object.fromEntries(
+    [...phases].map((phase) => {
+      const times = rows.flatMap(({ timings }) =>
+        timings?.has(phase) ? [timings.get(phase)!] : [],
+      );
+      return [
+        phase,
+        {
+          invocations: times.length,
+          p50: percentileNearestRank(times, 0.5),
+          p95: percentileNearestRank(times, 0.95),
+        },
+      ];
+    }),
+  );
+  const audits = rows.flatMap(({ audit }) => (audit ? [audit] : []));
+  const audit = audits.length
+    ? {
+        priorToRankingCoverage: audits.reduce((sum, row) => sum + row.hits, 0) / metrics.golds,
+        meanEligibleRows: audits.reduce((sum, row) => sum + row.eligible, 0) / audits.length,
+        readInvocations: audits.reduce((sum, row) => sum + row.pageReads, 0),
+        exhaustiveReadInvocations: audits.reduce((sum, row) => sum + row.exhaustiveReads, 0),
+      }
+    : undefined;
+  return {
+    ...metrics,
+    orderedResultsDigest: createHash("sha256")
+      .update(rows.map(({ rankedIdsDigest }) => rankedIdsDigest).join(""))
+      .digest("hex"),
+    ...(phases.size ? { phaseMs } : {}),
+    ...(audit ? { candidateAudit: audit } : {}),
+    latencyMs: {
+      ...metrics.latencyMs,
+      p99: percentileNearestRank(
+        ranked.map((row) => row.durationMs!),
+        0.99,
+      ),
+    },
+    maxSampledProcessRssBytes: Math.max(...rows.map((row) => row.rssBytes)),
+    budgets: Object.fromEntries(
+      budgets.map((budget, i) => {
+        const selected = rows.map((row) => row.budgeted[i]!);
+        const result = aggregate(selected, ks);
+        return [
+          budget,
+          {
+            recall:
+              selected.flatMap((row) => row.rankedGoldRanks).filter((rank) => rank !== null)
+                .length / result.golds,
+            used: result.meanContextChars,
+          },
+        ];
+      }),
+    ),
+    corpusCeiling:
+      rows.reduce((sum, row) => sum + row.coverageCeilingHits, 0) /
+      Math.max(
+        1,
+        rows.reduce((sum, row) => sum + row.coverageGolds, 0),
+      ),
+  };
+}
+function summarizeMacro(corpora: readonly ReturnType<typeof summarize>[]) {
+  const mean = (read: (corpus: ReturnType<typeof summarize>) => number) =>
+    corpora.reduce((sum, corpus) => sum + read(corpus), 0) / corpora.length;
+  const atK = (metric: "recallAt" | "ndcgAt" | "anyAt" | "allAt") =>
+    Object.fromEntries(ks.map((k) => [k, mean((corpus) => corpus[metric][String(k)]!)]));
+  return {
+    recallAt: atK("recallAt"),
+    ndcgAt: atK("ndcgAt"),
+    anyAt: atK("anyAt"),
+    allAt: atK("allAt"),
+    mrrGold: mean((corpus) => corpus.mrrGold),
+    mrrQuestion: mean((corpus) => corpus.mrrQuestion),
+    budgets: Object.fromEntries(
+      budgets.map((budget) => [
+        budget,
+        {
+          recall: mean((corpus) => corpus.budgets[budget]!.recall),
+          used: mean((corpus) => corpus.budgets[budget]!.used),
+        },
+      ]),
+    ),
+  };
+}
+function sampleEvenly<T>(rows: readonly T[], sample?: number): T[] {
+  const count = Math.min(sample ?? rows.length, rows.length);
+  assert(count > 0);
+  return Array.from(
+    { length: count },
+    (_, i) => rows[Math.floor(((i + 0.5) * rows.length) / count)]!,
+  );
+}
+async function runDataset(
+  root: string,
+  dataset: DatasetSpec,
+  cache: CachedOmniEmbeddingClient,
+  sample: number | undefined,
+  plans: readonly LivePlan[],
+) {
+  const paths = join(root, "retrieval-stores");
+  const manifest = JSON.parse(readFileSync(join(paths, dataset.name + ".ingest.json"), "utf8"));
+  assert.equal(manifest.sha256, dataset.sha256);
+  assert.equal(manifest.sampleNote, dataset.sampleNote);
+  const eligible = dataset.questions.filter((question) => question.golds.length);
+  const questions = sampleEvenly(eligible, sample);
+  const vectors = await cache.embedQueries(questions.map(({ query }) => query));
+  const groups = new Map<string, number[]>();
+  questions.forEach(({ userId }, i) => groups.set(userId, [...(groups.get(userId) ?? []), i]));
+  const rows = plans.map(() => [] as ReturnType<typeof score>[]);
+  for (const [userId, indices] of groups) {
+    const hash = createHash("sha256").update(userId).digest("hex").slice(0, 24);
+    await withStore(
+      join(paths, dataset.name, hash + ".sqlite"),
+      LOCAL_MEMORY_NAMESPACE,
+      async (backend) => {
+        assert(backend.vectorIndex.has(BGE_SMALL_INDEX_ID, 384));
+        const engines = createEngines(backend, plans);
+        for (const i of indices) {
+          await evaluate(
+            backend,
+            engines,
+            plans,
+            rows,
+            questions[i]!,
+            i,
+            BGE_SMALL_INDEX_ID,
+            vectors[i]!,
+            dataset.direction,
+          );
+        }
+      },
+    );
+  }
+  return rows;
+}
+class AuditedBackend extends SqliteMemoryBackend {
+  readonly pages: MemoryHybridPage[] = [];
+
+  override allHybridCandidates(...args: Parameters<SqliteMemoryBackend["allHybridCandidates"]>) {
+    const page = super.allHybridCandidates(...args);
+    if (values["candidate-audit"] || values["geometry"]) this.pages.push(page);
+    return page;
+  }
+
+  override hybridCandidates(...args: Parameters<SqliteMemoryBackend["hybridCandidates"]>) {
+    const page = super.hybridCandidates(...args);
+    if (values["candidate-audit"]) this.pages.push(page);
+    return page;
+  }
+}
+
+const matchParts = (row: MemorySearchResult) => [
+  row.memory.statement,
+  displayExcerpt(row.evidence.content, SOURCE_EXCERPT_CHARS),
+];
+
+async function candidateAudit(
+  backend: AuditedBackend,
+  pages: readonly MemoryHybridPage[],
+  question: EvalQuestion,
+  direction: DatasetSpec["direction"],
+  parts: MatchParts | undefined,
+  options?: MemoryQueryOptions,
+): Promise<CandidateAudit> {
+  const view = await backend.openRead();
+  try {
+    const unique = new Map(
+      pages.flatMap(({ candidates }) =>
+        candidates.map(({ entity }) => [entity.value.id, entity] as const),
+      ),
+    );
+    const port = createSnapshotPort(backend, view, options?.now ?? EVAL_NOW);
+    const eligible = await hydrateCandidates(port, [...unique.values()], options ?? {});
+    const ranks = scoreQuestion(
+      { ...question, candidates: eligible.map(parts ?? matchParts) },
+      direction,
+    );
+    return {
+      eligible: eligible.length,
+      hits: ranks.rankedGoldRanks.filter((rank) => rank !== null).length,
+      pageReads: pages.length,
+      exhaustiveReads: pages.filter(({ exhaustive }) => exhaustive).length,
+    };
+  } finally {
+    await backend.closeRead(view);
+  }
+}
+
+async function withStore(
+  source: string,
+  namespace: string,
+  run: (backend: AuditedBackend) => Promise<void>,
+) {
+  const directory = mkdtempSync(join(tmpdir(), "nmg-retrieval-frontier-"));
+  const copied = join(directory, "store.sqlite");
+  try {
+    const db = new DatabaseSync(source, { readOnly: true });
+    try {
+      await backup(db, copied);
+    } finally {
+      db.close();
+    }
+    const backend = new AuditedBackend(copied, namespace, true);
+    try {
+      if (namespace === LOCAL_MEMORY_NAMESPACE) backend.activateSnapshot();
+      await run(backend);
+    } finally {
+      await backend.close();
+    }
+  } finally {
+    removeTempDirectory(directory);
+  }
+}
+function createEngines(backend: SqliteMemoryBackend, plans: readonly LivePlan[]) {
+  return plans.map((plan) => new MemoryEngine(backend, () => EVAL_NOW, plan));
+}
+const channelGeometry: {
+  readonly questionId: string;
+  readonly candidates: number;
+  readonly names: readonly string[];
+  readonly correlation: readonly number[][];
+  readonly termGeometry?: Readonly<Record<string, number[][]>>;
+  readonly indexedBlocks?: Readonly<Record<string, { width: number; correlation: number[][] }>>;
+}[] = [];
+
+function normalizedCorrelation(columns: readonly Float64Array[]): number[][] {
+  const z = columns.map(standardizeResponse);
+  return z.map((x) =>
+    z.map((y) => x.reduce((sum, value, i) => sum + value * y[i]!, 0) / Math.max(1, x.length)),
+  );
+}
+
+function matchGeometry(
+  context: Parameters<typeof matchStudyOperators.match_frequency>[1],
+): Readonly<Record<string, number[][]>> {
+  const frame = matchStudyOperators.match_frequency({}, context, {});
+  const specs = {
+    raw: {},
+    saturationThenTurn: { address: "turn", transform: "saturated" },
+    turnThenSaturation: { address: "turn", transform: "saturated", propagateFirst: true },
+  };
+  return Object.fromEntries(
+    Object.entries(specs).map(([name, params]) => {
+      const { lexical } = matchStudyOperators.match_response(
+        { default: frame },
+        context,
+        params,
+      ) as {
+        readonly lexical: readonly MatchColumn[];
+      };
+      return [name, normalizedCorrelation(lexical.map(({ values }) => values))];
+    }),
+  );
+}
+
+function indexedGeometry(context: Parameters<typeof matchStudyOperators.match_frequency>[1]) {
+  const terms = new Set(context.candidates.flatMap(({ matchedTerms }) => matchedTerms ?? []));
+  const raw = Array.from(terms, (term) =>
+    Float64Array.from(context.candidates, ({ matchedTerms }) =>
+      Number(matchedTerms?.includes(term)),
+    ),
+  );
+  const specs = {
+    turn: { address: "turn" },
+    relation: { address: "relation" },
+    jointAddress: { address: "turn-relation" },
+    jensen: { address: "turn", jensen: true },
+  };
+  const blocks = Object.entries(specs).map(([key, params]) => {
+    const { lexical } = matchStudyOperators.match_response({}, context, {
+      ...params,
+      matcher: "indexed",
+    }) as { readonly lexical: readonly MatchColumn[] };
+    return [key, lexical.map(({ values }) => values)] as const;
+  });
+  return Object.fromEntries(
+    [
+      ["raw", raw] as const,
+      ...blocks,
+      ["joint", [...raw, ...blocks.flatMap(([, columns]) => columns)]] as const,
+    ].map(([key, columns]) => [
+      key,
+      { width: columns.length, correlation: normalizedCorrelation(columns) },
+    ]),
+  );
+}
+
+function collectGeometry(
+  page: MemoryHybridPage,
+  question: EvalQuestion,
+  options: MemoryQueryOptions = {},
+) {
+  const rows = page.candidates.flatMap(
+    ({
+      entity: { value: memory },
+      sourceSessionId,
+      turnOrdinal,
+      bm25,
+      recordScore,
+      matchedTerms,
+    }) =>
+      searchableMemory(memory, options, options.now ?? EVAL_NOW) &&
+      inEventWindow(memory, options) &&
+      memory.tier <= (options.maxTier ?? 3)
+        ? [
+            toRerankCandidateFromRecord(memory, 0, {
+              sessionId: memory.sourceSessionId ?? memory.sessionId ?? sourceSessionId,
+              turnOrdinal,
+              bm25,
+              vectorScore: recordScore,
+              matchedTerms,
+            }),
+          ]
+        : [],
+  );
+  const base = [
+    Float64Array.from(rows, ({ bm25 }) => bm25 ?? 0),
+    Float64Array.from(rows, ({ vectorScore }) => vectorScore ?? 0),
+  ];
+  const columns = [...base, ...offsetResponseColumns(rows, base[0], base[1])];
+  const full = channelPropertyOperator(
+    { default: columns },
+    { candidates: rows, queryText: question.query },
+    { mask: 3 },
+  ) as Float64Array[];
+  const names = [
+    "bm25",
+    "dense",
+    ...columns.slice(2).map((_, i) => "offset." + i),
+    ...(full.length > columns.length + 1 ? ["eventYear"] : []),
+    "relatedDense",
+  ];
+  channelGeometry.push({
+    questionId: question.id,
+    candidates: rows.length,
+    names,
+    correlation: normalizedCorrelation(full),
+    ...(values["match-study"]
+      ? { termGeometry: matchGeometry({ candidates: rows, queryText: question.query }) }
+      : {}),
+    ...(page.independentMatch
+      ? { indexedBlocks: indexedGeometry({ candidates: rows, queryText: question.query }) }
+      : {}),
+  });
+}
+
+async function evaluate(
+  backend: AuditedBackend,
+  engines: readonly MemoryEngine[],
+  plans: readonly LivePlan[],
+  rows: ReturnType<typeof score>[][],
+  question: EvalQuestion,
+  rotation: number,
+  indexId: string,
+  vector: number[],
+  direction: DatasetSpec["direction"],
+  options?: MemoryQueryOptions,
+  parts?: MatchParts,
+) {
+  const ids: string[][] = [];
+  for (let offset = 0; offset < engines.length; offset++) {
+    const arm = (offset + rotation) % engines.length;
+    backend.pages.length = 0;
+    const timings = values.profile ? new Map<string, number>() : undefined;
+    const started = performance.now();
+    const page = await engines[arm]!.search(
+      question.query,
+      {
+        ...options,
+        limit: 100,
+        ...(timings
+          ? {
+              evaluationTrace: (phase: string, ms: number) =>
+                timings.set(phase, (timings.get(phase) ?? 0) + ms),
+            }
+          : {}),
+      },
+      plans[arm]!.searchGraph.nodes.some(
+        ({ id, params }) =>
+          id === "read" && (params?.channels === "bm25" || params?.channels === "match"),
+      )
+        ? undefined
+        : { mode: "hybrid", indexId, vector },
+    );
+    const elapsed = performance.now() - started;
+    const snapshot = backend.pages[0];
+    if (values.geometry && (plans[arm]!.id === "b" || plans[arm]!.id === "index-turn") && snapshot)
+      collectGeometry(snapshot, question, options);
+    const audit = values["candidate-audit"]
+      ? await candidateAudit(backend, backend.pages, question, direction, parts, options)
+      : undefined;
+    rows[arm]!.push(score(question, direction, page.results, elapsed, parts, audit, timings));
+    ids[arm] = page.results.map(({ memory }) => memory.id);
+  }
+  const baseline = plans.findIndex(({ id }) => id === "production");
+  for (const id of ["eligible-scan", "deferred-nodes", "vocabulary", "packed-lexical"]) {
+    const optimized = plans.findIndex((plan) => plan.id === id);
+    if (baseline >= 0 && optimized >= 0)
+      assert.deepEqual(ids[optimized], ids[baseline], id + " drift on " + question.id);
+  }
+  if (!values.operators && ids.length > 1)
+    assert.deepEqual(ids[1], ids[0], "Shortlist graph drift on " + question.id);
+}
+function readJsonl<T>(path: string): T[] {
+  return readFileSync(path, "utf8")
+    .trim()
+    .split(/\r?\n/u)
+    .map((line) => JSON.parse(line) as T);
+}
+interface ChineseExam {
+  readonly id: string;
+  readonly persona: string;
+  readonly question: string;
+  readonly now: string;
+  readonly cutoff_turn: number;
+}
+interface ChineseKey {
+  readonly id: string;
+  readonly evidence_turns?: readonly number[];
+}
+interface ChineseTurn {
+  readonly 轮次: number;
+  readonly 逻辑时间: string;
+}
+async function runChinese(
+  release: string,
+  stores: string,
+  vectorPath: string,
+  sample: number | undefined,
+  plans: readonly LivePlan[],
+) {
+  const examPath = join(release, "exam-inputs.jsonl");
+  const keys = new Map(
+    readJsonl<ChineseKey>(join(release, "review-only/answer-key.jsonl")).map(
+      ({ id, evidence_turns }) => [id, evidence_turns ?? []],
+    ),
+  );
+  const exams = readJsonl<ChineseExam>(examPath).filter(({ id }) => keys.get(id)?.length);
+  const vectors = JSON.parse(readFileSync(vectorPath, "utf8")) as Record<string, number[]>;
+  const corpora: DatasetRun[] = [];
+  for (const name of ["M01", "M02"]) {
+    const history = readJsonl<ChineseTurn>(join(release, "histories", name + ".jsonl"));
+    const times = new Map(
+      history.map((turn) => [turn.轮次, new Date(turn.逻辑时间).toISOString()]),
+    );
+    const turns = new Map([...times].map(([turn, time]) => [time, turn]));
+    const rows = plans.map(() => [] as ReturnType<typeof score>[]);
+    const questions = exams.filter(({ persona }) => persona === name);
+    const queries = values.operators ? sampleEvenly(questions, sample) : questions.slice(0, sample);
+    await withStore(join(stores, name + ".sqlite"), "bench22-" + name, async (backend) => {
+      const indexId = "Qwen/Qwen3-Embedding-0.6B@e84bb38b824d";
+      assert(backend.vectorIndex.has(indexId, 1024));
+      const engines = createEngines(backend, plans);
+      for (const [i, query] of queries.entries()) {
+        const cutoff = times.get(query.cutoff_turn);
+        assert(cutoff && vectors[query.id]);
+        await evaluate(
+          backend,
+          engines,
+          plans,
+          rows,
+          {
+            id: query.id,
+            userId: name,
+            query: query.question,
+            category: name,
+            golds: keys.get(query.id)!.map(turnLabel),
+          },
+          i,
+          indexId,
+          vectors[query.id]!,
+          "gold-in-candidate",
+          { now: query.now, eventTimeTo: cutoff },
+          ({ memory }) => {
+            const turn = turns.get(memory.eventTime ?? "");
+            assert(turn === undefined || turn <= query.cutoff_turn);
+            return turn === undefined ? [] : [turnLabel(turn)];
+          },
+        );
+      }
+    });
+    process.stdout.write(name + " " + queries.length + "\n");
+    corpora.push({
+      name,
+      sha256: createHash("sha256").update(readFileSync(examPath)).digest("hex"),
+      rows,
+    });
+  }
+  return corpora;
+}
+function turnLabel(turn: number): string {
+  return "t" + turn + "x";
+}
+const { values } = parseArgs({
+  options: {
+    root: { type: "string" },
+    out: { type: "string" },
+    sample: { type: "string" },
+    dataset: { type: "string" },
+    "shortlist-widths": { type: "string" },
+    plan: { type: "string" },
+    profile: { type: "boolean" },
+    operators: { type: "boolean" },
+    strengths: { type: "string" },
+    generations: { type: "string" },
+    "candidate-audit": { type: "boolean" },
+    "channel-topologies": { type: "boolean" },
+    "channel-b-study": { type: "boolean" },
+    "match-study": { type: "boolean" },
+    "standalone-match": { type: "boolean" },
+    "standalone-id": { type: "string" },
+    "b-search-id": { type: "string" },
+    "queries-out": { type: "string" },
+    geometry: { type: "boolean" },
+    budget: { type: "string" },
+    "chinese-release": { type: "string" },
+    "chinese-stores": { type: "string" },
+    "chinese-vectors": { type: "string" },
+  },
+});
+assert(values.out);
+const widths = [...new Set(values["shortlist-widths"]?.split(",").map(Number) ?? [])];
+const candidatePlans = [
+  {
+    id: "legacy",
+    searchGraph: DEFAULT_ENGINE_SEARCH_GRAPH,
+    rerankGraph: CONSERVATIVE_SMOOTH_KSENSITIVE_RERANK_GRAPH,
+  },
+  ...(["shortlist", "snapshot"] as const).flatMap((extent) =>
+    rankers.map(([ranker, rerankGraph]) => ({
+      id: `${extent}/${ranker}`,
+      searchGraph: createUnifiedSearchGraph(extent),
+      rerankGraph,
+    })),
+  ),
+  ...widths.flatMap((width) =>
+    rankers.map(([ranker, rerankGraph]) => ({
+      id: `shortlist-${width}/${ranker}`,
+      searchGraph: createUnifiedSearchGraph("shortlist", width),
+      rerankGraph,
+    })),
+  ),
+];
+
+const baseline = CONSERVATIVE_SMOOTH_KSENSITIVE_RERANK_GRAPH;
+const useRecipe = (id: string, search: string, rerankGraph = baseline) => ({
+  id,
+  searchGraph: NMG_NAMED_RECIPES[search]!,
+  rerankGraph,
+});
+const strengths = [...new Set(values.strengths?.split(",").map(Number) ?? [0.15, 0.25])];
+assert(strengths.every((x) => Number.isFinite(x) && x >= 0));
+const topologyKeys = ["a", "b", "c", "d"] as const;
+
+function topologyExecution(topology: ChannelTopology, budget?: number, exponent = 0.5) {
+  return createUnifiedSearchGraph("snapshot", undefined, {
+    deferredNodes: true,
+    ...(budget ? { characterBudget: budget, lengthExponent: exponent } : {}),
+    ...(budget && topology === "d"
+      ? { setObjective: "expected-coverage", budgetPenalty: 0.5, budgetBackfill: true }
+      : {}),
+  });
+}
+
+const studyBudget = values.budget === undefined ? undefined : Number(values.budget);
+assert(studyBudget === undefined || budgets.some((item) => item === studyBudget));
+
+type BGraphOptions = NonNullable<Parameters<typeof createChannelTopologyGraph>[2]>;
+const studyVariants: Record<string, BGraphOptions> = {
+  "b-bidir": { anchoredRay: { prior: "anchor", gain: 0.1 } },
+  "b-f0-ray": { anchoredRay: { prior: "f0", gain: 0.1 } },
+  "b-properties": { propertyMask: 3 },
+  "b-time": { propertyMask: 1 },
+  "b-relations": { propertyMask: 2 },
+  "b-basis": { columnLimit: 6 },
+  "b-no-rank": { useRankNorm: false },
+  "b-profile-mix": { profileMix: true },
+};
+
+function studyBPlan(
+  id: string,
+  options: BGraphOptions,
+  budget = studyBudget,
+  density = 0.5,
+  set = false,
+): LivePlan {
+  return {
+    id,
+    searchGraph: topologyExecution(set ? "d" : "b", budget, density),
+    rerankGraph: createChannelTopologyGraph(id, "b", options),
+  };
+}
+
+function replaySearchedBPlan(id: string): LivePlan {
+  const parts = id.split("/");
+  assert(parts.length === 9 && parts[0] === "b-search", "Expected a canonical B search ID");
+  const [properties, width, strength, rank] = parts.slice(1, 5).map(Number);
+  const [gain, density, set] = parts.slice(6).map(Number);
+  assert([properties, width, strength, rank, gain, density, set].every(Number.isFinite));
+  const plan = searchedBPlan({
+    properties: properties!,
+    width: width!,
+    strength: strength!,
+    rank: rank!,
+    prior: parts[5] === "f0" ? 1 : 0,
+    gain: gain!,
+    density: density!,
+    set: set!,
+  });
+  assert.equal(plan.id, id, "Use a canonical ID printed by the B study");
+  return plan;
+}
+
+const studyPlans: LivePlan[] = [
+  ...(values["b-search-id"] ? [replaySearchedBPlan(values["b-search-id"])] : []),
+  {
+    id: "packed",
+    searchGraph: topologyExecution("b", studyBudget),
+    rerankGraph: NMG_NAMED_RECIPES["smooth-packed-lexical-v1"]!,
+  },
+  ...(["bm25", "embedding", "channel-fusion"] as const).map((mode) => ({
+    id: mode,
+    searchGraph: createUnifiedSearchGraph("snapshot", undefined, {
+      channels: mode === "channel-fusion" ? undefined : mode,
+      rawScores: true,
+      characterBudget: studyBudget,
+      lengthExponent: 0.5,
+    }),
+    rerankGraph: baseline,
+  })),
+  ...(["a", "b"] as const).map((topology) => ({
+    id: topology,
+    searchGraph: topologyExecution(topology, studyBudget),
+    rerankGraph: NMG_NAMED_RECIPES[`channel-topology-${topology}-v1`]!,
+  })),
+  ...Object.entries(studyVariants).map(([id, options]) => studyBPlan(id, options)),
+  ...(studyBudget ? [studyBPlan("b-expected", {}, studyBudget, 0.5, true)] : []),
+];
+const matchVariants: Record<string, MatchStudyOptions> = {
+  "exact-bm25-control": { exactControl: true },
+  "literal-tidf": { matcher: "literal" },
+  "literal-offset-tidf": { matcher: "literal", address: "turn" },
+  "raw-tidf": {},
+  "raw-offset-tidf": { address: "turn" },
+  "norm-offset-tidf": { transform: "normalized", address: "turn" },
+  "sat-offset-tidf": { transform: "saturated", address: "turn" },
+  "offset-sat-tidf": { transform: "saturated", address: "turn", propagateFirst: true },
+  "sat-tidf": { transform: "saturated" },
+  "sat-term-idf": { transform: "saturated", idf: "term" },
+  "sat-no-idf": { transform: "saturated", idf: "none" },
+  "multi-offset-tidf": {
+    transform: "saturated",
+    address: "turn-relation",
+    multi: true,
+    unique: true,
+  },
+};
+function matchPlan(id: string, options: MatchStudyOptions): LivePlan {
+  return {
+    id,
+    searchGraph: topologyExecution("b", studyBudget),
+    rerankGraph: createMatchStudyGraph(id, options),
+  };
+}
+function standalonePlan(id: string, options: MatchStudyOptions): LivePlan {
+  const dense = options.dense === true || options.multi === true;
+  return {
+    id,
+    searchGraph: createUnifiedSearchGraph("snapshot", undefined, {
+      deferredNodes: true,
+      channels: dense ? "match-dense" : "match",
+      termPostings: options.matcher === "indexed",
+      ...(studyBudget ? { characterBudget: studyBudget, lengthExponent: 0.5 } : {}),
+    }),
+    rerankGraph: createMatchStudyGraph(id, { ...options, standalone: true }),
+  };
+}
+
+const standaloneVariants: Record<string, MatchStudyOptions> = {
+  "index-match": { matcher: "indexed", unique: true },
+  "index-count": { matcher: "indexed", unique: true, idf: "none" },
+  "index-turn": { matcher: "indexed", unique: true, address: "turn" },
+  "index-jensen": { matcher: "indexed", unique: true, address: "turn", jensen: true },
+  "index-dense": { matcher: "indexed", unique: true, dense: true },
+  "index-dense-turn": { matcher: "indexed", unique: true, dense: true, address: "turn" },
+  "index-properties": { matcher: "indexed", unique: true, multi: true, address: "turn-relation" },
+  "literal-only": { matcher: "literal", unique: true },
+  "binary-only": { matcher: "binary", unique: true },
+  "frequency-only": { matcher: "frequency", unique: true },
+  "frequency-saturation": { matcher: "frequency", unique: true, transform: "saturated" },
+  "frequency-jensen": { matcher: "frequency", unique: true, address: "turn", jensen: true },
+  "frequency-dense": { matcher: "frequency", unique: true, dense: true },
+};
+const matchTransforms = ["raw", "normalized", "saturated"] as const;
+const matchAddresses = ["none", "turn", "relation", "turn-relation"] as const;
+const matchIdfs = ["none", "term", "tensor"] as const;
+const standaloneMatchers = ["indexed", "literal", "binary", "frequency"] as const;
+
+function replayStandalonePlan(id: string): LivePlan {
+  const [prefix, matcher, address, idf, transform, before, jensen, source] = id.split("/");
+  assert.equal(prefix, "standalone", "Expected a canonical standalone search ID");
+  const plan = searchedStandalonePlan({
+    matcher: standaloneMatchers.findIndex((value) => value === matcher),
+    address: matchAddresses.findIndex((value) => value === address),
+    idf: matchIdfs.findIndex((value) => value === idf),
+    transform: matchTransforms.findIndex((value) => value === transform),
+    order: jensen === "1" ? 2 : Number(before),
+    source: Number(source),
+  });
+  assert.equal(plan.id, id, "Use a canonical ID printed by the standalone search");
+  return plan;
+}
+
+const standalonePlans = [
+  ...(values["standalone-id"] ? [replayStandalonePlan(values["standalone-id"])] : []),
+  ...studyPlans.filter(({ id }) =>
+    ["packed", "b", "b-no-rank", "bm25", "embedding", "channel-fusion"].includes(id),
+  ),
+  ...Object.entries(standaloneVariants).map(([id, options]) => standalonePlan(id, options)),
+];
+
+const matchPlans = [
+  ...studyPlans.filter(({ id }) => ["packed", "b", "b-no-rank"].includes(id)),
+  ...Object.entries(matchVariants).map(([id, options]) => matchPlan(id, options)),
+];
+
+const topologyPlans: LivePlan[] = [
+  {
+    id: "topology-c-pool",
+    searchGraph: topologyExecution("c"),
+    rerankGraph: createChannelTopologyGraph("channel-topology-c-pool", "c", {
+      refineDirection: false,
+    }),
+  },
+  useRecipe(
+    "packed-deferred",
+    "unified-snapshot-deferred-v1",
+    NMG_NAMED_RECIPES["smooth-packed-lexical-v1"]!,
+  ),
+  useRecipe(
+    "channel-residual",
+    "unified-snapshot-deferred-v1",
+    NMG_NAMED_RECIPES["channel-residual-readout-v1"]!,
+  ),
+  useRecipe(
+    "topology-c-mix",
+    "unified-snapshot-deferred-v1",
+    NMG_NAMED_RECIPES["channel-topology-c-mix-v1"]!,
+  ),
+  ...[undefined, ...budgets].flatMap((budget) =>
+    topologyKeys.map((topology) => ({
+      id: "topology-" + topology + (budget ? "-" + budget : ""),
+      searchGraph: topologyExecution(topology, budget),
+      rerankGraph: NMG_NAMED_RECIPES[`channel-topology-${topology}-v1`]!,
+    })),
+  ),
+  ...budgets.map((budget) => ({
+    id: "packed-" + budget,
+    searchGraph: topologyExecution("a", budget),
+    rerankGraph: NMG_NAMED_RECIPES["smooth-packed-lexical-v1"]!,
+  })),
+];
+
+const operatorPlans = [
+  ...[undefined, ...budgets].map((budget) =>
+    useRecipe(
+      budget ? `converged-${budget}` : "converged",
+      budget ? `unified-converged-${budget}-v1` : "unified-search-converged-v1",
+      NMG_NAMED_RECIPES["converged-retrieval-v1"]!,
+    ),
+  ),
+  {
+    id: "b",
+    searchGraph: topologyExecution("b"),
+    rerankGraph: NMG_NAMED_RECIPES["channel-topology-b-v1"]!,
+  },
+  {
+    id: "b-literal",
+    searchGraph: topologyExecution("b"),
+    rerankGraph: createMatchStudyGraph("b-literal", { matcher: "literal" }),
+  },
+  useRecipe("bm25", "unified-bm25-v1"),
+  useRecipe("embedding", "unified-embedding-v1"),
+  useRecipe("channel-fusion", "unified-channel-fusion-v1"),
+  useRecipe(
+    "packed-deferred",
+    "unified-snapshot-deferred-v1",
+    NMG_NAMED_RECIPES["smooth-packed-lexical-v1"]!,
+  ),
+  useRecipe(
+    "channel-anchor",
+    "unified-snapshot-deferred-v1",
+    createChannelResponseGraph("channel-anchor", [], 0),
+  ),
+  ...(["offset", "rank-norm", "tensor-idf"] as const).map((name) =>
+    useRecipe(
+      `channel-${name}`,
+      "unified-snapshot-deferred-v1",
+      createChannelResponseGraph(`channel-${name}`, [name], 0.15),
+    ),
+  ),
+  useRecipe(
+    "channel-residual",
+    "unified-snapshot-deferred-v1",
+    NMG_NAMED_RECIPES["channel-residual-readout-v1"]!,
+  ),
+  ...budgets.map((budget) => ({
+    id: `channel-length-${budget}`,
+    searchGraph: createUnifiedSearchGraph("snapshot", undefined, {
+      deferredNodes: true,
+      characterBudget: budget,
+      lengthExponent: 0.75,
+    }),
+    rerankGraph: NMG_NAMED_RECIPES["channel-residual-readout-v1"]!,
+  })),
+  useRecipe("lexical-math", "unified-lexical-math-v1"),
+  useRecipe("production", "unified-search-snapshot-v1"),
+  useRecipe(
+    "packed-lexical",
+    "unified-search-snapshot-v1",
+    NMG_NAMED_RECIPES["smooth-packed-lexical-v1"]!,
+  ),
+  {
+    id: "eligible-scan",
+    searchGraph: createUnifiedSearchGraph("snapshot", undefined, { vectorRead: "eligible-scan" }),
+    rerankGraph: baseline,
+  },
+  useRecipe("deferred-nodes", "unified-snapshot-deferred-v1"),
+  useRecipe("vocabulary", "unified-snapshot-vocabulary-v1"),
+  useRecipe("mean-curve", "unified-search-snapshot-v1", STATIC_MEAN_CURVE_RERANK_GRAPH),
+  useRecipe(
+    "grouped-tidf",
+    "unified-search-snapshot-v1",
+    NMG_NAMED_RECIPES["grouped-tidf-readout-v1"]!,
+  ),
+  ...["profile-mix", "grouped-rank", "source-offset"].map((name) =>
+    useRecipe(name, "unified-search-snapshot-v1", NMG_NAMED_RECIPES[name + "-readout-v1"]!),
+  ),
+  ...strengths.flatMap((strength) =>
+    ([undefined, "mean-curve"] as const).map((selection) => {
+      const id = `combined-${selection ?? "position"}-${strength}`;
+      return useRecipe(
+        id,
+        "unified-search-snapshot-v1",
+        createResidualRetrievalGraph(
+          id,
+          ["profile-mix", "grouped-rank", "source-offset"],
+          strength,
+          selection,
+        ),
+      );
+    }),
+  ),
+  ...budgets.map((budget) =>
+    useRecipe(
+      `length-${budget}`,
+      `unified-length-${budget}-v1`,
+      NMG_NAMED_RECIPES["compact-residual-readout-v1"]!,
+    ),
+  ),
+  ...budgets.map((budget) =>
+    useRecipe(
+      `expected-coverage-${budget}`,
+      `unified-expected-coverage-${budget}-v1`,
+      NMG_NAMED_RECIPES["compact-residual-readout-v1"]!,
+    ),
+  ),
+];
+const selectedIds = values.plan?.split(",");
+assert(
+  !(
+    values["channel-topologies"] ||
+    values["channel-b-study"] ||
+    values["match-study"] ||
+    values["standalone-match"]
+  ) || values.operators,
+  "Channel studies require --operators",
+);
+const plans = (
+  values["standalone-match"]
+    ? standalonePlans
+    : values["match-study"]
+      ? matchPlans
+      : values["channel-b-study"]
+        ? studyPlans
+        : values["channel-topologies"]
+          ? topologyPlans
+          : values.operators
+            ? operatorPlans
+            : candidatePlans
+).filter(({ id }) => !selectedIds || selectedIds.includes(id));
+assert(plans.length, "Unknown plan " + values.plan);
+const sample = values.sample === undefined ? undefined : Number(values.sample);
+assert(sample === undefined || (Number.isInteger(sample) && sample > 0));
+assert(
+  !values.geometry || (sample && plans.some(({ id }) => id === "b" || id === "index-turn")),
+  "Geometry requires a bounded sample of B or indexed turn matches",
+);
+assert(!values.dataset || DATASET_NAMES.some((name) => name === values.dataset));
+const root = values.root ? resolve(values.root) : undefined;
+const release = values["chinese-release"];
+assert(root || release);
+const cache = release
+  ? undefined
+  : new CachedOmniEmbeddingClient(
+      join(root!, "shared-embedding-cache.sqlite"),
+      {
+        indexId: BGE_SMALL_INDEX_ID,
+        embedQueries: noRemote,
+        embedDocuments: noRemote,
+      },
+      { cacheOnly: true },
+    );
+async function evaluatePlans(activePlans: readonly LivePlan[], log: boolean) {
+  const datasets: DatasetRun[] = [];
+  if (release) {
+    assert(values["chinese-stores"] && values["chinese-vectors"]);
+    datasets.push(
+      ...(await runChinese(
+        release,
+        values["chinese-stores"],
+        values["chinese-vectors"],
+        sample,
+        activePlans,
+      )),
+    );
+  }
+  for (const name of DATASET_NAMES.filter(
+    (name) => !release && (!values.dataset || name === values.dataset),
+  )) {
+    const dataset = loadDataset(name, {}, join(root!, "official/OmniMemEval/data"));
+    const rows = await runDataset(root!, dataset, cache!, sample, activePlans);
+    datasets.push({ name, sha256: dataset.sha256, rows });
+    if (log) process.stdout.write(`${name} ${rows[0]!.length}\n`);
+  }
+  const arms = activePlans.map(({ id, searchGraph, rerankGraph }, index) => {
+    const corpora = Object.fromEntries(
+      datasets.map(({ name, rows }) => [name, summarize(rows[index]!)]),
+    );
+    const micro = summarize(datasets.flatMap(({ rows }) => rows[index]!));
+    const macro = summarizeMacro(Object.values(corpora));
+    return {
+      id,
+      searchGraph: searchGraph.id,
+      rerankGraph: rerankGraph.id,
+      macroR20: macro.recallAt[20],
+      macro,
+      micro,
+      corpora,
+    };
+  });
+  return { datasets: datasets.map(({ name, sha256 }) => ({ name, sha256 })), arms, runs: datasets };
+}
+
+function writeQueryResults(runs: readonly DatasetRun[], path: string): void {
+  writeJsonAtomic(resolve(path), {
+    budget: studyBudget ?? null,
+    arms: plans.map(({ id }) => id),
+    corpora: Object.fromEntries(
+      runs.map(({ name, rows }) => [
+        name,
+        rows.map((arm) =>
+          arm.map((row) => [
+            row.questionId,
+            row.ranked.category,
+            row.ranked.rankedGoldRanks,
+            row.budgeted.map(({ rankedGoldRanks }) => rankedGoldRanks),
+            row.ranked.durationMs,
+            row.returnedChars,
+            row.timings ? Object.fromEntries(row.timings) : null,
+          ]),
+        ),
+      ]),
+    ),
+    fields: [
+      "questionId",
+      "category",
+      "goldRanks",
+      "budgetGoldRanks",
+      "latencyMs",
+      "returnedChars",
+      "phaseMs",
+    ],
+  });
+}
+
+type MeasuredArm = Awaited<ReturnType<typeof evaluatePlans>>["arms"][number];
+
+const objectives = [
+  { name: "macroR20", value: (arm: MeasuredArm) => arm.macroR20 },
+  { name: "budget16k", value: (arm: MeasuredArm) => arm.micro.budgets[16000]!.recall },
+  { name: "negativeP95", value: (arm: MeasuredArm) => -arm.micro.latencyMs.p95 },
+];
+
+function graphForParameters(parameters: Readonly<Record<string, number>>): LivePlan {
+  const residuals: readonly RetrievalResidual[] = [
+    "profile-mix",
+    "grouped-rank",
+    "source-offset",
+    "tensor-idf",
+  ];
+  const selected = residuals.filter((_, i) => (parameters.mask! & (1 << i)) !== 0);
+  const lexical = parameters.lexical === 1;
+  const extent = !lexical && parameters.shortlist === 1 ? "shortlist" : "snapshot";
+  const selection = parameters.static === 1 ? "mean-curve" : undefined;
+  const id = Object.values(parameters).join("/");
+  const budget = parameters.pack === 1 ? { characterBudget: 16000, lengthExponent: 0.75 } : {};
+  return {
+    id,
+    searchGraph: createUnifiedSearchGraph(
+      extent,
+      undefined,
+      lexical ? { ...budget, channels: "bm25" } : budget,
+    ),
+    rerankGraph: createResidualRetrievalGraph(
+      "search-" + id,
+      selected,
+      parameters.strength!,
+      selection,
+    ),
+  };
+}
+
+function channelGraphForParameters(parameters: Readonly<Record<string, number>>): LivePlan {
+  const topology = topologyKeys[parameters.topology!]!;
+  const pooled = topology === "c" || topology === "d";
+  const strength = pooled ? 0 : parameters.strength!;
+  const rank = !pooled && parameters.rank === 1;
+  const mix = pooled && parameters.mix === 1;
+  const bidir = pooled && parameters.bidir === 1;
+  const id = ["channel-search", topology, parameters.density, strength, +rank, +mix, +bidir].join(
+    "/",
+  );
+  return {
+    id,
+    searchGraph: topologyExecution(topology, 16000, parameters.density!),
+    rerankGraph: createChannelTopologyGraph(id, topology, {
+      strength,
+      profileMix: mix,
+      useRankNorm: rank,
+      refineDirection: bidir,
+    }),
+  };
+}
+
+function searchedBPlan(parameters: Readonly<Record<string, number>>): LivePlan {
+  const gain = parameters.gain!;
+  const prior = gain ? (parameters.prior === 1 ? "f0" : "anchor") : undefined;
+  const propertyMask = parameters.properties!;
+  const available = 10 + Number(Boolean(propertyMask & 1)) + Number(Boolean(propertyMask & 2));
+  const columnLimit = parameters.width! >= available ? 0 : parameters.width!;
+  const strength = parameters.strength!;
+  const rank = parameters.rank === 1;
+  const density = parameters.density!;
+  const set = parameters.set === 1;
+  const id = [
+    "b-search",
+    propertyMask,
+    columnLimit,
+    strength,
+    +rank,
+    prior ?? "-",
+    gain,
+    density,
+    +set,
+  ].join("/");
+  return studyBPlan(
+    id,
+    {
+      propertyMask,
+      columnLimit,
+      strength,
+      useRankNorm: rank,
+      ...(prior ? { anchoredRay: { prior, gain } } : {}),
+    },
+    studyBudget ?? 16000,
+    density,
+    set,
+  );
+}
+
+const studyParameters = [
+  { name: "properties", min: 0, max: 3, integer: true },
+  { name: "width", min: 6, max: 12, integer: true },
+  { name: "strength", min: 0.05, max: 0.3 },
+  { name: "rank", min: 0, max: 1, integer: true },
+  { name: "prior", min: 0, max: 1, integer: true },
+  { name: "gain", min: 0, max: 0.2 },
+  { name: "density", min: 0.25, max: 0.75 },
+  { name: "set", min: 0, max: 1, integer: true },
+];
+
+const channelSearchParameters = [
+  { name: "topology", min: 0, max: 3, integer: true },
+  { name: "strength", min: 0.05, max: 0.35 },
+  { name: "density", min: 0.25, max: 0.75 },
+  { name: "mix", min: 0, max: 1, integer: true },
+  { name: "rank", min: 0, max: 1, integer: true },
+  { name: "bidir", min: 0, max: 1, integer: true },
+];
+
+function searchedMatchPlan(p: Readonly<Record<string, number>>): LivePlan {
+  const strength = p.strength!;
+  if (strength === 0) return matchPlan("match-search/base", { strength });
+  const transform = matchTransforms[p.transform!]!;
+  const idf = matchIdfs[p.idf!]!;
+  const address = matchAddresses[p.address!]!;
+  const propagateFirst = transform === "saturated" && address !== "none" && p.before === 1;
+  const multi = p.multi === 1;
+  const unique = p.unique === 1;
+  const matcher = p.literal === 1 ? "literal" : "frequency";
+  const id = [
+    "match-search",
+    transform,
+    idf,
+    address,
+    +propagateFirst,
+    +multi,
+    +unique,
+    strength,
+  ].join("/");
+  return matchPlan(id + (matcher === "literal" ? "/literal" : ""), {
+    transform,
+    idf,
+    address,
+    propagateFirst,
+    multi,
+    unique,
+    strength,
+    matcher,
+  });
+}
+
+// Indexed binary saturation without addressing normalizes back to the source
+// column. Jensen with identity addressing is identically zero.
+function searchedStandalonePlan(p: Readonly<Record<string, number>>): LivePlan {
+  const matcher = standaloneMatchers[p.matcher!]!;
+  const address = matchAddresses[p.address!]!;
+  const indexed = matcher === "indexed";
+  const transform = indexed ? "raw" : matchTransforms[p.transform!]!;
+  assert(
+    matcher &&
+      address &&
+      transform &&
+      Number.isInteger(p.source) &&
+      p.source! >= 0 &&
+      p.source! <= 2,
+    "Invalid standalone graph parameters",
+  );
+  const jensen = address !== "none" && p.order === 2;
+  const propagateFirst =
+    !jensen && transform === "saturated" && address !== "none" && p.order === 1;
+  const actualTransform = jensen ? "raw" : transform;
+  const source = p.source!;
+  const idf = matchIdfs[p.idf!]!;
+  assert(idf, "Invalid standalone IDF");
+  const id = [
+    "standalone",
+    matcher,
+    address,
+    idf,
+    actualTransform,
+    +propagateFirst,
+    +jensen,
+    source,
+  ].join("/");
+  return standalonePlan(id, {
+    matcher,
+    address,
+    idf,
+    transform: actualTransform,
+    propagateFirst,
+    jensen,
+    dense: source === 1,
+    multi: source === 2,
+    unique: true,
+  });
+}
+
+const standaloneParameters = [
+  { name: "matcher", min: 0, max: 3, integer: true },
+  { name: "address", min: 0, max: 3, integer: true },
+  { name: "idf", min: 0, max: 2, integer: true },
+  { name: "transform", min: 0, max: 2, integer: true },
+  { name: "order", min: 0, max: 2, integer: true },
+  { name: "source", min: 0, max: 2, integer: true },
+];
+
+const matchParameters = [
+  { name: "transform", min: 0, max: 2, integer: true },
+  { name: "idf", min: 0, max: 2, integer: true },
+  { name: "address", min: 0, max: 3, integer: true },
+  { name: "before", min: 0, max: 1, integer: true },
+  { name: "multi", min: 0, max: 1, integer: true },
+  { name: "unique", min: 0, max: 1, integer: true },
+  { name: "literal", min: 0, max: 1, integer: true },
+  { name: "strength", min: 0, max: 0.25 },
+];
+
+const searchParameters = [
+  { name: "mask", min: 0, max: 15, integer: true },
+  { name: "strength", min: 0.05, max: 0.35 },
+  { name: "static", min: 0, max: 1, integer: true },
+  { name: "lexical", min: 0, max: 1, integer: true },
+  { name: "shortlist", min: 0, max: 1, integer: true },
+  { name: "pack", min: 0, max: 1, integer: true },
+];
+
+async function searchGraphs(generations: number) {
+  assert(sample && values.operators, "Pass --sample and --operators for a bounded live search");
+  let queue: Promise<unknown> = Promise.resolve();
+  const measured: MeasuredArm[] = [];
+  const evaluated = new Map<string, Promise<MeasuredArm>>();
+  const channels = values["channel-topologies"];
+  const study = values["channel-b-study"];
+  const independent = values["standalone-match"];
+  const matching = values["match-study"];
+  const found = await runParetoSearch({
+    parameters: independent
+      ? standaloneParameters
+      : matching
+        ? matchParameters
+        : study
+          ? studyParameters
+          : channels
+            ? channelSearchParameters
+            : searchParameters,
+    objectives,
+    populationSize: 6,
+    generations,
+    initialCandidates: independent
+      ? [0, 1, 2].map((source) => ({
+          matcher: 0,
+          address: 0,
+          idf: 2,
+          transform: 0,
+          order: 0,
+          source,
+        }))
+      : matching
+        ? [0, 2].map((transform) => ({
+            transform,
+            idf: 2,
+            address: 1,
+            before: 0,
+            multi: 0,
+            unique: 0,
+            literal: Number(transform === 0),
+            strength: 0.15,
+          }))
+        : study
+          ? [0, 3].map((properties) => ({
+              properties,
+              width: 12,
+              strength: 0.15,
+              rank: 1,
+              prior: 0,
+              gain: properties ? 0.1 : 0,
+              density: 0.5,
+              set: 0,
+            }))
+          : channels
+            ? topologyKeys.map((_, topology) => ({
+                topology,
+                strength: 0.15,
+                density: 0.5,
+                mix: 0,
+                rank: 1,
+                bidir: 1,
+              }))
+            : [
+                { mask: 0, strength: 0.15, static: 0, lexical: 0, shortlist: 0, pack: 0 },
+                { mask: 7, strength: 0.25, static: 1, lexical: 0, shortlist: 0, pack: 0 },
+                { mask: 7, strength: 0.25, static: 1, lexical: 0, shortlist: 0, pack: 1 },
+              ],
+    evaluate: (params) => {
+      const plan = independent
+        ? searchedStandalonePlan(params)
+        : matching
+          ? searchedMatchPlan(params)
+          : study
+            ? searchedBPlan(params)
+            : channels
+              ? channelGraphForParameters(params)
+              : graphForParameters(params);
+      const previous = evaluated.get(plan.id);
+      if (previous) return previous;
+      const incoming = queue.then(async () => {
+        const { arms } = await evaluatePlans([plan], false);
+        const arm = arms[0]!;
+        measured.push(arm);
+        process.stdout.write(`evaluated ${plan.id}\n`);
+        return arm;
+      });
+      queue = incoming;
+      evaluated.set(plan.id, incoming);
+      return incoming;
+    },
+  });
+  return { history: found.history, evaluations: found.evaluations, measured };
+}
+
+try {
+  const generations = Number(values.generations ?? 0);
+  assert(
+    !(values["channel-b-study"] || values["match-study"] || values["standalone-match"]) ||
+      !release ||
+      !generations,
+    "Fit B-study parameters on English data and replay frozen plans on Chinese data",
+  );
+  const { datasets, arms, runs } = await evaluatePlans(plans, true);
+  if (values["queries-out"]) writeQueryResults(runs, values["queries-out"]);
+  const frontier = findParetoOptimalGraphs(
+    arms,
+    objectives.map(({ value }) => value),
+  ).map(({ id }) => id);
+  const search = generations > 0 ? await searchGraphs(generations) : undefined;
+  writeJsonAtomic(resolve(values.out), {
+    at: new Date().toISOString(),
+    language: release ? "zh" : "en",
+    sample,
+    maxProcessRssBytes: process.resourceUsage().maxRSS * 1024,
+    node: process.version,
+    shortlistOrderedIdParity: !values.operators && plans.length > 1 ? true : null,
+    budget: studyBudget,
+    mode: values["standalone-match"]
+      ? "standalone-match"
+      : values["match-study"]
+        ? "match-study"
+        : values["channel-b-study"]
+          ? "channel-b-study"
+          : values["channel-topologies"]
+            ? "channel-topology-frontier"
+            : values.operators
+              ? "operator-frontier"
+              : "extent-frontier",
+    termPool: "snapshot exhausts the terms; shortlist preserves the historical cap",
+    candidateAudit: values["candidate-audit"] ?? false,
+    scope: "Complete MemoryEngine search with cached query embeddings supplied before timing.",
+    datasets,
+    ...(search
+      ? {
+          search: {
+            ...search,
+            frontier: findParetoOptimalGraphs(
+              [...arms, ...search.measured],
+              objectives.map(({ value }) => value),
+            ).map(({ id }) => id),
+          },
+        }
+      : {}),
+    arms,
+    ...(values.geometry ? { channelGeometry } : {}),
+    frontier,
+  });
+} finally {
+  cache?.close();
+}

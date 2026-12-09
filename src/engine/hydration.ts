@@ -1,3 +1,5 @@
+import type { RetrievalVocabulary } from "./operators/retrieval-vocabulary.ts";
+import { measureEvaluationAsync } from "../compute/evaluation-timing.ts";
 import { attachStateStamp, type ComputeGraphSpec } from "../compute/compute-graph.ts";
 import { TESSERA_REF_MARKER } from "./types.ts";
 import type {
@@ -19,6 +21,8 @@ import type {
   MemoryEntity,
   MemoryEntityQuery,
   MemoryHybridPage,
+  MemoryResponseChannels,
+  SnapshotResponseExecution,
   MemoryLexicalSearchQuery,
   MemoryOrderedGetQuery,
   MemoryReadView,
@@ -62,6 +66,7 @@ export interface MemoryQueryOptions {
   rerankGraph?: ComputeGraphSpec | false;
   /** Optional composable search ComputeGraphSpec overriding the engine default search graph. */
   searchGraph?: ComputeGraphSpec;
+  evaluationTrace?: SnapshotResponseExecution["trace"];
   /** Set false to disable the default Tier-3 associative cue supplement. */
   includeAssociativeCues?: boolean;
   /** Optional ActiveGraph disclosure budget bounds. */
@@ -84,6 +89,7 @@ export const MAX_LEAF_CONTEXT_RESULTS = 4;
 
 /** Narrow read-only snapshot port passed to compute graphs instead of MemoryEngine or DB handles. */
 export interface MemorySnapshotPort {
+  readonly retrievalVocabulary?: RetrievalVocabulary;
   readonly namespace: string;
   readonly revision: number;
   readonly now: string;
@@ -117,6 +123,12 @@ export interface MemorySnapshotPort {
   readonly hybridCandidates?: (
     query: MemoryEntityQuery & { text: string },
     semantic: MemoryVectorQuery,
+  ) => MemoryHybridPage;
+  readonly allHybridCandidates?: (
+    query: MemoryEntityQuery & { text: string },
+    semantic?: MemoryVectorQuery,
+    channels?: MemoryResponseChannels,
+    execution?: SnapshotResponseExecution,
   ) => MemoryHybridPage;
   readonly vectorCandidates?: (
     query: MemoryEntityQuery,
@@ -215,6 +227,12 @@ function optionalQueryMethods(
     ...(backend.orderedGetPage
       ? { orderedGetPage: (query) => backend.orderedGetPage!(view, query) }
       : {}),
+    ...(backend.allHybridCandidates
+      ? {
+          allHybridCandidates: (query, semantic, channels, execution) =>
+            backend.allHybridCandidates!(view, query, semantic, channels, execution),
+        }
+      : {}),
     ...(backend.hybridCandidates
       ? { hybridCandidates: (query, semantic) => backend.hybridCandidates!(view, query, semantic) }
       : {}),
@@ -267,13 +285,18 @@ export async function searchNodeIds(
   );
 }
 
-export function readNodesForMemories(
+export async function readNodesForMemories(
   port: MemorySnapshotPort,
   memories: readonly MemoryRecord[],
 ): Promise<MemoryEntity[]> {
   const ids = [...new Set(memories.map((memory) => memory.nodeId).filter(Boolean))];
-  if (!ids.length) return Promise.resolve([] as MemoryEntity[]);
-  return port.scan({ kind: "node", ids, limit: 512 });
+  const nodes: MemoryEntity[] = [];
+  for (let offset = 0; offset < ids.length; offset += 512) {
+    nodes.push(
+      ...(await port.scan({ kind: "node", ids: ids.slice(offset, offset + 512), limit: 512 })),
+    );
+  }
+  return nodes;
 }
 
 export async function readHistoriesBatch(
@@ -322,6 +345,7 @@ export async function hydrateCandidates(
   options: MemoryQueryOptions,
   includeRetained = false,
   select?: SelectCandidates,
+  evidenceOrder?: readonly MemoryRecord[],
 ): Promise<MemorySearchResult[]> {
   const memories = entities.flatMap((entity) =>
     entity.kind === "memory" &&
@@ -332,7 +356,9 @@ export async function hydrateCandidates(
       : [],
   );
   if (!memories.length) return [];
-  const nodes = await readNodesForMemories(port, memories);
+  const nodes = await measureEvaluationAsync(options.evaluationTrace, "selectedNodeHydration", () =>
+    readNodesForMemories(port, memories),
+  );
   const nodesById = new Map(
     nodes.flatMap((node) => (node.kind === "node" ? [[node.value.id, node.value] as const] : [])),
   );
@@ -352,10 +378,9 @@ export async function hydrateCandidates(
     ];
   });
   const selected = select?.(candidates) ?? candidates;
-  return attachEvidenceToCandidates(
-    port,
-    Array.isArray(selected) ? selected : await selected,
-    memories,
+  const chosen = Array.isArray(selected) ? selected : await selected;
+  return measureEvaluationAsync(options.evaluationTrace, "selectedEvidenceHydration", () =>
+    attachEvidenceToCandidates(port, chosen, evidenceOrder ?? memories),
   );
 }
 

@@ -1,4 +1,9 @@
-import type { ComputeGraphSpec, ComputeOperator } from "../../compute/compute-graph.ts";
+import { measureEvaluation } from "../../compute/evaluation-timing.ts";
+import {
+  INPUT_NODE_ID,
+  type ComputeGraphSpec,
+  type ComputeOperator,
+} from "../../compute/compute-graph.ts";
 import {
   chronoSequencePivotOperator,
   computeConceptPivotDeltas,
@@ -6,10 +11,18 @@ import {
   temporalPivotOperator,
   turnPivotOperator,
 } from "./bm25f-neighborhoods.ts";
+import {
+  reciprocalRankResponse,
+  responseScale,
+  standardizeResponse,
+  tensorIdfResponse,
+} from "./response-readout.ts";
+import { offsetResponseOperator } from "./offset-response.ts";
 import { fusedBm25 } from "./fused-bm25.ts";
 import { computeQueryCoverageFeatures } from "./query-coverage.ts";
 import {
   baseScored,
+  getRerankCandidateIndex,
   numParam,
   type RerankCandidate,
   type RerankContext,
@@ -18,6 +31,9 @@ import {
 
 export interface SmoothKSensitiveOptions {
   readonly id?: string;
+  readonly fullCandidateTermPool?: boolean;
+  readonly packedLexical?: boolean;
+  readonly selection?: "mean-curve";
   readonly precStart?: number;
   readonly precDecayK?: number;
   readonly intentRatio?: number;
@@ -36,7 +52,9 @@ export interface SmoothKSensitiveOptions {
 }
 
 /** Pareto-balanced smooth k-sensitive configuration (#21 from 5-benchmark split discovery). */
-export const DEFAULT_SMOOTH_KSENSITIVE_OPTIONS: Required<Omit<SmoothKSensitiveOptions, "id">> = {
+export const DEFAULT_SMOOTH_KSENSITIVE_OPTIONS: Required<
+  Omit<SmoothKSensitiveOptions, "id" | "selection" | "fullCandidateTermPool" | "packedLexical">
+> = {
   precStart: 0,
   precDecayK: 5.452,
   intentRatio: 1.693,
@@ -55,26 +73,29 @@ export const DEFAULT_SMOOTH_KSENSITIVE_OPTIONS: Required<Omit<SmoothKSensitiveOp
 };
 
 /** Conservative smooth k-sensitive configuration (#19: protects top-5 precision on single-session corpora). */
-export const CONSERVATIVE_SMOOTH_KSENSITIVE_OPTIONS: Required<Omit<SmoothKSensitiveOptions, "id">> =
-  {
-    precStart: 0.125,
-    precDecayK: 9.117,
-    intentRatio: 1.8,
-    bm25fWeight: 0.186,
-    coverageWeight: 0.54,
-    proximityWeight: 0.079,
-    recencyStart: 0.243,
-    recencyPeak: 0.26,
-    turnMax: 1.096,
-    turnOnsetK: 9.17,
-    sessionMax: 0.452,
-    sessionOnsetK: 58.358,
-    conceptMax: 0.335,
-    lineageMax: 0.208,
-    maxSlots: 100,
-  };
+export const CONSERVATIVE_SMOOTH_KSENSITIVE_OPTIONS: Required<
+  Omit<SmoothKSensitiveOptions, "id" | "selection" | "fullCandidateTermPool" | "packedLexical">
+> = {
+  precStart: 0.125,
+  precDecayK: 9.117,
+  intentRatio: 1.8,
+  bm25fWeight: 0.186,
+  coverageWeight: 0.54,
+  proximityWeight: 0.079,
+  recencyStart: 0.243,
+  recencyPeak: 0.26,
+  turnMax: 1.096,
+  turnOnsetK: 9.17,
+  sessionMax: 0.452,
+  sessionOnsetK: 58.358,
+  conceptMax: 0.335,
+  lineageMax: 0.208,
+  maxSlots: 100,
+};
 
-type ResolvedCurveParams = Required<Omit<SmoothKSensitiveOptions, "id">>;
+type ResolvedCurveParams = Required<
+  Omit<SmoothKSensitiveOptions, "id" | "selection" | "fullCandidateTermPool" | "packedLexical">
+>;
 
 // Each array holds the coefficient of one slot curve for every candidate.
 // See docs/decisions/implemented/2026-12-04-fused-bm25-rerank.md for the original terms.
@@ -161,6 +182,35 @@ function candidateScoreAtSlot(i: number, f: GroupedFeatures, w: SlotWeights): nu
   );
 }
 
+/** Compare the fixed curve from the 25 head positions and the tail slot (#223). */
+function meanCurveWeights(cfg: ResolvedCurveParams): SlotWeights {
+  const slots = [
+    ...Array.from({ length: 25 }, (_, i) => slotWeights(i + 1, cfg)),
+    slotWeights(60, cfg),
+  ];
+  const mean = (key: keyof SlotWeights) =>
+    slots.reduce((sum, slot) => sum + slot[key], 0) / slots.length;
+  return {
+    precision: mean("precision"),
+    fine: mean("fine"),
+    recency: mean("recency"),
+    turn: mean("turn"),
+    session: mean("session"),
+  };
+}
+
+function meanCurveOrder(
+  candidates: readonly RerankCandidate[],
+  features: GroupedFeatures,
+  cfg: ResolvedCurveParams,
+): string[] {
+  const weights = meanCurveWeights(cfg);
+  return candidates
+    .map(({ id }, index) => ({ id, index, score: candidateScoreAtSlot(index, features, weights) }))
+    .sort((left, right) => right.score - left.score || left.index - right.index)
+    .map(({ id }) => id);
+}
+
 function selectGreedyHeadSlots(
   candidates: readonly RerankCandidate[],
   features: GroupedFeatures,
@@ -215,56 +265,77 @@ function extractFeatures(
   candidates: readonly RerankCandidate[],
   context: RerankContext,
   cfg: ResolvedCurveParams,
+  termPoolLimit: number,
   deps: {
     readonly intentOp: ComputeOperator<RerankContext>;
     readonly recencyOp: ComputeOperator<RerankContext>;
     readonly sessionOp: ComputeOperator<RerankContext>;
   },
 ): GroupedFeatures {
+  getRerankCandidateIndex(candidates, context.vocabulary, context.packedLexical === true);
   const ranked = baseScored(candidates);
   const idToIdx = new Map(candidates.map((c, idx) => [c.id, idx]));
   const poolIndices =
-    candidates.length > 200 ? ranked.slice(0, 200).map((e) => idToIdx.get(e.id)!) : undefined;
+    candidates.length > termPoolLimit
+      ? ranked.slice(0, termPoolLimit).map((e) => idToIdx.get(e.id)!)
+      : undefined;
   // BM25F, coverage and proximity use a half-life of at least 4. QTF and intent
   // can use a shorter half-life, so they share the fine group only at 4 or above.
   const separatePrecision = cfg.precDecayK < 4;
   const qtfWeight = Math.max(0, cfg.precStart);
-  const fine = fusedBm25(candidates, context.queryText, {
-    bm25fWeight: Math.max(0, cfg.bm25fWeight),
-    qtfWeight: separatePrecision ? 0 : qtfWeight,
-    poolIndices,
-  });
+  const fine = measureEvaluation(context.trace, "bm25fAndQtf", () =>
+    fusedBm25(candidates, context.queryText, {
+      bm25fWeight: Math.max(0, cfg.bm25fWeight),
+      qtfWeight: separatePrecision ? 0 : qtfWeight,
+      poolIndices,
+    }),
+  );
   const precision = separatePrecision
     ? fusedBm25(candidates, context.queryText, { bm25fWeight: 0, qtfWeight, poolIndices })
     : undefined;
   const cov =
     cfg.coverageWeight > 0 || cfg.proximityWeight > 0
-      ? computeQueryCoverageFeatures(candidates, context.queryText)
+      ? measureEvaluation(context.trace, "coverageAndProximity", () =>
+          computeQueryCoverageFeatures(candidates, context.queryText),
+        )
       : undefined;
   const delta = (
+    phase: string,
     op: ComputeOperator<RerankContext>,
     enabled: boolean,
     params: Readonly<Record<string, unknown>> = {},
-  ) => measureDelta(op, enabled, candidates, ranked, idToIdx, context, { weight: 1, ...params });
-  const intent = delta(deps.intentOp, cfg.precStart > 0 && cfg.intentRatio > 0);
-  const recency = delta(deps.recencyOp, cfg.recencyStart > 0 || cfg.recencyPeak > 0);
-  const turn = delta(turnPivotOperator, cfg.turnMax > 0, { anchorTopK: 5, maxRadius: 1 });
-  const chrono = delta(chronoSequencePivotOperator, cfg.turnMax > 0, {
+  ) =>
+    measureEvaluation(enabled ? context.trace : undefined, phase, () =>
+      measureDelta(op, enabled, candidates, ranked, idToIdx, context, { weight: 1, ...params }),
+    );
+  const intent = delta("intent", deps.intentOp, cfg.precStart > 0 && cfg.intentRatio > 0);
+  const recency = delta("recency", deps.recencyOp, cfg.recencyStart > 0 || cfg.recencyPeak > 0);
+  const turn = delta("turnPivot", turnPivotOperator, cfg.turnMax > 0, {
+    anchorTopK: 5,
+    maxRadius: 1,
+  });
+  const chrono = delta("chronologicalPivot", chronoSequencePivotOperator, cfg.turnMax > 0, {
     anchorTopK: 5,
     maxSteps: 2,
   });
-  const session = delta(deps.sessionOp, cfg.sessionMax > 0);
-  const temporal = delta(temporalPivotOperator, cfg.sessionMax > 0, { anchorTopK: 5 });
+  const session = delta("sessionPivot", deps.sessionOp, cfg.sessionMax > 0);
+  const temporal = delta("temporalPivot", temporalPivotOperator, cfg.sessionMax > 0, {
+    anchorTopK: 5,
+  });
   const concept =
     cfg.conceptMax > 0
-      ? computeConceptPivotDeltas(
-          candidates,
-          ranked.slice(0, 5).map((e) => e.id),
-          1,
-          5,
+      ? measureEvaluation(context.trace, "conceptPivot", () =>
+          computeConceptPivotDeltas(
+            candidates,
+            ranked.slice(0, 5).map((e) => e.id),
+            1,
+            5,
+          ),
         )
       : new Float64Array(candidates.length);
-  const lineage = delta(lineagePivotOperator, cfg.lineageMax > 0, { anchorTopK: 5 });
+  const lineage = delta("lineagePivot", lineagePivotOperator, cfg.lineageMax > 0, {
+    anchorTopK: 5,
+  });
   const precisionTarget = precision ?? fine;
   const base = new Float64Array(candidates.length);
   for (let i = 0; i < candidates.length; i += 1) {
@@ -283,29 +354,185 @@ function extractFeatures(
   return { base, fine, precision, recency, turn, session };
 }
 
-/**
- * Create the smooth k-sensitive ranking ComputeOperator over precomputed precision,
- * neighborhood, and session/lineage feature deltas.
- */
-export function createSmoothKSensitiveRankOperator(deps: {
+type FeatureDependencies = {
   readonly intentOp: ComputeOperator<RerankContext>;
   readonly recencyOp: ComputeOperator<RerankContext>;
   readonly sessionOp: ComputeOperator<RerankContext>;
-}): ComputeOperator<RerankContext> {
-  return (_inputs, context, params) => {
-    const candidates = context.candidates;
-    if (candidates.length < 2) return candidates.map((c) => c.id);
+};
+
+interface FeatureFrame {
+  readonly features: GroupedFeatures;
+  readonly cfg: ResolvedCurveParams;
+}
+
+function scoreFrame(
+  candidates: readonly RerankCandidate[],
+  frame: FeatureFrame,
+  meanCurve: boolean,
+): string[] {
+  const { features, cfg } = frame;
+  if (meanCurve) return meanCurveOrder(candidates, features, cfg);
+  const target = Math.min(cfg.maxSlots, candidates.length);
+  const used = new Uint8Array(candidates.length);
+  const order: string[] = [];
+  selectGreedyHeadSlots(candidates, features, cfg, used, order, Math.min(25, target));
+  appendTailSlots(candidates, features, cfg, used, order, target);
+  for (let i = 0; i < candidates.length; i += 1) {
+    if (!used[i]) order.push(candidates[i]!.id);
+  }
+  return order;
+}
+
+export function createGroupedRetrievalFeatures(
+  deps: FeatureDependencies,
+): ComputeOperator<RerankContext> {
+  return (_inputs, context, params): FeatureFrame => {
     const cfg = resolveCurveParams(params);
-    const features = extractFeatures(candidates, context, cfg, deps);
-    const target = Math.min(cfg.maxSlots, candidates.length);
-    const used = new Uint8Array(candidates.length);
-    const order: string[] = [];
-    selectGreedyHeadSlots(candidates, features, cfg, used, order, Math.min(25, target));
-    appendTailSlots(candidates, features, cfg, used, order, target);
-    for (let i = 0; i < candidates.length; i += 1) {
-      if (!used[i]) order.push(candidates[i]!.id);
-    }
-    return order;
+    const termPoolLimit = params.fullCandidateTermPool === true ? Infinity : 200;
+    return {
+      cfg,
+      features: measureEvaluation(context.trace, "groupedFeatures", () =>
+        extractFeatures(
+          context.candidates,
+          params.packedLexical === true ? { ...context, packedLexical: true } : context,
+          cfg,
+          termPoolLimit,
+          deps,
+        ),
+      ),
+    };
+  };
+}
+
+export function createSmoothKSensitiveRankOperator(
+  deps: FeatureDependencies,
+): ComputeOperator<RerankContext> {
+  const makeFrame = createGroupedRetrievalFeatures(deps);
+  return (inputs, context, params) => {
+    if (context.candidates.length < 2) return context.candidates.map((candidate) => candidate.id);
+    const frame = makeFrame(inputs, context, params) as FeatureFrame;
+    return measureEvaluation(context.trace, "rankSelection", () =>
+      scoreFrame(context.candidates, frame, params.selection === "mean-curve"),
+    );
+  };
+}
+
+/** The nine nearest multiplier profiles average to (1,1,1,1). Subtract the slot-1 readout. */
+export const profileMixResidualOperator: ComputeOperator<RerankContext> = (inputs) => {
+  const { features, cfg } = inputs.default as FeatureFrame;
+  if (features.precision) throw new Error("Profile residual requires the shared precision curve");
+  const first = slotWeights(1, cfg);
+  return standardizeResponse(
+    features.fine.map(
+      (fine, i) =>
+        (1 - first.fine) * fine +
+        (1 - first.recency) * features.recency[i]! +
+        (1 - first.turn) * features.turn[i]! +
+        (1 - first.session) * features.session[i]!,
+    ),
+  );
+};
+
+function groupedResponseColumns({ features }: FeatureFrame): Float64Array[] {
+  const columns = [features.base, features.fine, features.recency, features.turn, features.session];
+  if (features.precision) columns.push(features.precision);
+  return columns;
+}
+
+export const groupedRankNormOperator: ComputeOperator<RerankContext> = (inputs) =>
+  reciprocalRankResponse(groupedResponseColumns(inputs.default as FeatureFrame));
+
+export const tensorIdfOperator: ComputeOperator<RerankContext> = (inputs) =>
+  standardizeResponse(tensorIdfResponse(groupedResponseColumns(inputs.default as FeatureFrame)));
+
+function positionAnchorScores(
+  candidates: readonly RerankCandidate[],
+  frame: FeatureFrame,
+  order: readonly string[],
+): Float64Array {
+  const byId = new Map(candidates.map(({ id }, index) => [id, index]));
+  const slots = [
+    ...Array.from({ length: 25 }, (_, i) => slotWeights(i + 1, frame.cfg)),
+    slotWeights(60, frame.cfg),
+  ];
+  const ordered = order.map((id, i) =>
+    candidateScoreAtSlot(byId.get(id)!, frame.features, slots[Math.min(i, 25)]!),
+  );
+  const span =
+    ordered.reduce((max, x) => Math.max(max, x), -Infinity) -
+    ordered.reduce((min, x) => Math.min(min, x), Infinity);
+  const eps = Math.max(1e-6, span) * 1e-7;
+  const aligned = new Float64Array(candidates.length);
+  for (let i = ordered.length - 1; i >= 0; i--) {
+    if (i + 1 < ordered.length && ordered[i]! <= ordered[i + 1]!)
+      ordered[i] = ordered[i + 1]! + eps;
+    aligned[byId.get(order[i]!)!] = ordered[i]!;
+  }
+  return aligned;
+}
+
+export const residualReadoutOperator: ComputeOperator<RerankContext> = (
+  inputs,
+  context,
+  params,
+) => {
+  const frame = inputs.features as FeatureFrame;
+  const residuals = Object.entries(inputs)
+    .filter(([port]) => port !== "features")
+    .map(([, value]) => value as Float64Array);
+  const useMean = params.selection === "mean-curve";
+  const candidates = context.candidates;
+  const strength = numParam(params, "strength", 0);
+  if (!strength || !residuals.length || candidates.length < 2)
+    return scoreFrame(candidates, frame, useMean);
+  const mean = useMean ? meanCurveWeights(frame.cfg) : undefined;
+  const anchor = mean
+    ? frame.features.base.map((_, i) => candidateScoreAtSlot(i, frame.features, mean))
+    : positionAnchorScores(candidates, frame, scoreFrame(candidates, frame, false));
+  const delta = standardizeResponse(
+    anchor.map((_, i) => residuals.reduce((sum, col) => sum + col[i]!, 0) / residuals.length),
+  );
+  const amplitude = strength * Math.max(1e-6, responseScale(anchor).std);
+  const base = frame.features.base.map((value, i) => value + amplitude * delta[i]!);
+  return scoreFrame(candidates, { ...frame, features: { ...frame.features, base } }, useMean);
+};
+
+const residualOps = {
+  "profile-mix": "profile_mix_residual",
+  "grouped-rank": "grouped_rank_norm",
+  "source-offset": "source_offset_response",
+  "tensor-idf": "grouped_tensor_idf",
+} as const;
+
+export type RetrievalResidual = keyof typeof residualOps;
+export { offsetResponseOperator };
+
+export function createResidualRetrievalGraph(
+  id: string,
+  residuals: readonly RetrievalResidual[],
+  strength: number,
+  selection?: "mean-curve",
+): ComputeGraphSpec {
+  if (!Number.isFinite(strength) || strength < 0) {
+    throw new RangeError("Residual strength must be finite and nonnegative");
+  }
+  const selected = strength ? [...new Set(residuals)] : [];
+  const params = { ...CONSERVATIVE_SMOOTH_KSENSITIVE_OPTIONS, fullCandidateTermPool: true };
+  return {
+    id,
+    nodes: [
+      { id: "features", op: "grouped_retrieval_features", params },
+      ...selected.map((name) => ({ id: name, op: residualOps[name] })),
+      { id: "order", op: "residual_retrieval_readout", params: { strength, selection } },
+    ],
+    edges: [
+      { from: "features", to: "order", port: "features" },
+      ...selected.flatMap((name) => [
+        { from: name === "source-offset" ? INPUT_NODE_ID : "features", to: name },
+        { from: name, to: "order", port: name },
+      ]),
+    ],
+    output: "order",
   };
 }
 
@@ -335,4 +562,18 @@ export const CONSERVATIVE_SMOOTH_KSENSITIVE_RERANK_GRAPH: ComputeGraphSpec =
   createSmoothKSensitiveRerankGraph({
     id: "smooth-ksensitive-conservative",
     ...CONSERVATIVE_SMOOTH_KSENSITIVE_OPTIONS,
+  });
+
+export const STATIC_MEAN_CURVE_RERANK_GRAPH: ComputeGraphSpec = createSmoothKSensitiveRerankGraph({
+  ...CONSERVATIVE_SMOOTH_KSENSITIVE_OPTIONS,
+  id: "smooth-static-mean-curve-v1",
+  selection: "mean-curve",
+});
+
+/** Same conservative curves and features with lossless packed lexical keys. */
+export const PACKED_SMOOTH_KSENSITIVE_RERANK_GRAPH: ComputeGraphSpec =
+  createSmoothKSensitiveRerankGraph({
+    ...CONSERVATIVE_SMOOTH_KSENSITIVE_OPTIONS,
+    id: "smooth-packed-lexical-v1",
+    packedLexical: true,
   });

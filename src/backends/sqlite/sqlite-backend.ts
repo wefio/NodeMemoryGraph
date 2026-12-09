@@ -1,3 +1,4 @@
+import { measureEvaluation } from "../../compute/evaluation-timing.ts";
 import { existsSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -10,6 +11,8 @@ import type {
   MemoryEntity,
   MemoryEntityQuery,
   MemoryHybridPage,
+  MemoryResponseChannels,
+  SnapshotResponseExecution,
   MemoryLexicalSearchQuery,
   MemoryOrderedGetQuery,
   MemoryReadView,
@@ -30,7 +33,11 @@ import { graphImportRequest } from "../../engine/graph-import.ts";
 import { readLegacyClaimRows, readLegacyMemoryRows } from "./legacy/legacy-memory-snapshot.ts";
 import { requestHash } from "../../engine/model.ts";
 import { ensureLocalDaemonSchema, migrate } from "./legacy/schema.ts";
-import { ftsExpression, surfaceTrigramExpression } from "../../engine/operators/search-ranking.ts";
+import {
+  ftsExpression,
+  ftsTermExpressions,
+  surfaceTrigramExpression,
+} from "../../engine/operators/search-ranking.ts";
 import {
   ensureSqliteTextIndexes,
   rebuildSqliteTextIndexes,
@@ -44,7 +51,7 @@ import {
   readSqliteLeafPeers,
 } from "./sqlite-leaves.ts";
 import { SqliteMemoryVectors } from "./sqlite-vectors.ts";
-import { openVectorDatabase } from "./sqlite-vec-index.ts";
+import { INDEXABLE_MEMORY, openVectorDatabase } from "./sqlite-vec-index.ts";
 import { SqliteSecretStore } from "./sqlite-secrets.ts";
 import type { ImplicitCfRecordInput } from "../../engine/operators/implicit-cf-graph.ts";
 import {
@@ -66,6 +73,8 @@ import {
 import { ensureAuthoritativeRelationalSchema } from "./sqlite-entity-migration.ts";
 import { writeRelationalCommit } from "./sqlite-relational-writes.ts";
 import {
+  buildMemoryQueryFilter,
+  MEMORY_SELECT_COLUMNS,
   projectRelationalMemories,
   projectRelationalMemoriesWithTopology,
   readRelationalCounts,
@@ -324,6 +333,75 @@ export class SqliteMemoryBackend implements MemoryBackend {
       vectorIds: [...vectorById.keys()],
       lexicalIds,
       candidates: withSourceTurnMetadata(db, this.namespace, candidates),
+    };
+  }
+
+  allHybridCandidates(
+    view: MemoryReadView,
+    query: MemoryEntityQuery & { text: string },
+    semantic?: MemoryVectorQuery,
+    channels: MemoryResponseChannels = "hybrid",
+    { vectorRead, termPostings, trace }: SnapshotResponseExecution = {},
+  ): MemoryHybridPage {
+    const db = this.reader(view);
+    const filter = buildMemoryQueryFilter(this.namespace, query, "m");
+    const rows = measureEvaluation(trace, "sqliteCandidateRows", () =>
+      db
+        .prepare(
+          `SELECT ${MEMORY_SELECT_COLUMNS} FROM nmg_memories m
+          WHERE ${filter.sql} AND ${INDEXABLE_MEMORY} ORDER BY m.id`,
+        )
+        .all(...filter.bind),
+    );
+    const { memories } = measureEvaluation(trace, "sqliteRecordHydration", () =>
+      hydrateMemoriesFromRows(db, this.namespace, rows),
+    );
+    const ids = memories.map(({ id }) => id);
+    const matchOnly = channels === "match" || channels === "match-dense";
+    const matched =
+      matchOnly && termPostings
+        ? measureEvaluation(trace, "sqliteTermPostings", () =>
+            readSnapshotTermMatches(db, this.namespace, query.text, ids),
+          )
+        : undefined;
+    const vector =
+      semantic && channels !== "bm25" && channels !== "match"
+        ? measureEvaluation(trace, "sqliteVectorResponses", () =>
+            vectorRead === "eligible-scan"
+              ? this.vectorIndex.scoreEligibleSnapshot(view, filter, semantic)
+              : this.vectorIndex.scoresFor(view, ids, semantic),
+          )
+        : undefined;
+    const lexical =
+      channels === "embedding" || matchOnly
+        ? undefined
+        : measureEvaluation(trace, "sqliteBm25Responses", () =>
+            readCrossBm25(
+              db,
+              this.namespace,
+              ftsExpression(query.text),
+              surfaceTrigramExpression(query.text),
+              ids,
+            ),
+          );
+    return {
+      exhaustive: true,
+      ...(matchOnly ? { independentMatch: true as const } : {}),
+      vectorIds: [],
+      lexicalIds: [],
+      candidates: measureEvaluation(trace, "sqliteTurnMetadata", () =>
+        withSourceTurnMetadata(
+          db,
+          this.namespace,
+          memories.map((value) => ({
+            entity: { kind: "memory", value },
+            bm25: lexical?.get(value.id) ?? 0,
+            ...(matched ? { matchedTerms: matched.get(value.id) ?? [] } : {}),
+            ...(matchOnly ? { vectorObserved: vector?.has(value.id) ?? false } : {}),
+            recordScore: vector?.get(value.id) ?? 0,
+          })),
+        ),
+      ),
     };
   }
 
@@ -591,6 +669,27 @@ function collectHybridLexicalHits(
       },
     ]),
   );
+}
+
+function readSnapshotTermMatches(db: DatabaseSync, namespace: string, text: string, ids: string[]) {
+  const matches = new Map<string, string[]>();
+  if (!ids.length) return matches;
+  const eligible = new Set(ids);
+  const postings = db.prepare(
+    `SELECT substr(r.key, 8) AS id FROM nmg_memory_fts
+     CROSS JOIN nmg_memory_fts_rows r ON r.namespace=? AND r.fts_rowid=nmg_memory_fts.rowid
+     WHERE nmg_memory_fts MATCH ? AND r.key GLOB 'memory:*'`,
+  );
+  for (const { term, expression } of ftsTermExpressions(text)) {
+    for (const { id: value } of postings.iterate(namespace, expression)) {
+      const id = String(value);
+      if (!eligible.has(id)) continue;
+      const terms = matches.get(id);
+      if (terms) terms.push(term);
+      else matches.set(id, [term]);
+    }
+  }
+  return matches;
 }
 
 function readCrossBm25(

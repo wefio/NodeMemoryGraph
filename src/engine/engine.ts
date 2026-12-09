@@ -67,9 +67,10 @@ import {
   type SecretPolicy,
   toMemorySecretRecords,
 } from "./secret-store.ts";
+import { RetrievalVocabulary } from "./operators/retrieval-vocabulary.ts";
 import { MemoryPlan } from "./plan.ts";
 import {
-  DEFAULT_ENGINE_SEARCH_GRAPH,
+  PRODUCTION_ENGINE_SEARCH_GRAPH,
   ENGINE_SEARCH_REGISTRY,
   executeEngineSearchGraph,
 } from "./search-compute-graph.ts";
@@ -154,6 +155,7 @@ export class MemoryEngine {
   readonly backend: MemoryBackend;
   private readonly now: () => string;
   private readonly graphs: MemoryEngineGraphOptions;
+  private readonly vocabulary = new RetrievalVocabulary();
 
   constructor(
     backend: MemoryBackend,
@@ -358,12 +360,30 @@ export class MemoryEngine {
     return this.searchContext(text, options, semantic);
   }
 
+  private searchResponseReader(options: MemoryQueryOptions) {
+    const graph = options.searchGraph ?? this.graphs.searchGraph ?? PRODUCTION_ENGINE_SEARCH_GRAPH;
+    return graph.nodes.find(({ op }) => op === "read_hybrid_response_page")?.params;
+  }
+
+  usesSearchEmbedding(options: MemoryQueryOptions = {}): boolean {
+    const channels = this.searchResponseReader(options)?.channels;
+    return channels !== "bm25" && channels !== "match";
+  }
+
+  usesLexicalPrecompute(options: MemoryQueryOptions = {}): boolean {
+    if (!this.backend.precomputeHybridLexical || !this.usesSearchEmbedding(options)) return false;
+    return (
+      options.evidenceShortlist === true ||
+      this.searchResponseReader(options)?.extent !== "snapshot"
+    );
+  }
+
   /** Precompute hybrid lexical candidates on an isolated snapshot for pipeline overlap reuse. */
   async precomputeHybridLexical(
     text: string,
     options: MemoryQueryOptions = {},
   ): Promise<PrecomputedLexicalHits | undefined> {
-    if (!text.trim() || !this.backend.precomputeHybridLexical) return undefined;
+    if (!text.trim() || !this.usesLexicalPrecompute(options)) return undefined;
     if (this.secretPointers.findPointersInText(text).length) return undefined;
     return this.withSnapshot(async (port, view) =>
       this.backend.precomputeHybridLexical!(view, {
@@ -738,15 +758,22 @@ export class MemoryEngine {
       return this.applySecretProjection(context);
     }
     const context = await this.withSnapshot((port, _view, graphs) => {
-      const searchGraph = options.searchGraph ?? graphs.searchGraph ?? DEFAULT_ENGINE_SEARCH_GRAPH;
+      const searchGraph =
+        options.searchGraph ?? graphs.searchGraph ?? PRODUCTION_ENGINE_SEARCH_GRAPH;
       const effectiveOptions =
         options.rerankGraph === undefined && graphs.rerankGraph !== undefined
           ? { ...options, rerankGraph: graphs.rerankGraph }
           : options;
       const planOptions = resolveEnginePlanOptions(port, graphs);
       return executeEngineSearchGraph(
-        { text, options: effectiveOptions, callerNow: port.now, semantic, exact },
-        port,
+        {
+          text,
+          options: effectiveOptions,
+          callerNow: port.now,
+          semantic,
+          exact,
+        },
+        { ...port, retrievalVocabulary: this.vocabulary },
         searchGraph,
         graphs.searchRegistry ?? ENGINE_SEARCH_REGISTRY,
         graphs.searchMemo,
