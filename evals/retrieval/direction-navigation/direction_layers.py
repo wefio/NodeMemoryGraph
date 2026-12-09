@@ -278,6 +278,7 @@ def evaluate_direction_layers_cv(
     # Evaluate across alpha grid and collect per-fold train/val hits for nested selection
     curves: dict[str, dict[str, dict]] = {}
     per_query_hits: dict[str, object] = defaultdict(lambda: defaultdict(lambda: [0] * n_q))
+    per_query_slot_hits: dict[str, dict[str, list[list[bool]]]] = defaultdict(dict)
     # nested_candidates[(fold, arm_name, akey)] = (train_micro, val_hits_dict, extra_meta)
     fold_train_scores: dict[tuple[int, str, str], float] = {}
     fold_val_hits: dict[tuple[int, str, str], dict[int, int]] = {}
@@ -288,8 +289,10 @@ def evaluate_direction_layers_cv(
         alpha_out: dict[str, dict] = {}
 
         l1_cv_h, l1_cv_a = [0] * n_q, [0] * n_q
+        l1_cv_slots = [[] for _ in range(n_q)]
         l1_tr_h_all, l1_tr_g_all, l1_tr_a_all, l1_tr_c_all = [], [], [], []
         l2_cv_h, l2_cv_a = [0] * n_q, [0] * n_q
+        l2_cv_slots = [[] for _ in range(n_q)]
         l2_tr_h_all, l2_tr_g_all, l2_tr_a_all, l2_tr_c_all = [], [], [], []
 
         for f_idx, fm in enumerate(fold_models):
@@ -305,6 +308,7 @@ def evaluate_direction_layers_cv(
                 h1, _ = score_order_hits(ord1, r["goldPool"], k=k)
                 l1_cv_h[ii] = h1
                 l1_cv_a[ii] = int(h1 >= 1)
+                l1_cv_slots[ii] = np.asarray(r["goldPool"])[ord1[:k]].any(axis=0).tolist()
                 f_val_l1[ii] = h1
 
                 w_c = w_cats.get(r["categoryKey"], w_g)
@@ -312,6 +316,7 @@ def evaluate_direction_layers_cv(
                 h2, _ = score_order_hits(ord2, r["goldPool"], k=k)
                 l2_cv_h[ii] = h2
                 l2_cv_a[ii] = int(h2 >= 1)
+                l2_cv_slots[ii] = np.asarray(r["goldPool"])[ord2[:k]].any(axis=0).tolist()
                 f_val_l2[ii] = h2
 
             tr_h1_sum, tr_h2_sum, tr_g_sum = 0, 0, 0
@@ -349,9 +354,12 @@ def evaluate_direction_layers_cv(
         alpha_out["L2_category_train"] = summarize_hits(l2_tr_h_all, l2_tr_g_all, l2_tr_a_all, l2_tr_c_all)
         per_query_hits["L1_global_cv"][akey] = l1_cv_h
         per_query_hits["L2_category_cv"][akey] = l2_cv_h
+        per_query_slot_hits["L1_global_cv"][akey] = l1_cv_slots
+        per_query_slot_hits["L2_category_cv"][akey] = l2_cv_slots
 
         # L3 fixed operators & train-fold-selected best L3 operator evaluated on val fold
         op_hits: dict[str, list[int]] = {op: [0] * n_q for op in l3_ops}
+        op_slots: dict[str, list[list[bool]]] = {op: [[] for _ in range(n_q)] for op in l3_ops}
         op_any: dict[str, list[int]] = {op: [0] * n_q for op in l3_ops}
         for i, r in enumerate(records):
             deltas = r["l3DeltasPool"]
@@ -363,12 +371,14 @@ def evaluate_direction_layers_cv(
                     ord_op = order_with_sup_delta(r["baseC"], raw_d, alpha, r["tieOrder"])
                 hop, _ = score_order_hits(ord_op, r["goldPool"], k=k)
                 op_hits[op][i] = hop
+                op_slots[op][i] = np.asarray(r["goldPool"])[ord_op[:k]].any(axis=0).tolist()
                 op_any[op][i] = int(hop >= 1)
 
         for op in l3_ops:
             alpha_out[f"L3/{op}"] = summarize_hits(op_hits[op], golds, op_any[op], corpora)
 
         l3_best_cv_h, l3_best_cv_a = [0] * n_q, [0] * n_q
+        l3_best_cv_slots = [[] for _ in range(n_q)]
         chosen_ops = []
         for f_idx, fm in enumerate(fold_models):
             tr_idx = fm["tr_idx"]
@@ -384,6 +394,7 @@ def evaluate_direction_layers_cv(
                 ii = int(i)
                 l3_best_cv_h[ii] = op_hits[best_op][ii]
                 l3_best_cv_a[ii] = op_any[best_op][ii]
+                l3_best_cv_slots[ii] = op_slots[best_op][ii]
                 f_val_l3[ii] = op_hits[best_op][ii]
             fold_val_hits[(f_idx, "L3_best", akey)] = f_val_l3
 
@@ -391,6 +402,7 @@ def evaluate_direction_layers_cv(
         best_cv_sum["foldSelectedOps"] = chosen_ops
         alpha_out["L3_best_cv"] = best_cv_sum
         per_query_hits["L3_best_cv"][akey] = l3_best_cv_h
+        per_query_slot_hits["L3_best_cv"][akey] = l3_best_cv_slots
 
         curves[akey] = alpha_out
 
@@ -460,6 +472,7 @@ def evaluate_direction_layers_cv(
         "nestedSelected": nested_summary,
         "nestedSelectedByAlpha": nested_by_alpha,
         "perQueryHits": per_query_hits,
+        "perQuerySlotHits": per_query_slot_hits,
         "fullModels": {"wGlobal": w_global_all, "lamGlobal": lam_all, "wByCat": w_by_cat_all},
     }
 
