@@ -71,3 +71,17 @@ theorem generator_word_closed {X : Type} (inside : X → Prop) (start : X)
 
 #print axioms reciprocal_remainder_numerator
 #print axioms generator_word_closed
+
+theorem binary_affine_on_support (f : Int → Int) (x : Int) (binary : x = 0 ∨ x = 1) :
+    f x = f 0 + (f 1 - f 0) * x := by
+  rcases binary with zero | one
+  · simp [zero]
+  · simp [one] <;> omega
+
+theorem strict_margin_preserves_pair_order (sᵢ sⱼ bᵢ bⱼ eᵢ eⱼ : Int)
+    (margin : sⱼ + bⱼ < sᵢ - bᵢ) (lower : -bᵢ ≤ eᵢ) (upper : eⱼ ≤ bⱼ) :
+    sⱼ + eⱼ < sᵢ + eᵢ := by
+  omega
+
+#print axioms binary_affine_on_support
+#print axioms strict_margin_preserves_pair_order
