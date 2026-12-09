@@ -413,4 +413,26 @@ test("converged default MemoryEngine search preserves version priority, provenan
   const totalChars = budgeted.results.reduce((sum, r) => sum + r.memory.statement.length, 0);
   assert.ok(totalChars <= 4096, `Expected <= 4096 chars, got ${totalChars}`);
   assert.ok(budgeted.results.length >= 1);
+
+  for (let i = 0; i < 20; i++) {
+    await engine.remember({
+      statement: `Lexical budget probe record ${i}: ` + "padding ".repeat(125),
+      evidenceSource: { actor: "user", content: `Probe ${i}`, sourceMessageId: `p${i}` },
+    });
+  }
+  for (const [recipeId, characterBudget] of [
+    ["unified-converged-4096-v1", 4096],
+    ["unified-converged-16000-v1", 16000],
+  ] as const) {
+    const lexicalFallback = await engine.search("lexical budget probe", {
+      limit: 30,
+      searchGraph: NMG_NAMED_RECIPES[recipeId],
+    });
+    const lexicalChars = lexicalFallback.results.reduce(
+      (sum, result) => sum + result.memory.statement.length,
+      0,
+    );
+    assert.ok(lexicalChars <= characterBudget, `${recipeId} returned ${lexicalChars} characters`);
+    assert.ok(lexicalFallback.results.length > 0, recipeId);
+  }
 });

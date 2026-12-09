@@ -18,7 +18,10 @@ the authorized SQLite snapshot and computes both responses before ranking. Both
 use the production evaluator, temporal and graph assembly, and the same result
 limit. The registered graph requires the eligible snapshot capability for full
 evaluation and uses existing recall for unsupported backends or explicit
-evidence shortlists. Final results remain limited by the request.
+evidence shortlists. Final results remain limited by the request. When no hybrid
+response page is available, candidate recall uses the same configured
+character-budget selector on fallback results, including lexical-only searches
+without an embedding.
 
 Use `unified-search-snapshot-v1` as the production binding so every eligible
 SQLite memory can participate in hybrid evaluation. The explicit shortlist
