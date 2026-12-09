@@ -171,13 +171,8 @@ def solve_additive_coverage_mip(
     if n_cand <= k:
         return {"coverage": max_possible, "recall": 1.0, "optimal": True, "w": np.zeros(d)}
 
-    # Keep Top-250 slice by base_s if pool is huge so P1 MILP always converges fast while preserving all reachable gold
-    if n_cand > 250:
-        keep = np.argpartition(-base, 249)[:250]
-        base = base[keep]
-        xd = xd[keep]
-        cover_bool = cover_bool[keep]
-        n_cand = len(base)
+    # Preserve the full candidate universe: a candidate outside the base-score
+    # top slice can become top-K under the allowed additive perturbation.
 
     base_c = (base - float(np.mean(base))) / max(1e-6, float(np.std(base)))
     row_l1 = np.sum(np.abs(xd), axis=1)

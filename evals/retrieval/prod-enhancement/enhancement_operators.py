@@ -8,7 +8,7 @@ import numpy as np
 from bidirectional_ray import analytic_omega_brightness, compute_reverse_residuals
 from common import rank_descending
 from expected_recall import build_evidence_needs, select_expected_recall, select_expected_recall_budgeted
-from goal_oed import build_target_factors, select_oed, select_oed_budgeted
+from goal_oed import build_pooled_target_factors, build_target_factors, select_oed, select_oed_budgeted
 from inherited_qkv import projected_correction
 from joint_reachability import compute_rank_operators
 from local_qkv_readout import beam_responses, property_residual
@@ -252,10 +252,12 @@ def select_set_budgeted_policy(
             rem_fit = np.flatnonzero(fit)
             rem_ord = rem_fit[np.argsort(-(r_pos[rem_fit] / sz[rem_fit]), kind="stable")]
             for idx in rem_ord:
-                if consumed + sizes[idx] <= budget:
-                    chosen.append(int(idx))
-                    used[idx] = True
-                    consumed += float(sizes[idx])
+                    if len(chosen) >= limit:
+                        break
+                    if consumed + sizes[idx] <= budget:
+                        chosen.append(int(idx))
+                        used[idx] = True
+                        consumed += float(sizes[idx])
             break
         used[pick] = True
         chosen.append(pick)
@@ -281,7 +283,9 @@ def run_set_and_oed_arms(
     want = set(which) if which is not None else {"DPP", "A_OED", "C_OED", "Goal_OED", "Goal_OED_pooledWQ", "ext_QPP_adaptive_gamma", "ext_ER_rays"}
 
     tf_multi = build_target_factors(z_mat, ctx["state"], ctx["utility"], ctx["beams"], demand_dummy, r_vec, kind="ray_softmax")
-    tf_pooled = build_target_factors(z_mat, ctx["state"], ctx["utility"], ctx["beams"], demand_dummy, r_vec, kind="ray_softmax", beta=100.0) if "Goal_OED_pooledWQ" in want else tf_multi
+    tf_pooled = build_pooled_target_factors(
+        z_mat, ctx["state"], np.asarray(ctx["utility"], dtype=np.float64), r_vec
+    ) if "Goal_OED_pooledWQ" in want else tf_multi
 
     orders = {}
     timings = {}
@@ -300,6 +304,11 @@ def run_set_and_oed_arms(
         timings[name] = float(oed_res["ms"])
 
     if "Goal_OED_pooledWQ" in want:
+        tf_pooled = build_pooled_target_factors(
+            z_mat,
+            np.asarray(ctx["state"].scores, dtype=np.float64).T,
+            np.asarray(ctx["utility"], dtype=np.float64)[: ctx["state"].scores.shape[1]],
+        )
         oed_pool = select_oed(z_mat, r_vec, min(k_limit, n), criterion="Goal", u_q=tf_pooled["u_q"], gamma=gamma, fallback_order=anchor_order)
         orders["Goal_OED_pooledWQ"] = oed_pool["order"]
 

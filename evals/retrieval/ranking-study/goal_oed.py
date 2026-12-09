@@ -33,6 +33,42 @@ def _matrix_eff_rank(gram_m: np.ndarray) -> float:
     return float(np.exp(-np.sum(p_nz * np.log(p_nz))))
 
 
+def build_pooled_target_factors(
+    z_mat: np.ndarray, state, utility: np.ndarray, r: np.ndarray
+) -> dict:
+    """Pool relevance-weighted ray centroids into one normalized target direction."""
+    if z_mat.shape[1] == 0 or len(z_mat) == 0:
+        return {"u_q": np.zeros((z_mat.shape[1], 0)), "c_dom": np.zeros(z_mat.shape[1]), "p": np.zeros(0), "wqEffRank": 0.0}
+    scores = np.asarray(state.scores, dtype=np.float64)
+    hits = np.asarray(state.hits, dtype=np.float64)
+    ray_dirs: list[np.ndarray] = []
+    ray_quals: list[float] = []
+    for h in range(scores.shape[1]):
+        mask = hits[:, h] > 0
+        if np.any(mask):
+            scores_z = (scores[:, h] - float(scores[:, h].mean())) / max(1e-6, float(scores[:, h].std()))
+            cw = np.where(mask, np.exp(np.clip(scores_z, -3.0, 3.0)), 0.0)
+            quality = float(utility[mask].mean())
+        else:
+            cw = np.maximum(0.0, r)
+            quality = 0.0
+        direction = _weighted_unit_centroid(z_mat, cw)
+        if np.any(direction):
+            ray_dirs.append(direction)
+            ray_quals.append(quality)
+    if not ray_dirs:
+        return {"u_q": np.zeros((z_mat.shape[1], 0)), "c_dom": np.zeros(z_mat.shape[1]), "p": np.zeros(0), "wqEffRank": 0.0}
+    weights = np.maximum(0.0, np.asarray(ray_quals, dtype=np.float64))
+    if float(weights.sum()) <= 1e-12:
+        weights = np.ones(len(ray_dirs), dtype=np.float64)
+    pooled = weights @ np.vstack(ray_dirs)
+    norm = float(np.linalg.norm(pooled))
+    if norm <= 1e-12:
+        return {"u_q": np.zeros((z_mat.shape[1], 0)), "c_dom": np.zeros(z_mat.shape[1]), "p": np.zeros(0), "wqEffRank": 0.0}
+    direction = pooled / norm
+    return {"u_q": direction[:, None], "c_dom": direction, "p": np.ones(1), "wqEffRank": 1.0}
+
+
 def build_target_factors(
     z_mat: np.ndarray,
     state,
@@ -52,6 +88,7 @@ def build_target_factors(
     raw_weights: list[float] = []
 
     if kind == "ray_softmax":
+
         # Each column corresponds to one bidirectional illumination ray in state.scores
         scores_mat = np.asarray(state.scores, dtype=np.float64)
         hits_mat = np.asarray(state.hits, dtype=np.float64)
