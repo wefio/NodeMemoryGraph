@@ -85,6 +85,13 @@ class PR223ReviewContracts(unittest.TestCase):
         self.assertFalse(np.array_equal(random_cols, adaptive_cols))
         self.assertEqual(out["expand/random_K_adaptive_columns"], e_cols.shape[1])
         self.assertGreater(float(np.linalg.norm(out["expand/random_K"] - out["expand/adaptive_K"])), 1e-9)
+        out_again = prod_driven_illumination_and_k_modes(
+            np.arange(n, dtype=float), vals, expanded, e_cols, State(), np.arange(n, dtype=float),
+            np.array([0, 1]), np.arange(n), np.ones(d), expansion_providers=[0, 1],
+            provider_columns=[2, 2, 2], seed=33,
+        )
+        np.testing.assert_array_equal(random_cols, out_again["expand/random_K_column_indices"])
+        np.testing.assert_array_equal(out["expand/random_K_provider_indices"], out_again["expand/random_K_provider_indices"])
 
     def test_mip_keeps_reachable_gold_outside_top250(self):
         n = 260
