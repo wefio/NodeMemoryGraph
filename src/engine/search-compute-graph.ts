@@ -513,8 +513,10 @@ function executeChannelRecall(
   exact?: RegExp,
   params: Readonly<Record<string, unknown>> = {},
 ): Promise<MemorySearchResult[]> {
+  const candidateLimit =
+    typeof params.characterBudget === "number" ? Number.MAX_SAFE_INTEGER : limit;
   const recall = semantic
-    ? semanticRecall(port, text, query, options, semantic, limit)
+    ? semanticRecall(port, text, query, options, semantic, candidateLimit)
     : useLexicalPushdown && !exact && port.lexicalSearchPage
       ? Promise.resolve(
           port.lexicalSearchPage({
@@ -526,11 +528,11 @@ function executeChannelRecall(
             eventTimeFrom: options.eventTimeFrom,
             eventTimeTo: options.eventTimeTo,
             maxTier: options.maxTier,
-            limit,
+            limit: candidateLimit,
             now: port.now,
           }),
         )
-      : lexicalRecall(port, text, query, options, limit, exact);
+      : lexicalRecall(port, text, query, options, candidateLimit, exact);
   if (typeof params.characterBudget !== "number") return recall;
   const terms = searchTerms(normalize(text));
   return recall.then((results) =>
