@@ -313,18 +313,19 @@ function evaluateHybridPage(
     false,
     async (candidates) => {
       const ranked = rankHybridResponses(candidates, signals);
-      const selected = options.evidenceShortlist
-        ? evidenceShortlist(ranked, page.vectorIds, page.lexicalIds, limit)
-        : await selectStandardHybrid(
-            ranked,
-            text,
-            limit,
-            page.exhaustive ? fullCandidateRerankGraph(options.rerankGraph) : options.rerankGraph,
-            signals,
-            budget,
-            options.evaluationTrace,
-            vocabulary,
-          );
+      const selected =
+        options.evidenceShortlist && !budget
+          ? evidenceShortlist(ranked, page.vectorIds, page.lexicalIds, limit)
+          : await selectStandardHybrid(
+              ranked,
+              text,
+              limit,
+              page.exhaustive ? fullCandidateRerankGraph(options.rerankGraph) : options.rerankGraph,
+              signals,
+              budget,
+              options.evaluationTrace,
+              vocabulary,
+            );
       return attachHybridScores(selected, signals, text);
     },
   );
@@ -539,12 +540,14 @@ function executeChannelRecall(
     lengthAwareSelection(
       results,
       (result) =>
-        result.lexicalScore ??
-        lexicalTextScore(
-          normalize(text),
-          `${result.memory.statement} ${result.node.canonicalName} ${result.node.summary} ${recallTriggersFromStoredMarkers(result.memory.markers).join(" ")}`,
-          terms,
-        ),
+        typeof result.vectorScore === "number" && result.vectorScore > 0
+          ? result.combinedScore
+          : (result.lexicalScore ??
+            lexicalTextScore(
+              normalize(text),
+              `${result.memory.statement} ${result.node.canonicalName} ${result.node.summary} ${recallTriggersFromStoredMarkers(result.memory.markers).join(" ")}`,
+              terms,
+            )),
       (result) => result.memory.statement.length,
       params.characterBudget as number,
       typeof params.lengthExponent === "number" ? params.lengthExponent : 0,
