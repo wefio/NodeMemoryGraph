@@ -14,7 +14,9 @@ import {
 } from "../../src/compute/compute-graph.ts";
 import type { EmbeddingClient } from "../../src/providers/embedding-provider.ts";
 import { MemoryEngine } from "../../src/engine/engine.ts";
+import { DEFAULT_ENGINE_SEARCH_GRAPH } from "../../src/engine/search-compute-graph.ts";
 import { openMemoryBackend } from "../../src/backends/open.ts";
+import { SqliteMemoryBackend } from "../../src/backends/sqlite/sqlite-backend.ts";
 import {
   DEFAULT_PIECEWISE_RERANK_GRAPH,
   RERANK_COMPUTE_REGISTRY,
@@ -25,6 +27,7 @@ import {
 import { DEFAULT_HTTP_SEARCH_GRAPH } from "../../src/host/http/http-search-graph.ts";
 import { sourceHttpMessageId } from "../../src/host/http/memory-http-protocol.ts";
 import { HttpMemoryService } from "../../src/host/http/memory-http-service.ts";
+import { resolveEffectiveNmgConfig } from "../../src/scheduler/config/runtime-config.ts";
 import { removeTempDirectory } from "../helpers/temp-directory.ts";
 
 function createDeterministicEmbedder(): EmbeddingClient {
@@ -239,4 +242,88 @@ test("end-to-end retrieval pipeline combines dates FTS5, optional nodes, HTTP se
   assert.ok(projection.nodes.some((n) => n.dimension === "session" && n.key === "sess-roast"));
   assert.ok(projection.nodes.some((n) => n.dimension === "memoryType" && n.key === "event"));
   assert.ok(projection.edges.some((e) => e.kind === "co_occurrence"));
+});
+
+test("unified SQLite hybrid evaluation scores eligible memories outside the channel shortlist", async (t) => {
+  const directory = mkdtempSync(join(tmpdir(), "nmg-unified-hybrid-"));
+  const backend = new SqliteMemoryBackend(join(directory, "memory.sqlite"), "unified:user");
+  t.after(async () => {
+    await backend.close();
+    removeTempDirectory(directory);
+  });
+  const engine = new MemoryEngine(backend, () => "2025-04-01T00:00:00.000Z");
+  const embedder = createDeterministicEmbedder();
+  const service = new HttpMemoryService(engine, embedder);
+  for (const offset of [0, 60]) {
+    await service.rememberBatch(
+      "user",
+      "shared",
+      "batch-" + offset,
+      Array.from({ length: 60 }, (_, i) => ({
+        role: "user" as const,
+        content: `Espresso grinder inventory has serial number ${offset + i}.`,
+        source_message_id: sourceHttpMessageId("inventory", offset + i),
+      })),
+    );
+  }
+  const query = "espresso grinder";
+  const semantic = {
+    indexId: embedder.indexId,
+    mode: "hybrid" as const,
+    vector: (await embedder.embedQueries([query]))[0]!,
+  };
+  const view = await backend.openRead();
+  try {
+    const filter = { kind: "memory" as const, text: query, limit: 1 };
+    const full = backend.allHybridCandidates(view, filter, semantic);
+    const short = backend.hybridCandidates(view, filter, semantic);
+    assert.equal(full.candidates.length, 120);
+    assert.ok(short.candidates.length < full.candidates.length);
+    assert.ok(full.candidates.every(({ bm25 }) => bm25 > 0));
+    const outside = full.candidates.find(
+      ({ entity }) => !short.candidates.some((row) => row.entity.value.id === entity.value.id),
+    );
+    assert.ok(outside);
+    assert.equal(
+      backend.allHybridCandidates(view, { ...filter, ids: [outside.entity.value.id] }, semantic)
+        .candidates[0]!.entity.value.id,
+      outside.entity.value.id,
+    );
+  } finally {
+    await backend.closeRead(view);
+  }
+  const baseline = await engine.search(
+    query,
+    { limit: 5, searchGraph: DEFAULT_ENGINE_SEARCH_GRAPH },
+    semantic,
+  );
+  const shortlistBinding = resolveEffectiveNmgConfig({
+    environment: {},
+    l1: {
+      allowedAlgorithmicVariants: ["unified-search-shortlist-v1"],
+      bindings: { "memory.search": { recipeId: "unified-search-shortlist-v1" } },
+    },
+  }).resolveGraph("memory.search");
+  const shortlisted = await engine.search(
+    query,
+    { limit: 5, searchGraph: shortlistBinding },
+    semantic,
+  );
+  assert.deepEqual(shortlisted, baseline);
+  const exhaustive = await engine.search(
+    query,
+    {
+      limit: 5,
+      searchGraph: resolveEffectiveNmgConfig({ environment: {} }).resolveGraph("memory.search"),
+    },
+    semantic,
+  );
+  const readSnapshot = t.mock.method(backend, "allHybridCandidates");
+  const readShortlist = t.mock.method(backend, "hybridCandidates");
+  assert.deepEqual(await engine.search(query, { limit: 5 }, semantic), exhaustive);
+  assert.equal(readShortlist.mock.callCount(), 0);
+  assert.equal(readSnapshot.mock.callCount(), 1);
+  assert.equal(readSnapshot.mock.calls[0]!.result?.candidates.length, 120);
+  assert.equal(exhaustive.results.length, 5);
+  assert.ok(exhaustive.results.every(({ evidence }) => evidence.content.includes("Espresso")));
 });

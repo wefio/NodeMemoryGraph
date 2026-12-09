@@ -302,6 +302,12 @@ export interface MemoryBackend {
     query: MemoryEntityQuery & { text: string },
     semantic: MemoryVectorQuery,
   ): MemoryHybridPage;
+  /** Exact channel scores for the eligible snapshot, without channel top-k admission. */
+  allHybridCandidates?(
+    view: MemoryReadView,
+    query: MemoryEntityQuery & { text: string },
+    semantic: MemoryVectorQuery,
+  ): MemoryHybridPage;
   /** Read the requested pages in order from the same snapshot. */
   scanBatch?(
     view: MemoryReadView,
@@ -348,6 +354,7 @@ export interface MemoryVectorCandidate {
 }
 
 export interface MemoryHybridPage {
+  readonly exhaustive?: true;
   candidates: Array<
     MemoryVectorCandidate & {
       bm25: number;

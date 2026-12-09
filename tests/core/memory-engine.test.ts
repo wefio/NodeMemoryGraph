@@ -6,6 +6,7 @@ import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import test from "node:test";
 import { openMemoryBackend } from "../../src/backends/open.ts";
 import { MemoryEngine } from "../../src/engine/engine.ts";
+import { createUnifiedSearchGraph } from "../../src/engine/search-compute-graph.ts";
 import { removeTempDirectory } from "../helpers/temp-directory.ts";
 
 test("SQLite hybrid search scores both sides of the union within the read scope", async (t) => {
@@ -550,7 +551,9 @@ test("SQLite hybrid search reuses precomputed lexical candidates and ignores sta
     path: join(directory, "memory.sqlite"),
     namespace: "precompute",
   });
-  const engine = new MemoryEngine(backend);
+  const engine = new MemoryEngine(backend, undefined, {
+    searchGraph: createUnifiedSearchGraph("shortlist"),
+  });
   try {
     const first = await engine.remember({
       statement: "orchid greenhouse schedules misting at dawn",

@@ -91,7 +91,7 @@ Production memory paths execute registered compute graphs through narrow ports (
 
 | Surface | Production Graph (`ComputeGraphSpec`) | Registry / Owner |
 | --- | --- | --- |
-| Search & context assembly | `DEFAULT_ENGINE_SEARCH_GRAPH` | `ENGINE_SEARCH_REGISTRY` (`src/core/memory/search-compute-graph.ts`); supplements ranks `81..100` (`limit > 80`) with turn/state peers while freezing `1..80` |
+| Search and context | `PRODUCTION_ENGINE_SEARCH_GRAPH` | [`ENGINE_SEARCH_REGISTRY`](../../decisions/implemented/2026-12-08-unified-retrieval-execution.md) |
 | Experimental associative recall | Opt-in recipes in `NMG_NAMED_RECIPES` | `ENGINE_SEARCH_REGISTRY` + [associative activation](../associative-activation.md) (`memory.associative_activation`) |
 | Exact record hydration & expansion | `DEFAULT_GET_CONTEXT_GRAPH` | `ENGINE_VIEW_REGISTRY` (`src/core/memory/view-compute-graphs.ts`) |
 | Bounded neighborhood browsing | `DEFAULT_NEIGHBORHOOD_GRAPH` | `ENGINE_VIEW_REGISTRY` (`src/core/memory/view-compute-graphs.ts`) |

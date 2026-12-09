@@ -18,6 +18,8 @@ import {
 
 export interface SmoothKSensitiveOptions {
   readonly id?: string;
+  readonly fullCandidateTermPool?: boolean;
+  readonly selection?: "mean-curve";
   readonly precStart?: number;
   readonly precDecayK?: number;
   readonly intentRatio?: number;
@@ -36,7 +38,9 @@ export interface SmoothKSensitiveOptions {
 }
 
 /** Pareto-balanced smooth k-sensitive configuration (#21 from 5-benchmark split discovery). */
-export const DEFAULT_SMOOTH_KSENSITIVE_OPTIONS: Required<Omit<SmoothKSensitiveOptions, "id">> = {
+export const DEFAULT_SMOOTH_KSENSITIVE_OPTIONS: Required<
+  Omit<SmoothKSensitiveOptions, "id" | "selection" | "fullCandidateTermPool">
+> = {
   precStart: 0,
   precDecayK: 5.452,
   intentRatio: 1.693,
@@ -55,26 +59,29 @@ export const DEFAULT_SMOOTH_KSENSITIVE_OPTIONS: Required<Omit<SmoothKSensitiveOp
 };
 
 /** Conservative smooth k-sensitive configuration (#19: protects top-5 precision on single-session corpora). */
-export const CONSERVATIVE_SMOOTH_KSENSITIVE_OPTIONS: Required<Omit<SmoothKSensitiveOptions, "id">> =
-  {
-    precStart: 0.125,
-    precDecayK: 9.117,
-    intentRatio: 1.8,
-    bm25fWeight: 0.186,
-    coverageWeight: 0.54,
-    proximityWeight: 0.079,
-    recencyStart: 0.243,
-    recencyPeak: 0.26,
-    turnMax: 1.096,
-    turnOnsetK: 9.17,
-    sessionMax: 0.452,
-    sessionOnsetK: 58.358,
-    conceptMax: 0.335,
-    lineageMax: 0.208,
-    maxSlots: 100,
-  };
+export const CONSERVATIVE_SMOOTH_KSENSITIVE_OPTIONS: Required<
+  Omit<SmoothKSensitiveOptions, "id" | "selection" | "fullCandidateTermPool">
+> = {
+  precStart: 0.125,
+  precDecayK: 9.117,
+  intentRatio: 1.8,
+  bm25fWeight: 0.186,
+  coverageWeight: 0.54,
+  proximityWeight: 0.079,
+  recencyStart: 0.243,
+  recencyPeak: 0.26,
+  turnMax: 1.096,
+  turnOnsetK: 9.17,
+  sessionMax: 0.452,
+  sessionOnsetK: 58.358,
+  conceptMax: 0.335,
+  lineageMax: 0.208,
+  maxSlots: 100,
+};
 
-type ResolvedCurveParams = Required<Omit<SmoothKSensitiveOptions, "id">>;
+type ResolvedCurveParams = Required<
+  Omit<SmoothKSensitiveOptions, "id" | "selection" | "fullCandidateTermPool">
+>;
 
 // Each array holds the coefficient of one slot curve for every candidate.
 // See docs/decisions/implemented/2026-12-04-fused-bm25-rerank.md for the original terms.
@@ -161,6 +168,31 @@ function candidateScoreAtSlot(i: number, f: GroupedFeatures, w: SlotWeights): nu
   );
 }
 
+/** Compare the fixed curve from the 25 head positions and the tail slot (#223). */
+function meanCurveOrder(
+  candidates: readonly RerankCandidate[],
+  features: GroupedFeatures,
+  cfg: ResolvedCurveParams,
+): string[] {
+  const slots = [
+    ...Array.from({ length: 25 }, (_, i) => slotWeights(i + 1, cfg)),
+    slotWeights(60, cfg),
+  ];
+  const mean = (key: keyof SlotWeights) =>
+    slots.reduce((sum, slot) => sum + slot[key], 0) / slots.length;
+  const weights = {
+    precision: mean("precision"),
+    fine: mean("fine"),
+    recency: mean("recency"),
+    turn: mean("turn"),
+    session: mean("session"),
+  };
+  return candidates
+    .map(({ id }, index) => ({ id, index, score: candidateScoreAtSlot(index, features, weights) }))
+    .sort((left, right) => right.score - left.score || left.index - right.index)
+    .map(({ id }) => id);
+}
+
 function selectGreedyHeadSlots(
   candidates: readonly RerankCandidate[],
   features: GroupedFeatures,
@@ -215,6 +247,7 @@ function extractFeatures(
   candidates: readonly RerankCandidate[],
   context: RerankContext,
   cfg: ResolvedCurveParams,
+  termPoolLimit: number,
   deps: {
     readonly intentOp: ComputeOperator<RerankContext>;
     readonly recencyOp: ComputeOperator<RerankContext>;
@@ -224,7 +257,9 @@ function extractFeatures(
   const ranked = baseScored(candidates);
   const idToIdx = new Map(candidates.map((c, idx) => [c.id, idx]));
   const poolIndices =
-    candidates.length > 200 ? ranked.slice(0, 200).map((e) => idToIdx.get(e.id)!) : undefined;
+    candidates.length > termPoolLimit
+      ? ranked.slice(0, termPoolLimit).map((e) => idToIdx.get(e.id)!)
+      : undefined;
   // BM25F, coverage and proximity use a half-life of at least 4. QTF and intent
   // can use a shorter half-life, so they share the fine group only at 4 or above.
   const separatePrecision = cfg.precDecayK < 4;
@@ -296,7 +331,9 @@ export function createSmoothKSensitiveRankOperator(deps: {
     const candidates = context.candidates;
     if (candidates.length < 2) return candidates.map((c) => c.id);
     const cfg = resolveCurveParams(params);
-    const features = extractFeatures(candidates, context, cfg, deps);
+    const termPoolLimit = params.fullCandidateTermPool === true ? Infinity : 200;
+    const features = extractFeatures(candidates, context, cfg, termPoolLimit, deps);
+    if (params.selection === "mean-curve") return meanCurveOrder(candidates, features, cfg);
     const target = Math.min(cfg.maxSlots, candidates.length);
     const used = new Uint8Array(candidates.length);
     const order: string[] = [];
@@ -336,3 +373,9 @@ export const CONSERVATIVE_SMOOTH_KSENSITIVE_RERANK_GRAPH: ComputeGraphSpec =
     id: "smooth-ksensitive-conservative",
     ...CONSERVATIVE_SMOOTH_KSENSITIVE_OPTIONS,
   });
+
+export const STATIC_MEAN_CURVE_RERANK_GRAPH: ComputeGraphSpec = createSmoothKSensitiveRerankGraph({
+  ...CONSERVATIVE_SMOOTH_KSENSITIVE_OPTIONS,
+  id: "smooth-static-mean-curve-v1",
+  selection: "mean-curve",
+});

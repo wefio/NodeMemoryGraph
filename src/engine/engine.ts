@@ -69,7 +69,7 @@ import {
 } from "./secret-store.ts";
 import { MemoryPlan } from "./plan.ts";
 import {
-  DEFAULT_ENGINE_SEARCH_GRAPH,
+  PRODUCTION_ENGINE_SEARCH_GRAPH,
   ENGINE_SEARCH_REGISTRY,
   executeEngineSearchGraph,
 } from "./search-compute-graph.ts";
@@ -738,7 +738,8 @@ export class MemoryEngine {
       return this.applySecretProjection(context);
     }
     const context = await this.withSnapshot((port, _view, graphs) => {
-      const searchGraph = options.searchGraph ?? graphs.searchGraph ?? DEFAULT_ENGINE_SEARCH_GRAPH;
+      const searchGraph =
+        options.searchGraph ?? graphs.searchGraph ?? PRODUCTION_ENGINE_SEARCH_GRAPH;
       const effectiveOptions =
         options.rerankGraph === undefined && graphs.rerankGraph !== undefined
           ? { ...options, rerankGraph: graphs.rerankGraph }
