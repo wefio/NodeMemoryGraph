@@ -414,7 +414,7 @@ def select_and_fit_spherical(
         inner_tr, inner_va = train_records, []
 
     if not inner_tr or not inner_va:
-        tau0 = 1.0
+        tau0 = float(tau_override) if tau_override is not None else 1.0
         gam0 = gammas[-1] if use_prior_grid else 0.0
         w_fit = fit_spherical_aligned(
             train_records, alpha, mode, tau=tau0, w_init=w_init, w_prior=w_prior, prior_gamma=gam0, max_iter=max_iter

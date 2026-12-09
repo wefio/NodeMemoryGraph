@@ -38,7 +38,6 @@ from direction_layers import (
     select_lambda_and_fit,
     summarize_hits,
 )
-from prod_anchors import paired_bootstrap_ci
 from spherical_optimizer import (
     PRIOR_GAMMA_GRID,
     TAU_GRID,
@@ -87,6 +86,26 @@ def _eval_w_list(records: list[dict], ws: list[np.ndarray], alpha: float, mode: 
         hits.append(h)
         raw_deltas.append(raw_u)
     return hits, times_ms, raw_deltas
+
+
+def _paired_micro_recall_bootstrap_ci(
+    hit_diffs: np.ndarray, gold_counts: np.ndarray, n_boot: int = 1000, seed: int = 223001
+) -> dict[str, float]:
+    """Paired bootstrap CI for micro recall: resample hit and gold counts together."""
+    diffs = np.asarray(hit_diffs, dtype=np.float64)
+    golds = np.asarray(gold_counts, dtype=np.float64)
+    if diffs.shape != golds.shape:
+        raise ValueError("hit_diffs and gold_counts must have the same shape")
+    if diffs.size == 0:
+        return {"mean": 0.0, "ciLow": 0.0, "ciHigh": 0.0}
+    rng = np.random.default_rng(seed)
+    idx = rng.integers(0, len(diffs), size=(n_boot, len(diffs)))
+    ratios = np.sum(diffs[idx], axis=1) / np.maximum(1.0, np.sum(golds[idx], axis=1))
+    return {
+        "mean": float(np.sum(diffs) / max(1.0, np.sum(golds))),
+        "ciLow": float(np.percentile(ratios, 2.5)),
+        "ciHigh": float(np.percentile(ratios, 97.5)),
+    }
 
 
 def _solve_fold_alpha_job(task: tuple[int, float]) -> dict:
@@ -240,10 +259,16 @@ def _solve_fold_alpha_job(task: tuple[int, float]) -> dict:
     rva_l2t_scaled = [
         np.tanh((rd - float(np.mean(rd))) / max(1e-6, t_v)) for rd, t_v in zip(raw_va_cache["L2_spherical_tanh"], tva_l2t)
     ]
-    # Because r* is already in [-1, 1], evaluate directly with clip(tau=1.0) which preserves exact alpha(q) * tanh(...)!
-    b0_2t, b1_2t, _ = calibrate_adaptive_alpha_gate(tr_recs, rtr_l2t_scaled, alpha_max=alpha, mode="clip", tau=1.0, k=K_TOP)
-    tr_hits["L2_sph_tanh_adaptAlpha"] = evaluate_adaptive_alpha_curve(tr_recs, rtr_l2t_scaled, alpha, b0_2t, b1_2t, mode="clip", tau=1.0, k=K_TOP)
-    va_hits["L2_sph_tanh_adaptAlpha"] = evaluate_adaptive_alpha_curve(va_recs, rva_l2t_scaled, alpha, b0_2t, b1_2t, mode="clip", tau=1.0, k=K_TOP)
+    # These are already tanh-transformed responses in [-1, 1]; adaptive alpha scales them directly.
+    b0_2t, b1_2t, _ = calibrate_adaptive_alpha_gate(
+        tr_recs, rtr_l2t_scaled, alpha_max=alpha, mode="clip", tau=1.0, k=K_TOP, response_is_transformed=True
+    )
+    tr_hits["L2_sph_tanh_adaptAlpha"] = evaluate_adaptive_alpha_curve(
+        tr_recs, rtr_l2t_scaled, alpha, b0_2t, b1_2t, mode="clip", tau=1.0, k=K_TOP, response_is_transformed=True
+    )
+    va_hits["L2_sph_tanh_adaptAlpha"] = evaluate_adaptive_alpha_curve(
+        va_recs, rva_l2t_scaled, alpha, b0_2t, b1_2t, mode="clip", tau=1.0, k=K_TOP, response_is_transformed=True
+    )
 
     # --- 4. Query-adaptive direction QAdapt_gate (strictly label-free; no category!) ---
     gate_tanh = fit_qadapt_gate(tr_recs, w1_tanh, alpha=alpha, mode="tanh", tau=tau1_tanh, k=K_TOP, max_iter=35)
@@ -349,8 +374,9 @@ def _evaluate_suite(
             oof_any = [int(h >= 1) for h in oof_h]
             cv_sum = summarize_hits(oof_h, golds, oof_any, corpora)
             cv_sum["trainMicroR@20"] = float(sum(tr_h_all) / max(1, sum(tr_g_all)))
-            cv_sum["ciVsAnchorMicro"] = paired_bootstrap_ci(
-                np.array([(oof_h[i] - anchor_hits[i]) / max(1, golds[i]) for i in range(n_q)], dtype=np.float64),
+            cv_sum["ciVsAnchorMicro"] = _paired_micro_recall_bootstrap_ci(
+                np.asarray(oof_h, dtype=np.float64) - np.asarray(anchor_hits, dtype=np.float64),
+                np.asarray(golds, dtype=np.float64),
                 seed=22601,
             )
             c_ak[arm] = cv_sum
@@ -389,8 +415,9 @@ def _evaluate_suite(
             conv_h = per_query_va_hits[ak][conv_name]
             for tgt in targets:
                 tgt_h = per_query_va_hits[ak][tgt]
-                c_ak[tgt][f"ciVs_{conv_name}"] = paired_bootstrap_ci(
-                    np.array([(tgt_h[i] - conv_h[i]) / max(1, golds[i]) for i in range(n_q)], dtype=np.float64),
+                c_ak[tgt][f"ciVs_{conv_name}"] = _paired_micro_recall_bootstrap_ci(
+                    np.asarray(tgt_h, dtype=np.float64) - np.asarray(conv_h, dtype=np.float64),
+                    np.asarray(golds, dtype=np.float64),
                     seed=22602,
                 )
 
@@ -429,8 +456,9 @@ def _evaluate_suite(
             nsum = summarize_hits(nh, golds, [int(x >= 1) for x in nh], corpora)
             nsum["alphaCap"] = ak_cap
             nsum["foldSelections"] = f_sels
-            nsum["ciVsAnchorMicro"] = paired_bootstrap_ci(
-                np.array([(nh[i] - anchor_hits[i]) / max(1, golds[i]) for i in range(n_q)], dtype=np.float64),
+            nsum["ciVsAnchorMicro"] = _paired_micro_recall_bootstrap_ci(
+                np.asarray(nh, dtype=np.float64) - np.asarray(anchor_hits, dtype=np.float64),
+                np.asarray(golds, dtype=np.float64),
                 seed=22603,
             )
             out_n[ak_cap] = nsum
