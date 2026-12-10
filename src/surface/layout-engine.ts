@@ -73,7 +73,9 @@ export function composeFrame(
   const order = new Map(snapshot.map((row, index) => [row, index]));
   const ordered = [...snapshot].sort(
     (a, b) =>
-      selectionPriority(a, format) - selectionPriority(b, format) || compareCandidateRank(a, b),
+      selectionPriority(a, format, budget.searchDensity?.protectedPrefix) -
+        selectionPriority(b, format, budget.searchDensity?.protectedPrefix) ||
+      compareCandidateRank(a, b),
   );
   const candidates = measureRows(ordered, budget);
   orderSearchDensity(candidates, budget.searchDensity);
@@ -121,8 +123,18 @@ function orderSearchDensity(rows: MeasuredRow[], density: LayoutBudget["searchDe
   for (const [i, row] of rows.entries()) if (priorityByRow.has(row)) rows[i] = preferred[index++]!;
 }
 
-function selectionPriority(row: SurfaceRow, format: ComposedFrame["format"]): number {
-  const tier = row.tier === undefined ? 0 : TIER_PRIORITY[row.tier];
+function selectionPriority(
+  row: SurfaceRow,
+  format: ComposedFrame["format"],
+  protectedPrefix = 0,
+): number {
+  const reserved =
+    row.kind === "search_candidate" && (row.selectionRank ?? Infinity) < protectedPrefix;
+  const tier = reserved
+    ? TIER_PRIORITY.primary
+    : row.tier === undefined
+      ? 0
+      : TIER_PRIORITY[row.tier];
   return (format === "context" ? SELECTION_PRIORITY[row.purpose] * 5 : 0) + tier;
 }
 

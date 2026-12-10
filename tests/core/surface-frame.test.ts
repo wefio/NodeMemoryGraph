@@ -139,3 +139,34 @@ test("profile receipts reflect admitted rows and omissions after atomic packing"
   assert.ok(Object.isFrozen(frame.rows[1]?.row.payload));
   assert.ok(text.length <= 94);
 });
+
+test("length admission preserves reserved neighbor rows before unreserved primaries", () => {
+  const results = [
+    searchResultFixture("head", "The first ranked result."),
+    {
+      ...searchResultFixture("reserved", "The cross-session bridge."),
+      neighborhood: "graph" as const,
+    },
+    searchResultFixture("remainder", "Short outside result."),
+  ];
+  const ranks = new Map(results.map(({ memory }, i) => [memory.id, i]));
+  const scores = new Map([
+    ["head", 1],
+    ["reserved", 1],
+    ["remainder", 30],
+  ]);
+  const frame = composeSearchSurface(
+    { results, relations: [] },
+    {},
+    {
+      maxCharacters: 1000,
+      maxMemoryRows: 2,
+      searchDensity: { exponent: 0.75, scores, protectedPrefix: 2 },
+    },
+    ranks,
+  );
+  assert.deepEqual(
+    emitJson(frame).flatMap((row) => (row.kind === "search_candidate" ? [row.id] : [])),
+    ["head", "reserved"],
+  );
+});

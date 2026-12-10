@@ -25,6 +25,8 @@ async function startHttp(
       env: {
         ...process.env,
         NMG_TEST_LOCAL_HTTP_KEY: apiKey,
+        NMG_EMBED_PROVIDER: "",
+        NMG_EMBED_BASE_URL: "",
         ...(sharedConfigPath ? { NMG_CONFIG_PATH: sharedConfigPath } : {}),
         ...environment,
       },
@@ -529,7 +531,7 @@ test(
         assert.equal(new Set(ids).size, 20);
         assert.ok(
           body.data.slice(-2).some((row) => row.preview.includes("coastal ridge")),
-          "expected cross-session bridge evidence in associative tail",
+          `expected cross-session bridge evidence in associative tail: ${JSON.stringify(body.data.map(({ preview }) => preview))}`,
         );
       } finally {
         await active.stop();
