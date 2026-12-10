@@ -316,7 +316,7 @@ export class HttpMemoryService {
     const quota = limit >= 20 ? Math.min(4, Math.max(2, Math.floor(limit * 0.1))) : 0;
     if (!quota || !raw.results.length) return raw;
     const probeHead = raw.results.slice(0, Math.max(1, limit - quota));
-    const bridge = bridgeQueryFromHits(query, probeHead);
+    const bridge = bridgeQueryFromHits(query, raw.results.slice(0, limit));
     if (!bridge) return raw;
     const extra = await this.searchFeature(bridge, Math.max(40, quota * 10), { now });
     const tail = selectDiverseTail(probeHead, extra.results, quota);
@@ -454,19 +454,20 @@ function stripSpeakerPrefix(text: string): string {
 
 function bridgeQueryFromHits(query: string, hits: readonly MemorySearchResult[]): string {
   const known = new Set(searchTerms(normalize(query)));
-  const found: string[] = [];
-  const seen = new Set<string>();
-  for (const hit of hits.filter((row) => !row.neighborhood).slice(0, 3)) {
+  const frequency = new Map<string, number>();
+  for (const hit of hits) {
+    if (hit.neighborhood) continue;
     const clean = stripSpeakerPrefix(hit.memory.statement);
     for (const token of searchTerms(normalize(clean))) {
-      if (token.length < 4 || BRIDGE_STOPWORDS.has(token) || known.has(token) || seen.has(token))
-        continue;
-      seen.add(token);
-      found.push(token);
-      if (found.length >= 5) return found.join(" ");
+      if (token.length < 4 || BRIDGE_STOPWORDS.has(token) || known.has(token)) continue;
+      frequency.set(token, (frequency.get(token) ?? 0) + 1);
     }
   }
-  return found.join(" ");
+  return [...frequency]
+    .sort((a, b) => a[1] - b[1])
+    .slice(0, 5)
+    .map(([term]) => term)
+    .join(" ");
 }
 
 function selectDiverseTail(
