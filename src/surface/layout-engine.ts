@@ -102,7 +102,10 @@ export function composeFrame(
 function orderSearchDensity(rows: MeasuredRow[], density: LayoutBudget["searchDensity"]) {
   if (density === undefined || density.exponent <= 0) return;
   const primary = rows.filter(
-    ({ row }) => row.kind === "search_candidate" && row.tier === "primary",
+    ({ row }) =>
+      row.kind === "search_candidate" &&
+      row.tier === "primary" &&
+      (row.selectionRank ?? 0) >= (density.protectedPrefix ?? 0),
   );
   const values = primary.map(({ row }) => {
     return row.kind === "search_candidate" ? (density.scores.get(row.payload.id) ?? 0) : 0;

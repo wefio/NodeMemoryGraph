@@ -619,18 +619,25 @@ async function evaluateHttp({
     harness = await createHttpHarness(backend);
     httpHarnesses.set(backend, harness);
   }
+  const timings = values.profile ? new Map<string, number>() : undefined;
+  const fixtureOptions: MemoryQueryOptions = {
+    ...options,
+    ...(timings
+      ? { evaluationTrace: (phase, ms) => timings.set(phase, (timings.get(phase) ?? 0) + ms) }
+      : {}),
+  };
   const { results, elapsed, chars } = await harness.search(
     engine,
     plan,
     question,
     indexId,
     vector,
-    options,
+    fixtureOptions,
   );
   const audit = values["candidate-audit"]
     ? await candidateAudit(backend, backend.pages, question, direction, parts, options)
     : undefined;
-  return score(question, direction, results, elapsed, parts, audit, undefined, chars);
+  return score(question, direction, results, elapsed, parts, audit, timings, chars);
 }
 
 async function evaluate(

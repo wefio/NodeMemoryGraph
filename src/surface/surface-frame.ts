@@ -93,6 +93,7 @@ export interface LayoutBudget {
   readonly searchDensity?: {
     readonly exponent: number;
     readonly scores: ReadonlyMap<string, number>;
+    readonly protectedPrefix?: number;
   };
   readonly previewCodePoints?: number;
   readonly adaptiveDowngrade?: boolean;

@@ -293,6 +293,7 @@ export class HttpMemoryService {
           ? {
               searchDensity: {
                 exponent,
+                ...(raw !== baseRaw ? { protectedPrefix: limit } : {}),
                 scores: new Map(
                   candidates.map(({ memory, combinedScore }) => [memory.id, combinedScore]),
                 ),

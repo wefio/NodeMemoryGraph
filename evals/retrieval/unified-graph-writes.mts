@@ -44,6 +44,23 @@ const payloadBytes = batches
   .flat()
   .reduce((sum, message) => sum + Buffer.byteLength(message.content), 0);
 
+function indexFootprint(path: string) {
+  const db = new DatabaseSync(path, { readOnly: true });
+  try {
+    return db
+      .prepare(
+        `
+      SELECT coalesce(sum(CASE WHEN name GLOB 'nmg_memory*fts*' THEN pgsize ELSE 0 END), 0) AS text,
+        coalesce(sum(CASE WHEN name GLOB 'nmg_vec_idx_*' THEN pgsize ELSE 0 END), 0) AS vector
+      FROM dbstat
+    `,
+      )
+      .get();
+  } finally {
+    db.close();
+  }
+}
+
 function truncateWal(path: string) {
   const db = new DatabaseSync(path);
   try {
@@ -93,6 +110,7 @@ async function measure(
         payloadBytes,
         walBytes,
         databaseGrowthBytes: statSync(path).size - baseBytes,
+        indexFootprintBytes: indexFootprint(path),
         walPerPayloadByte: walBytes / payloadBytes,
         p50Ms: percentileNearestRank(durations, 0.5),
         p95Ms: percentileNearestRank(durations, 0.95),
