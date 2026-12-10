@@ -58,3 +58,122 @@ The converged default is retained provisionally: it improved full-engine English
 - Machine-readable summary: `converged-retrieval-integration-2026-12-09.json`
 - Full-engine outputs: `converged_eval/engine-en-ceiling.json`, `engine-zh-ceiling-v2.json`, `write-results.json` in conversation scratch.
 - Contract tests: `tests/core/converged-retrieval.test.ts`.
+
+## HTTP combination study
+
+The HTTP study pairs the post-merge Converged scorer and rank-first admission
+against alternative rankers and measured-length admission. It queries the
+actual loopback HTTP handler and times through JSON parsing. Fixture query
+vectors are supplied by a deterministic cache adapter. The character count
+is the length of the complete rendered string in UTF-16 code units. Evidence
+coverage uses the stored evidence associated with the IDs emitted in the
+response. It measures which source IDs are reachable from the response.
+
+### Research transfer inventory
+
+| Study component | Runtime location and disposition |
+| --- | --- |
+| Offset, RankNorm and TensorIDF | Channel operators in `src/engine/operators`. Converged uses these in its Topology B anchor and learned response frame. The independent B and B-TIDF graphs remain selectable. |
+| Bounded adjustment from the store-grouped study | The 32-column bounded MLP remains the default scorer. Its matching, turn addressing, feature evaluation and score readout now execute as separate ComputeGraph nodes. |
+| Bidir, PoolA and LowRank | The anchored forward/reverse correction and pooled directions have lightweight runtime versions. The Bidir graph is available as `channel-topology-b-bidir-v1`. The existing fixed blended projection folds its weight vector before the candidate reduction. These give partial coverage of the historical methods. |
+| OBR, OBLR, Simp3 and Simp4 | Original gain estimates in the lightweight study use replay and a different prior. The full recipes still require the original response maps and subspace or bounded readouts. This scan substitutes the existing runtime B and B+Bidir graphs. |
+| Adaptive directions and shared-query, positional and temporal response studies | Existing runtime feature adapters and reduced direction operators cover portions of these experiments. Full light-cone search, query-region backprojection and dynamic expansion remain research code. |
+| Expected Coverage, length selection and heavy set optimization | Expected Coverage remains a selectable engine graph. Length admission enters the single-clause HTTP selector. The historical DPP, information-volume and Fisher readouts remain offline given their cost and observed budget tradeoffs. |
+
+See the [lightweight replay](lightweight-prod-combo-2026-12-07.md), the
+[live operator study](live-retrieval-operators-2026-12-08.md) and the
+[converged decision](../../decisions/implemented/2026-12-09-converged-retrieval-architecture.md).
+
+```mermaid
+flowchart LR
+  M["Matching responses"] --> K["32-column feature kernel"]
+  A["Turn address"] --> K
+  K --> V["Bounded MLP"]
+  V --> F["Rank fusion when configured"]
+  F --> B["Character admission"]
+```
+
+### Established algorithms screened and considered
+
+| Family | Fit to available response data | Scope in this study |
+| --- | --- | --- |
+| Reciprocal Rank Fusion | Existing lexical, Dense and Converged rankings provide the ranked inputs. The operator uses (k=60), competition ranks on tied observed channel scores and excludes absent hits. | Screened with rank-first and density-based admission. Its binding is `converged-rrf-v1`. [Original paper](https://doi.org/10.1145/1571941.1572114) |
+| Late interaction / MaxSim | A query-by-document token score matrix permits a maximum per query representation. The current vector record and document-chunk scorer supplies document-granularity scores. | Existing chunk response remains reusable. Token MaxSim requires token-granular query and document vectors. [ColBERT](https://arxiv.org/abs/2004.12832) |
+| Personalized PageRank, graph filters and heat diffusion | A directed transition operator can reuse source, turn and relationship edges. Existing offsets provide local filters. | The reduced Bidir and Offset paths were screened. Infinite-horizon and heat kernels remain unmeasured in this HTTP comparison. |
+| Query performance prediction and query-adaptive fusion | Runtime has margins and score-spread properties. Predictor calibration needs a separate fit and validation protocol. | Converged uses fixed trained weights with those properties. No new gate was fitted. |
+| RankNet, LambdaRank, LambdaMART and XE-NDCG | Grouped labels and split-aware training are required. A new training run would need leakage controls and a new held-out estimate. | The fixed bounded MLP was reused. |
+| MMR and submodular coverage | MMR requires a candidate-to-selected similarity, or coverage requires aligned term or semantic demand and overlap. Runtime has expected coverage by query terms. | This scan compares measured-length greedy admission. Expected Coverage remains an engine alternative and is outside this rendered comparison. [MMR](https://doi.org/10.1145/290941.291025) |
+
+The single-clause HTTP path uses a single final compositor. The ordinary
+rank determines emission order, with chronological ordering available as an
+HTTP option. The length exponent changes primary-row admission order and
+does not reorder the emitted list. Explicit engine recipes can own statement
+budgets on direct MemoryEngine calls. When HTTP owns a rendered budget, the
+engine supplies its candidate pool and HTTP respects the stricter configured
+ceiling. An active cross-session tail keeps its reserved prefix before density admission.
+The multi-clause JSON route has a separate selection contract.
+
+### Full HTTP paired replay
+
+The English screening used 12 questions per corpus. It tested rank-first and
+length admission with Converged, B and RRF, an exponent of 0.50 and a separate
+B+Bidir check. At 4K, exponent 0.75 returned 47.01% evidence coverage versus
+48.51% rank-first. At 16K, it returned 69.40% versus 68.66%. Neither the RRF
+nor the reduced Bidir combination improved on Converged. The two frozen
+admission policies were replayed on 2,639 English and 628 Chinese queries.
+
+| Locale / budget | Admission | R@5 / 10 / 20 | Coverage | Mean characters | Gold hits per 1K chars | P50 / 95 / 99 ms |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| English 4096 | Rank-first | 35.68% / 42.55% / 48.80% | 48.97% | 4029 | 0.247 | 28.28 / 43.39 / 49.64 |
+| English 4096 | Length-aware | 35.64% / 42.55% / 49.00% | 49.32% | 4031 | 0.249 | 42.57 / 68.53 / 78.70 |
+| English 16000 | Rank-first | 35.68% / 42.55% / 50.55% | 67.77% | 15933 | 0.086 | 36.93 / 56.39 / 62.60 |
+| English 16000 | Length-aware | 35.68% / 42.55% / 50.53% | 67.74% | 15932 | 0.086 | 58.16 / 86.69 / 95.81 |
+| Chinese 4096 | Rank-first | 19.40% / 25.53% / 28.51% | 28.85% | 4015 | 0.134 | 217.22 / 310.28 / 331.18 |
+| Chinese 4096 | Length-aware | 18.89% / 24.60% / 27.83% | 28.09% | 4018 | 0.131 | 332.05 / 460.10 / 501.81 |
+| Chinese 16000 | Rank-first | 19.40% / 25.53% / 30.21% | 36.85% | 15906 | 0.043 | 245.58 / 373.11 / 429.47 |
+| Chinese 16000 | Length-aware | 19.40% / 25.53% / 30.21% | 36.51% | 15854 | 0.043 | 385.27 / 548.29 / 608.74 |
+
+Eligible evidence ceilings were 95.58% in English and 100.00% in Chinese.
+At 16K, conditional budget coverage changed from 70.90% to
+70.87% in English and from 36.85% to 36.51% in Chinese.
+At 4K, length admission gained 0.35 percentage points in English and lost
+0.76 in Chinese. Both 16K runs moved slightly down. All four paired runs
+showed higher P95. The HTTP default implements the requested length-aware
+contract, with rank-first available via `searchLengthExponent: 0`. The bounded
+Converged score remains the default scoring kernel after the combination screen.
+The machine report records Any@K, MRR, corpus and query-category results,
+eligible denominators and measured frontiers.
+
+Peak isolated RSS on 24 LoCoMo questions was 263 MiB rank-first and
+251 MiB length-aware. In a separate traced pairing, evidence hydration
+P95 increased from 2.38 ms to 7.40 ms. The budget path still hydrates
+candidates before final admission. Both write fixtures produced 19,607,112
+WAL bytes and 3,256,320 bytes of database growth for 160 messages. The
+text index footprint was 147,456 bytes and the vector index footprint was
+1,708,032 bytes in both fixtures. Write tail measurements vary under host load.
+
+Historical comparison R recorded 58.65% R@20 on LoCoMo, a mean
+context of 14277 characters and P50 23.8 ms. Its presentation and timing
+boundaries differ. The machine report retains the corpus-level figures.
+
+The full fixtures cover LoCoMo, LongMemEval, BEAM, PersonaMem and HaluMem,
+plus the M01 and M02 Chinese transfer. ScriptMem and CLBench fixture stores
+were unavailable in this run. Chinese cuts are injected at the fixture engine
+boundary so later records remain ineligible. The HTTP sampler uses a read-only
+fixture copy for assessment and bypasses backfill. Live embedding/provider
+latency and traffic are outside the reported results.
+
+The historical comparison R archive uses the same English gold protocol and
+requested Top-K. It carries total context length only. Row lengths and
+rendered lines are required for exact 4K/16K replay. The report retains its
+rank and aggregate cost reference with those limits.
+
+```sh
+node --experimental-strip-types evals/retrieval/unified-graph-frontier.mts --operators --http-study --sample 12 --budget 4096 --candidate-audit --root <root> --out <screen.json>
+node --experimental-strip-types evals/retrieval/unified-graph-frontier.mts --operators --http-study --budget 16000 --plan http-baseline,http-density --candidate-audit --queries-out <pairs.json> --root <root> --out <full.json>
+node --experimental-strip-types evals/retrieval/unified-graph-writes.mts <writes.json> --converged
+```
+
+Use 4096 for the second full budget and the existing Chinese release,
+store and cached-vector arguments for transfer. The sample was used for
+selection. The English full replay contains those sampled items.
