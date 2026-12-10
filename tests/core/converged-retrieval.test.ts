@@ -343,6 +343,27 @@ test("convergedRerankOperator handles empty, single, tiny-pool, ties, and residu
   assert.equal(createConvergedRerankGraph({ id: "custom-conv" }).id, "custom-conv");
 });
 
+test("converged match-address-kernel graph preserves direct operator scores and ties", () => {
+  const candidates = Array.from({ length: 9 }, (_, i) =>
+    makeCandidate(String(i), i % 2 ? "relay temperature note" : "relay warning", 2 / (i + 1), {
+      bm25: i % 3,
+      vectorScore: 0.8 - i / 20,
+      turnOrdinal: i,
+      sessionId: "shared",
+    }),
+  );
+  for (const rows of [[], candidates.slice(0, 3), candidates]) {
+    const context = { queryText: "relay temperature", candidates: rows };
+    const factored = evaluateSyncComputeGraph<Record<string, never>, ScoredRanking, RerankContext>(
+      CONVERGED_RERANK_GRAPH,
+      RERANK_COMPUTE_REGISTRY,
+      {},
+      context,
+    );
+    assert.deepEqual(factored, convergedRerankOperator({}, context, {}));
+  }
+});
+
 test("converged default MemoryEngine search preserves version priority, provenance, neighbors, and 4K budget", async (t) => {
   const resolved = resolveEffectiveNmgConfig({ environment: {} });
   assert.equal(resolved.resolveGraph("memory.candidate_rerank").id, "converged-retrieval-v1");

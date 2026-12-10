@@ -22,7 +22,10 @@ import {
   PACKED_SMOOTH_KSENSITIVE_RERANK_GRAPH,
   STATIC_MEAN_CURVE_RERANK_GRAPH,
 } from "../../engine/operators/smooth-ksensitive-rerank.ts";
-import { CONVERGED_RERANK_GRAPH } from "../../engine/operators/converged-rerank.ts";
+import {
+  CONVERGED_RERANK_GRAPH,
+  createConvergedRerankGraph,
+} from "../../engine/operators/converged-rerank.ts";
 import { CONVERGED_DEFAULT_LENGTH_EXPONENT } from "../../engine/operators/converged-scorer.ts";
 import {
   createUnifiedSearchGraph,
@@ -108,6 +111,7 @@ export const NMG_NAMED_RECIPES: Readonly<Record<string, ComputeGraphSpec>> = {
     lengthExponent: CONVERGED_DEFAULT_LENGTH_EXPONENT,
   }),
   "converged-retrieval-v1": CONVERGED_RERANK_GRAPH,
+  "converged-rrf-v1": createConvergedRerankGraph({ id: "converged-rrf-v1", fusion: "rrf" }),
   // Rollback recipes preserved for staged rollout safety
   "unified-search-snapshot-v1": createUnifiedSearchGraph("snapshot"),
   "unified-search-shortlist-v1": createUnifiedSearchGraph("shortlist"),
@@ -144,6 +148,9 @@ export const NMG_NAMED_RECIPES: Readonly<Record<string, ComputeGraphSpec>> = {
   "channel-topology-b-v1": createChannelTopologyGraph("channel-topology-b-v1", "b"),
   "channel-topology-b-tidf-v1": createChannelTopologyGraph("channel-topology-b-tidf-v1", "b", {
     useRankNorm: false,
+  }),
+  "channel-topology-b-bidir-v1": createChannelTopologyGraph("channel-topology-b-bidir-v1", "b", {
+    anchoredRay: { prior: "anchor", gain: 0.1 },
   }),
   "channel-topology-c-v1": createChannelTopologyGraph("channel-topology-c-v1", "c"),
   "channel-topology-d-v1": createChannelTopologyGraph("channel-topology-d-v1", "d"),

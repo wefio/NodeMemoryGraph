@@ -365,6 +365,11 @@ export class MemoryEngine {
     return graph.nodes.find(({ op }) => op === "read_hybrid_response_page")?.params;
   }
 
+  searchCharacterBudget(): number | undefined {
+    const budget = this.searchResponseReader({})?.characterBudget;
+    return typeof budget === "number" ? budget : undefined;
+  }
+
   usesSearchEmbedding(options: MemoryQueryOptions = {}): boolean {
     const channels = this.searchResponseReader(options)?.channels;
     return channels !== "bm25" && channels !== "match";

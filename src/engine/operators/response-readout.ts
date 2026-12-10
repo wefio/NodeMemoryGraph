@@ -44,14 +44,10 @@ export function lengthAwareSelection<T>(
   exponent: number,
   limit = ordered.length,
 ): T[] {
-  const z = standardizeResponse(ordered.map(score));
   const sizes = ordered.map(length);
   const indices = Array.from({ length: ordered.length }, (_, i) => i);
   if (exponent > 0) {
-    const densities = z.map(
-      (value, i) =>
-        Math.exp(Math.max(-4, Math.min(4, value))) / Math.pow(Math.max(1, sizes[i]!), exponent),
-    );
+    const densities = lengthAwarePriorities(ordered.map(score), sizes, exponent);
     indices.sort((left, right) => densities[right]! - densities[left]! || left - right);
   }
   const selected: T[] = [];
@@ -64,6 +60,17 @@ export function lengthAwareSelection<T>(
     selected.push(ordered[index]!);
   }
   return selected;
+}
+
+export function lengthAwarePriorities(
+  scores: readonly number[],
+  sizes: readonly number[],
+  exponent: number,
+) {
+  return standardizeResponse(scores).map(
+    (value, i) =>
+      Math.exp(Math.max(-4, Math.min(4, value))) / Math.pow(Math.max(1, sizes[i]!), exponent),
+  );
 }
 
 export function fitTensorIdfColumn(column: Float64Array) {

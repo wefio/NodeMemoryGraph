@@ -314,12 +314,35 @@ function writeFeatureRows(
   }
 }
 
-/**
- * Compute shared O(N) retrieval features over the full eligible candidate snapshot
- * without dataset category metadata or heavy grouped BM25F/QTF 25-slot passes.
- */
+export function matchConvergedResponses({ candidates, queryText }: RerankContext) {
+  const index = getRerankCandidateIndex(candidates);
+  return {
+    channels: createCandidateColumns(candidates, index),
+    normalizedStatements: index.normalizedStatements(),
+    queryText,
+  };
+}
+
+export type ConvergedMatchResponses = ReturnType<typeof matchConvergedResponses>;
+
+export function addressConvergedResponses({ candidates }: RerankContext) {
+  return turnAddress(candidates);
+}
+
 export function extractConvergedFeatureMatrix(context: RerankContext): ConvergedFeatureMatrix {
-  const { candidates, queryText } = context;
+  return evaluateConvergedResponses(
+    context,
+    matchConvergedResponses(context),
+    addressConvergedResponses(context),
+  );
+}
+
+/** Apply the existing feature kernels on matched responses and a candidate-aligned address. */
+export function evaluateConvergedResponses(
+  { candidates }: RerankContext,
+  { channels: base, normalizedStatements, queryText }: ConvergedMatchResponses,
+  turns: ReturnType<typeof addressConvergedResponses>,
+): ConvergedFeatureMatrix {
   const data = new Float64Array(candidates.length * CONVERGED_FEATURE_DIM);
   if (!candidates.length) {
     return {
@@ -329,16 +352,13 @@ export function extractConvergedFeatureMatrix(context: RerankContext): Converged
       data,
     };
   }
-  const index = getRerankCandidateIndex(candidates);
-  const base = createCandidateColumns(candidates, index);
   const { bm25, vec, f0 } = base;
   const zBm25 = standardizeResponse(bm25);
   const zVec = standardizeResponse(vec);
   const zF0 = standardizeResponse(f0);
   const rrf2 = reciprocalRankResponse([bm25, vec]);
   const topology = buildTopologyColumns(candidates, bm25, vec);
-  const turns = turnAddress(candidates);
-  const literal = buildLiteralColumns(queryText, candidates, index.normalizedStatements(), turns);
+  const literal = buildLiteralColumns(queryText, candidates, normalizedStatements, turns);
   const years = new Set(queryText.match(YEAR_RE) ?? []);
   const columns = {
     ...base,

@@ -13,6 +13,7 @@ import {
   formatRowText,
   OUTPUT_PURPOSES,
 } from "./emitters/text/index.ts";
+import { lengthAwarePriorities } from "../engine/operators/response-readout.ts";
 import { sentenceAlignedPreview } from "../providers/text-chunking.ts";
 import type {
   ComposedFrame,
@@ -75,6 +76,7 @@ export function composeFrame(
       selectionPriority(a, format) - selectionPriority(b, format) || compareCandidateRank(a, b),
   );
   const candidates = measureRows(ordered, budget);
+  orderSearchDensity(candidates, budget.searchDensity);
   const size = new OutputSize(format, budget.maxMemoryRows);
   const reserve = reservedCueCharacters(candidates, maximum, budget.cueReserve);
   const regular = candidates.filter(({ row }) => !row.completePageOnly);
@@ -95,6 +97,25 @@ export function composeFrame(
       return (included ??= Object.freeze(rows.flatMap(outputEntry)));
     },
   });
+}
+
+function orderSearchDensity(rows: MeasuredRow[], density: LayoutBudget["searchDensity"]) {
+  if (density === undefined || density.exponent <= 0) return;
+  const primary = rows.filter(
+    ({ row }) => row.kind === "search_candidate" && row.tier === "primary",
+  );
+  const values = primary.map(({ row }) => {
+    return row.kind === "search_candidate" ? (density.scores.get(row.payload.id) ?? 0) : 0;
+  });
+  const priorities = lengthAwarePriorities(
+    values,
+    primary.map(({ renderedText }) => renderedText.length),
+    density.exponent,
+  );
+  const priorityByRow = new Map(primary.map((row, index) => [row, priorities[index]!]));
+  const preferred = [...primary].sort((a, b) => priorityByRow.get(b)! - priorityByRow.get(a)!);
+  let index = 0;
+  for (const [i, row] of rows.entries()) if (priorityByRow.has(row)) rows[i] = preferred[index++]!;
 }
 
 function selectionPriority(row: SurfaceRow, format: ComposedFrame["format"]): number {

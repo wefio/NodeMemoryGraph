@@ -172,9 +172,7 @@ export async function serveLocalMemoryHttp(
         capabilities,
       }),
   );
-  const server = createServer({ requestTimeout: BODY_TIMEOUT_MS }, (incoming, outgoing) => {
-    void respond(incoming, outgoing, config, pool);
-  });
+  const server = createLocalMemoryHttpServer(config, pool);
   const stop = () => server.close();
   process.once("SIGINT", stop);
   process.once("SIGTERM", stop);
@@ -195,11 +193,20 @@ export async function serveLocalMemoryHttp(
   }
 }
 
+export function createLocalMemoryHttpServer(
+  config: LocalMemoryHttpConfig,
+  pool: Pick<LocalBackendPool, "withBackend">,
+) {
+  return createServer({ requestTimeout: BODY_TIMEOUT_MS }, (incoming, outgoing) => {
+    void respond(incoming, outgoing, config, pool);
+  });
+}
+
 async function respond(
   incoming: IncomingMessage,
   outgoing: ServerResponse,
   config: LocalMemoryHttpConfig,
-  pool: LocalBackendPool,
+  pool: Pick<LocalBackendPool, "withBackend">,
 ) {
   const method = incoming.method ?? "GET";
   try {
@@ -279,6 +286,7 @@ async function searchMemory(
     const { raw, frame } = await service.searchSingleClause(query, limit, {
       now,
       sortResultsByTime: config.sortResultsByTime,
+      lengthExponent: config.searchLengthExponent,
       budget: {
         maxCharacters: config.searchMaxCharacters,
         previewCodePoints: config.searchPreviewCodePoints,

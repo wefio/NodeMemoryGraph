@@ -1,4 +1,8 @@
 import assert from "node:assert/strict";
+import { once } from "node:events";
+import { createLocalMemoryHttpServer } from "../../src/host/http/local-memory-http.ts";
+import type { LocalMemoryHttpConfig } from "../../src/host/http/local-memory-http-config.ts";
+import { HttpMemoryService } from "../../src/host/http/memory-http-service.ts";
 import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -81,6 +85,7 @@ interface LivePlan {
   readonly id: string;
   readonly searchGraph: ComputeGraphSpec;
   readonly rerankGraph: ComputeGraphSpec;
+  readonly lengthExponent?: number;
 }
 
 interface DatasetRun {
@@ -109,25 +114,33 @@ function score(
   parts: MatchParts = matchParts,
   audit?: CandidateAudit,
   timings?: ReadonlyMap<string, number>,
+  httpChars?: number,
 ) {
   return {
     questionId: question.id,
     ...evaluateCoverage(question, direction, results, parts),
-    returnedChars: results.reduce((sum, { memory }) => sum + memory.statement.length, 0),
+    returnedChars:
+      httpChars ?? results.reduce((sum, { memory }) => sum + memory.statement.length, 0),
     ranked: scoreQuestion({ ...question, candidates: results.map(parts), durationMs }, direction),
     budgeted: budgets.map((budget) => {
       let used = 0;
-      const chosen = results.filter((row) => {
-        const length = row.memory.statement.length;
-        if (used + length > budget) return false;
-        used += length;
-        return true;
-      });
+      const chosen =
+        httpChars === undefined
+          ? results.filter((row) => {
+              const length = row.memory.statement.length;
+              if (used + length > budget) return false;
+              used += length;
+              return true;
+            })
+          : results;
       return scoreQuestion(
         {
           ...question,
           candidates: chosen.map(parts),
-          contextText: chosen.map((row) => row.memory.statement).join(""),
+          contextText:
+            httpChars === undefined
+              ? chosen.map((row) => row.memory.statement).join("")
+              : " ".repeat(httpChars),
         },
         direction,
       );
@@ -352,15 +365,102 @@ async function withStore(
       if (namespace === LOCAL_MEMORY_NAMESPACE) backend.activateSnapshot();
       await run(backend);
     } finally {
+      await httpHarnesses.get(backend)?.close();
       await backend.close();
     }
   } finally {
     removeTempDirectory(directory);
   }
 }
-function createEngines(backend: SqliteMemoryBackend, plans: readonly LivePlan[]) {
-  return plans.map((plan) => new MemoryEngine(backend, () => EVAL_NOW, plan));
+class FixtureEngine extends MemoryEngine {
+  fixtureOptions?: MemoryQueryOptions;
+  lastResults: MemorySearchResult[] = [];
+
+  override async search(...[text, options, semantic]: Parameters<MemoryEngine["search"]>) {
+    const result = await super.search(text, { ...options, ...this.fixtureOptions }, semantic);
+    this.lastResults = result.results;
+    return result;
+  }
 }
+
+function createEngines(backend: SqliteMemoryBackend, plans: readonly LivePlan[]) {
+  return plans.map((plan) => new FixtureEngine(backend, () => EVAL_NOW, plan));
+}
+
+async function createHttpHarness(backend: AuditedBackend) {
+  let service: HttpMemoryService;
+  const config: LocalMemoryHttpConfig = {
+    host: "127.0.0.1",
+    port: 0,
+    databasePath: "",
+    defaultTopK: 100,
+    maxRequestBytes: 65536,
+    searchMaxCharacters: studyBudget,
+  };
+  const server = createLocalMemoryHttpServer(config, {
+    withBackend: async (_namespace, use) => use(backend, service),
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  assert(address && typeof address !== "string");
+  const endpoint = "http://127.0.0.1:" + address.port + "/search";
+  return {
+    close: () =>
+      new Promise<void>((resolve, reject) => {
+        server.close((error) => (error ? reject(error) : resolve()));
+      }),
+    async search(
+      engine: FixtureEngine,
+      plan: LivePlan,
+      question: EvalQuestion,
+      indexId: string,
+      vector: number[],
+      options?: MemoryQueryOptions,
+    ) {
+      engine.fixtureOptions = options;
+      config.searchLengthExponent = plan.lengthExponent ?? 0;
+      service = new HttpMemoryService(
+        engine,
+        {
+          indexId,
+          embedQueries: async () => [vector],
+          embedDocuments: noRemote,
+        },
+        { allowBackfill: false },
+      );
+      const started = performance.now();
+      const response = await fetch(endpoint, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          user_id: question.userId,
+          query: question.query,
+          top_k: 100,
+          ...(options?.now ? { now: options.now } : {}),
+        }),
+      });
+      assert.equal(response.status, 200, response.ok ? undefined : await response.text());
+      const payload = (await response.json()) as {
+        rendered: string;
+        data: { kind: string; id: string }[];
+      };
+      const elapsed = performance.now() - started;
+      assert(payload.rendered.length <= studyBudget!);
+      const byId = new Map(engine.lastResults.map((row) => [row.memory.id, row]));
+      const results = payload.data
+        .filter(({ kind }) => kind === "search_candidate")
+        .map(({ id }) => {
+          const candidate = byId.get(id);
+          assert(candidate, id);
+          return candidate;
+        });
+      return { results, elapsed, chars: payload.rendered.length };
+    },
+  };
+}
+const httpHarnesses = new WeakMap<AuditedBackend, Awaited<ReturnType<typeof createHttpHarness>>>();
+
 const channelGeometry: {
   readonly questionId: string;
   readonly candidates: number;
@@ -491,9 +591,51 @@ function collectGeometry(
   });
 }
 
+interface HttpEvaluation {
+  backend: AuditedBackend;
+  engine: FixtureEngine;
+  plan: LivePlan;
+  question: EvalQuestion;
+  indexId: string;
+  vector: number[];
+  direction: DatasetSpec["direction"];
+  options?: MemoryQueryOptions;
+  parts?: MatchParts;
+}
+
+async function evaluateHttp({
+  backend,
+  engine,
+  plan,
+  question,
+  indexId,
+  vector,
+  direction,
+  options,
+  parts,
+}: HttpEvaluation) {
+  let harness = httpHarnesses.get(backend);
+  if (!harness) {
+    harness = await createHttpHarness(backend);
+    httpHarnesses.set(backend, harness);
+  }
+  const { results, elapsed, chars } = await harness.search(
+    engine,
+    plan,
+    question,
+    indexId,
+    vector,
+    options,
+  );
+  const audit = values["candidate-audit"]
+    ? await candidateAudit(backend, backend.pages, question, direction, parts, options)
+    : undefined;
+  return score(question, direction, results, elapsed, parts, audit, undefined, chars);
+}
+
 async function evaluate(
   backend: AuditedBackend,
-  engines: readonly MemoryEngine[],
+  engines: readonly FixtureEngine[],
   plans: readonly LivePlan[],
   rows: ReturnType<typeof score>[][],
   question: EvalQuestion,
@@ -509,6 +651,21 @@ async function evaluate(
     const arm = (offset + rotation) % engines.length;
     backend.pages.length = 0;
     const timings = values.profile ? new Map<string, number>() : undefined;
+    if (values["http-study"]) {
+      const observed = await evaluateHttp({
+        backend,
+        engine: engines[arm]!,
+        plan: plans[arm]!,
+        question,
+        indexId,
+        vector,
+        direction,
+        options,
+        parts,
+      });
+      rows[arm]!.push(observed);
+      continue;
+    }
     const started = performance.now();
     const page = await engines[arm]!.search(
       question.query,
@@ -539,14 +696,18 @@ async function evaluate(
     rows[arm]!.push(score(question, direction, page.results, elapsed, parts, audit, timings));
     ids[arm] = page.results.map(({ memory }) => memory.id);
   }
+  if (!values["http-study"]) checkRankParity(plans, ids, question.id);
+}
+
+function checkRankParity(plans: readonly LivePlan[], ids: readonly string[][], questionId: string) {
   const baseline = plans.findIndex(({ id }) => id === "production");
   for (const id of ["eligible-scan", "deferred-nodes", "vocabulary", "packed-lexical"]) {
     const optimized = plans.findIndex((plan) => plan.id === id);
     if (baseline >= 0 && optimized >= 0)
-      assert.deepEqual(ids[optimized], ids[baseline], id + " drift on " + question.id);
+      assert.deepEqual(ids[optimized], ids[baseline], id + " drift on " + questionId);
   }
   if (!values.operators && ids.length > 1)
-    assert.deepEqual(ids[1], ids[0], "Shortlist graph drift on " + question.id);
+    assert.deepEqual(ids[1], ids[0], "Shortlist graph drift on " + questionId);
 }
 function readJsonl<T>(path: string): T[] {
   return readFileSync(path, "utf8")
@@ -654,6 +815,7 @@ const { values } = parseArgs({
     "channel-topologies": { type: "boolean" },
     "channel-b-study": { type: "boolean" },
     "match-study": { type: "boolean" },
+    "http-study": { type: "boolean" },
     "standalone-match": { type: "boolean" },
     "standalone-id": { type: "string" },
     "b-search-id": { type: "string" },
@@ -1013,6 +1175,27 @@ const operatorPlans = [
     ),
   ),
 ];
+const httpPlans: LivePlan[] = [
+  ["http-baseline", "converged-retrieval-v1", 0],
+  ["http-density", "converged-retrieval-v1", 0.75],
+  ["http-density-half", "converged-retrieval-v1", 0.5],
+  ["http-rrf", "converged-rrf-v1", 0],
+  ["http-rrf-density", "converged-rrf-v1", 0.75],
+  ["http-topology-b", "channel-topology-b-v1", 0],
+  ["http-topology-b-density", "channel-topology-b-v1", 0.75],
+  ["http-bidir", "channel-topology-b-bidir-v1", 0],
+  ["http-bidir-density", "channel-topology-b-bidir-v1", 0.75],
+].map(([id, ranker, exponent]) => ({
+  id: String(id),
+  searchGraph: NMG_NAMED_RECIPES["unified-search-converged-v1"]!,
+  rerankGraph: NMG_NAMED_RECIPES[String(ranker)]!,
+  lengthExponent: Number(exponent),
+}));
+assert(
+  !values["http-study"] || (values.operators && studyBudget !== undefined && !values.generations),
+  "HTTP study requires --operators and a single supported --budget",
+);
+
 const selectedIds = values.plan?.split(",");
 assert(
   !(
@@ -1024,17 +1207,19 @@ assert(
   "Channel studies require --operators",
 );
 const plans = (
-  values["standalone-match"]
-    ? standalonePlans
-    : values["match-study"]
-      ? matchPlans
-      : values["channel-b-study"]
-        ? studyPlans
-        : values["channel-topologies"]
-          ? topologyPlans
-          : values.operators
-            ? operatorPlans
-            : candidatePlans
+  values["http-study"]
+    ? httpPlans
+    : values["standalone-match"]
+      ? standalonePlans
+      : values["match-study"]
+        ? matchPlans
+        : values["channel-b-study"]
+          ? studyPlans
+          : values["channel-topologies"]
+            ? topologyPlans
+            : values.operators
+              ? operatorPlans
+              : candidatePlans
 ).filter(({ id }) => !selectedIds || selectedIds.includes(id));
 assert(plans.length, "Unknown plan " + values.plan);
 const sample = values.sample === undefined ? undefined : Number(values.sample);
@@ -1080,7 +1265,7 @@ async function evaluatePlans(activePlans: readonly LivePlan[], log: boolean) {
     datasets.push({ name, sha256: dataset.sha256, rows });
     if (log) process.stdout.write(`${name} ${rows[0]!.length}\n`);
   }
-  const arms = activePlans.map(({ id, searchGraph, rerankGraph }, index) => {
+  const arms = activePlans.map(({ id, searchGraph, rerankGraph, lengthExponent }, index) => {
     const corpora = Object.fromEntries(
       datasets.map(({ name, rows }) => [name, summarize(rows[index]!)]),
     );
@@ -1090,6 +1275,7 @@ async function evaluatePlans(activePlans: readonly LivePlan[], log: boolean) {
       id,
       searchGraph: searchGraph.id,
       rerankGraph: rerankGraph.id,
+      ...(lengthExponent !== undefined ? { lengthExponent } : {}),
       macroR20: macro.recallAt[20],
       macro,
       micro,
@@ -1470,20 +1656,24 @@ try {
     node: process.version,
     shortlistOrderedIdParity: !values.operators && plans.length > 1 ? true : null,
     budget: studyBudget,
-    mode: values["standalone-match"]
-      ? "standalone-match"
-      : values["match-study"]
-        ? "match-study"
-        : values["channel-b-study"]
-          ? "channel-b-study"
-          : values["channel-topologies"]
-            ? "channel-topology-frontier"
-            : values.operators
-              ? "operator-frontier"
-              : "extent-frontier",
+    mode: values["http-study"]
+      ? "http-study"
+      : values["standalone-match"]
+        ? "standalone-match"
+        : values["match-study"]
+          ? "match-study"
+          : values["channel-b-study"]
+            ? "channel-b-study"
+            : values["channel-topologies"]
+              ? "channel-topology-frontier"
+              : values.operators
+                ? "operator-frontier"
+                : "extent-frontier",
     termPool: "snapshot exhausts the terms; shortlist preserves the historical cap",
     candidateAudit: values["candidate-audit"] ?? false,
-    scope: "Complete MemoryEngine search with cached query embeddings supplied before timing.",
+    scope: values["http-study"]
+      ? "Real loopback HTTP /search, response parsing and rendered character accounting, with supplied cached embeddings. Budget metrics report this run's configured budget."
+      : "Complete MemoryEngine search with cached query embeddings supplied before timing.",
     datasets,
     ...(search
       ? {

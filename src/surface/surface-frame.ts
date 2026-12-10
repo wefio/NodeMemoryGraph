@@ -89,6 +89,11 @@ export interface LayoutBudget {
   /** Omission uses the format's default ceiling. null allows unbounded tool output. */
   readonly maxCharacters?: number | null;
   readonly maxMemoryRows?: number;
+  /** Optional relevance and character-cost weighting for search rows. */
+  readonly searchDensity?: {
+    readonly exponent: number;
+    readonly scores: ReadonlyMap<string, number>;
+  };
   readonly previewCodePoints?: number;
   readonly adaptiveDowngrade?: boolean;
   readonly cueReserve?: { minPageChars: number; maxChars: number; share: number };

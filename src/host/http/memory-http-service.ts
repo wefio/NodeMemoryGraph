@@ -5,6 +5,7 @@ import type { MemoryEngine } from "../../engine/engine.ts";
 import type { MemoryInput } from "../../engine/model.ts";
 import { saveEmbeddedDocuments } from "../../backends/vector-backfill.ts";
 import { sortResultsChronologically } from "../../engine/operators/page-stitch-operators.ts";
+import { CONVERGED_DEFAULT_LENGTH_EXPONENT } from "../../engine/operators/converged-scorer.ts";
 import { normalize } from "../../engine/memory-normalization.ts";
 import { searchTerms } from "../../engine/operators/search-ranking.ts";
 import type { EmbeddingClient } from "../../providers/embedding-provider.ts";
@@ -255,20 +256,28 @@ export class HttpMemoryService {
     options: {
       readonly now?: string;
       readonly sortResultsByTime?: boolean;
+      readonly lengthExponent?: number;
       readonly budget?: ExplicitSearchPageBudget;
     } = {},
   ): Promise<{ raw: MemoryContext; frame: ComposedFrame }> {
     if (this.options.allowBackfill !== false) await this.backfillVectors();
-    const baseRaw = await this.searchFeature(query, limit, { now: options.now });
+    const exponent = options.lengthExponent ?? CONVERGED_DEFAULT_LENGTH_EXPONENT;
+    const deferResultLimit = exponent > 0;
+    const baseRaw = await this.searchFeature(query, limit, { now: options.now, deferResultLimit });
     const raw = this.options.associativeTail
       ? await this.appendCrossSessionTail(query, limit, baseRaw, options.now)
       : baseRaw;
-    const candidates = raw.results.slice(0, limit);
+    const candidates = deferResultLimit ? raw.results : raw.results.slice(0, limit);
     const results = options.sortResultsByTime ? sortResultsChronologically(candidates) : candidates;
     const profile = this.options.preprocessMessages
       ? await this.profileSummary(query, options.now)
       : "";
     const selectionRanks = new Map(candidates.map(({ memory }, index) => [memory.id, index]));
+    const layout = explicitSearchLayout(limit, options.budget);
+    const maxCharacters = Math.min(
+      options.budget?.maxCharacters ?? layout.maxCharacters ?? Infinity,
+      this.engine.searchCharacterBudget() ?? Infinity,
+    );
     const frame = composeSearchSurface(
       { ...raw, results },
       {
@@ -276,7 +285,21 @@ export class HttpMemoryService {
         includeGetHint: false,
         postamble: profile ? `\n${profile}` : "",
       },
-      { ...explicitSearchLayout(limit, options.budget), maxMemoryRows: limit },
+      {
+        ...layout,
+        maxCharacters,
+        maxMemoryRows: limit,
+        ...(deferResultLimit
+          ? {
+              searchDensity: {
+                exponent,
+                scores: new Map(
+                  candidates.map(({ memory, combinedScore }) => [memory.id, combinedScore]),
+                ),
+              },
+            }
+          : {}),
+      },
       selectionRanks,
     );
     return { raw, frame };
@@ -298,20 +321,27 @@ export class HttpMemoryService {
     const tail = selectDiverseTail(probeHead, extra.results, quota);
     if (!tail.length) return raw;
     const tailIds = new Set(tail.map((row) => row.memory.id));
-    const head = raw.results
-      .filter((row) => !tailIds.has(row.memory.id))
-      .slice(0, Math.max(1, limit - tail.length));
-    return { ...raw, results: [...head, ...tail] };
+    const ordered = raw.results.filter(({ memory }) => !tailIds.has(memory.id));
+    const headSize = Math.max(1, limit - tail.length);
+    return {
+      ...raw,
+      results: [...ordered.slice(0, headSize), ...tail, ...ordered.slice(headSize)],
+    };
   }
 
   async record(id: string) {
     return this.engine.record(id);
   }
 
-  async searchFeature(text: string, limit: number, context: { now?: string } = {}) {
+  async searchFeature(
+    text: string,
+    limit: number,
+    context: { now?: string; deferResultLimit?: boolean } = {},
+  ) {
     const options = {
       ...HTTP_MEMORY_SEARCH_PROFILE,
       limit,
+      deferResultLimit: context.deferResultLimit,
       ...(this.options.rerankGraph !== undefined ? { rerankGraph: this.options.rerankGraph } : {}),
       ...(context.now ? { now: context.now, dueReminders: true } : {}),
     };

@@ -15,6 +15,7 @@ export interface LocalMemoryHttpConfig {
   maxRequestBytes: number;
   searchPreviewCodePoints?: number;
   searchMaxCharacters?: number;
+  searchLengthExponent?: number;
   preprocessMessages?: boolean;
   sortResultsByTime?: boolean;
   /** Optional Tier-3 cross-session tail inside single-shot HTTP search. */
@@ -71,12 +72,19 @@ function parseHttpOptionalOptions(config: JsonObject): Partial<LocalMemoryHttpCo
     100_000,
   );
   const searchMaxCharacters = optionalIntegerOption(config, "searchMaxCharacters", 256, 1_000_000);
+  const exponent = config.searchLengthExponent;
+  if (
+    exponent !== undefined &&
+    (typeof exponent !== "number" || !Number.isFinite(exponent) || exponent < 0 || exponent > 2)
+  )
+    throw new Error("searchLengthExponent must be a finite number between 0 and 2");
   const preprocessMessages = optionalBooleanOption(config, "preprocessMessages");
   const sortResultsByTime = optionalBooleanOption(config, "sortResultsByTime");
   const associativeTail = optionalBooleanOption(config, "associativeTail");
   return {
     ...(searchPreviewCodePoints !== undefined ? { searchPreviewCodePoints } : {}),
     ...(searchMaxCharacters !== undefined ? { searchMaxCharacters } : {}),
+    ...(exponent !== undefined ? { searchLengthExponent: exponent } : {}),
     ...(preprocessMessages !== undefined ? { preprocessMessages } : {}),
     ...(sortResultsByTime !== undefined ? { sortResultsByTime } : {}),
     ...(associativeTail !== undefined ? { associativeTail } : {}),
@@ -98,6 +106,7 @@ export function parseLocalMemoryHttpConfig(
     "maxRequestBytes",
     "searchPreviewCodePoints",
     "searchMaxCharacters",
+    "searchLengthExponent",
     "preprocessMessages",
     "sortResultsByTime",
     "associativeTail",

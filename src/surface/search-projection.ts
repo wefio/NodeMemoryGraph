@@ -91,11 +91,10 @@ function isPreviewComplete(
 
 /** Agent-facing search projection. Exact records and evidence remain behind `nmg get`. */
 export function compactSearchContext(context: MemoryContext): CompactSearchContext {
-  const maxScore = Math.max(
+  const maxScore = context.results.reduce(
+    (maximum, { combinedScore }) =>
+      Number.isFinite(combinedScore) ? Math.max(maximum, combinedScore) : maximum,
     0,
-    ...context.results.map((result) =>
-      Number.isFinite(result.combinedScore) && result.combinedScore > 0 ? result.combinedScore : 0,
-    ),
   );
   return {
     ...(context.userProfile ? { userProfile: context.userProfile } : {}),

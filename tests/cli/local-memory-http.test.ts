@@ -102,7 +102,7 @@ test(
       const searched = await post(active.endpoint, "/search", {
         user_id: "frame-check",
         query: "moonstone telemetry",
-        top_k: messages.length,
+        top_k: 40,
       });
       assert.equal(searched.status, 200);
       const result = (await searched.json()) as {
