@@ -287,6 +287,7 @@ async function searchMemory(
       now,
       sortResultsByTime: config.sortResultsByTime,
       lengthExponent: config.searchLengthExponent,
+      budgetAdmission: config.searchBudgetAdmission,
       budget: {
         maxCharacters: config.searchMaxCharacters,
         previewCodePoints: config.searchPreviewCodePoints,

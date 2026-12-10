@@ -26,6 +26,7 @@ import {
   CONVERGED_RERANK_GRAPH,
   createConvergedRerankGraph,
 } from "../../engine/operators/converged-rerank.ts";
+import { createRetrievalAlternativeGraph } from "../../engine/operators/retrieval-alternatives.ts";
 import { CONVERGED_DEFAULT_LENGTH_EXPONENT } from "../../engine/operators/converged-scorer.ts";
 import {
   createUnifiedSearchGraph,
@@ -112,6 +113,24 @@ export const NMG_NAMED_RECIPES: Readonly<Record<string, ComputeGraphSpec>> = {
   }),
   "converged-retrieval-v1": CONVERGED_RERANK_GRAPH,
   "converged-rrf-v1": createConvergedRerankGraph({ id: "converged-rrf-v1", fusion: "rrf" }),
+  "adaptive-fusion-v1": createRetrievalAlternativeGraph("adaptive-fusion-v1", "adaptive"),
+  "adaptive-offset-v1": createRetrievalAlternativeGraph("adaptive-offset-v1", "adaptive-offset"),
+  "converged-ppr-v1": createRetrievalAlternativeGraph("converged-ppr-v1", "converged", "ppr"),
+  "converged-polynomial-v1": createRetrievalAlternativeGraph(
+    "converged-polynomial-v1",
+    "converged",
+    "polynomial",
+  ),
+  "adaptive-polynomial-v1": createRetrievalAlternativeGraph(
+    "adaptive-polynomial-v1",
+    "adaptive",
+    "polynomial",
+  ),
+  "unified-search-coverage-v1": createUnifiedSearchGraph("snapshot", undefined, {
+    deferredNodes: true,
+    setObjective: "expected-coverage",
+    budgetBackfill: true,
+  }),
   // Rollback recipes preserved for staged rollout safety
   "unified-search-snapshot-v1": createUnifiedSearchGraph("snapshot"),
   "unified-search-shortlist-v1": createUnifiedSearchGraph("shortlist"),

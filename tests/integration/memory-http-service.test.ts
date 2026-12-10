@@ -10,6 +10,7 @@ import { openMemoryBackend } from "../../src/backends/open.ts";
 import { OpenAIEmbeddingClient } from "../../src/providers/openai-embedding.ts";
 import { sourceHttpMessageId } from "../../src/host/http/memory-http-protocol.ts";
 import { HttpMemoryService } from "../../src/host/http/memory-http-service.ts";
+import { emitText } from "../../src/surface/emitters/text/index.ts";
 import { removeTempDirectory } from "../helpers/temp-directory.ts";
 
 function createStubEmbeddingClient(): EmbeddingClient {
@@ -35,6 +36,48 @@ function createStubEmbeddingClient(): EmbeddingClient {
     },
   };
 }
+
+test("HTTP statement admission selects before assembly and enforces the rendered ceiling", async (t) => {
+  const directory = mkdtempSync(join(tmpdir(), "nmg-http-statement-admission-"));
+  const backend = await openMemoryBackend({
+    kind: "sqlite",
+    path: join(directory, "memory.sqlite"),
+    namespace: "http:admission",
+  });
+  t.after(async () => {
+    await backend.close();
+    removeTempDirectory(directory);
+  });
+  const engine = new MemoryEngine(backend, () => "2026-11-22T00:00:00.000Z");
+  const service = new HttpMemoryService(engine, createStubEmbeddingClient(), {
+    allowBackfill: false,
+  });
+  for (const [session, content] of [
+    ["shipping", "Quartz shipment " + "details ".repeat(140)],
+    ["inventory", "Quartz inventory: 12 blue tags."],
+    ["returns", "Quartz return window: two weeks."],
+  ] as const) {
+    await service.rememberBatch("admission", session, "fixture-" + session, [
+      { role: "user", content, source_message_id: sourceHttpMessageId(session, 0) },
+    ]);
+  }
+  const budget = { maxCharacters: 450 };
+  const statement = await service.searchSingleClause("Quartz", 20, {
+    lengthExponent: 0.75,
+    budget,
+  });
+  const rendered = await service.searchSingleClause("Quartz", 20, {
+    lengthExponent: 0.75,
+    budgetAdmission: "rendered",
+    budget,
+  });
+  assert.ok(statement.raw.results.length > 0);
+  assert.ok(statement.raw.results.length < rendered.raw.results.length);
+  assert.ok(
+    statement.raw.results.every(({ memory }) => memory.statement.length <= budget.maxCharacters),
+  );
+  assert.ok(emitText(statement.frame).length <= budget.maxCharacters);
+});
 
 test("HttpMemoryService retrieves cross-chunk session neighbors in hybrid mode without score inversion", async (t) => {
   const directory = mkdtempSync(join(tmpdir(), "nmg-http-service-neighbors-"));

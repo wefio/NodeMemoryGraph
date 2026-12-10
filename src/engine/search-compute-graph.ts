@@ -515,8 +515,9 @@ function executeChannelRecall(
   exact?: RegExp,
   params: Readonly<Record<string, unknown>> = {},
 ): Promise<MemorySearchResult[]> {
+  const selection = responseSelectionParams(options, params);
   const candidateLimit =
-    typeof params.characterBudget === "number" || options.deferResultLimit
+    typeof selection.characterBudget === "number" || options.deferResultLimit
       ? Number.MAX_SAFE_INTEGER
       : limit;
   const recall = semantic
@@ -537,7 +538,7 @@ function executeChannelRecall(
           }),
         )
       : lexicalRecall(port, text, query, options, candidateLimit, exact);
-  if (typeof params.characterBudget !== "number") return recall;
+  if (typeof selection.characterBudget !== "number") return recall;
   const terms = searchTerms(normalize(text));
   return recall.then((results) =>
     lengthAwareSelection(
@@ -552,8 +553,8 @@ function executeChannelRecall(
               terms,
             )),
       (result) => result.memory.statement.length,
-      params.characterBudget as number,
-      lengthExponent(params),
+      selection.characterBudget as number,
+      lengthExponent(selection),
       limit,
     ),
   );
@@ -573,7 +574,11 @@ function responseSelectionParams(
   options: MemoryQueryOptions,
   params: Readonly<Record<string, unknown>>,
 ) {
-  return options.deferResultLimit ? { ...params, characterBudget: undefined } : params;
+  if (options.deferResultLimit) return { ...params, characterBudget: undefined };
+  const budget = options.statementBudget;
+  return budget
+    ? { ...params, characterBudget: budget.characters, lengthExponent: budget.lengthExponent }
+    : params;
 }
 
 function mergeTemporalWindow(

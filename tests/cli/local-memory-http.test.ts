@@ -148,8 +148,10 @@ test(
 test(
   "local memory HTTP command uses configured SQLite and returns the NMG search rendering",
   { timeout: 30_000 },
-  async () => {
+  async (t) => {
     const dir = await mkdtemp(join(tmpdir(), "nmg-local-http-"));
+    const cleanup = () => removeTempDirectory(dir);
+    t.after(cleanup);
     const configPath = join(dir, "http.json");
     const sharedConfigPath = join(dir, "nmg.config.json");
     await writeFile(sharedConfigPath, "{}");
@@ -299,7 +301,7 @@ test(
         await restarted.stop();
       }
     } finally {
-      await rm(dir, { recursive: true, force: true });
+      cleanup();
     }
   },
 );

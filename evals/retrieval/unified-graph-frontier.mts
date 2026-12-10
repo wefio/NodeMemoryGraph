@@ -86,6 +86,7 @@ interface LivePlan {
   readonly searchGraph: ComputeGraphSpec;
   readonly rerankGraph: ComputeGraphSpec;
   readonly lengthExponent?: number;
+  readonly budgetAdmission?: LocalMemoryHttpConfig["searchBudgetAdmission"];
 }
 
 interface DatasetRun {
@@ -420,6 +421,7 @@ async function createHttpHarness(backend: AuditedBackend) {
     ) {
       engine.fixtureOptions = options;
       config.searchLengthExponent = plan.lengthExponent ?? 0;
+      config.searchBudgetAdmission = plan.budgetAdmission;
       service = new HttpMemoryService(
         engine,
         {
@@ -1185,6 +1187,7 @@ const operatorPlans = [
 const httpPlans: LivePlan[] = [
   ["http-baseline", "converged-retrieval-v1", 0],
   ["http-density", "converged-retrieval-v1", 0.75],
+  ["http-engine-density", "converged-retrieval-v1", 0.75, "statement"],
   ["http-density-half", "converged-retrieval-v1", 0.5],
   ["http-rrf", "converged-rrf-v1", 0],
   ["http-rrf-density", "converged-rrf-v1", 0.75],
@@ -1192,11 +1195,25 @@ const httpPlans: LivePlan[] = [
   ["http-topology-b-density", "channel-topology-b-v1", 0.75],
   ["http-bidir", "channel-topology-b-bidir-v1", 0],
   ["http-bidir-density", "channel-topology-b-bidir-v1", 0.75],
-].map(([id, ranker, exponent]) => ({
+  ["http-ppr", "converged-ppr-v1", 0],
+  ["http-polynomial", "converged-polynomial-v1", 0],
+  ["http-adaptive", "adaptive-fusion-v1", 0],
+  ["http-adaptive-offset", "adaptive-offset-v1", 0],
+  ["http-adaptive-polynomial", "adaptive-polynomial-v1", 0],
+  ["http-coverage", "converged-retrieval-v1", 0.75, "statement", "unified-search-coverage-v1"],
+  [
+    "http-polynomial-coverage",
+    "converged-polynomial-v1",
+    0.75,
+    "statement",
+    "unified-search-coverage-v1",
+  ],
+].map(([id, ranker, exponent, admission, searchGraph]) => ({
   id: String(id),
-  searchGraph: NMG_NAMED_RECIPES["unified-search-converged-v1"]!,
+  searchGraph: NMG_NAMED_RECIPES[String(searchGraph ?? "unified-search-converged-v1")]!,
   rerankGraph: NMG_NAMED_RECIPES[String(ranker)]!,
   lengthExponent: Number(exponent),
+  budgetAdmission: admission === "statement" ? "statement" : "rendered",
 }));
 assert(
   !values["http-study"] || (values.operators && studyBudget !== undefined && !values.generations),

@@ -12,27 +12,27 @@ The final score is the Topology-B-anchored, scale-invariant bounded MLP document
 
 ### English (2,639 questions, 5,365 gold items)
 
-| Arm | micro R@5 | micro R@10 | micro R@20 | corpus-macro R@20* | 4K budget recall | 16K budget recall | P50 ms | P95 ms | P99 ms |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| Converged default | 40.84% | 50.66% | 59.37% | 65.55% | 54.26% | 68.72% | 19.56 | 25.52 | 31.37 |
-| Converged, 4K packed at exponent 0.75 | 36.33% | 47.83% | 55.34% | 63.00% | 58.43% | 58.43% | 16.18 | 21.84 | 25.57 |
-| Converged, 16K packed at exponent 0.75 | 36.33% | 48.18% | 56.79% | 64.00% | 58.43% | 73.22% | 17.21 | 22.90 | 26.53 |
-| Topology B | 39.03% | 48.41% | 57.06% | 64.00% | 52.73% | 65.76% | 15.64 | 20.43 | 24.69 |
-| B + literal | 38.70% | 47.98% | 56.31% | 63.00% | 51.59% | 64.88% | 16.48 | 22.04 | 28.65 |
-| Packed lexical rollback | 38.77% | 48.91% | 57.17% | 65.00% | 52.32% | 65.68% | 33.15 | 75.20 | 89.27 |
+| Arm                                    | micro R@5 | micro R@10 | micro R@20 | corpus-macro R@20* | 4K budget recall | 16K budget recall | P50 ms | P95 ms | P99 ms |
+| -------------------------------------- | --------: | ---------: | ---------: | -----------------: | ---------------: | ----------------: | -----: | -----: | -----: |
+| Converged default                      |    40.84% |     50.66% |     59.37% |             65.55% |           54.26% |            68.72% |  19.56 |  25.52 |  31.37 |
+| Converged, 4K packed at exponent 0.75  |    36.33% |     47.83% |     55.34% |             63.00% |           58.43% |            58.43% |  16.18 |  21.84 |  25.57 |
+| Converged, 16K packed at exponent 0.75 |    36.33% |     48.18% |     56.79% |             64.00% |           58.43% |            73.22% |  17.21 |  22.90 |  26.53 |
+| Topology B                             |    39.03% |     48.41% |     57.06% |             64.00% |           52.73% |            65.76% |  15.64 |  20.43 |  24.69 |
+| B + literal                            |    38.70% |     47.98% |     56.31% |             63.00% |           51.59% |            64.88% |  16.48 |  22.04 |  28.65 |
+| Packed lexical rollback                |    38.77% |     48.91% |     57.17% |             65.00% |           52.32% |            65.68% |  33.15 |  75.20 |  89.27 |
 
 `Corpus-macro` is the unweighted mean over corpus recall, not question-level macro recall.
 
 ### Chinese repeated cross-lingual check (628 questions, 1,175 gold turn labels)
 
-| Arm | raw micro R@20 | candidate-pool ceiling | conditional R@20 / ceiling | 4K budget recall | 16K budget recall | P50 ms | P95 ms | P99 ms |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| Converged default | 30.21% | 38.13% | 79.2% | 30.98% | 36.26% | 130.70 | 236.00 | 265.88 |
-| Converged, 4K | 25.28% | 29.79% | 84.1% | 30.04% | 30.04% | 130.83 | 234.32 | 258.98 |
-| Converged, 16K | 27.06% | 34.98% | 78.3% | 30.04% | 34.98% | 129.81 | 233.94 | 255.31 |
-| Topology B | 30.55% | 39.06% | 79.2% | 31.74% | 36.77% | 96.10 | 184.82 | 214.32 |
-| B + literal | 30.13% | 38.04% | 78.5% | 31.66% | 36.34% | 114.70 | 215.25 | 244.84 |
-| Packed lexical rollback | 30.47% | 38.04% | 79.4% | 31.91% | 36.51% | 240.99 | 519.75 | 594.98 |
+| Arm                     | raw micro R@20 | candidate-pool ceiling | conditional R@20 / ceiling | 4K budget recall | 16K budget recall | P50 ms | P95 ms | P99 ms |
+| ----------------------- | -------------: | ---------------------: | -------------------------: | ---------------: | ----------------: | -----: | -----: | -----: |
+| Converged default       |         30.21% |                 38.13% |                      79.2% |           30.98% |            36.26% | 130.70 | 236.00 | 265.88 |
+| Converged, 4K           |         25.28% |                 29.79% |                      84.1% |           30.04% |            30.04% | 130.83 | 234.32 | 258.98 |
+| Converged, 16K          |         27.06% |                 34.98% |                      78.3% |           30.04% |            34.98% | 129.81 | 233.94 | 255.31 |
+| Topology B              |         30.55% |                 39.06% |                      79.2% |           31.74% |            36.77% |  96.10 | 184.82 | 214.32 |
+| B + literal             |         30.13% |                 38.04% |                      78.5% |           31.66% |            36.34% | 114.70 | 215.25 | 244.84 |
+| Packed lexical rollback |         30.47% |                 38.04% |                      79.4% |           31.91% |            36.51% | 240.99 | 519.75 | 594.98 |
 
 Candidate-pool ceiling is the corpus-weighted fraction of gold turn labels present among all candidates in the full returned evaluation window. Conditional recall divides raw R@20 hits by those reachable gold hits. This is a candidate reachability diagnostic, not full-store recall.
 
@@ -71,14 +71,14 @@ response. It measures which source IDs are reachable from the response.
 
 ### Research transfer inventory
 
-| Study component | Runtime location and disposition |
-| --- | --- |
-| Offset, RankNorm and TensorIDF | Channel operators in `src/engine/operators`. Converged uses these in its Topology B anchor and learned response frame. The independent B and B-TIDF graphs remain selectable. |
-| Bounded adjustment from the store-grouped study | The 32-column bounded MLP remains the default scorer. Its matching, turn addressing, feature evaluation and score readout now execute as separate ComputeGraph nodes. |
-| Bidir, PoolA and LowRank | The anchored forward/reverse correction and pooled directions have lightweight runtime versions. The Bidir graph is available as `channel-topology-b-bidir-v1`. The existing fixed blended projection folds its weight vector before the candidate reduction. These give partial coverage of the historical methods. |
-| OBR, OBLR, Simp3 and Simp4 | Original gain estimates in the lightweight study use replay and a different prior. The full recipes still require the original response maps and subspace or bounded readouts. This scan substitutes the existing runtime B and B+Bidir graphs. |
-| Adaptive directions and shared-query, positional and temporal response studies | Existing runtime feature adapters and reduced direction operators cover portions of these experiments. Full light-cone search, query-region backprojection and dynamic expansion remain research code. |
-| Expected Coverage, length selection and heavy set optimization | Expected Coverage remains a selectable engine graph. Length admission enters the single-clause HTTP selector. The historical DPP, information-volume and Fisher readouts remain offline given their cost and observed budget tradeoffs. |
+| Study component                                                                | Runtime location and disposition                                                                                                                                                                                                                                                                                     |
+| ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Offset, RankNorm and TensorIDF                                                 | Channel operators in `src/engine/operators`. Converged uses these in its Topology B anchor and learned response frame. The independent B and B-TIDF graphs remain selectable.                                                                                                                                        |
+| Bounded adjustment from the store-grouped study                                | The 32-column bounded MLP remains the default scorer. Its matching, turn addressing, feature evaluation and score readout now execute as separate ComputeGraph nodes.                                                                                                                                                |
+| Bidir, PoolA and LowRank                                                       | The anchored forward/reverse correction and pooled directions have lightweight runtime versions. The Bidir graph is available as `channel-topology-b-bidir-v1`. The existing fixed blended projection folds its weight vector before the candidate reduction. These give partial coverage of the historical methods. |
+| OBR, OBLR, Simp3 and Simp4                                                     | Original gain estimates in the lightweight study use replay and a different prior. The full recipes still require the original response maps and subspace or bounded readouts. This scan substitutes the existing runtime B and B+Bidir graphs.                                                                      |
+| Adaptive directions and shared-query, positional and temporal response studies | Existing runtime feature adapters and reduced direction operators cover portions of these experiments. Full light-cone search, query-region backprojection and dynamic expansion remain research code.                                                                                                               |
+| Expected Coverage, length selection and heavy set optimization                 | Expected Coverage remains a selectable engine graph. Length admission enters the single-clause HTTP selector. The historical DPP, information-volume and Fisher readouts remain offline given their cost and observed budget tradeoffs.                                                                              |
 
 See the [lightweight replay](lightweight-prod-combo-2026-12-07.md), the
 [live operator study](live-retrieval-operators-2026-12-08.md) and the
@@ -95,25 +95,21 @@ flowchart LR
 
 ### Established algorithms screened and considered
 
-| Family | Fit to available response data | Scope in this study |
-| --- | --- | --- |
-| Reciprocal Rank Fusion | Existing lexical, Dense and Converged rankings provide the ranked inputs. The operator uses (k=60), competition ranks on tied observed channel scores and excludes absent hits. | Screened with rank-first and density-based admission. Its binding is `converged-rrf-v1`. [Original paper](https://doi.org/10.1145/1571941.1572114) |
-| Late interaction / MaxSim | A query-by-document token score matrix permits a maximum per query representation. The current vector record and document-chunk scorer supplies document-granularity scores. | Existing chunk response remains reusable. Token MaxSim requires token-granular query and document vectors. [ColBERT](https://arxiv.org/abs/2004.12832) |
-| Personalized PageRank, graph filters and heat diffusion | A directed transition operator can reuse source, turn and relationship edges. Existing offsets provide local filters. | The reduced Bidir and Offset paths were screened. Infinite-horizon and heat kernels remain unmeasured in this HTTP comparison. |
-| Query performance prediction and query-adaptive fusion | Runtime has margins and score-spread properties. Predictor calibration needs a separate fit and validation protocol. | Converged uses fixed trained weights with those properties. No new gate was fitted. |
-| RankNet, LambdaRank, LambdaMART and XE-NDCG | Grouped labels and split-aware training are required. A new training run would need leakage controls and a new held-out estimate. | The fixed bounded MLP was reused. |
-| MMR and submodular coverage | MMR requires a candidate-to-selected similarity, or coverage requires aligned term or semantic demand and overlap. Runtime has expected coverage by query terms. | This scan compares measured-length greedy admission. Expected Coverage remains an engine alternative and is outside this rendered comparison. [MMR](https://doi.org/10.1145/290941.291025) |
+| Family                                                  | Fit to available response data                                                                                                                                                  | Scope in this study                                                                                                                                                                        |
+| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Reciprocal Rank Fusion                                  | Existing lexical, Dense and Converged rankings provide the ranked inputs. The operator uses (k=60), competition ranks on tied observed channel scores and excludes absent hits. | Screened with rank-first and density-based admission. Its binding is `converged-rrf-v1`. [Original paper](https://doi.org/10.1145/1571941.1572114)                                         |
+| Late interaction / MaxSim                               | A query-by-document token score matrix permits a maximum per query representation. The current vector record and document-chunk scorer supplies document-granularity scores.    | Existing chunk response remains reusable. Token MaxSim requires token-granular query and document vectors. [ColBERT](https://arxiv.org/abs/2004.12832)                                     |
+| Personalized PageRank, graph filters and heat diffusion | A directed transition operator can reuse source, turn and relationship edges. Existing offsets provide local filters.                                                           | The reduced Bidir and Offset paths were screened. Infinite-horizon and heat kernels remain unmeasured in this HTTP comparison.                                                             |
+| Query performance prediction and query-adaptive fusion  | Runtime has margins and score-spread properties. Predictor calibration needs a separate fit and validation protocol.                                                            | Converged uses fixed trained weights with those properties. No new gate was fitted.                                                                                                        |
+| RankNet, LambdaRank, LambdaMART and XE-NDCG             | Grouped labels and split-aware training are required. A new training run would need leakage controls and a new held-out estimate.                                               | The fixed bounded MLP was reused.                                                                                                                                                          |
+| MMR and submodular coverage                             | MMR requires a candidate-to-selected similarity, or coverage requires aligned term or semantic demand and overlap. Runtime has expected coverage by query terms.                | This scan compares measured-length greedy admission. Expected Coverage remains an engine alternative and is outside this rendered comparison. [MMR](https://doi.org/10.1145/290941.291025) |
 
-The single-clause HTTP path uses a single final compositor. The ordinary
-rank determines emission order, with chronological ordering available as an
-HTTP option. The length exponent changes primary-row admission order and
-does not reorder the emitted list. Explicit engine recipes can own statement
-budgets on direct MemoryEngine calls. When HTTP owns a rendered budget, the
-engine supplies its candidate pool and HTTP respects the stricter configured
-ceiling. An active cross-session tail keeps its reserved prefix before density admission.
+The first HTTP experiment used rendered-length admission. The length exponent
+changed admission order while preserving rank or the configured chronological
+order in the output. An active cross-session tail kept its reserved prefix.
 The multi-clause JSON route has a separate selection contract.
 
-### Full HTTP paired replay
+### Initial full HTTP paired replay
 
 The English screening used 12 questions per corpus. It tested rank-first and
 length admission with Converged, B and RRF, an exponent of 0.50 and a separate
@@ -122,25 +118,24 @@ B+Bidir check. At 4K, exponent 0.75 returned 47.01% evidence coverage versus
 nor the reduced Bidir combination improved on Converged. The two frozen
 admission policies were replayed on 2,639 English and 628 Chinese queries.
 
-| Locale / budget | Admission | R@5 / 10 / 20 | Coverage | Mean characters | Gold hits per 1K chars | P50 / 95 / 99 ms |
-| --- | --- | ---: | ---: | ---: | ---: | ---: |
-| English 4096 | Rank-first | 35.68% / 42.55% / 48.80% | 48.97% | 4029 | 0.247 | 28.28 / 43.39 / 49.64 |
-| English 4096 | Length-aware | 35.64% / 42.55% / 49.00% | 49.32% | 4031 | 0.249 | 42.57 / 68.53 / 78.70 |
-| English 16000 | Rank-first | 35.68% / 42.55% / 50.55% | 67.77% | 15933 | 0.086 | 36.93 / 56.39 / 62.60 |
-| English 16000 | Length-aware | 35.68% / 42.55% / 50.53% | 67.74% | 15932 | 0.086 | 58.16 / 86.69 / 95.81 |
-| Chinese 4096 | Rank-first | 19.40% / 25.53% / 28.51% | 28.85% | 4015 | 0.134 | 217.22 / 310.28 / 331.18 |
-| Chinese 4096 | Length-aware | 18.89% / 24.60% / 27.83% | 28.09% | 4018 | 0.131 | 332.05 / 460.10 / 501.81 |
-| Chinese 16000 | Rank-first | 19.40% / 25.53% / 30.21% | 36.85% | 15906 | 0.043 | 245.58 / 373.11 / 429.47 |
-| Chinese 16000 | Length-aware | 19.40% / 25.53% / 30.21% | 36.51% | 15854 | 0.043 | 385.27 / 548.29 / 608.74 |
+| Locale / budget | Admission    |            R@5 / 10 / 20 | Coverage | Mean characters | Gold hits per 1K chars |         P50 / 95 / 99 ms |
+| --------------- | ------------ | -----------------------: | -------: | --------------: | ---------------------: | -----------------------: |
+| English 4096    | Rank-first   | 35.68% / 42.55% / 48.80% |   48.97% |            4029 |                  0.247 |    28.28 / 43.39 / 49.64 |
+| English 4096    | Length-aware | 35.64% / 42.55% / 49.00% |   49.32% |            4031 |                  0.249 |    42.57 / 68.53 / 78.70 |
+| English 16000   | Rank-first   | 35.68% / 42.55% / 50.55% |   67.77% |           15933 |                  0.086 |    36.93 / 56.39 / 62.60 |
+| English 16000   | Length-aware | 35.68% / 42.55% / 50.53% |   67.74% |           15932 |                  0.086 |    58.16 / 86.69 / 95.81 |
+| Chinese 4096    | Rank-first   | 19.40% / 25.53% / 28.51% |   28.85% |            4015 |                  0.134 | 217.22 / 310.28 / 331.18 |
+| Chinese 4096    | Length-aware | 18.89% / 24.60% / 27.83% |   28.09% |            4018 |                  0.131 | 332.05 / 460.10 / 501.81 |
+| Chinese 16000   | Rank-first   | 19.40% / 25.53% / 30.21% |   36.85% |           15906 |                  0.043 | 245.58 / 373.11 / 429.47 |
+| Chinese 16000   | Length-aware | 19.40% / 25.53% / 30.21% |   36.51% |           15854 |                  0.043 | 385.27 / 548.29 / 608.74 |
 
 Eligible evidence ceilings were 95.58% in English and 100.00% in Chinese.
 At 16K, conditional budget coverage changed from 70.90% to
 70.87% in English and from 36.85% to 36.51% in Chinese.
 At 4K, length admission gained 0.35 percentage points in English and lost
 0.76 in Chinese. Both 16K runs moved slightly down. All four paired runs
-showed higher P95. The HTTP default implements the requested length-aware
-contract, with rank-first available via `searchLengthExponent: 0`. The bounded
-Converged score remains the default scoring kernel after the combination screen.
+showed higher P95. These measurements refer to the initial rendered-length
+implementation. The bounded Converged score remains the default scoring kernel.
 The machine report records Any@K, MRR, corpus and query-category results,
 eligible denominators and measured frontiers.
 
@@ -177,3 +172,83 @@ node --experimental-strip-types evals/retrieval/unified-graph-writes.mts <writes
 Use 4096 for the second full budget and the existing Chinese release,
 store and cached-vector arguments for transfer. The sample was used for
 selection. The English full replay contains those sampled items.
+
+## Follow-up on pre-assembly admission and operator combinations
+
+Statement admission runs the existing engine density selector with exponent
+0.75 on the ranked candidate axis before node and evidence assembly on the
+exhaustive snapshot path. It estimates cost using the UTF-16 length of the
+statement. The formatter enforces the same absolute HTTP limit, including
+previews, metadata and source supplements. A long statement can be rejected
+even when its compact header would have fit. Conversely, provenance and
+formatting may use more characters than the statement estimate. Admission
+therefore changes the available rows and can change their rank in the response.
+
+The two-channel adaptive readout accepts any number of candidate-aligned
+response columns. The optional Offset kernel inserts eight columns using
+existing addressing. Converged and adaptive readouts can feed the same
+graph filter. For normalized score mass \(p\) and the row-stochastic turn
+transition \(P\), the degree-two filter computes
+\(0.6p+0.3P^\top p+0.1(P^\top)^2p\). The PPR variant uses 16 iterations
+with restart probability 0.25. Turn edges stay inside contiguous session
+runs. Converged shares its turn addresses between features and filters.
+The coverage policy reuses Noisy-OR over query-term needs with fixed
+candidate gates, length-scaled marginal gains and relevance backfill.
+The diminishing-returns property applies to the Noisy-OR objective. The
+character-weighted selector and backfill are empirical heuristics.
+[PPR](https://arxiv.org/abs/1304.4658) · [Greedy submodular optimization](https://doi.org/10.1007/BF01588971)
+
+### Learning-to-rank replay
+
+LightGBM 4.6.0 trained LambdaMART and XE-NDCG trees on the same frozen
+32-column export. Individual candidates used binary evidence labels.
+English used five disjoint store folds. Chinese received the frozen
+English fits. Recall counts distinct gold items across the selected results.
+This replay evaluates scorer transfer on captured pools. It excludes HTTP,
+character admission and online model latency.
+[LightGBM ranker](https://lightgbm.readthedocs.io/en/v4.6.0/pythonapi/lightgbm.LGBMRanker.html) · [LambdaMART](https://www.microsoft.com/en-us/research/publication/from-ranknet-to-lambdarank-to-lambdamart-an-overview/)
+
+| Scorer     | English R@5 / 10 / 20 (2,639) | Chinese R@5 / 10 / 20 (628) |
+| ---------- | ----------------------------: | --------------------------: |
+| F0         |      38.47% / 47.72% / 55.49% |    36.43% / 45.11% / 52.43% |
+| LambdaMART |      41.04% / 50.14% / 59.05% |    33.36% / 43.15% / 51.49% |
+| XE-NDCG    |      40.22% / 49.54% / 57.86% |    29.11% / 40.94% / 50.21% |
+
+Both learned objectives improved on F0 in English and lost recall on the
+Chinese transfer. The trained trees remain offline. OBR, OBLR, Simp3 and
+Simp4 still have partial production counterparts through Offset, Topology B,
+anchored Bidir and fixed profile mixing. The exact historical recipes,
+token-level MaxSim, MMR and heat diffusion remain outside this follow-up.
+
+```sh
+node --experimental-strip-types evals/retrieval/unified-graph-frontier.mts --operators --http-study --profile --budget 4096 --plan http-baseline,http-density,http-engine-density --queries-out <pairs.json> --root <root> --out <full.json>
+python evals/retrieval/scorecard-study/train-lambdamart.py --english <live_features_en.jsonl> --chinese <live_features_zh.jsonl> --out <rankers.json>
+```
+
+Use the frozen Converged native feature export for the ranking replay.
+Use LightGBM 4.6.0 with NumPy and scikit-learn. Pass `--sample 64`
+and the listed screen plans for English screening. Repeat the three
+admission plans with 16000 and the existing Chinese fixture arguments.
+
+The 64-question Chinese combination screen is frozen transfer only. Its
+rank-first 4K coverage was 28.40%; RRF was 30.04%, Topology B 31.28%, and
+Bidir 32.10%. The screen frontier retained Topology B and Bidir. These
+sampled HTTP results do not establish a new default. The 628-question paired
+admission replay still favored rank-first. Adaptive fusion, PPR, polynomial
+and query-term Expected Coverage did not reach that frontier. Expected
+Coverage P95 was 264 ms in this sample. The fixture caps output at 100 rows,
+so 16K can use the same character total as 4K when the captured result set
+is shorter.
+
+The full 2,639-question English replay did not reproduce the screening gain
+for statement admission. Rank-first was 48.97% at 4K and 67.77% at 16K,
+while statement admission was 47.64% and 65.07%. P95 moved from 29.52 to
+27.41 ms at 4K and from 41.14 to 39.64 ms at 16K in the English run. The
+frozen Chinese transfer yielded 28.85% versus 25.70% at 4K, and 36.85%
+versus 34.55% at 16K. Chinese P95 changed from 225.28 to 223.61 ms at 4K
+and from 249.74 to 249.33 ms at 16K. The previous
+rendered-length replay remains a separate historical measurement. No
+length-aware mode is the HTTP default. The default continues to be
+rank-first, and statement admission is opt-in for direct comparison.
+Machine-readable HTTP and ranking results are in
+[the follow-up JSON](converged-retrieval-followup-2026-12-10.json).

@@ -2,10 +2,10 @@ import { createHash } from "node:crypto";
 import type { ComputeGraphSpec } from "../../compute/compute-graph.ts";
 import { getRuntimeScheduler } from "../../compute/runtime/scheduler.ts";
 import type { MemoryEngine } from "../../engine/engine.ts";
+import type { MemoryQueryOptions } from "../../engine/hydration.ts";
 import type { MemoryInput } from "../../engine/model.ts";
 import { saveEmbeddedDocuments } from "../../backends/vector-backfill.ts";
 import { sortResultsChronologically } from "../../engine/operators/page-stitch-operators.ts";
-import { CONVERGED_DEFAULT_LENGTH_EXPONENT } from "../../engine/operators/converged-scorer.ts";
 import { normalize } from "../../engine/memory-normalization.ts";
 import { searchTerms } from "../../engine/operators/search-ranking.ts";
 import type { EmbeddingClient } from "../../providers/embedding-provider.ts";
@@ -57,6 +57,16 @@ function resolveBackfillLimit(explicit?: number): number {
     return DEFAULT_BACKFILL_LIMIT;
   }
   return Math.min(MAX_BACKFILL_LIMIT, candidate);
+}
+
+function singleClauseAdmission(
+  exponent: number,
+  admission: "statement" | "rendered" | undefined,
+  characters: number,
+): { deferResultLimit: boolean; statementBudget?: MemoryQueryOptions["statementBudget"] } {
+  if (exponent <= 0) return { deferResultLimit: false };
+  if (admission === "rendered") return { deferResultLimit: true };
+  return { deferResultLimit: false, statementBudget: { characters, lengthExponent: exponent } };
 }
 
 /** HTTP evidence semantics over the caller's already-isolated memory engine. */
@@ -257,13 +267,27 @@ export class HttpMemoryService {
       readonly now?: string;
       readonly sortResultsByTime?: boolean;
       readonly lengthExponent?: number;
+      readonly budgetAdmission?: "statement" | "rendered";
       readonly budget?: ExplicitSearchPageBudget;
     } = {},
   ): Promise<{ raw: MemoryContext; frame: ComposedFrame }> {
     if (this.options.allowBackfill !== false) await this.backfillVectors();
-    const exponent = options.lengthExponent ?? CONVERGED_DEFAULT_LENGTH_EXPONENT;
-    const deferResultLimit = exponent > 0;
-    const baseRaw = await this.searchFeature(query, limit, { now: options.now, deferResultLimit });
+    const exponent = options.lengthExponent ?? 0;
+    const layout = explicitSearchLayout(limit, options.budget);
+    const maxCharacters = Math.min(
+      options.budget?.maxCharacters ?? layout.maxCharacters ?? Infinity,
+      this.engine.searchCharacterBudget() ?? Infinity,
+    );
+    const { deferResultLimit, statementBudget } = singleClauseAdmission(
+      exponent,
+      options.budgetAdmission,
+      maxCharacters,
+    );
+    const baseRaw = await this.searchFeature(query, limit, {
+      now: options.now,
+      deferResultLimit,
+      statementBudget,
+    });
     const raw = this.options.associativeTail
       ? await this.appendCrossSessionTail(query, limit, baseRaw, options.now)
       : baseRaw;
@@ -273,11 +297,6 @@ export class HttpMemoryService {
       ? await this.profileSummary(query, options.now)
       : "";
     const selectionRanks = new Map(candidates.map(({ memory }, index) => [memory.id, index]));
-    const layout = explicitSearchLayout(limit, options.budget);
-    const maxCharacters = Math.min(
-      options.budget?.maxCharacters ?? layout.maxCharacters ?? Infinity,
-      this.engine.searchCharacterBudget() ?? Infinity,
-    );
     const frame = composeSearchSurface(
       { ...raw, results },
       {
@@ -337,12 +356,17 @@ export class HttpMemoryService {
   async searchFeature(
     text: string,
     limit: number,
-    context: { now?: string; deferResultLimit?: boolean } = {},
+    context: {
+      now?: string;
+      deferResultLimit?: boolean;
+      statementBudget?: MemoryQueryOptions["statementBudget"];
+    } = {},
   ) {
     const options = {
       ...HTTP_MEMORY_SEARCH_PROFILE,
       limit,
       deferResultLimit: context.deferResultLimit,
+      statementBudget: context.statementBudget,
       ...(this.options.rerankGraph !== undefined ? { rerankGraph: this.options.rerankGraph } : {}),
       ...(context.now ? { now: context.now, dueReminders: true } : {}),
     };

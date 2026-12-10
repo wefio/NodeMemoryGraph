@@ -16,6 +16,7 @@ export interface LocalMemoryHttpConfig {
   searchPreviewCodePoints?: number;
   searchMaxCharacters?: number;
   searchLengthExponent?: number;
+  searchBudgetAdmission?: "statement" | "rendered";
   preprocessMessages?: boolean;
   sortResultsByTime?: boolean;
   /** Optional Tier-3 cross-session tail inside single-shot HTTP search. */
@@ -64,6 +65,12 @@ export async function readLocalMemoryHttpConfig(path: string): Promise<LocalMemo
   return parseLocalMemoryHttpConfig(JSON.parse(await readFile(path, "utf8")), path);
 }
 
+function searchBudgetAdmission(config: JsonObject): LocalMemoryHttpConfig["searchBudgetAdmission"] {
+  const value = config.searchBudgetAdmission;
+  if (value === undefined || value === "statement" || value === "rendered") return value;
+  throw new Error("searchBudgetAdmission must be statement or rendered");
+}
+
 function parseHttpOptionalOptions(config: JsonObject): Partial<LocalMemoryHttpConfig> {
   const searchPreviewCodePoints = optionalIntegerOption(
     config,
@@ -73,6 +80,7 @@ function parseHttpOptionalOptions(config: JsonObject): Partial<LocalMemoryHttpCo
   );
   const searchMaxCharacters = optionalIntegerOption(config, "searchMaxCharacters", 256, 1_000_000);
   const exponent = config.searchLengthExponent;
+  const admission = searchBudgetAdmission(config);
   if (
     exponent !== undefined &&
     (typeof exponent !== "number" || !Number.isFinite(exponent) || exponent < 0 || exponent > 2)
@@ -85,6 +93,7 @@ function parseHttpOptionalOptions(config: JsonObject): Partial<LocalMemoryHttpCo
     ...(searchPreviewCodePoints !== undefined ? { searchPreviewCodePoints } : {}),
     ...(searchMaxCharacters !== undefined ? { searchMaxCharacters } : {}),
     ...(exponent !== undefined ? { searchLengthExponent: exponent } : {}),
+    ...(admission !== undefined ? { searchBudgetAdmission: admission } : {}),
     ...(preprocessMessages !== undefined ? { preprocessMessages } : {}),
     ...(sortResultsByTime !== undefined ? { sortResultsByTime } : {}),
     ...(associativeTail !== undefined ? { associativeTail } : {}),
@@ -107,6 +116,7 @@ export function parseLocalMemoryHttpConfig(
     "searchPreviewCodePoints",
     "searchMaxCharacters",
     "searchLengthExponent",
+    "searchBudgetAdmission",
     "preprocessMessages",
     "sortResultsByTime",
     "associativeTail",
