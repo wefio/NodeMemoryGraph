@@ -125,6 +125,11 @@ export const NMG_NAMED_RECIPES: Readonly<Record<string, ComputeGraphSpec>> = {
     lengthExponent: CONVERGED_DEFAULT_LENGTH_EXPONENT,
   }),
   "converged-retrieval-v1": CONVERGED_RERANK_GRAPH,
+  "converged-columns-v1": createConvergedRerankGraph({
+    id: "converged-columns-v1",
+    execution: "bounded",
+    columnar: true,
+  }),
   "converged-bounded-v1": createConvergedRerankGraph({
     id: "converged-bounded-v1",
     execution: "bounded",

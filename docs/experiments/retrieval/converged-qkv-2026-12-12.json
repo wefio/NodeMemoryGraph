@@ -4106,5 +4106,270 @@
     "httpK": 20,
     "maxProcessRssBytes": 455938048,
     "node": "v26.13.0"
+  },
+  "columnReadout": {
+    "memory": {
+      "at": "2026-12-12T13:17:20.068Z",
+      "node": "v26.13.0",
+      "scope": "Real loopback HTTP /search, response parsing and rendered character accounting, with supplied cached embeddings. Budget metrics report this run's configured budget.",
+      "datasets": [
+        {
+          "name": "locomo",
+          "sha256": "553cd5a15e25f2ceccc6ed185221eba645080c93e5b91087560a91aa5961f365"
+        },
+        {
+          "name": "longmemeval",
+          "sha256": "d6f21ea9d60a0d56f34a05b609c79c88a451d2ae03597821ea3d5a9678c3a442"
+        },
+        {
+          "name": "beam",
+          "sha256": "9b01435a8a931acd960082ad08414252ece6759cb69f9c9e47c7552c377b56a1"
+        },
+        {
+          "name": "personamem",
+          "sha256": "992ec03d11b71f58783a94eaf5e3328504785579fc127492bf37f9fbf7d12cee"
+        },
+        {
+          "name": "halumem",
+          "sha256": "486fbc130a5c8781a2af27ffa508a1d7855245137aa449c193ac4d29c45634e7"
+        }
+      ],
+      "frontier": [
+        "http-columns"
+      ],
+      "httpK": 20,
+      "budget": 4096,
+      "maxProcessRssBytes": 3219369984,
+      "arms": {
+        "http-columns": {
+          "questions": 2639,
+          "latencyMs": {
+            "mean": 23.570113565744588,
+            "p50": 22.261499999993248,
+            "p95": 35.78130000003148,
+            "p99": 41.726699999999255
+          },
+          "orderedResultsDigest": "8dbbc37c60b00e47281c5e6e74ade65a2b8a7edde0d6fca22e0e8eb07a62c540",
+          "returnedScoresDigest": "2c5880f2f9548fd6851db4aae7ca6cb1b58c1a281f618124371d15c72d3a94de",
+          "budgets": {
+            "4096": {
+              "recall": 0.5328984156570363,
+              "used": 3957.550966275104
+            },
+            "16000": {
+              "recall": 0.5328984156570363,
+              "used": 3957.550966275104
+            }
+          },
+          "counts": {
+            "responses": 1355466,
+            "featureRows": 340472,
+            "minimum": 3936,
+            "mlp": 340472
+          },
+          "phases": {
+            "converged_responses": {
+              "invocations": 2639,
+              "p50": 3.5684000000474043,
+              "p95": 8.143700000000536
+            },
+            "converged_rerank": {
+              "invocations": 2639,
+              "p50": 0.5173000000067987,
+              "p95": 1.3130000000091968
+            }
+          }
+        },
+        "http-bounded": {
+          "questions": 2639,
+          "latencyMs": {
+            "mean": 23.849137248958087,
+            "p50": 22.37750000000233,
+            "p95": 36.17729999998119,
+            "p99": 42.774299999990035
+          },
+          "orderedResultsDigest": "8dbbc37c60b00e47281c5e6e74ade65a2b8a7edde0d6fca22e0e8eb07a62c540",
+          "returnedScoresDigest": "2c5880f2f9548fd6851db4aae7ca6cb1b58c1a281f618124371d15c72d3a94de",
+          "budgets": {
+            "4096": {
+              "recall": 0.5328984156570363,
+              "used": 3957.550966275104
+            },
+            "16000": {
+              "recall": 0.5328984156570363,
+              "used": 3957.550966275104
+            }
+          },
+          "counts": {
+            "responses": 1355466,
+            "featureRows": 1355466,
+            "minimum": 3936,
+            "mlp": 340472
+          },
+          "phases": {
+            "converged_responses": {
+              "invocations": 2639,
+              "p50": 3.936199999996461,
+              "p95": 8.451299999986077
+            },
+            "converged_rerank": {
+              "invocations": 2639,
+              "p50": 0.4566000000049826,
+              "p95": 1.1396999999997206
+            }
+          }
+        },
+        "http-baseline": {
+          "questions": 2639,
+          "latencyMs": {
+            "mean": 25.016880863963582,
+            "p50": 23.670799999992596,
+            "p95": 37.38709999999264,
+            "p99": 44.40000000002328
+          },
+          "orderedResultsDigest": "8dbbc37c60b00e47281c5e6e74ade65a2b8a7edde0d6fca22e0e8eb07a62c540",
+          "returnedScoresDigest": "2c5880f2f9548fd6851db4aae7ca6cb1b58c1a281f618124371d15c72d3a94de",
+          "budgets": {
+            "4096": {
+              "recall": 0.5328984156570363,
+              "used": 3957.550966275104
+            },
+            "16000": {
+              "recall": 0.5328984156570363,
+              "used": 3957.550966275104
+            }
+          },
+          "counts": {
+            "responses": 1355466,
+            "mlp": 1355466,
+            "featureRows": 1355466
+          },
+          "phases": {
+            "converged_responses": {
+              "invocations": 2639,
+              "p50": 3.960299999998824,
+              "p95": 8.446100000001024
+            },
+            "converged_rerank": {
+              "invocations": 2639,
+              "p50": 1.7431000000069616,
+              "p95": 3.098599999997532
+            }
+          }
+        }
+      }
+    },
+    "beir": {
+      "at": "2026-12-12T13:19:48.896Z",
+      "model": "bge-small-en-v1.5@1e9807091681",
+      "scope": "Binary test qrels, full pool. Arm latency excludes shared SQLite, vector matching and hybrid calibration.",
+      "maxRssKiB": 388364,
+      "datasets": {
+        "scifact": {
+          "converged-retrieval-v1": {
+            "questions": 300,
+            "latencyMs": {
+              "mean": 89.1962633333335,
+              "p50": 84.73050000000512,
+              "p95": 138.0529000000024
+            },
+            "p99": 165.359300000011,
+            "differentHeads": 0,
+            "counts": {
+              "responses": 1554900,
+              "mlp": 1554900,
+              "featureRows": 1554900
+            },
+            "phases": {}
+          },
+          "converged-bounded-v1": {
+            "questions": 300,
+            "latencyMs": {
+              "mean": 75.42415100000022,
+              "p50": 69.34249999999884,
+              "p95": 123.90380000000005
+            },
+            "p99": 147.94690000000264,
+            "differentHeads": 0,
+            "counts": {
+              "responses": 1554900,
+              "featureRows": 1554900,
+              "minimum": 510,
+              "mlp": 56357
+            },
+            "phases": {}
+          },
+          "converged-columns-v1": {
+            "questions": 300,
+            "latencyMs": {
+              "mean": 73.51351533333325,
+              "p50": 69.66780000000108,
+              "p95": 125.72479999999632
+            },
+            "p99": 147.7540999999983,
+            "differentHeads": 0,
+            "counts": {
+              "responses": 1554900,
+              "featureRows": 56357,
+              "minimum": 510,
+              "mlp": 56357
+            },
+            "phases": {}
+          }
+        },
+        "nfcorpus": {
+          "converged-retrieval-v1": {
+            "questions": 323,
+            "latencyMs": {
+              "mean": 36.33735820433438,
+              "p50": 34.349299999987124,
+              "p95": 58.509700000009616
+            },
+            "p99": 67.45639999999548,
+            "differentHeads": 0,
+            "counts": {
+              "responses": 1173459,
+              "mlp": 1173459,
+              "featureRows": 1173459
+            },
+            "phases": {}
+          },
+          "converged-bounded-v1": {
+            "questions": 323,
+            "latencyMs": {
+              "mean": 27.01720619195096,
+              "p50": 25.688300000008894,
+              "p95": 46.401800000006915
+            },
+            "p99": 57.39660000000731,
+            "differentHeads": 0,
+            "counts": {
+              "responses": 1173459,
+              "featureRows": 1173459,
+              "minimum": 357,
+              "mlp": 119103
+            },
+            "phases": {}
+          },
+          "converged-columns-v1": {
+            "questions": 323,
+            "latencyMs": {
+              "mean": 25.810245510835696,
+              "p50": 24.037800000005518,
+              "p95": 45.42939999999362
+            },
+            "p99": 58.19999999999709,
+            "differentHeads": 0,
+            "counts": {
+              "responses": 1173459,
+              "featureRows": 119103,
+              "minimum": 357,
+              "mlp": 119103
+            },
+            "phases": {}
+          }
+        }
+      }
+    }
   }
 }

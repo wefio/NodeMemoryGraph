@@ -146,7 +146,8 @@ async function evaluate(path: string, model: NonNullable<typeof embedder>) {
       if (runs) ranking[q._id] = heads.map((head) => head.map(([id]) => id));
       const ref = heads[arms.indexOf(baseline)]!;
       for (const [j, id] of arms.entries()) {
-        if (id === "converged-bounded-v1") assert.deepEqual(heads[j], ref, q._id);
+        if (["converged-bounded-v1", "converged-columns-v1"].includes(id))
+          assert.deepEqual(heads[j], ref, q._id);
         if (heads[j]!.some(([d], p) => ref[p]![0] !== d)) mismatches[j]!++;
       }
     }

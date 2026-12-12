@@ -90,13 +90,17 @@ function propagateArray(
   return out;
 }
 
-function relatedDense(candidates: RerankContext["candidates"], zVec: Float64Array): Float64Array {
-  const byId = new Map<string, number>();
-  for (let i = 0; i < candidates.length; i++) byId.set(candidates[i]!.id, i);
-  const out = new Float64Array(candidates.length);
-  for (let i = 0; i < candidates.length; i++) {
+function relatedDense(candidates: RerankContext["candidates"], zVec: Float64Array) {
+  // Only a requested row with links needs the lookup. Targets still span
+  // the full candidate domain, including rows outside the final prefix.
+  let byId: Map<string, number> | undefined;
+  return (i: number) => {
     const { relatedMemoryIds, supersedesId } = candidates[i]!;
-    if (!relatedMemoryIds?.length && !supersedesId) continue;
+    if (!relatedMemoryIds?.length && !supersedesId) return 0;
+    if (!byId) {
+      byId = new Map();
+      for (let j = 0; j < candidates.length; j++) byId.set(candidates[j]!.id, j);
+    }
     const seen = new Set<string>(relatedMemoryIds);
     if (supersedesId) seen.add(supersedesId);
     let sum = 0;
@@ -107,9 +111,8 @@ function relatedDense(candidates: RerankContext["candidates"], zVec: Float64Arra
       sum += zVec[j]!;
       matched++;
     }
-    out[i] = matched > 0 ? sum / matched : 0;
-  }
-  return out;
+    return matched > 0 ? sum / matched : 0;
+  };
 }
 
 function queryMarginStats(zF0: Float64Array): { gap20: number; headStd: number } {
@@ -165,13 +168,27 @@ function buildTopologyColumns(
   candidates: RerankContext["candidates"],
   bm25: Float64Array,
   vec: Float64Array,
+  shareRanks: boolean,
 ) {
   const offsetCols = offsetResponseColumns(candidates, bm25, vec);
   const frame10 = [bm25, vec, ...offsetCols];
+  let firstPair: Float64Array | undefined;
+  const topoBRank = reciprocalRankResponse(
+    frame10,
+    shareRanks
+      ? {
+          length: 2,
+          write: (values) => {
+            firstPair = values;
+          },
+        }
+      : undefined,
+  );
   return {
+    rrf2: firstPair ?? reciprocalRankResponse([bm25, vec]),
     zOffsets: offsetCols.map((col) => standardizeResponse(col)),
     topoBTidf: standardizeResponse(tensorIdfResponse(frame10)),
-    topoBRank: reciprocalRankResponse(frame10),
+    topoBRank,
   };
 }
 
@@ -252,8 +269,10 @@ function buildLiteralColumns(
   };
 }
 
-function writeFeatureRows(
+function writeFeatureRow(
   data: Float64Array,
+  base: number,
+  i: number,
   candidates: RerankContext["candidates"],
   columns: {
     bm25: Float64Array;
@@ -274,7 +293,7 @@ function writeFeatureRows(
     years: Set<string>;
     isDateQ: boolean;
     isNumQ: boolean;
-    linkDense: Float64Array;
+    linkDense: (index: number) => number;
     recencyNorm: Float64Array;
     logLen: Float64Array;
     gap20: number;
@@ -282,36 +301,33 @@ function writeFeatureRows(
     qNumTerms: number;
   },
 ) {
-  for (let i = 0; i < candidates.length; i++) {
-    const c = candidates[i]!;
-    const base = i * CONVERGED_FEATURE_DIM;
-    data[base] = columns.bm25[i]!;
-    data[base + 1] = columns.vec[i]!;
-    data[base + 2] = columns.f0[i]!;
-    data[base + 3] = columns.zBm25[i]!;
-    data[base + 4] = columns.zVec[i]!;
-    data[base + 5] = columns.zF0[i]!;
-    data[base + 6] = columns.rrf2[i]!;
-    data[base + 7] = columns.bm25[i]! > 0 && columns.vec[i]! > 0 ? 1 : 0;
-    for (let k = 0; k < 8; k++) data[base + 8 + k] = columns.zOffsets[k]![i]!;
-    data[base + 16] = columns.topoBTidf[i]!;
-    data[base + 17] = columns.topoBRank[i]!;
-    data[base + 18] = columns.litIdf[i]!;
-    data[base + 19] = columns.litSat[i]!;
-    data[base + 20] = columns.litFrac[i]!;
-    data[base + 21] = columns.litTurnProp[i]!;
-    data[base + 22] = columns.litSatTurnProp[i]!;
-    data[base + 23] =
-      columns.years.size > 0 && columns.years.has(c.eventTime?.slice(0, 4) ?? "") ? 1 : 0;
-    data[base + 24] = columns.isDateQ && DATE_CAND_RE.test(c.statement) ? 1 : 0;
-    data[base + 25] = columns.isNumQ && NUM_CAND_RE.test(c.statement) ? 1 : 0;
-    data[base + 26] = columns.linkDense[i]!;
-    data[base + 27] = columns.recencyNorm[i]!;
-    data[base + 28] = columns.logLen[i]!;
-    data[base + 29] = columns.gap20;
-    data[base + 30] = columns.headStd;
-    data[base + 31] = columns.qNumTerms;
-  }
+  const c = candidates[i]!;
+  data[base] = columns.bm25[i]!;
+  data[base + 1] = columns.vec[i]!;
+  data[base + 2] = columns.f0[i]!;
+  data[base + 3] = columns.zBm25[i]!;
+  data[base + 4] = columns.zVec[i]!;
+  data[base + 5] = columns.zF0[i]!;
+  data[base + 6] = columns.rrf2[i]!;
+  data[base + 7] = columns.bm25[i]! > 0 && columns.vec[i]! > 0 ? 1 : 0;
+  for (let k = 0; k < 8; k++) data[base + 8 + k] = columns.zOffsets[k]![i]!;
+  data[base + 16] = columns.topoBTidf[i]!;
+  data[base + 17] = columns.topoBRank[i]!;
+  data[base + 18] = columns.litIdf[i]!;
+  data[base + 19] = columns.litSat[i]!;
+  data[base + 20] = columns.litFrac[i]!;
+  data[base + 21] = columns.litTurnProp[i]!;
+  data[base + 22] = columns.litSatTurnProp[i]!;
+  data[base + 23] =
+    columns.years.size > 0 && columns.years.has(c.eventTime?.slice(0, 4) ?? "") ? 1 : 0;
+  data[base + 24] = columns.isDateQ && DATE_CAND_RE.test(c.statement) ? 1 : 0;
+  data[base + 25] = columns.isNumQ && NUM_CAND_RE.test(c.statement) ? 1 : 0;
+  data[base + 26] = columns.linkDense(i);
+  data[base + 27] = columns.recencyNorm[i]!;
+  data[base + 28] = columns.logLen[i]!;
+  data[base + 29] = columns.gap20;
+  data[base + 30] = columns.headStd;
+  data[base + 31] = columns.qNumTerms;
 }
 
 export function matchConvergedResponses({
@@ -344,27 +360,49 @@ export function extractConvergedFeatureMatrix(context: RerankContext): Converged
   );
 }
 
-/** Apply the existing feature kernels on matched responses and a candidate-aligned address. */
 export function evaluateConvergedResponses(
-  { candidates }: RerankContext,
-  { channels: base, normalizedStatements, queryText }: ConvergedMatchResponses,
+  context: RerankContext,
+  match: ConvergedMatchResponses,
   turns: ReturnType<typeof addressConvergedResponses>,
 ): ConvergedFeatureMatrix {
-  const data = new Float64Array(candidates.length * CONVERGED_FEATURE_DIM);
-  if (!candidates.length) {
+  if (!context.candidates.length)
     return {
       numCandidates: 0,
       numFeatures: CONVERGED_FEATURE_DIM,
       featureNames: CONVERGED_FEATURE_NAMES,
-      data,
+      data: new Float64Array(),
     };
-  }
+  return materializeConverged(evaluateConvergedColumns(context, match, turns, false));
+}
+
+export type ConvergedColumns = ReturnType<typeof evaluateConvergedColumns>;
+export type ConvergedInput = ConvergedColumns | ConvergedFeatureMatrix;
+
+export function materializeConverged(input: ConvergedInput): ConvergedFeatureMatrix {
+  if ("data" in input) return input;
+  const data = new Float64Array(input.numCandidates * CONVERGED_FEATURE_DIM);
+  for (let i = 0; i < input.numCandidates; i++) input.write(i, data, i * CONVERGED_FEATURE_DIM);
+  return {
+    numCandidates: input.numCandidates,
+    numFeatures: CONVERGED_FEATURE_DIM,
+    featureNames: CONVERGED_FEATURE_NAMES,
+    data,
+  };
+}
+
+/** Keep population statistics and propagation on all rows. Only the
+ * terminal readout knows which local coordinates need materialization. */
+export function evaluateConvergedColumns(
+  { candidates }: RerankContext,
+  { channels: base, normalizedStatements, queryText }: ConvergedMatchResponses,
+  turns: ReturnType<typeof addressConvergedResponses>,
+  shareRanks = true,
+) {
   const { bm25, vec, f0 } = base;
   const zBm25 = standardizeResponse(bm25);
   const zVec = standardizeResponse(vec);
   const zF0 = standardizeResponse(f0);
-  const rrf2 = reciprocalRankResponse([bm25, vec]);
-  const topology = buildTopologyColumns(candidates, bm25, vec);
+  const topology = buildTopologyColumns(candidates, bm25, vec, shareRanks);
   const literal = buildLiteralColumns(queryText, candidates, normalizedStatements, turns);
   const years = new Set(queryText.match(YEAR_RE) ?? []);
   const columns = {
@@ -372,7 +410,6 @@ export function evaluateConvergedResponses(
     zBm25,
     zVec,
     zF0,
-    rrf2,
     ...topology,
     ...literal,
     years,
@@ -387,11 +424,12 @@ export function evaluateConvergedResponses(
     ...queryMarginStats(zF0),
     qNumTerms: Math.log1p(literal.terms.length),
   };
-  writeFeatureRows(data, candidates, columns);
   return {
     numCandidates: candidates.length,
     numFeatures: CONVERGED_FEATURE_DIM,
-    featureNames: CONVERGED_FEATURE_NAMES,
-    data,
+    zF0,
+    topoBTidf: topology.topoBTidf,
+    write: (index: number, data: Float64Array, base: number) =>
+      writeFeatureRow(data, base, index, candidates, columns),
   };
 }

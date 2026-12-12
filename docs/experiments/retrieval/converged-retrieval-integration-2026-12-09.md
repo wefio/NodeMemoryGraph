@@ -394,3 +394,15 @@ Run `node evals/retrieval/vector-reuse.mts <database> <user> --snapshot` on each
 | NFCorpus | 4,153 | 4.61 → 3.44 | 3.96 → 3.14 | 6.77 → 5.22 | 127 → 115 |
 | SCIDOCS | 27,596 | 31.20 → 27.18 | 30.05 → 24.51 | 34.73 → 28.21 | 349 → 306 |
 | FiQA | 61,449 | 77.67 → 57.93 | 74.75 → 56.29 | 79.65 → 64.33 | 624 → 493 |
+
+### Demand-driven Converged features
+
+Repeat the five-suite HTTP command above with `--plan http-baseline,http-bounded,http-columns`. All 2,639 queries matched on ordered IDs, scores and rendered lengths at K=20 and 4,096 characters. Evidence coverage was 53.29%. Counts include 3,936 minimum witnesses in each bounded plan. The full pool still contributes to response statistics. Only row assembly and local predicates inherit the output and minimum demand. The 74.88% reduction in feature writes adds no further reduction in MLP calls. Median response generation fell from 3.94 to 3.57 ms, while the readout now includes assembly and rose from 0.46 to 0.52 ms. Timings are paired within this run with concurrent local activity. Small differences may reflect noise.
+
+| Plan | Feature rows | MLP rows | P50 ms | P95 ms | P99 ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| http-baseline | 1,355,466 | 1,355,466 | 23.67 | 37.39 | 44.40 |
+| http-bounded | 1,355,466 | 340,472 | 22.38 | 36.18 | 42.77 |
+| http-columns | 340,472 | 340,472 | 22.26 | 35.78 | 41.73 |
+
+For the BGE command use `--plan converged-retrieval-v1,converged-bounded-v1,converged-columns-v1`. All 623 ordered Top-20 lists and scores matched. Compared with dense bounded execution, SciFact assembled 56,357 of 1,554,900 rows and rerank P50 changed from 69.34 to 69.67 ms. NFCorpus assembled 119,103 of 1,173,459 rows and P50 fell from 25.69 to 24.04 ms. Shared SQL, vector and calibration costs are excluded. See columnReadout in the linked JSON. The column plan stays optional.

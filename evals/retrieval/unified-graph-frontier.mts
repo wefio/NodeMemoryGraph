@@ -753,7 +753,7 @@ function checkHttpParity(
   questionId: string,
 ) {
   const reference = rows[plans.findIndex((plan) => plan.id === "http-baseline")]?.at(-1);
-  for (const id of ["http-bounded", "http-memo"]) {
+  for (const id of ["http-bounded", "http-memo", "http-columns"]) {
     const bounded = rows[plans.findIndex((plan) => plan.id === id)]?.at(-1);
     if (!reference || !bounded) continue;
     assert.equal(bounded.rankedIdsDigest, reference.rankedIdsDigest, questionId);
@@ -1243,6 +1243,7 @@ const operatorPlans = [
 ];
 const httpPlans: LivePlan[] = [
   ["http-memo", "converged-bounded-v1", 0, "rendered", "unified-row-memo-v1"],
+  ["http-columns", "converged-columns-v1", 0],
   ["http-bounded", "converged-bounded-v1", 0],
   ["http-floor", "converged-floor-v1", 0],
   ["http-baseline", "converged-retrieval-v1", 0],

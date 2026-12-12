@@ -14,6 +14,7 @@ import {
   CONVERGED_FEATURE_DIM,
   CONVERGED_FEATURE_NAMES,
   type ConvergedFeatureMatrix,
+  type ConvergedInput,
 } from "./converged-features.ts";
 
 export const CONVERGED_SCORER_VERSION = "converged-mlp-bounded-32x48-topob-v1" as const;
@@ -471,8 +472,31 @@ function finiteFeature(data: Float64Array, index: number): number {
 }
 
 function anchor(data: Float64Array, base: number) {
-  const topoB = Math.max(-4, Math.min(4, finiteFeature(data, base + TOPOB_TIDF_INDEX)));
-  return finiteFeature(data, base + ZF0_INDEX) + CONVERGED_TOPOB_WEIGHT * topoB;
+  return anchorValue(
+    finiteFeature(data, base + ZF0_INDEX),
+    finiteFeature(data, base + TOPOB_TIDF_INDEX),
+  );
+}
+
+function anchorValue(z: number, t: number) {
+  return z + CONVERGED_TOPOB_WEIGHT * Math.max(-4, Math.min(4, t));
+}
+
+function prefixAnchor(input: ConvergedInput, i: number) {
+  return "data" in input
+    ? anchor(input.data, i * CONVERGED_FEATURE_DIM)
+    : anchorValue(finiteFeature(input.zF0, i), finiteFeature(input.topoBTidf, i));
+}
+
+function localResidual(input: ConvergedInput) {
+  const normalized = new Float64Array(CONVERGED_FEATURE_DIM);
+  if ("data" in input)
+    return (i: number) => residual(input.data, i * CONVERGED_FEATURE_DIM, normalized);
+  const row = new Float64Array(CONVERGED_FEATURE_DIM);
+  return (i: number) => {
+    input.write(i, row, 0);
+    return residual(row, 0, normalized);
+  };
 }
 
 function residual(data: Float64Array, base: number, normalized: Float64Array) {
@@ -481,12 +505,12 @@ function residual(data: Float64Array, base: number, normalized: Float64Array) {
 }
 
 export function scoreConvergedPrefix(
-  matrix: ConvergedFeatureMatrix,
+  matrix: ConvergedInput,
   k: number,
   scale: number,
   preserveMinimum: boolean,
 ) {
-  const { numCandidates: n, data } = matrix;
+  const { numCandidates: n } = matrix;
   if (
     matrix.numFeatures !== CONVERGED_FEATURE_DIM ||
     n < 128 ||
@@ -501,7 +525,7 @@ export function scoreConvergedPrefix(
   let min = Infinity;
   let max = -Infinity;
   for (let i = 0; i < n; i++) {
-    const value = anchor(data, i * CONVERGED_FEATURE_DIM);
+    const value = prefixAnchor(matrix, i);
     // Unusual magnitudes can overflow the final shift. Use legacy fallback.
     if (!(Math.abs(value) < 1e12)) return;
     anchors[i] = value;
@@ -510,11 +534,11 @@ export function scoreConvergedPrefix(
   }
   const radius = Math.abs(scale) * CONVERGED_RESIDUAL_ALPHA;
   if (max - min <= 2 * radius) return;
-  const normalized = new Float64Array(CONVERGED_FEATURE_DIM);
+  const evaluateResidual = localResidual(matrix);
   return positiveReadout(
     {
       bounds: { anchors, radius },
-      evaluate: (i) => anchors[i]! + scale * residual(data, i * CONVERGED_FEATURE_DIM, normalized),
+      evaluate: (i) => anchors[i]! + scale * evaluateResidual(i),
     },
     n,
     k,

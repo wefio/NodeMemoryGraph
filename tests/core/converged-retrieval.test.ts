@@ -11,6 +11,10 @@ import {
   CONVERGED_FEATURE_DIM,
   CONVERGED_FEATURE_NAMES,
   extractConvergedFeatureMatrix,
+  evaluateConvergedColumns,
+  matchConvergedResponses,
+  addressConvergedResponses,
+  materializeConverged,
   type ConvergedFeatureMatrix,
 } from "../../src/engine/operators/converged-features.ts";
 import {
@@ -550,6 +554,77 @@ test("terminal prefix matches the full readout including nonfinite inputs and mi
   assert.deepEqual(run(1, 20), run(1));
 });
 
+test("column readout matches dense features with ties, constant prefixes and linked targets", () => {
+  for (const constant of [false, true]) {
+    const candidates = Array.from({ length: 327 }, (_, i) =>
+      makeCandidate(String(i), "alpha 2022 " + i, i % 23, {
+        bm25: constant ? 0 : i % 5,
+        vectorScore: constant ? 1 : i % 17,
+        sessionId: "s",
+        turnOrdinal: i,
+        eventTime: "2022-04-21",
+        relatedMemoryIds: ["0", "3", "3", String(i), "absent"],
+        supersedesId: "2",
+      }),
+    );
+    const context = { candidates, queryText: "how many days in 2022?" };
+    const columns = evaluateConvergedColumns(
+      context,
+      matchConvergedResponses(context),
+      addressConvergedResponses(context),
+    );
+    assert.deepEqual(materializeConverged(columns), extractConvergedFeatureMatrix(context));
+    const graph = createConvergedRerankGraph({ execution: "bounded", columnar: true });
+    const full = rerankCandidatesWithGraph(candidates, context.queryText, CONVERGED_RERANK_GRAPH);
+    for (const k of [1, 5, 20, 160, 164, 327])
+      assert.deepEqual(
+        rerankCandidatesWithGraph(candidates, context.queryText, graph, undefined, undefined, k),
+        full.slice(0, k),
+      );
+  }
+});
+
+test("terminal demand skips local relation gathers while retaining losing targets", () => {
+  const candidates = Array.from({ length: 512 }, (_, i) =>
+    makeCandidate(String(i), "alpha", i, {
+      bm25: i % 3,
+      vectorScore: i / 512,
+      relatedMemoryIds: ["5", "11"],
+    }),
+  );
+  const full = rerankCandidatesWithGraph(candidates, "alpha", CONVERGED_RERANK_GRAPH);
+  let reads = 0;
+  const observed = candidates.map((row) => ({
+    ...row,
+    get relatedMemoryIds() {
+      reads++;
+      return row.relatedMemoryIds;
+    },
+  }));
+  const counts: Record<string, number> = {};
+  const trace = Object.assign(() => {}, {
+    count: (key: string, n: number) => {
+      counts[key] = n;
+    },
+  });
+  const graph = createConvergedRerankGraph({ execution: "bounded", columnar: true });
+  // Inspect graph scores before the public API copies winner metadata.
+  const top = evaluateSyncComputeGraph<unknown[], ScoredRanking, RerankContext>(
+    graph,
+    RERANK_COMPUTE_REGISTRY,
+    [],
+    { candidates: observed, queryText: "alpha", trace, terminalLimit: 10 },
+  );
+  assert.deepEqual(
+    top.scores,
+    full.slice(0, 10).map(({ id, combinedScore }) => ({ id, score: combinedScore })),
+  );
+  assert.equal(counts.responses, 512);
+  assert.equal(counts.featureRows, counts.mlp);
+  assert.equal(reads, counts.mlp);
+  assert.ok(reads < 512);
+});
+
 test("a downstream rank consumer or unbounded selection requires the entire response", () => {
   const candidates = Array.from({ length: 300 }, (_, i) =>
     makeCandidate(String(i), "alpha", i, { bm25: i, vectorScore: i / 300 }),
@@ -561,7 +636,7 @@ test("a downstream rank consumer or unbounded selection requires the entire resp
     },
   });
   for (const fusion of [undefined, "rrf", "residual"] as const) {
-    const graph = createConvergedRerankGraph({ execution: "bounded", fusion });
+    const graph = createConvergedRerankGraph({ execution: "bounded", fusion, columnar: true });
     const full = rerankCandidatesWithGraph(candidates, "alpha", graph, trace);
     assert.equal(count, candidates.length);
     assert.deepEqual(

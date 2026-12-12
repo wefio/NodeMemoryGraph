@@ -13,6 +13,10 @@ import {
   evaluateConvergedResponses,
   extractConvergedFeatureMatrix,
   type ConvergedFeatureMatrix,
+  type ConvergedInput,
+  type ConvergedMatchResponses,
+  evaluateConvergedColumns,
+  materializeConverged,
 } from "./converged-features.ts";
 import { scoreConvergedCandidates, scoreConvergedPrefix } from "./converged-scorer.ts";
 import { standardizeResponse } from "./response-readout.ts";
@@ -23,6 +27,7 @@ import type { RerankContext, ScoredRanking } from "./rerank-types.ts";
 export interface ConvergedRerankGraphOptions {
   readonly id?: string;
   readonly execution?: "bounded" | "floor";
+  readonly columnar?: boolean;
   readonly fusion?: "rrf" | "residual";
 }
 
@@ -53,7 +58,7 @@ function fullScores(matrix: ConvergedFeatureMatrix, residualScale: number) {
 
 function terminalScores(
   context: RerankContext,
-  matrix: ConvergedFeatureMatrix,
+  matrix: ConvergedInput,
   residualScale: number,
   execution: unknown,
 ): ScoredRanking | undefined {
@@ -72,6 +77,7 @@ function terminalScores(
       execution === "bounded",
     );
     if (prefix) {
+      count?.("featureRows", "data" in matrix ? n : prefix.evaluated);
       count?.("minimum", prefix.minimumRows);
       count?.("mlp", prefix.evaluated);
       return {
@@ -96,14 +102,14 @@ export const convergedRerankOperator: ComputeOperator<RerankContext> = (
       ? params.residualScale
       : 1;
   const matrix =
-    (inputs.default as ConvergedFeatureMatrix | undefined) ??
-    extractConvergedFeatureMatrix(context);
+    (inputs.default as ConvergedInput | undefined) ?? extractConvergedFeatureMatrix(context);
   const count = context.trace?.count;
   count?.("responses", n);
   const prefix = terminalScores(context, matrix, residualScale, params?.execution);
   if (prefix) return prefix;
   count?.("mlp", n < TINY_POOL_THRESHOLD ? 0 : n);
-  const rawScores = fullScores(matrix, residualScale);
+  count?.("featureRows", n);
+  const rawScores = fullScores(materializeConverged(matrix), residualScale);
   const { rows } = positiveReadout(
     {
       evaluate: (i) =>
@@ -118,10 +124,16 @@ export const {
   match: convergedMatchOperator,
   address: convergedAddressOperator,
   kernel: convergedResponsesOperator,
-} = qkvOperators({
+} = qkvOperators<ConvergedMatchResponses, ConvergedInput>({
   match: matchConvergedResponses,
   address: addressConvergedResponses,
-  evaluate: evaluateConvergedResponses,
+  evaluate: (context, match, turns, params) =>
+    params?.columnar &&
+    context.terminalLimit !== undefined &&
+    context.candidates.length >= 128 &&
+    context.terminalLimit * 2 <= context.candidates.length
+      ? evaluateConvergedColumns(context, match, turns)
+      : evaluateConvergedResponses(context, match, turns),
 });
 
 export const reciprocalRankFusionOperator: ComputeOperator<RerankContext> = (
@@ -184,6 +196,7 @@ export function createConvergedRerankGraph(
     },
     {
       output: "converged_rank",
+      kernel: options.columnar ? { columnar: true } : undefined,
       readout: options.execution ? { execution: options.execution } : undefined,
     },
   );
