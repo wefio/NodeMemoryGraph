@@ -1,4 +1,7 @@
-export type EvaluationTrace = (phase: string, milliseconds: number) => void;
+export type EvaluationTrace = {
+  (phase: string, milliseconds: number): void;
+  count?: (name: string, value: number) => void;
+};
 
 export function measureEvaluation<T>(
   trace: EvaluationTrace | undefined,

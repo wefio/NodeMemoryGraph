@@ -1,0 +1,4110 @@
+{
+  "beir-final": {
+    "at": "2026-12-12T07:23:23.237Z",
+    "datasets": {
+      "nfcorpus": {
+        "arms": {
+          "adaptive-fusion-v1": {
+            "counts": {
+              "calls.channel_columns": 323,
+              "calls.retrieval_adaptive_readout": 323
+            },
+            "differentHeads": 286,
+            "latencyMs": {
+              "mean": 1.3529250773993369,
+              "p50": 1.2736999999906402,
+              "p95": 2.0322000000160187
+            },
+            "p99": 2.7488000000012107,
+            "questions": 323
+          },
+          "bm25": {
+            "counts": {},
+            "differentHeads": 323,
+            "latencyMs": {
+              "mean": 0.7978897832819526,
+              "p50": 0.7619999999878928,
+              "p95": 0.9967000000033295
+            },
+            "p99": 1.10209999998915,
+            "questions": 323
+          },
+          "channel-topology-b-v1": {
+            "counts": {
+              "calls.channel_anchor_score": 323,
+              "calls.channel_columns": 323,
+              "calls.channel_expand_offsets": 323,
+              "calls.channel_rank_norm": 323,
+              "calls.channel_tensor_idf": 323
+            },
+            "differentHeads": 281,
+            "latencyMs": {
+              "mean": 2.9449653250774213,
+              "p50": 2.857700000022305,
+              "p95": 3.9355999999970663
+            },
+            "p99": 4.565999999991618,
+            "questions": 323
+          },
+          "converged-bounded-v1": {
+            "counts": {
+              "calls.converged_address": 323,
+              "calls.converged_match": 323,
+              "calls.converged_rerank": 323,
+              "calls.converged_responses": 323,
+              "minimum": 357,
+              "mlp": 119103,
+              "responses": 1173459
+            },
+            "differentHeads": 0,
+            "latencyMs": {
+              "mean": 18.465285139318574,
+              "p50": 16.919800000003306,
+              "p95": 33.88670000000275
+            },
+            "p99": 40.73750000000291,
+            "questions": 323
+          },
+          "converged-floor-v1": {
+            "counts": {
+              "calls.converged_address": 323,
+              "calls.converged_match": 323,
+              "calls.converged_rerank": 323,
+              "calls.converged_responses": 323,
+              "minimum": 0,
+              "mlp": 118746,
+              "responses": 1173459
+            },
+            "differentHeads": 0,
+            "latencyMs": {
+              "mean": 18.393841486067842,
+              "p50": 16.801700000010896,
+              "p95": 32.814299999998184
+            },
+            "p99": 38.38790000000154,
+            "questions": 323
+          },
+          "converged-retrieval-v1": {
+            "counts": {
+              "calls.converged_address": 323,
+              "calls.converged_match": 323,
+              "calls.converged_rerank": 323,
+              "calls.converged_responses": 323,
+              "mlp": 1173459,
+              "responses": 1173459
+            },
+            "differentHeads": 0,
+            "latencyMs": {
+              "mean": 28.850147368420853,
+              "p50": 27.345900000000256,
+              "p95": 42.375399999989895
+            },
+            "p99": 51.42260000000533,
+            "questions": 323
+          },
+          "converged-rrf-v1": {
+            "counts": {
+              "calls.converged_address": 323,
+              "calls.converged_match": 323,
+              "calls.converged_rerank": 323,
+              "calls.converged_responses": 323,
+              "calls.retrieval_rrf": 323,
+              "mlp": 1173459,
+              "responses": 1173459
+            },
+            "differentHeads": 276,
+            "latencyMs": {
+              "mean": 26.859617337461096,
+              "p50": 25.352499999979045,
+              "p95": 42.83420000001206
+            },
+            "p99": 49.87970000000496,
+            "questions": 323
+          },
+          "dense": {
+            "counts": {},
+            "differentHeads": 280,
+            "latencyMs": {
+              "mean": 0.16324582043381938,
+              "p50": 0.1277000000118278,
+              "p95": 0.384699999995064
+            },
+            "p99": 0.4519000000000233,
+            "questions": 323
+          },
+          "entropy-v1": {
+            "counts": {
+              "calls.channel_columns": 323,
+              "calls.retrieval_adaptive_readout": 323
+            },
+            "differentHeads": 286,
+            "latencyMs": {
+              "mean": 1.6431411764715225,
+              "p50": 1.5500999999931082,
+              "p95": 2.490799999999581
+            },
+            "p99": 2.8457999999809545,
+            "questions": 323
+          },
+          "hybrid": {
+            "counts": {},
+            "differentHeads": 269,
+            "latencyMs": {
+              "mean": 0.00019349845214754102,
+              "p50": 0.0001999999803956598,
+              "p95": 0.0005000000091968104
+            },
+            "p99": 0.0007999999943422154,
+            "questions": 323
+          },
+          "rrf-residual-v1": {
+            "counts": {
+              "calls.converged_address": 323,
+              "calls.converged_match": 323,
+              "calls.converged_rerank": 323,
+              "calls.converged_responses": 323,
+              "calls.retrieval_rrf": 323,
+              "mlp": 1173459,
+              "responses": 1173459
+            },
+            "differentHeads": 0,
+            "latencyMs": {
+              "mean": 26.767927554179185,
+              "p50": 25.174599999998463,
+              "p95": 42.63390000000072
+            },
+            "p99": 49.5963000000047,
+            "questions": 323
+          }
+        },
+        "commonP50": 3.7423999999882653,
+        "documents": 3633
+      },
+      "scifact": {
+        "arms": {
+          "adaptive-fusion-v1": {
+            "counts": {
+              "calls.channel_columns": 300,
+              "calls.retrieval_adaptive_readout": 300
+            },
+            "differentHeads": 300,
+            "latencyMs": {
+              "mean": 2.520211333333243,
+              "p50": 2.232400000008056,
+              "p95": 4.272700000000441
+            },
+            "p99": 5.7488999999986845,
+            "questions": 300
+          },
+          "bm25": {
+            "counts": {},
+            "differentHeads": 300,
+            "latencyMs": {
+              "mean": 1.2967736666670377,
+              "p50": 1.1977999999944586,
+              "p95": 1.8690999999962514
+            },
+            "p99": 2.5722999999998137,
+            "questions": 300
+          },
+          "channel-topology-b-v1": {
+            "counts": {
+              "calls.channel_anchor_score": 300,
+              "calls.channel_columns": 300,
+              "calls.channel_expand_offsets": 300,
+              "calls.channel_rank_norm": 300,
+              "calls.channel_tensor_idf": 300
+            },
+            "differentHeads": 298,
+            "latencyMs": {
+              "mean": 5.707026333333246,
+              "p50": 5.295900000011898,
+              "p95": 8.870999999999185
+            },
+            "p99": 11.119999999995343,
+            "questions": 300
+          },
+          "converged-bounded-v1": {
+            "counts": {
+              "calls.converged_address": 300,
+              "calls.converged_match": 300,
+              "calls.converged_rerank": 300,
+              "calls.converged_responses": 300,
+              "minimum": 510,
+              "mlp": 56357,
+              "responses": 1554900
+            },
+            "differentHeads": 0,
+            "latencyMs": {
+              "mean": 65.56332233333363,
+              "p50": 61.46679999999469,
+              "p95": 107.81210000000101
+            },
+            "p99": 133.65519999999378,
+            "questions": 300
+          },
+          "converged-floor-v1": {
+            "counts": {
+              "calls.converged_address": 300,
+              "calls.converged_match": 300,
+              "calls.converged_rerank": 300,
+              "calls.converged_responses": 300,
+              "minimum": 0,
+              "mlp": 55847,
+              "responses": 1554900
+            },
+            "differentHeads": 0,
+            "latencyMs": {
+              "mean": 65.11383299999956,
+              "p50": 60.545899999997346,
+              "p95": 109.39019999999437
+            },
+            "p99": 140.51429999999527,
+            "questions": 300
+          },
+          "converged-retrieval-v1": {
+            "counts": {
+              "calls.converged_address": 300,
+              "calls.converged_match": 300,
+              "calls.converged_rerank": 300,
+              "calls.converged_responses": 300,
+              "mlp": 1554900,
+              "responses": 1554900
+            },
+            "differentHeads": 0,
+            "latencyMs": {
+              "mean": 83.09836166666658,
+              "p50": 79.17200000000594,
+              "p95": 130.01030000000173
+            },
+            "p99": 157.78310000000056,
+            "questions": 300
+          },
+          "converged-rrf-v1": {
+            "counts": {
+              "calls.converged_address": 300,
+              "calls.converged_match": 300,
+              "calls.converged_rerank": 300,
+              "calls.converged_responses": 300,
+              "calls.retrieval_rrf": 300,
+              "mlp": 1554900,
+              "responses": 1554900
+            },
+            "differentHeads": 300,
+            "latencyMs": {
+              "mean": 81.32712566666659,
+              "p50": 76.36549999999988,
+              "p95": 128.54370000000927
+            },
+            "p99": 154.11209999999846,
+            "questions": 300
+          },
+          "dense": {
+            "counts": {},
+            "differentHeads": 300,
+            "latencyMs": {
+              "mean": 0.5799486666665037,
+              "p50": 0.5665999999982887,
+              "p95": 0.9737000000022817
+            },
+            "p99": 1.3052000000025146,
+            "questions": 300
+          },
+          "entropy-v1": {
+            "counts": {
+              "calls.channel_columns": 300,
+              "calls.retrieval_adaptive_readout": 300
+            },
+            "differentHeads": 300,
+            "latencyMs": {
+              "mean": 3.0318139999999314,
+              "p50": 2.7246000000013737,
+              "p95": 4.846199999999953
+            },
+            "p99": 5.755599999996775,
+            "questions": 300
+          },
+          "hybrid": {
+            "counts": {},
+            "differentHeads": 289,
+            "latencyMs": {
+              "mean": 0.0003353333335443646,
+              "p50": 0.00020000000949949026,
+              "p95": 0.0009999999892897904
+            },
+            "p99": 0.001700000007986091,
+            "questions": 300
+          },
+          "rrf-residual-v1": {
+            "counts": {
+              "calls.converged_address": 300,
+              "calls.converged_match": 300,
+              "calls.converged_rerank": 300,
+              "calls.converged_responses": 300,
+              "calls.retrieval_rrf": 300,
+              "mlp": 1554900,
+              "responses": 1554900
+            },
+            "differentHeads": 0,
+            "latencyMs": {
+              "mean": 81.4097006666665,
+              "p50": 77.14749999999913,
+              "p95": 127.89549999999872
+            },
+            "p99": 153.3570999999938,
+            "questions": 300
+          }
+        },
+        "commonP50": 7.741799999999785,
+        "documents": 5183
+      }
+    },
+    "maxRssKiB": 385732,
+    "model": "bge-small-en-v1.5@1e9807091681",
+    "scope": "Binary test qrels, full pool. Arm latency excludes shared SQLite, vector matching and hybrid calibration."
+  },
+  "beir-next": {
+    "at": "2026-12-12T07:33:24.240Z",
+    "datasets": {
+      "nfcorpus": {
+        "arms": {
+          "channel-topology-b-v1": {
+            "counts": {
+              "calls.channel_anchor_score": 323,
+              "calls.channel_columns": 323,
+              "calls.channel_expand_offsets": 323,
+              "calls.channel_rank_norm": 323,
+              "calls.channel_tensor_idf": 323
+            },
+            "differentHeads": 281,
+            "latencyMs": {
+              "mean": 5.403154489163771,
+              "p50": 5.28509999999369,
+              "p95": 8.121100000003935
+            },
+            "p99": 10.12050000000454,
+            "questions": 323
+          },
+          "converged-bounded-v1": {
+            "counts": {
+              "calls.converged_address": 323,
+              "calls.converged_match": 323,
+              "calls.converged_rerank": 323,
+              "calls.converged_responses": 323,
+              "minimum": 357,
+              "mlp": 119103,
+              "responses": 1173459
+            },
+            "differentHeads": 0,
+            "latencyMs": {
+              "mean": 29.97198173374634,
+              "p50": 27.88770000000659,
+              "p95": 49.82600000000093
+            },
+            "p99": 60.42519999999786,
+            "questions": 323
+          },
+          "converged-retrieval-v1": {
+            "counts": {
+              "calls.converged_address": 323,
+              "calls.converged_match": 323,
+              "calls.converged_rerank": 323,
+              "calls.converged_responses": 323,
+              "mlp": 1173459,
+              "responses": 1173459
+            },
+            "differentHeads": 0,
+            "latencyMs": {
+              "mean": 40.75893467492238,
+              "p50": 39.449099999998,
+              "p95": 59.737499999995634
+            },
+            "p99": 71.78959999999643,
+            "questions": 323
+          },
+          "late-turn-v1": {
+            "counts": {
+              "calls.late_interaction": 323,
+              "calls.late_readout": 323,
+              "calls.literal_match": 323,
+              "calls.match_address": 323,
+              "lateRows": 12436
+            },
+            "differentHeads": 266,
+            "latencyMs": {
+              "mean": 14.259340866873643,
+              "p50": 14.310599999997066,
+              "p95": 30.00100000000384
+            },
+            "p99": 35.68519999999262,
+            "questions": 323
+          },
+          "structure-router-v1": {
+            "counts": {
+              "calls.channel_anchor_score": 323,
+              "calls.channel_columns": 323,
+              "calls.channel_expand_offsets": 323,
+              "calls.channel_rank_norm": 323,
+              "calls.channel_tensor_idf": 323,
+              "calls.retrieval_route": 323,
+              "flatExpert": 323
+            },
+            "differentHeads": 281,
+            "latencyMs": {
+              "mean": 6.003394427244453,
+              "p50": 5.8518999999942025,
+              "p95": 9.271399999997811
+            },
+            "p99": 10.829799999992247,
+            "questions": 323
+          }
+        },
+        "commonP50": 6.114799999995739,
+        "documents": 3633
+      },
+      "scifact": {
+        "arms": {
+          "channel-topology-b-v1": {
+            "counts": {
+              "calls.channel_anchor_score": 300,
+              "calls.channel_columns": 300,
+              "calls.channel_expand_offsets": 300,
+              "calls.channel_rank_norm": 300,
+              "calls.channel_tensor_idf": 300
+            },
+            "differentHeads": 298,
+            "latencyMs": {
+              "mean": 5.2868903333332495,
+              "p50": 5.177700000000186,
+              "p95": 6.641199999998207
+            },
+            "p99": 8.093199999999342,
+            "questions": 300
+          },
+          "converged-bounded-v1": {
+            "counts": {
+              "calls.converged_address": 300,
+              "calls.converged_match": 300,
+              "calls.converged_rerank": 300,
+              "calls.converged_responses": 300,
+              "minimum": 510,
+              "mlp": 56357,
+              "responses": 1554900
+            },
+            "differentHeads": 0,
+            "latencyMs": {
+              "mean": 63.858485333333334,
+              "p50": 59.37720000000263,
+              "p95": 105.77440000000024
+            },
+            "p99": 126.78080000000045,
+            "questions": 300
+          },
+          "converged-retrieval-v1": {
+            "counts": {
+              "calls.converged_address": 300,
+              "calls.converged_match": 300,
+              "calls.converged_rerank": 300,
+              "calls.converged_responses": 300,
+              "mlp": 1554900,
+              "responses": 1554900
+            },
+            "differentHeads": 0,
+            "latencyMs": {
+              "mean": 75.55798100000014,
+              "p50": 71.13539999999966,
+              "p95": 118.41159999999945
+            },
+            "p99": 139.94259999999485,
+            "questions": 300
+          },
+          "late-turn-v1": {
+            "counts": {
+              "calls.late_interaction": 300,
+              "calls.late_readout": 300,
+              "calls.literal_match": 300,
+              "calls.match_address": 300,
+              "lateRows": 9615
+            },
+            "differentHeads": 299,
+            "latencyMs": {
+              "mean": 43.252296666666766,
+              "p50": 40.253600000000006,
+              "p95": 76.63649999999984
+            },
+            "p99": 94.23580000000038,
+            "questions": 300
+          },
+          "structure-router-v1": {
+            "counts": {
+              "calls.channel_anchor_score": 300,
+              "calls.channel_columns": 300,
+              "calls.channel_expand_offsets": 300,
+              "calls.channel_rank_norm": 300,
+              "calls.channel_tensor_idf": 300,
+              "calls.retrieval_route": 300,
+              "flatExpert": 300
+            },
+            "differentHeads": 298,
+            "latencyMs": {
+              "mean": 5.839290999999903,
+              "p50": 5.718600000000151,
+              "p95": 7.355100000000675
+            },
+            "p99": 9.449799999994866,
+            "questions": 300
+          }
+        },
+        "commonP50": 7.418999999999869,
+        "documents": 5183
+      }
+    },
+    "maxRssKiB": 384640,
+    "model": "bge-small-en-v1.5@1e9807091681",
+    "scope": "Binary test qrels, full pool. Arm latency excludes shared SQLite, vector matching and hybrid calibration."
+  },
+  "beirOfficial": {
+    "nfcorpus": {
+      "adaptive-fusion-v1": {
+        "MRR@20": 0.55577,
+        "NDCG@10": 0.33861,
+        "NDCG@20": 0.31548,
+        "NDCG@5": 0.37152,
+        "Recall@10": 0.16379,
+        "Recall@20": 0.20287,
+        "Recall@5": 0.12991
+      },
+      "bm25": {
+        "MRR@20": 0.51166,
+        "NDCG@10": 0.30414,
+        "NDCG@20": 0.27694,
+        "NDCG@5": 0.33544,
+        "Recall@10": 0.14375,
+        "Recall@20": 0.16953,
+        "Recall@5": 0.11709
+      },
+      "channel-topology-b-v1": {
+        "MRR@20": 0.57332,
+        "NDCG@10": 0.35824,
+        "NDCG@20": 0.33576,
+        "NDCG@5": 0.39514,
+        "Recall@10": 0.16874,
+        "Recall@20": 0.20931,
+        "Recall@5": 0.13677
+      },
+      "converged-bounded-v1": {
+        "MRR@20": 0.55686,
+        "NDCG@10": 0.35109,
+        "NDCG@20": 0.3251,
+        "NDCG@5": 0.3862,
+        "Recall@10": 0.16488,
+        "Recall@20": 0.20195,
+        "Recall@5": 0.13431
+      },
+      "converged-floor-v1": {
+        "MRR@20": 0.55686,
+        "NDCG@10": 0.35109,
+        "NDCG@20": 0.3251,
+        "NDCG@5": 0.3862,
+        "Recall@10": 0.16488,
+        "Recall@20": 0.20195,
+        "Recall@5": 0.13431
+      },
+      "converged-retrieval-v1": {
+        "MRR@20": 0.55686,
+        "NDCG@10": 0.35109,
+        "NDCG@20": 0.3251,
+        "NDCG@5": 0.3862,
+        "Recall@10": 0.16488,
+        "Recall@20": 0.20195,
+        "Recall@5": 0.13431
+      },
+      "converged-rrf-v1": {
+        "MRR@20": 0.57076,
+        "NDCG@10": 0.35196,
+        "NDCG@20": 0.32639,
+        "NDCG@5": 0.38518,
+        "Recall@10": 0.16438,
+        "Recall@20": 0.20339,
+        "Recall@5": 0.13349
+      },
+      "dense": {
+        "MRR@20": 0.53454,
+        "NDCG@10": 0.34378,
+        "NDCG@20": 0.31906,
+        "NDCG@5": 0.3752,
+        "Recall@10": 0.16202,
+        "Recall@20": 0.20038,
+        "Recall@5": 0.12747
+      },
+      "entropy-v1": {
+        "MRR@20": 0.51877,
+        "NDCG@10": 0.31588,
+        "NDCG@20": 0.29335,
+        "NDCG@5": 0.34389,
+        "Recall@10": 0.15304,
+        "Recall@20": 0.18768,
+        "Recall@5": 0.12201
+      },
+      "hybrid": {
+        "MRR@20": 0.55508,
+        "NDCG@10": 0.35155,
+        "NDCG@20": 0.32714,
+        "NDCG@5": 0.38627,
+        "Recall@10": 0.16449,
+        "Recall@20": 0.20346,
+        "Recall@5": 0.13012
+      },
+      "late-turn-v1": {
+        "MRR@20": 0.55842,
+        "NDCG@10": 0.3532,
+        "NDCG@20": 0.32889,
+        "NDCG@5": 0.38594,
+        "Recall@10": 0.16688,
+        "Recall@20": 0.20361,
+        "Recall@5": 0.13059
+      },
+      "rrf-residual-v1": {
+        "MRR@20": 0.55686,
+        "NDCG@10": 0.35109,
+        "NDCG@20": 0.3251,
+        "NDCG@5": 0.3862,
+        "Recall@10": 0.16488,
+        "Recall@20": 0.20195,
+        "Recall@5": 0.13431
+      },
+      "structure-router-v1": {
+        "MRR@20": 0.57332,
+        "NDCG@10": 0.35824,
+        "NDCG@20": 0.33576,
+        "NDCG@5": 0.39514,
+        "Recall@10": 0.16874,
+        "Recall@20": 0.20931,
+        "Recall@5": 0.13677
+      }
+    },
+    "scifact": {
+      "adaptive-fusion-v1": {
+        "MRR@20": 0.67033,
+        "NDCG@10": 0.7028,
+        "NDCG@20": 0.71214,
+        "NDCG@5": 0.68106,
+        "Recall@10": 0.82556,
+        "Recall@20": 0.86189,
+        "Recall@5": 0.7645
+      },
+      "bm25": {
+        "MRR@20": 0.62721,
+        "NDCG@10": 0.65984,
+        "NDCG@20": 0.67163,
+        "NDCG@5": 0.63649,
+        "Recall@10": 0.78522,
+        "Recall@20": 0.82972,
+        "Recall@5": 0.71706
+      },
+      "channel-topology-b-v1": {
+        "MRR@20": 0.69649,
+        "NDCG@10": 0.72924,
+        "NDCG@20": 0.74032,
+        "NDCG@5": 0.7046,
+        "Recall@10": 0.86122,
+        "Recall@20": 0.90356,
+        "Recall@5": 0.7925
+      },
+      "converged-bounded-v1": {
+        "MRR@20": 0.69162,
+        "NDCG@10": 0.72699,
+        "NDCG@20": 0.73524,
+        "NDCG@5": 0.70242,
+        "Recall@10": 0.85956,
+        "Recall@20": 0.89122,
+        "Recall@5": 0.7925
+      },
+      "converged-floor-v1": {
+        "MRR@20": 0.69162,
+        "NDCG@10": 0.72699,
+        "NDCG@20": 0.73524,
+        "NDCG@5": 0.70242,
+        "Recall@10": 0.85956,
+        "Recall@20": 0.89122,
+        "Recall@5": 0.7925
+      },
+      "converged-retrieval-v1": {
+        "MRR@20": 0.69162,
+        "NDCG@10": 0.72699,
+        "NDCG@20": 0.73524,
+        "NDCG@5": 0.70242,
+        "Recall@10": 0.85956,
+        "Recall@20": 0.89122,
+        "Recall@5": 0.7925
+      },
+      "converged-rrf-v1": {
+        "MRR@20": 0.68105,
+        "NDCG@10": 0.71287,
+        "NDCG@20": 0.7245,
+        "NDCG@5": 0.68729,
+        "Recall@10": 0.84372,
+        "Recall@20": 0.88689,
+        "Recall@5": 0.77294
+      },
+      "dense": {
+        "MRR@20": 0.68467,
+        "NDCG@10": 0.71271,
+        "NDCG@20": 0.72257,
+        "NDCG@5": 0.68531,
+        "Recall@10": 0.83622,
+        "Recall@20": 0.873,
+        "Recall@5": 0.759
+      },
+      "entropy-v1": {
+        "MRR@20": 0.62913,
+        "NDCG@10": 0.66305,
+        "NDCG@20": 0.67307,
+        "NDCG@5": 0.63723,
+        "Recall@10": 0.79189,
+        "Recall@20": 0.82972,
+        "Recall@5": 0.71706
+      },
+      "hybrid": {
+        "MRR@20": 0.69662,
+        "NDCG@10": 0.72922,
+        "NDCG@20": 0.73989,
+        "NDCG@5": 0.70473,
+        "Recall@10": 0.85956,
+        "Recall@20": 0.89856,
+        "Recall@5": 0.7925
+      },
+      "late-turn-v1": {
+        "MRR@20": 0.69819,
+        "NDCG@10": 0.72964,
+        "NDCG@20": 0.74207,
+        "NDCG@5": 0.70559,
+        "Recall@10": 0.85789,
+        "Recall@20": 0.90522,
+        "Recall@5": 0.7925
+      },
+      "rrf-residual-v1": {
+        "MRR@20": 0.69162,
+        "NDCG@10": 0.72699,
+        "NDCG@20": 0.73524,
+        "NDCG@5": 0.70242,
+        "Recall@10": 0.85956,
+        "Recall@20": 0.89122,
+        "Recall@5": 0.7925
+      },
+      "structure-router-v1": {
+        "MRR@20": 0.69649,
+        "NDCG@10": 0.72924,
+        "NDCG@20": 0.74032,
+        "NDCG@5": 0.7046,
+        "Recall@10": 0.86122,
+        "Recall@20": 0.90356,
+        "Recall@5": 0.7925
+      }
+    }
+  },
+  "english-frozen": {
+    "arms": {
+      "http-adaptive": {
+        "budget": {
+          "recall": 0.4846225535880708,
+          "used": 3950.0875331564985
+        },
+        "counts": {
+          "calls.channel_columns": 2663,
+          "calls.retrieval_adaptive_readout": 2663,
+          "calls.selectedEvidenceHydration": 5033,
+          "calls.selectedNodeHydration": 5033,
+          "calls.sqliteBm25Responses": 2944,
+          "calls.sqliteCandidateRows": 2944,
+          "calls.sqliteRecordHydration": 2944,
+          "calls.sqliteTurnMetadata": 2944,
+          "calls.sqliteVectorResponses": 2944,
+          "readCandidateRows": 1355466
+        },
+        "golds": 5365,
+        "latencyMs": {
+          "mean": 14.463627586207565,
+          "p50": 13.813099999999395,
+          "p95": 23.613600000004226,
+          "p99": 29.723799999999756
+        },
+        "macroR20": 0.5747848011698322,
+        "maxSampledProcessRssBytes": 2982535168,
+        "mrrQuestion": 0.4611741933577305,
+        "ndcg20": 0.4631482709649425,
+        "orderedResultsDigest": "c2db5674686fc6580ee6b9b456f47cfa9d1024e31d7b1f74c890325bc937aac6",
+        "questions": 2639,
+        "recall": [
+          0.344641192917055,
+          0.4152842497670084,
+          0.4846225535880708
+        ],
+        "rerankMs": null,
+        "returnedScoresDigest": "76cdb639d4454739ae61f4181c27309ec6f27b16f7258af7261fc511485186a0"
+      },
+      "http-baseline": {
+        "budget": {
+          "recall": 0.5328984156570363,
+          "used": 3957.550966275104
+        },
+        "counts": {
+          "calls.converged_address": 2663,
+          "calls.converged_match": 2663,
+          "calls.converged_rerank": 2663,
+          "calls.converged_responses": 2663,
+          "calls.selectedEvidenceHydration": 4281,
+          "calls.selectedNodeHydration": 4281,
+          "calls.sqliteBm25Responses": 2944,
+          "calls.sqliteCandidateRows": 2944,
+          "calls.sqliteRecordHydration": 2944,
+          "calls.sqliteTurnMetadata": 2944,
+          "calls.sqliteVectorResponses": 2944,
+          "mlp": 1355466,
+          "readCandidateRows": 1355466,
+          "responses": 1355466
+        },
+        "golds": 5365,
+        "latencyMs": {
+          "mean": 20.675575672603063,
+          "p50": 20.025999999954365,
+          "p95": 32.01549999997951,
+          "p99": 40.53170000000682
+        },
+        "macroR20": 0.6148952094760517,
+        "maxSampledProcessRssBytes": 2976436224,
+        "mrrQuestion": 0.4964251362225102,
+        "ndcg20": 0.5028246604236994,
+        "orderedResultsDigest": "8dbbc37c60b00e47281c5e6e74ade65a2b8a7edde0d6fca22e0e8eb07a62c540",
+        "questions": 2639,
+        "recall": [
+          0.3826654240447344,
+          0.4659832246039143,
+          0.5328984156570363
+        ],
+        "rerankMs": {
+          "invocations": 2639,
+          "p50": 1.7819000000017695,
+          "p95": 2.9654000000009546
+        },
+        "returnedScoresDigest": "2c5880f2f9548fd6851db4aae7ca6cb1b58c1a281f618124371d15c72d3a94de"
+      },
+      "http-bounded": {
+        "budget": {
+          "recall": 0.5328984156570363,
+          "used": 3957.550966275104
+        },
+        "counts": {
+          "calls.converged_address": 2663,
+          "calls.converged_match": 2663,
+          "calls.converged_rerank": 2663,
+          "calls.converged_responses": 2663,
+          "calls.selectedEvidenceHydration": 4281,
+          "calls.selectedNodeHydration": 4281,
+          "calls.sqliteBm25Responses": 2944,
+          "calls.sqliteCandidateRows": 2944,
+          "calls.sqliteRecordHydration": 2944,
+          "calls.sqliteTurnMetadata": 2944,
+          "calls.sqliteVectorResponses": 2944,
+          "minimum": 3936,
+          "mlp": 340472,
+          "readCandidateRows": 1355466,
+          "responses": 1355466
+        },
+        "golds": 5365,
+        "latencyMs": {
+          "mean": 19.50480272830627,
+          "p50": 18.696899999995367,
+          "p95": 30.13839999999618,
+          "p99": 37.32809999999881
+        },
+        "macroR20": 0.6148952094760517,
+        "maxSampledProcessRssBytes": 2982801408,
+        "mrrQuestion": 0.4964251362225102,
+        "ndcg20": 0.5028246604236994,
+        "orderedResultsDigest": "8dbbc37c60b00e47281c5e6e74ade65a2b8a7edde0d6fca22e0e8eb07a62c540",
+        "questions": 2639,
+        "recall": [
+          0.3826654240447344,
+          0.4659832246039143,
+          0.5328984156570363
+        ],
+        "rerankMs": {
+          "invocations": 2639,
+          "p50": 0.41399999998975545,
+          "p95": 1.0385999999998603
+        },
+        "returnedScoresDigest": "2c5880f2f9548fd6851db4aae7ca6cb1b58c1a281f618124371d15c72d3a94de"
+      },
+      "http-match-ppr": {
+        "budget": {
+          "recall": 0.4945013979496738,
+          "used": 3953.932929139826
+        },
+        "counts": {
+          "calls.channel_columns": 2663,
+          "calls.converged_address": 2663,
+          "calls.retrieval_adaptive_readout": 2663,
+          "calls.retrieval_expand_diffusion": 2663,
+          "calls.selectedEvidenceHydration": 4501,
+          "calls.selectedNodeHydration": 4501,
+          "calls.sqliteBm25Responses": 2944,
+          "calls.sqliteCandidateRows": 2944,
+          "calls.sqliteRecordHydration": 2944,
+          "calls.sqliteTurnMetadata": 2944,
+          "calls.sqliteVectorResponses": 2944,
+          "generated.turn": 5326,
+          "readCandidateRows": 1355466
+        },
+        "golds": 5365,
+        "latencyMs": {
+          "mean": 15.221457559681186,
+          "p50": 14.679199999998673,
+          "p95": 25.074399999997695,
+          "p99": 32.04980000000069
+        },
+        "macroR20": 0.5840089323868733,
+        "maxSampledProcessRssBytes": 2979352576,
+        "mrrQuestion": 0.4541059854358418,
+        "ndcg20": 0.46249863986706263,
+        "orderedResultsDigest": "90e7e1eeb862e6d46607857ec3026defc43b8add08b8f37651acb2b0d7fd93fb",
+        "questions": 2639,
+        "recall": [
+          0.3440820130475303,
+          0.42218080149114634,
+          0.4945013979496738
+        ],
+        "rerankMs": null,
+        "returnedScoresDigest": "af1128a4fd3776e10eeb5deb445936fc86635d850ac856043db52a74554005ec"
+      },
+      "http-ppr-after": {
+        "budget": {
+          "recall": 0.5153774464119292,
+          "used": 3931.1807502841984
+        },
+        "counts": {
+          "calls.channel_columns": 2663,
+          "calls.converged_address": 2663,
+          "calls.retrieval_adaptive_readout": 2663,
+          "calls.retrieval_graph_filter": 2663,
+          "calls.selectedEvidenceHydration": 2758,
+          "calls.selectedNodeHydration": 2758,
+          "calls.sqliteBm25Responses": 2944,
+          "calls.sqliteCandidateRows": 2944,
+          "calls.sqliteRecordHydration": 2944,
+          "calls.sqliteTurnMetadata": 2944,
+          "calls.sqliteVectorResponses": 2944,
+          "readCandidateRows": 1355466
+        },
+        "golds": 5365,
+        "latencyMs": {
+          "mean": 14.878600227358518,
+          "p50": 14.258400000006077,
+          "p95": 24.65429999999469,
+          "p99": 30.903699999995297
+        },
+        "macroR20": 0.5940156499895686,
+        "maxSampledProcessRssBytes": 2976632832,
+        "mrrQuestion": 0.4694087528542891,
+        "ndcg20": 0.48210663622214817,
+        "orderedResultsDigest": "b8067d9524c738c39e69c84f569d039bc483fdcaeb6fb06a704775d6100ec77e",
+        "questions": 2639,
+        "recall": [
+          0.3597390493942218,
+          0.44305684995340167,
+          0.5153774464119292
+        ],
+        "rerankMs": null,
+        "returnedScoresDigest": "af3b7763cf830a9a03654f8d4d969fde227671ad7068b02772f259e6f2187856"
+      },
+      "http-ppr-anchor": {
+        "budget": {
+          "recall": 0.5164958061509786,
+          "used": 3961.386131110269
+        },
+        "counts": {
+          "calls.channel_anchor_score": 2663,
+          "calls.channel_columns": 2663,
+          "calls.channel_expand_offsets": 2663,
+          "calls.channel_rank_norm": 2663,
+          "calls.channel_tensor_idf": 2663,
+          "calls.converged_address": 2663,
+          "calls.retrieval_expand_diffusion": 10652,
+          "calls.retrieval_join_responses": 2663,
+          "calls.retrieval_relation": 7989,
+          "calls.selectedEvidenceHydration": 4860,
+          "calls.selectedNodeHydration": 4860,
+          "calls.sqliteBm25Responses": 2944,
+          "calls.sqliteCandidateRows": 2944,
+          "calls.sqliteRecordHydration": 2944,
+          "calls.sqliteTurnMetadata": 2944,
+          "calls.sqliteVectorResponses": 2944,
+          "generated.day": 16560,
+          "generated.session": 26630,
+          "generated.turn": 26630,
+          "readCandidateRows": 1355466
+        },
+        "golds": 5365,
+        "latencyMs": {
+          "mean": 21.879404016672936,
+          "p50": 21.96700000000419,
+          "p95": 37.203300000001036,
+          "p99": 46.219899999996414
+        },
+        "macroR20": 0.602709203993311,
+        "maxSampledProcessRssBytes": 2979139584,
+        "mrrQuestion": 0.49036076375138976,
+        "ndcg20": 0.49224435076424045,
+        "orderedResultsDigest": "71a70a7ec1c218f2c2d28a543e8786e6a5670922b75cee50711d867f62fc830b",
+        "questions": 2639,
+        "recall": [
+          0.371668219944082,
+          0.4499534016775396,
+          0.5164958061509786
+        ],
+        "rerankMs": null,
+        "returnedScoresDigest": "f70dcb0757db9d2ef63d9a97651a042b03ce3a35558a96793b621590f6bf1139"
+      },
+      "http-ppr-multi": {
+        "budget": {
+          "recall": 0.4950605778191985,
+          "used": 3952.6199317923456
+        },
+        "counts": {
+          "calls.channel_columns": 2663,
+          "calls.converged_address": 2663,
+          "calls.retrieval_adaptive_readout": 2663,
+          "calls.retrieval_expand_diffusion": 10652,
+          "calls.retrieval_join_responses": 2663,
+          "calls.retrieval_relation": 7989,
+          "calls.selectedEvidenceHydration": 4459,
+          "calls.selectedNodeHydration": 4459,
+          "calls.sqliteBm25Responses": 2944,
+          "calls.sqliteCandidateRows": 2944,
+          "calls.sqliteRecordHydration": 2944,
+          "calls.sqliteTurnMetadata": 2944,
+          "calls.sqliteVectorResponses": 2944,
+          "generated.day": 3312,
+          "generated.session": 5326,
+          "generated.turn": 5326,
+          "readCandidateRows": 1355466
+        },
+        "golds": 5365,
+        "latencyMs": {
+          "mean": 15.990583137551894,
+          "p50": 15.450899999996182,
+          "p95": 26.054700000036974,
+          "p99": 32.77019999999902
+        },
+        "macroR20": 0.5825495848043454,
+        "maxSampledProcessRssBytes": 2978828288,
+        "mrrQuestion": 0.46297802823117634,
+        "ndcg20": 0.4694133209480221,
+        "orderedResultsDigest": "640ec2199890a4248f6261a2cb6acc5f6ceeb4a9fee8040086c43a3468daad03",
+        "questions": 2639,
+        "recall": [
+          0.35302889095992546,
+          0.4266542404473439,
+          0.4950605778191985
+        ],
+        "rerankMs": null,
+        "returnedScoresDigest": "e0c75d296bf79d4bb882201e3104cc6703fd96e44a624087e55826dd57eb28f3"
+      }
+    },
+    "at": "2026-12-12T07:49:04.909Z",
+    "budget": 4096,
+    "datasets": [
+      {
+        "name": "locomo",
+        "sha256": "553cd5a15e25f2ceccc6ed185221eba645080c93e5b91087560a91aa5961f365"
+      },
+      {
+        "name": "longmemeval",
+        "sha256": "d6f21ea9d60a0d56f34a05b609c79c88a451d2ae03597821ea3d5a9678c3a442"
+      },
+      {
+        "name": "beam",
+        "sha256": "9b01435a8a931acd960082ad08414252ece6759cb69f9c9e47c7552c377b56a1"
+      },
+      {
+        "name": "personamem",
+        "sha256": "992ec03d11b71f58783a94eaf5e3328504785579fc127492bf37f9fbf7d12cee"
+      },
+      {
+        "name": "halumem",
+        "sha256": "486fbc130a5c8781a2af27ffa508a1d7855245137aa449c193ac4d29c45634e7"
+      }
+    ],
+    "frontier": [
+      "http-bounded",
+      "http-ppr-after",
+      "http-adaptive"
+    ],
+    "httpK": 20,
+    "maxProcessRssBytes": 2983043072,
+    "node": "v26.13.0"
+  },
+  "full": {
+    "arms": {
+      "http-baseline": {
+        "budget": {
+          "recall": 0.5328984156570363,
+          "used": 3957.550966275104
+        },
+        "counts": {
+          "calls.converged_address": 2663,
+          "calls.converged_match": 2663,
+          "calls.converged_rerank": 2663,
+          "calls.converged_responses": 2663,
+          "calls.selectedEvidenceHydration": 4281,
+          "calls.selectedNodeHydration": 4281,
+          "calls.sqliteBm25Responses": 2944,
+          "calls.sqliteCandidateRows": 2944,
+          "calls.sqliteRecordHydration": 2944,
+          "calls.sqliteTurnMetadata": 2944,
+          "calls.sqliteVectorResponses": 2944,
+          "mlp": 1355466,
+          "readCandidateRows": 1355466,
+          "responses": 1355466
+        },
+        "golds": 5365,
+        "latencyMs": {
+          "mean": 22.59801231527078,
+          "p50": 20.701399999961723,
+          "p95": 35.76050000003306,
+          "p99": 42.897400000016205
+        },
+        "macroR20": 0.6148952094760517,
+        "maxSampledProcessRssBytes": 2523172864,
+        "mrrQuestion": 0.4964251362225102,
+        "ndcg20": 0.5028246604236994,
+        "orderedResultsDigest": "8dbbc37c60b00e47281c5e6e74ade65a2b8a7edde0d6fca22e0e8eb07a62c540",
+        "questions": 2639,
+        "recall": [
+          0.3826654240447344,
+          0.4659832246039143,
+          0.5328984156570363
+        ],
+        "rerankMs": {
+          "invocations": 2639,
+          "p50": 1.7322000000058324,
+          "p95": 2.995999999999185
+        },
+        "returnedScoresDigest": "2c5880f2f9548fd6851db4aae7ca6cb1b58c1a281f618124371d15c72d3a94de"
+      },
+      "http-bounded": {
+        "budget": {
+          "recall": 0.5328984156570363,
+          "used": 3957.550966275104
+        },
+        "counts": {
+          "calls.converged_address": 2663,
+          "calls.converged_match": 2663,
+          "calls.converged_rerank": 2663,
+          "calls.converged_responses": 2663,
+          "calls.selectedEvidenceHydration": 4281,
+          "calls.selectedNodeHydration": 4281,
+          "calls.sqliteBm25Responses": 2944,
+          "calls.sqliteCandidateRows": 2944,
+          "calls.sqliteRecordHydration": 2944,
+          "calls.sqliteTurnMetadata": 2944,
+          "calls.sqliteVectorResponses": 2944,
+          "minimum": 3936,
+          "mlp": 340472,
+          "readCandidateRows": 1355466,
+          "responses": 1355466
+        },
+        "golds": 5365,
+        "latencyMs": {
+          "mean": 21.36763402804095,
+          "p50": 19.430999999999585,
+          "p95": 33.77510000002803,
+          "p99": 41.331099999995786
+        },
+        "macroR20": 0.6148952094760517,
+        "maxSampledProcessRssBytes": 2527911936,
+        "mrrQuestion": 0.4964251362225102,
+        "ndcg20": 0.5028246604236994,
+        "orderedResultsDigest": "8dbbc37c60b00e47281c5e6e74ade65a2b8a7edde0d6fca22e0e8eb07a62c540",
+        "questions": 2639,
+        "recall": [
+          0.3826654240447344,
+          0.4659832246039143,
+          0.5328984156570363
+        ],
+        "rerankMs": {
+          "invocations": 2639,
+          "p50": 0.4351999999998952,
+          "p95": 1.0342000000018743
+        },
+        "returnedScoresDigest": "2c5880f2f9548fd6851db4aae7ca6cb1b58c1a281f618124371d15c72d3a94de"
+      },
+      "http-floor": {
+        "budget": {
+          "recall": 0.5328984156570363,
+          "used": 3957.550966275104
+        },
+        "counts": {
+          "calls.converged_address": 2663,
+          "calls.converged_match": 2663,
+          "calls.converged_rerank": 2663,
+          "calls.converged_responses": 2663,
+          "calls.selectedEvidenceHydration": 4281,
+          "calls.selectedNodeHydration": 4281,
+          "calls.sqliteBm25Responses": 2944,
+          "calls.sqliteCandidateRows": 2944,
+          "calls.sqliteRecordHydration": 2944,
+          "calls.sqliteTurnMetadata": 2944,
+          "calls.sqliteVectorResponses": 2944,
+          "minimum": 0,
+          "mlp": 336536,
+          "readCandidateRows": 1355466,
+          "responses": 1355466
+        },
+        "golds": 5365,
+        "latencyMs": {
+          "mean": 21.38279765062494,
+          "p50": 19.538300000000163,
+          "p95": 33.632199999992736,
+          "p99": 41.06949999999779
+        },
+        "macroR20": 0.6148952094760517,
+        "maxSampledProcessRssBytes": 2527399936,
+        "mrrQuestion": 0.4964251362225102,
+        "ndcg20": 0.5028246604236994,
+        "orderedResultsDigest": "8dbbc37c60b00e47281c5e6e74ade65a2b8a7edde0d6fca22e0e8eb07a62c540",
+        "questions": 2639,
+        "recall": [
+          0.3826654240447344,
+          0.4659832246039143,
+          0.5328984156570363
+        ],
+        "rerankMs": {
+          "invocations": 2639,
+          "p50": 0.42790000000968575,
+          "p95": 1.0265999999828637
+        },
+        "returnedScoresDigest": "f9e9019a7c9eda67550eda406c6180ccb995f087b54e973e5bdba826c2e081cd"
+      },
+      "http-structure-router": {
+        "budget": {
+          "recall": 0.5328984156570363,
+          "used": 3957.550966275104
+        },
+        "counts": {
+          "calls.converged_address": 2663,
+          "calls.converged_match": 2663,
+          "calls.converged_rerank": 2663,
+          "calls.converged_responses": 2663,
+          "calls.retrieval_route": 2663,
+          "calls.selectedEvidenceHydration": 4281,
+          "calls.selectedNodeHydration": 4281,
+          "calls.sqliteBm25Responses": 2944,
+          "calls.sqliteCandidateRows": 2944,
+          "calls.sqliteRecordHydration": 2944,
+          "calls.sqliteTurnMetadata": 2944,
+          "calls.sqliteVectorResponses": 2944,
+          "minimum": 3936,
+          "mlp": 340472,
+          "readCandidateRows": 1355466,
+          "responses": 1355466,
+          "structuredExpert": 2663
+        },
+        "golds": 5365,
+        "latencyMs": {
+          "mean": 21.603982228117406,
+          "p50": 19.72830000000249,
+          "p95": 34.12729999999283,
+          "p99": 42.40570000000298
+        },
+        "macroR20": 0.6148952094760517,
+        "maxSampledProcessRssBytes": 2527649792,
+        "mrrQuestion": 0.4964251362225102,
+        "ndcg20": 0.5028246604236994,
+        "orderedResultsDigest": "8dbbc37c60b00e47281c5e6e74ade65a2b8a7edde0d6fca22e0e8eb07a62c540",
+        "questions": 2639,
+        "recall": [
+          0.3826654240447344,
+          0.4659832246039143,
+          0.5328984156570363
+        ],
+        "rerankMs": {
+          "invocations": 2639,
+          "p50": 0.43660000000090804,
+          "p95": 1.049700000003213
+        },
+        "returnedScoresDigest": "2c5880f2f9548fd6851db4aae7ca6cb1b58c1a281f618124371d15c72d3a94de"
+      }
+    },
+    "at": "2026-12-12T07:37:30.880Z",
+    "budget": 4096,
+    "datasets": [
+      {
+        "name": "locomo",
+        "sha256": "553cd5a15e25f2ceccc6ed185221eba645080c93e5b91087560a91aa5961f365"
+      },
+      {
+        "name": "longmemeval",
+        "sha256": "d6f21ea9d60a0d56f34a05b609c79c88a451d2ae03597821ea3d5a9678c3a442"
+      },
+      {
+        "name": "beam",
+        "sha256": "9b01435a8a931acd960082ad08414252ece6759cb69f9c9e47c7552c377b56a1"
+      },
+      {
+        "name": "personamem",
+        "sha256": "992ec03d11b71f58783a94eaf5e3328504785579fc127492bf37f9fbf7d12cee"
+      },
+      {
+        "name": "halumem",
+        "sha256": "486fbc130a5c8781a2af27ffa508a1d7855245137aa449c193ac4d29c45634e7"
+      }
+    ],
+    "frontier": [
+      "http-floor"
+    ],
+    "httpK": 20,
+    "maxProcessRssBytes": 2530992128,
+    "node": "v26.13.0"
+  },
+  "http231": {
+    "at": "2026-12-12T07:27:56.083Z",
+    "datasets": {
+      "fiqa": {
+        "baseline": {
+          "counts": {
+            "mlp": 575980,
+            "readCandidateRows": 575980,
+            "responses": 575980
+          },
+          "firstMs": 3821.1667000000016,
+          "meanPhaseMs": {
+            "converged_address": 23.78602000000101,
+            "converged_match": 101.33612999999824,
+            "converged_rerank": 151.64976999999854,
+            "converged_responses": 389.5026300000012,
+            "selectedEvidenceHydration": 18.15846000000238,
+            "selectedNodeHydration": 0.02141000000119675,
+            "sqliteBm25Responses": 163.50355000000127,
+            "sqliteCandidateRows": 586.04199,
+            "sqliteRecordHydration": 527.6959500000033,
+            "sqliteTurnMetadata": 436.3375899999992,
+            "sqliteVectorResponses": 806.9972499999982
+          },
+          "p50p95p99Ms": [
+            3531.414499999999,
+            4077.1096999999863,
+            4077.1096999999863
+          ],
+          "sampledPeakRss": 1803714560
+        },
+        "bounded": {
+          "counts": {
+            "minimum": 16,
+            "mlp": 7406,
+            "readCandidateRows": 575980,
+            "responses": 575980
+          },
+          "firstMs": 3532.0854,
+          "meanPhaseMs": {
+            "converged_address": 24.40071000000062,
+            "converged_match": 101.9712499999976,
+            "converged_rerank": 12.284919999998237,
+            "converged_responses": 392.18549999999743,
+            "selectedEvidenceHydration": 17.632079999996495,
+            "selectedNodeHydration": 0.022460000000864965,
+            "sqliteBm25Responses": 166.49874000000054,
+            "sqliteCandidateRows": 592.0666000000001,
+            "sqliteRecordHydration": 516.8720099999991,
+            "sqliteTurnMetadata": 438.5393800000009,
+            "sqliteVectorResponses": 816.1172299999995
+          },
+          "p50p95p99Ms": [
+            3319.60530000001,
+            3869.2400999999954,
+            3869.2400999999954
+          ],
+          "sampledPeakRss": 1801580544
+        },
+        "cached": {
+          "counts": {
+            "cachedCandidateRows": 575980,
+            "cachedVectorRows": 614490,
+            "minimum": 16,
+            "mlp": 7406,
+            "responses": 575980
+          },
+          "firstMs": 3605.9088999999985,
+          "meanPhaseMs": {
+            "converged_address": 16.30409999999756,
+            "converged_match": 93.98130000000091,
+            "converged_rerank": 11.949410000000352,
+            "converged_responses": 377.07353000000074,
+            "selectedEvidenceHydration": 10.121150000000489,
+            "selectedNodeHydration": 0.0237699999990582,
+            "sqliteBm25Responses": 159.0225999999995,
+            "sqliteRecordHydration": 265.40617999999887,
+            "sqliteTurnMetadata": 22.950269999999,
+            "sqliteVectorResponses": 104.0706399999981
+          },
+          "p50p95p99Ms": [
+            1363.3777000000046,
+            1621.4006000000008,
+            1621.4006000000008
+          ],
+          "sampledPeakRss": 1862623232
+        },
+        "queryIds": [
+          "4641",
+          "3357",
+          "4700",
+          "691",
+          "3789",
+          "7295",
+          "5045",
+          "4756",
+          "2334",
+          "2579",
+          "2747"
+        ],
+        "responseDigests": [
+          "a0478995f4cdffdf8983d2818393c85578356b92399abb5421727ec67bec4954",
+          "e553ac1e80d8c292f7e41c30f7926687417c761343df6744f5767d46fbd1d4fc",
+          "e1edc06135a9308b76bb4143a1da9082b77ed1265e9ec2182056567e71edaaa3",
+          "f18232f1199527d2659b03a222f7bfb424bb74fdd985c81afb8213d68143440e",
+          "0eb02d28685fa60171c305a7eb0b0709313c80bb173d66dab89a69d413febd7f",
+          "76dae7b81ad47c324f1ce9c4f9f638e66f84ac60eeb7e193e08ae46cfdb6bd92",
+          "e300f2540926d33bcf74910eca9849e98b688b95e8900507f74dae012ff5bf4b",
+          "e292aa11c9a9fb8c102cf2aff1dafb230f6bf6239ecf80f598a0997908f13995",
+          "aab629c7cb7fbfd87c8509e99403837d5d91f02e1d7cd46668ad373180ceed5d",
+          "ed8c3eb79593e8305af16285a7849f99b76a0041db70aa3d68eb72904fc64a91",
+          "809e51bd7f6c2cb406de65738e5990891f30e4a6b9e1ff8902ec54808d75e224"
+        ]
+      },
+      "nfcorpus": {
+        "baseline": {
+          "counts": {
+            "mlp": 35930,
+            "readCandidateRows": 35930,
+            "responses": 35930
+          },
+          "firstMs": 282.20270000000164,
+          "meanPhaseMs": {
+            "converged_address": 1.003689999999733,
+            "converged_match": 8.565899999999782,
+            "converged_rerank": 9.853930000000037,
+            "converged_responses": 21.524800000000504,
+            "selectedEvidenceHydration": 2.127229999999872,
+            "selectedNodeHydration": 0.020749999999861757,
+            "sqliteBm25Responses": 9.500210000000697,
+            "sqliteCandidateRows": 25.7165100000002,
+            "sqliteRecordHydration": 26.59394000000011,
+            "sqliteTurnMetadata": 16.01620000000039,
+            "sqliteVectorResponses": 26.133460000000014
+          },
+          "p50p95p99Ms": [
+            246.83860000000095,
+            286.53719999999885,
+            286.53719999999885
+          ],
+          "sampledPeakRss": 543682560
+        },
+        "bounded": {
+          "counts": {
+            "minimum": 10,
+            "mlp": 8753,
+            "readCandidateRows": 35930,
+            "responses": 35930
+          },
+          "firstMs": 261.91250000000036,
+          "meanPhaseMs": {
+            "converged_address": 1.257799999999952,
+            "converged_match": 8.50066999999999,
+            "converged_rerank": 3.15753999999979,
+            "converged_responses": 21.847530000000006,
+            "selectedEvidenceHydration": 2.257479999998941,
+            "selectedNodeHydration": 0.02261999999973341,
+            "sqliteBm25Responses": 9.00076000000081,
+            "sqliteCandidateRows": 26.09219000000012,
+            "sqliteRecordHydration": 26.60659999999989,
+            "sqliteTurnMetadata": 16.75586999999996,
+            "sqliteVectorResponses": 24.216089999999532
+          },
+          "p50p95p99Ms": [
+            244.58860000000095,
+            312.08940000000075,
+            312.08940000000075
+          ],
+          "sampledPeakRss": 546979840
+        },
+        "cached": {
+          "counts": {
+            "cachedCandidateRows": 35930,
+            "cachedVectorRows": 41530,
+            "minimum": 10,
+            "mlp": 8753,
+            "responses": 35930
+          },
+          "firstMs": 258.7541000000001,
+          "meanPhaseMs": {
+            "converged_address": 0.8956899999999223,
+            "converged_match": 8.10231000000058,
+            "converged_rerank": 3.2408299999999146,
+            "converged_responses": 23.30104999999985,
+            "selectedEvidenceHydration": 1.7070899999995164,
+            "selectedNodeHydration": 0.03431999999938853,
+            "sqliteBm25Responses": 9.048919999999999,
+            "sqliteRecordHydration": 15.49556999999968,
+            "sqliteTurnMetadata": 0.7003500000004351,
+            "sqliteVectorResponses": 7.001589999999851
+          },
+          "p50p95p99Ms": [
+            163.76759999999922,
+            244.10269999999946,
+            244.10269999999946
+          ],
+          "sampledPeakRss": 554369024
+        },
+        "queryIds": [
+          "PLAIN-2",
+          "PLAIN-175",
+          "PLAIN-541",
+          "PLAIN-892",
+          "PLAIN-1262",
+          "PLAIN-1611",
+          "PLAIN-1950",
+          "PLAIN-2291",
+          "PLAIN-2640",
+          "PLAIN-2960",
+          "PLAIN-3312"
+        ],
+        "responseDigests": [
+          "c922763c71c5ce96c1ce39757f1bfde5642bfb54f792fb5d1bdc3042c62536d1",
+          "d6e10cc415e124e81293f43ba31fd60ab9407074c58c2499b5532bd9bba0d8cf",
+          "bc7e6bc102c42fb53dec04aae7e96af9f76d3d319f95633d24ba0931ac1e9ef5",
+          "ecb4111bb37929f18eddafedc05f1cc8b627980e76b7d08b370f359eeb7e1024",
+          "8b741bdb600af52f11284af51ec2087e59f540979ba69525f9509c870975d7ad",
+          "827cd23e10081e3f801949aa5a9fb56a4e4e1919f294ee81da24685186776397",
+          "53e952cf04599168754dce8262f7fc0ab0ae8dff8cc756d659dae525c03b5874",
+          "657470daa3ffdc2f73f1288e8134973268bca88c6ed5c01536c07cf1d79ebc07",
+          "3adfa6491907680a8be3f0b13005d7c7dd4c242473def2619780ad1e9950691a",
+          "7d100bc37043b6c824345af230bce9466c196783836d84d846b2b68afd1814b1",
+          "824412ac5e830baa954b32f08540273fe727c7e7cc320991e53a87dfeadefd15"
+        ]
+      },
+      "scidocs": {
+        "baseline": {
+          "counts": {
+            "mlp": 256560,
+            "readCandidateRows": 256560,
+            "responses": 256560
+          },
+          "firstMs": 1784.9781999999977,
+          "meanPhaseMs": {
+            "converged_address": 10.921389999998791,
+            "converged_match": 64.71644999999698,
+            "converged_rerank": 65.53142000000226,
+            "converged_responses": 196.0096800000014,
+            "selectedEvidenceHydration": 11.0478000000061,
+            "selectedNodeHydration": 0.018490000006568152,
+            "sqliteBm25Responses": 69.86424000000697,
+            "sqliteCandidateRows": 250.8189200000008,
+            "sqliteRecordHydration": 226.33016999999526,
+            "sqliteTurnMetadata": 172.2552299999981,
+            "sqliteVectorResponses": 273.06546000000236
+          },
+          "p50p95p99Ms": [
+            1509.116399999999,
+            1628.755600000004,
+            1628.755600000004
+          ],
+          "sampledPeakRss": 1403670528
+        },
+        "bounded": {
+          "counts": {
+            "minimum": 13,
+            "mlp": 8478,
+            "readCandidateRows": 256560,
+            "responses": 256560
+          },
+          "firstMs": 1654.9674999999988,
+          "meanPhaseMs": {
+            "converged_address": 11.297969999999623,
+            "converged_match": 62.824500000002445,
+            "converged_rerank": 6.641849999999977,
+            "converged_responses": 194.51348,
+            "selectedEvidenceHydration": 11.021660000002885,
+            "selectedNodeHydration": 0.01960000000690343,
+            "sqliteBm25Responses": 71.87071999999898,
+            "sqliteCandidateRows": 247.57093000000313,
+            "sqliteRecordHydration": 243.3122400000022,
+            "sqliteTurnMetadata": 171.5955700000064,
+            "sqliteVectorResponses": 278.48278999999746
+          },
+          "p50p95p99Ms": [
+            1516.9579000000085,
+            1574.4689000000071,
+            1574.4689000000071
+          ],
+          "sampledPeakRss": 1575559168
+        },
+        "cached": {
+          "counts": {
+            "cachedCandidateRows": 256560,
+            "cachedVectorRows": 275960,
+            "minimum": 13,
+            "mlp": 8478,
+            "responses": 256560
+          },
+          "firstMs": 1643.6229999999923,
+          "meanPhaseMs": {
+            "converged_address": 7.666009999999369,
+            "converged_match": 59.90991000000213,
+            "converged_rerank": 6.49140999999945,
+            "converged_responses": 191.6060099999915,
+            "selectedEvidenceHydration": 7.729109999991488,
+            "selectedNodeHydration": 0.019009999999252614,
+            "sqliteBm25Responses": 70.24399000000267,
+            "sqliteRecordHydration": 111.42522999999782,
+            "sqliteTurnMetadata": 10.14131999999663,
+            "sqliteVectorResponses": 47.284439999994355
+          },
+          "p50p95p99Ms": [
+            696.6545000000042,
+            803.3279000000039,
+            803.3279000000039
+          ],
+          "sampledPeakRss": 1501995008
+        },
+        "queryIds": [
+          "78495383450e02c5fe817e408726134b3084905d",
+          "1a66df57f88e689438d505474eff73e3a9180c5b",
+          "98f2ae796c7702de12174428a945861379665beb",
+          "3f42c32316c50b4a03de8c4597159c68a8d07776",
+          "314d65679c866483277fcc209ad89e7abab20126",
+          "53115fffaa36c99a45fb7741fa74d66aa4fb8517",
+          "168ecf130d9ece95d49d6ace5f9926f88a487303",
+          "0f10c6f57e7b640a2e89e94b5ca7d2b0d46d3925",
+          "a55fe9d6b59b553b460aa8d7974fc5cd4dee2187",
+          "c24fc81dcec236527652eab35154ac0fd7a40929",
+          "30188b631c70f45bd194e6ac72cbd73f01f3bb76"
+        ],
+        "responseDigests": [
+          "6bb5598ef20a41a42d599e86a91e3515f88604cb34e4ef239a2bc104805cb7ac",
+          "090f74dd411d7999c4f621c04e44d9d485bc381d88275289239f6e2f822bb375",
+          "e629dce4273c0ca7af35b08ebdf21a25a7bb95fa4b1211a28697c47170bffc79",
+          "d70b0461afb46428afddc36bd835e1b4d2062096dfa191826d78641653725fa7",
+          "ba660be53bddab1a58052271ec34bf5429f0557f078998ac816080badec39306",
+          "9f4d5b359945eb176c4982cbcea68e68d7c39458188fa384abad93c329d46662",
+          "7a7b6390f00e97786742f404487655c9dde34e1c950e96beb78ec76b681a96b5",
+          "b6c38c64a584074edf95d195277d1a10ecfd160a0b1452b3ddfa1fa6c970f9f5",
+          "979c8e7cdc7c7068fc580691fb67416d39352d03cdb4e9072a456eddb41c7a62",
+          "e8ea588200422b33bf3166bd2a5fa765e65f1450a62576c4cb7d4f5b59644cb3",
+          "f420c01e2284fc382c0a04fbff57d76843dc637dec771d38b121e26d3d8f208b"
+        ]
+      },
+      "scifact": {
+        "baseline": {
+          "counts": {
+            "mlp": 51830,
+            "readCandidateRows": 51830,
+            "responses": 51830
+          },
+          "firstMs": 478.26800000000003,
+          "meanPhaseMs": {
+            "converged_address": 1.368699999999808,
+            "converged_match": 11.149939999999697,
+            "converged_rerank": 14.374819999999954,
+            "converged_responses": 69.73182999999972,
+            "selectedEvidenceHydration": 2.9336299999998117,
+            "selectedNodeHydration": 0.019369999999889843,
+            "sqliteBm25Responses": 20.080989999999748,
+            "sqliteCandidateRows": 20.8329400000001,
+            "sqliteRecordHydration": 35.43582000000006,
+            "sqliteTurnMetadata": 13.655549999999767,
+            "sqliteVectorResponses": 35.33563999999983
+          },
+          "p50p95p99Ms": [
+            324.51270000000113,
+            474.8234000000002,
+            474.8234000000002
+          ],
+          "sampledPeakRss": 586809344
+        },
+        "bounded": {
+          "counts": {
+            "minimum": 13,
+            "mlp": 7545,
+            "readCandidateRows": 51830,
+            "responses": 51830
+          },
+          "firstMs": 379.3331999999999,
+          "meanPhaseMs": {
+            "converged_address": 1.7086900000000242,
+            "converged_match": 13.308819999999695,
+            "converged_rerank": 3.2157899999999473,
+            "converged_responses": 72.09566999999963,
+            "selectedEvidenceHydration": 3.0237100000000283,
+            "selectedNodeHydration": 0.02143000000014581,
+            "sqliteBm25Responses": 21.060320000000093,
+            "sqliteCandidateRows": 21.46581999999996,
+            "sqliteRecordHydration": 34.932189999999856,
+            "sqliteTurnMetadata": 12.966409999999746,
+            "sqliteVectorResponses": 35.352209999999765
+          },
+          "p50p95p99Ms": [
+            333.8414,
+            388.0662999999995,
+            388.0662999999995
+          ],
+          "sampledPeakRss": 598720512
+        },
+        "cached": {
+          "counts": {
+            "cachedCandidateRows": 51830,
+            "cachedVectorRows": 59540,
+            "minimum": 13,
+            "mlp": 7545,
+            "responses": 51830
+          },
+          "firstMs": 383.6128000000001,
+          "meanPhaseMs": {
+            "converged_address": 1.408950000000027,
+            "converged_match": 12.41351000000002,
+            "converged_rerank": 2.927379999999812,
+            "converged_responses": 71.56917000000026,
+            "selectedEvidenceHydration": 2.239569999999867,
+            "selectedNodeHydration": 0.021259999999983847,
+            "sqliteBm25Responses": 22.817749999999887,
+            "sqliteRecordHydration": 22.783710000000063,
+            "sqliteTurnMetadata": 2.2551800000002684,
+            "sqliteVectorResponses": 12.316870000000199
+          },
+          "p50p95p99Ms": [
+            263.3970000000004,
+            332.3869999999997,
+            332.3869999999997
+          ],
+          "sampledPeakRss": 585707520
+        },
+        "queryIds": [
+          "1",
+          "72",
+          "213",
+          "343",
+          "516",
+          "628",
+          "770",
+          "887",
+          "1088",
+          "1213",
+          "1336"
+        ],
+        "responseDigests": [
+          "a5a421a8690283fe6ef2539d346d3eaff55b78c1078a505ecff0a7d236fecfa3",
+          "1bb8b94ab352f252ee1aa9f43d7c6cc98e360e9bf2bdb7cafa896040ff321663",
+          "020eddf83f358f63b391ff9f94416b9bc7f7225bf303949a62d6b422acdd11e4",
+          "6e693b70edfb793b5cb14d97725caa1011c588ccab28099b89709d6c5b370767",
+          "fe9fb5c6d3ce0c1cb9a3efe492b6f5ef37361e66fb332001d8a1c27eeb2c2fe8",
+          "588b64010bfa6fe5b7a6a90f5948658a6b51848a3c863a352d5a4f9f8d0a0fa2",
+          "1ca4457335986274eb153e4c022cf17626a0d64cd79b6956172084d4efe7fffb",
+          "2ab8c64db8f90a506f59465b79c757f6d5e9aa4239f2ed6d8b187f1ab02688d6",
+          "12751b9d0da2d732a7575f67d8efab83bb01716ef91cd19a36d775b7cfa5b446",
+          "4c402f0ed9dffdeefa696fbdfd8ce968b3f189f7164d1797cd3de567d8edac03",
+          "1116fb578455d87f99abae88d6297cabe5a4fb38aeea1e22a27c6819708c763a"
+        ]
+      }
+    },
+    "model": "Qwen/Qwen3-Embedding-0.6B@de0c855a904f",
+    "n": 10
+  },
+  "needs": {
+    "arms": {
+      "http-baseline": {
+        "budget": {
+          "recall": 0.5149253731343284,
+          "used": 3933.383333333333
+        },
+        "counts": {
+          "calls.converged_address": 60,
+          "calls.converged_match": 60,
+          "calls.converged_rerank": 60,
+          "calls.converged_responses": 60,
+          "calls.selectedEvidenceHydration": 91,
+          "calls.selectedNodeHydration": 91,
+          "calls.sqliteBm25Responses": 72,
+          "calls.sqliteCandidateRows": 72,
+          "calls.sqliteRecordHydration": 72,
+          "calls.sqliteTurnMetadata": 72,
+          "calls.sqliteVectorResponses": 72,
+          "mlp": 28235,
+          "readCandidateRows": 28235,
+          "responses": 28235
+        },
+        "golds": 134,
+        "latencyMs": {
+          "mean": 24.75170333333356,
+          "p50": 23.441100000003644,
+          "p95": 32.753600000003644,
+          "p99": 65.24699999999996
+        },
+        "macroR20": 0.6104392339686456,
+        "maxSampledProcessRssBytes": 1759580160,
+        "mrrQuestion": 0.508200641950642,
+        "ndcg20": 0.5105474332622701,
+        "orderedResultsDigest": "d903d44a5f9a9a73709332453b97ba929decd364591aba7e1636dc53e24077e4",
+        "questions": 60,
+        "recall": [
+          0.40298507462686567,
+          0.4552238805970149,
+          0.5149253731343284
+        ],
+        "rerankMs": {
+          "invocations": 60,
+          "p50": 1.5086999999984982,
+          "p95": 2.608299999999872
+        },
+        "returnedScoresDigest": "192e9e9cfb1101c4abbf5138889076bb825ed2a5a94b517ae495bb4412f515a3"
+      },
+      "http-coverage": {
+        "budget": {
+          "recall": 0.4253731343283582,
+          "used": 3282.3
+        },
+        "counts": {
+          "calls.converged_address": 60,
+          "calls.converged_match": 60,
+          "calls.converged_rerank": 60,
+          "calls.converged_responses": 60,
+          "calls.selectedEvidenceHydration": 120,
+          "calls.selectedNodeHydration": 120,
+          "calls.sqliteBm25Responses": 72,
+          "calls.sqliteCandidateRows": 72,
+          "calls.sqliteRecordHydration": 72,
+          "calls.sqliteTurnMetadata": 72,
+          "calls.sqliteVectorResponses": 72,
+          "mlp": 28235,
+          "readCandidateRows": 28235,
+          "responses": 28235
+        },
+        "golds": 134,
+        "latencyMs": {
+          "mean": 32.84962333333309,
+          "p50": 31.868499999999585,
+          "p95": 41.587500000001455,
+          "p99": 60.303799999997864
+        },
+        "macroR20": 0.4906634977223213,
+        "maxSampledProcessRssBytes": 1759346688,
+        "mrrQuestion": 0.41260635878282936,
+        "ndcg20": 0.4010118956056837,
+        "orderedResultsDigest": "3b0d4b3d344829595fb6349a26dd2b77e713ad2e0bb2b6612ca25d7f561b15fd",
+        "questions": 60,
+        "recall": [
+          0.31343283582089554,
+          0.34328358208955223,
+          0.4253731343283582
+        ],
+        "rerankMs": {
+          "invocations": 60,
+          "p50": 1.5067999999992026,
+          "p95": 2.5921999999991385
+        },
+        "returnedScoresDigest": "d09ab3d6fdfc704a0c902974c76e8098df32d89ca53e8ba717782ec325c514b5"
+      },
+      "http-mmr": {
+        "budget": {
+          "recall": 0.29850746268656714,
+          "used": 3061.2833333333333
+        },
+        "counts": {
+          "calls.converged_address": 60,
+          "calls.converged_match": 60,
+          "calls.converged_rerank": 60,
+          "calls.converged_responses": 60,
+          "calls.selectedEvidenceHydration": 114,
+          "calls.selectedNodeHydration": 114,
+          "calls.sqliteBm25Responses": 72,
+          "calls.sqliteCandidateRows": 72,
+          "calls.sqliteRecordHydration": 72,
+          "calls.sqliteTurnMetadata": 72,
+          "calls.sqliteVectorResponses": 72,
+          "mlp": 28235,
+          "readCandidateRows": 28235,
+          "responses": 28235
+        },
+        "golds": 134,
+        "latencyMs": {
+          "mean": 32.80533500000003,
+          "p50": 31.969499999999243,
+          "p95": 46.15769999999975,
+          "p99": 51.39850000000297
+        },
+        "macroR20": 0.2978891478891479,
+        "maxSampledProcessRssBytes": 1759899648,
+        "mrrQuestion": 0.13503096440596438,
+        "ndcg20": 0.1702917865425794,
+        "orderedResultsDigest": "3ad18b6abf004f07fa381c5091c85a89c056eea4db4deffdd36fa609b27d8725",
+        "questions": 60,
+        "recall": [
+          0.11940298507462686,
+          0.1791044776119403,
+          0.29850746268656714
+        ],
+        "rerankMs": {
+          "invocations": 60,
+          "p50": 1.5126999999993131,
+          "p95": 2.9118000000016764
+        },
+        "returnedScoresDigest": "6f02045673cc4a8373512842aa0f365c84e9463e6893008fc68bcb38aa511f2a"
+      },
+      "http-needs": {
+        "budget": {
+          "recall": 0.4925373134328358,
+          "used": 3907.5833333333335
+        },
+        "counts": {
+          "calls.late_interaction": 60,
+          "calls.late_readout": 60,
+          "calls.match_address": 60,
+          "calls.query_need_match": 60,
+          "calls.selectedEvidenceHydration": 106,
+          "calls.selectedNodeHydration": 106,
+          "calls.sqliteBm25Responses": 72,
+          "calls.sqliteCandidateRows": 72,
+          "calls.sqliteRecordHydration": 72,
+          "calls.sqliteTurnMetadata": 72,
+          "calls.sqliteVectorResponses": 72,
+          "lateRows": 2040,
+          "readCandidateRows": 28235
+        },
+        "golds": 134,
+        "latencyMs": {
+          "mean": 25.79303333333331,
+          "p50": 24.448300000003655,
+          "p95": 35.444000000000415,
+          "p99": 45.57370000000083
+        },
+        "macroR20": 0.5873623108917226,
+        "maxSampledProcessRssBytes": 1763586048,
+        "mrrQuestion": 0.49345899470899474,
+        "ndcg20": 0.49006066472733223,
+        "orderedResultsDigest": "aa53909c0458e04c6dda30884bf5cc91cac6161f308f665e9fcbd512e1fdca57",
+        "questions": 60,
+        "recall": [
+          0.373134328358209,
+          0.4626865671641791,
+          0.4925373134328358
+        ],
+        "rerankMs": null,
+        "returnedScoresDigest": "0f9ab4236547862844d765152ff142347134f0cffa3102465c143d8e7d493c21"
+      },
+      "http-needs-coverage": {
+        "budget": {
+          "recall": 0.44029850746268656,
+          "used": 3267.5333333333333
+        },
+        "counts": {
+          "calls.late_interaction": 60,
+          "calls.late_readout": 60,
+          "calls.match_address": 60,
+          "calls.query_need_match": 60,
+          "calls.selectedEvidenceHydration": 119,
+          "calls.selectedNodeHydration": 119,
+          "calls.sqliteBm25Responses": 72,
+          "calls.sqliteCandidateRows": 72,
+          "calls.sqliteRecordHydration": 72,
+          "calls.sqliteTurnMetadata": 72,
+          "calls.sqliteVectorResponses": 72,
+          "lateRows": 28235,
+          "readCandidateRows": 28235,
+          "reusedNeedRows": 28235
+        },
+        "golds": 134,
+        "latencyMs": {
+          "mean": 26.621828333333664,
+          "p50": 24.57600000000093,
+          "p95": 36.76180000000022,
+          "p99": 46.02929999999833
+        },
+        "macroR20": 0.5080709051297287,
+        "maxSampledProcessRssBytes": 1760997376,
+        "mrrQuestion": 0.3683895502645503,
+        "ndcg20": 0.3767613579056849,
+        "orderedResultsDigest": "e41adb48bfe6ff72519ff9067b4e0e193b819ba4d520bea313ad83db6e604bce",
+        "questions": 60,
+        "recall": [
+          0.27611940298507465,
+          0.373134328358209,
+          0.44029850746268656
+        ],
+        "rerankMs": null,
+        "returnedScoresDigest": "bd833cd3a89f02fb197407496716a5a48722f958497b0cbbfb2e47d0fbb596af"
+      },
+      "http-needs-mmr": {
+        "budget": {
+          "recall": 0.2835820895522388,
+          "used": 3059.15
+        },
+        "counts": {
+          "calls.late_interaction": 60,
+          "calls.late_readout": 60,
+          "calls.match_address": 60,
+          "calls.query_need_match": 60,
+          "calls.selectedEvidenceHydration": 118,
+          "calls.selectedNodeHydration": 118,
+          "calls.sqliteBm25Responses": 72,
+          "calls.sqliteCandidateRows": 72,
+          "calls.sqliteRecordHydration": 72,
+          "calls.sqliteTurnMetadata": 72,
+          "calls.sqliteVectorResponses": 72,
+          "lateRows": 28235,
+          "readCandidateRows": 28235,
+          "reusedNeedRows": 28235
+        },
+        "golds": 134,
+        "latencyMs": {
+          "mean": 26.2752800000004,
+          "p50": 25.360099999998056,
+          "p95": 36.97559999999976,
+          "p99": 43.4320000000007
+        },
+        "macroR20": 0.26844858844858843,
+        "maxSampledProcessRssBytes": 1761288192,
+        "mrrQuestion": 0.12915214243387615,
+        "ndcg20": 0.1635495311800213,
+        "orderedResultsDigest": "70ef659e437816e3664a8a16e55c67f572c43cbc5521772c34c4900a0d8994df",
+        "questions": 60,
+        "recall": [
+          0.11940298507462686,
+          0.19402985074626866,
+          0.2835820895522388
+        ],
+        "rerankMs": null,
+        "returnedScoresDigest": "bfeea2d4e1ad31e0ceff865faa0455ef00a033596defa62111d32ccc1588f7ce"
+      }
+    },
+    "at": "2026-12-12T07:46:54.399Z",
+    "budget": 4096,
+    "datasets": [
+      {
+        "name": "locomo",
+        "sha256": "553cd5a15e25f2ceccc6ed185221eba645080c93e5b91087560a91aa5961f365"
+      },
+      {
+        "name": "longmemeval",
+        "sha256": "d6f21ea9d60a0d56f34a05b609c79c88a451d2ae03597821ea3d5a9678c3a442"
+      },
+      {
+        "name": "beam",
+        "sha256": "9b01435a8a931acd960082ad08414252ece6759cb69f9c9e47c7552c377b56a1"
+      },
+      {
+        "name": "personamem",
+        "sha256": "992ec03d11b71f58783a94eaf5e3328504785579fc127492bf37f9fbf7d12cee"
+      },
+      {
+        "name": "halumem",
+        "sha256": "486fbc130a5c8781a2af27ffa508a1d7855245137aa449c193ac4d29c45634e7"
+      }
+    ],
+    "frontier": [
+      "http-baseline"
+    ],
+    "httpK": 20,
+    "maxProcessRssBytes": 1856765952,
+    "node": "v26.13.0"
+  },
+  "ppr": {
+    "arms": {
+      "http-adaptive": {
+        "budget": {
+          "recall": 0.4351145038167939,
+          "used": 4032.29375
+        },
+        "counts": {
+          "calls.channel_columns": 161,
+          "calls.retrieval_adaptive_readout": 161,
+          "calls.selectedEvidenceHydration": 306,
+          "calls.selectedNodeHydration": 306,
+          "calls.sqliteBm25Responses": 183,
+          "calls.sqliteCandidateRows": 183,
+          "calls.sqliteRecordHydration": 183,
+          "calls.sqliteTurnMetadata": 183,
+          "calls.sqliteVectorResponses": 183,
+          "readCandidateRows": 75161
+        },
+        "golds": 393,
+        "latencyMs": {
+          "mean": 20.08202874999957,
+          "p50": 18.641199999998207,
+          "p95": 31.065199999997276,
+          "p99": 42.43649999999616
+        },
+        "macroR20": 0.5242789562504103,
+        "maxSampledProcessRssBytes": 2184888320,
+        "mrrQuestion": 0.5326622492091243,
+        "ndcg20": 0.4995777079943521,
+        "orderedResultsDigest": "6b3b2e187db9313485b321475ec042e333a086959f846876cad59a7550e0b6c3",
+        "questions": 160,
+        "recall": [
+          0.3511450381679389,
+          0.3842239185750636,
+          0.43256997455470736
+        ],
+        "rerankMs": null,
+        "returnedScoresDigest": "f427fb5268bcbf4e8d382b1315c59527f8a156f7b58e40f35cf2b2bf920d80c9"
+      },
+      "http-adaptive-offset": {
+        "budget": {
+          "recall": 0.36895674300254455,
+          "used": 4030.28125
+        },
+        "counts": {
+          "calls.channel_columns": 161,
+          "calls.channel_expand_offsets": 161,
+          "calls.retrieval_adaptive_readout": 161,
+          "calls.selectedEvidenceHydration": 172,
+          "calls.selectedNodeHydration": 172,
+          "calls.sqliteBm25Responses": 183,
+          "calls.sqliteCandidateRows": 183,
+          "calls.sqliteRecordHydration": 183,
+          "calls.sqliteTurnMetadata": 183,
+          "calls.sqliteVectorResponses": 183,
+          "readCandidateRows": 75161
+        },
+        "golds": 393,
+        "latencyMs": {
+          "mean": 20.479573749999638,
+          "p50": 18.630300000000716,
+          "p95": 30.284299999999348,
+          "p99": 41.438099999999395
+        },
+        "macroR20": 0.44354078019172966,
+        "maxSampledProcessRssBytes": 2186665984,
+        "mrrQuestion": 0.41003053917938803,
+        "ndcg20": 0.38122344533009817,
+        "orderedResultsDigest": "6eff42a552fe5ffc421058bed8ce48492519923c5e0a4d9a8bf47df444ad0ed6",
+        "questions": 160,
+        "recall": [
+          0.2595419847328244,
+          0.3053435114503817,
+          0.36895674300254455
+        ],
+        "rerankMs": null,
+        "returnedScoresDigest": "8eaafde8da3cb17c0833cd3f05a476175c8caa8e00553b4579083874b9a1c831"
+      },
+      "http-baseline": {
+        "budget": {
+          "recall": 0.4860050890585242,
+          "used": 4036.35625
+        },
+        "counts": {
+          "calls.converged_address": 161,
+          "calls.converged_match": 161,
+          "calls.converged_rerank": 161,
+          "calls.converged_responses": 161,
+          "calls.selectedEvidenceHydration": 223,
+          "calls.selectedNodeHydration": 223,
+          "calls.sqliteBm25Responses": 183,
+          "calls.sqliteCandidateRows": 183,
+          "calls.sqliteRecordHydration": 183,
+          "calls.sqliteTurnMetadata": 183,
+          "calls.sqliteVectorResponses": 183,
+          "mlp": 75161,
+          "readCandidateRows": 75161,
+          "responses": 75161
+        },
+        "golds": 393,
+        "latencyMs": {
+          "mean": 26.500807500000207,
+          "p50": 24.27769999999873,
+          "p95": 42.315300000002026,
+          "p99": 60.93439999999828
+        },
+        "macroR20": 0.5668335928970566,
+        "maxSampledProcessRssBytes": 2186952704,
+        "mrrQuestion": 0.5754866513184528,
+        "ndcg20": 0.5410369896533563,
+        "orderedResultsDigest": "64aba6c33c9996032c07210e42e966042948ea1dbb63226e032b2b2733719435",
+        "questions": 160,
+        "recall": [
+          0.35877862595419846,
+          0.4223918575063613,
+          0.48346055979643765
+        ],
+        "rerankMs": {
+          "invocations": 160,
+          "p50": 1.2813999999998487,
+          "p95": 2.8813999999983935
+        },
+        "returnedScoresDigest": "0b2c68cb74f06c598c850ef6052b3c25aa098e7c88f1c712e54b34127a093888"
+      },
+      "http-match-ppr": {
+        "budget": {
+          "recall": 0.43765903307888043,
+          "used": 4030.94375
+        },
+        "counts": {
+          "calls.channel_columns": 161,
+          "calls.converged_address": 161,
+          "calls.retrieval_adaptive_readout": 161,
+          "calls.retrieval_expand_diffusion": 161,
+          "calls.selectedEvidenceHydration": 264,
+          "calls.selectedNodeHydration": 264,
+          "calls.sqliteBm25Responses": 183,
+          "calls.sqliteCandidateRows": 183,
+          "calls.sqliteRecordHydration": 183,
+          "calls.sqliteTurnMetadata": 183,
+          "calls.sqliteVectorResponses": 183,
+          "generated.turn": 322,
+          "readCandidateRows": 75161
+        },
+        "golds": 393,
+        "latencyMs": {
+          "mean": 20.79667937500019,
+          "p50": 18.710399999999936,
+          "p95": 34.28160000000207,
+          "p99": 46.21029999999155
+        },
+        "macroR20": 0.5249750835375915,
+        "maxSampledProcessRssBytes": 2184679424,
+        "mrrQuestion": 0.5585362518404798,
+        "ndcg20": 0.5057763848963899,
+        "orderedResultsDigest": "3bab29e6ad0c7b47b6b590b452c7a73d8460d1aa0ad8048caf22beab15b513a5",
+        "questions": 160,
+        "recall": [
+          0.3435114503816794,
+          0.3842239185750636,
+          0.4351145038167939
+        ],
+        "rerankMs": null,
+        "returnedScoresDigest": "153d482c495cadbc71a8b934c3df72149c80017f6fff3382b9fc15ec739e5682"
+      },
+      "http-ppr": {
+        "budget": {
+          "recall": 0.44783715012722647,
+          "used": 4025.88125
+        },
+        "counts": {
+          "calls.converged_address": 161,
+          "calls.converged_match": 161,
+          "calls.converged_rerank": 161,
+          "calls.converged_responses": 161,
+          "calls.retrieval_graph_filter": 161,
+          "calls.selectedEvidenceHydration": 161,
+          "calls.selectedNodeHydration": 161,
+          "calls.sqliteBm25Responses": 183,
+          "calls.sqliteCandidateRows": 183,
+          "calls.sqliteRecordHydration": 183,
+          "calls.sqliteTurnMetadata": 183,
+          "calls.sqliteVectorResponses": 183,
+          "mlp": 75161,
+          "readCandidateRows": 75161,
+          "responses": 75161
+        },
+        "golds": 393,
+        "latencyMs": {
+          "mean": 26.52396562500014,
+          "p50": 24.410799999997835,
+          "p95": 41.54430000000866,
+          "p99": 54.05409999999392
+        },
+        "macroR20": 0.5297571686204284,
+        "maxSampledProcessRssBytes": 2189795328,
+        "mrrQuestion": 0.5358046518432549,
+        "ndcg20": 0.5037279198577554,
+        "orderedResultsDigest": "4a48058cacd016b72d384373e183c2129a6057eccd57dc6e4c81422c13ee0896",
+        "questions": 160,
+        "recall": [
+          0.33078880407124683,
+          0.38676844783715014,
+          0.44783715012722647
+        ],
+        "rerankMs": {
+          "invocations": 160,
+          "p50": 1.3230000000003201,
+          "p95": 2.728000000002794
+        },
+        "returnedScoresDigest": "34c1ce4329cc9eb2851de4beeecb7c9a43158d94fd186cebe3482107f242fe43"
+      },
+      "http-ppr-after": {
+        "budget": {
+          "recall": 0.40966921119592875,
+          "used": 4035.1
+        },
+        "counts": {
+          "calls.channel_columns": 161,
+          "calls.converged_address": 161,
+          "calls.retrieval_adaptive_readout": 161,
+          "calls.retrieval_graph_filter": 161,
+          "calls.selectedEvidenceHydration": 161,
+          "calls.selectedNodeHydration": 161,
+          "calls.sqliteBm25Responses": 183,
+          "calls.sqliteCandidateRows": 183,
+          "calls.sqliteRecordHydration": 183,
+          "calls.sqliteTurnMetadata": 183,
+          "calls.sqliteVectorResponses": 183,
+          "readCandidateRows": 75161
+        },
+        "golds": 393,
+        "latencyMs": {
+          "mean": 20.16044937499965,
+          "p50": 18.442900000001828,
+          "p95": 31.992299999998068,
+          "p99": 36.407700000010664
+        },
+        "macroR20": 0.49316712428220005,
+        "maxSampledProcessRssBytes": 2190065664,
+        "mrrQuestion": 0.5286776443531959,
+        "ndcg20": 0.48485937766093096,
+        "orderedResultsDigest": "c2a3830e4a4cf027194d73290a41fbd2776c675ebcc939359c79516b56e6264a",
+        "questions": 160,
+        "recall": [
+          0.34096692111959287,
+          0.37404580152671757,
+          0.4071246819338422
+        ],
+        "rerankMs": null,
+        "returnedScoresDigest": "c31db6e2d9377132b8970603e1fae1c624d31209c76a9f17de3e9ab973a68628"
+      },
+      "http-ppr-anchor": {
+        "budget": {
+          "recall": 0.44783715012722647,
+          "used": 4031.03125
+        },
+        "counts": {
+          "calls.channel_anchor_score": 161,
+          "calls.channel_columns": 161,
+          "calls.channel_expand_offsets": 161,
+          "calls.channel_rank_norm": 161,
+          "calls.channel_tensor_idf": 161,
+          "calls.converged_address": 161,
+          "calls.retrieval_expand_diffusion": 644,
+          "calls.retrieval_join_responses": 161,
+          "calls.retrieval_relation": 483,
+          "calls.selectedEvidenceHydration": 288,
+          "calls.selectedNodeHydration": 288,
+          "calls.sqliteBm25Responses": 183,
+          "calls.sqliteCandidateRows": 183,
+          "calls.sqliteRecordHydration": 183,
+          "calls.sqliteTurnMetadata": 183,
+          "calls.sqliteVectorResponses": 183,
+          "generated.day": 650,
+          "generated.session": 1610,
+          "generated.turn": 1610,
+          "readCandidateRows": 75161
+        },
+        "golds": 393,
+        "latencyMs": {
+          "mean": 25.767916250000024,
+          "p50": 23.091700000000856,
+          "p95": 42.65890000000945,
+          "p99": 56.94920000000275
+        },
+        "macroR20": 0.5386533469928397,
+        "maxSampledProcessRssBytes": 2184474624,
+        "mrrQuestion": 0.5687107131720619,
+        "ndcg20": 0.5267814027666028,
+        "orderedResultsDigest": "8e872df13fd3a3e36e5cf6f0b00acc8fb1526896e0d16a25f1053ca26261e005",
+        "questions": 160,
+        "recall": [
+          0.3638676844783715,
+          0.4020356234096692,
+          0.44783715012722647
+        ],
+        "rerankMs": null,
+        "returnedScoresDigest": "c034dd2f0a4cbec005f6de5868288cd2980f91ee8b4277a9daff5b53275739d0"
+      },
+      "http-ppr-day": {
+        "budget": {
+          "recall": 0.43765903307888043,
+          "used": 4034.4375
+        },
+        "counts": {
+          "calls.channel_columns": 161,
+          "calls.retrieval_adaptive_readout": 161,
+          "calls.retrieval_expand_diffusion": 161,
+          "calls.retrieval_join_responses": 161,
+          "calls.retrieval_relation": 161,
+          "calls.selectedEvidenceHydration": 297,
+          "calls.selectedNodeHydration": 297,
+          "calls.sqliteBm25Responses": 183,
+          "calls.sqliteCandidateRows": 183,
+          "calls.sqliteRecordHydration": 183,
+          "calls.sqliteTurnMetadata": 183,
+          "calls.sqliteVectorResponses": 183,
+          "generated.day": 130,
+          "readCandidateRows": 75161
+        },
+        "golds": 393,
+        "latencyMs": {
+          "mean": 20.486678124999862,
+          "p50": 18.817399999999907,
+          "p95": 32.19239999999991,
+          "p99": 45.99190000000817
+        },
+        "macroR20": 0.5283605889034715,
+        "maxSampledProcessRssBytes": 2180907008,
+        "mrrQuestion": 0.5385263590576091,
+        "ndcg20": 0.5035428791043642,
+        "orderedResultsDigest": "99d4b9e6efad2dc09b7d686ed4261a324b807cf200c89629c2061e62943ea277",
+        "questions": 160,
+        "recall": [
+          0.3486005089058524,
+          0.3816793893129771,
+          0.4351145038167939
+        ],
+        "rerankMs": null,
+        "returnedScoresDigest": "19bba62627038dc3281c8316275622cc2e2e8773457d9bf772acdde06e8e0c43"
+      },
+      "http-ppr-multi": {
+        "budget": {
+          "recall": 0.42748091603053434,
+          "used": 4027.05625
+        },
+        "counts": {
+          "calls.channel_columns": 161,
+          "calls.converged_address": 161,
+          "calls.retrieval_adaptive_readout": 161,
+          "calls.retrieval_expand_diffusion": 644,
+          "calls.retrieval_join_responses": 161,
+          "calls.retrieval_relation": 483,
+          "calls.selectedEvidenceHydration": 262,
+          "calls.selectedNodeHydration": 262,
+          "calls.sqliteBm25Responses": 183,
+          "calls.sqliteCandidateRows": 183,
+          "calls.sqliteRecordHydration": 183,
+          "calls.sqliteTurnMetadata": 183,
+          "calls.sqliteVectorResponses": 183,
+          "generated.day": 130,
+          "generated.session": 322,
+          "generated.turn": 322,
+          "readCandidateRows": 75161
+        },
+        "golds": 393,
+        "latencyMs": {
+          "mean": 21.227071875000355,
+          "p50": 19.595799999995506,
+          "p95": 33.7554999999993,
+          "p99": 42.68680000001041
+        },
+        "macroR20": 0.5146823254482232,
+        "maxSampledProcessRssBytes": 2181505024,
+        "mrrQuestion": 0.5410280482385262,
+        "ndcg20": 0.4955394029657711,
+        "orderedResultsDigest": "38c21b8470cde0e0bc7679ed06f50f9e22e1e9835015c5cd6fddf4ae7e377e6d",
+        "questions": 160,
+        "recall": [
+          0.3384223918575064,
+          0.3791348600508906,
+          0.42493638676844786
+        ],
+        "rerankMs": null,
+        "returnedScoresDigest": "1d99a8749ceea5800f62a1a5ccd9417b47a3807a2fb9b550014edb96763abf4c"
+      },
+      "http-ppr-offset": {
+        "budget": {
+          "recall": 0.366412213740458,
+          "used": 4020.80625
+        },
+        "counts": {
+          "calls.channel_columns": 161,
+          "calls.channel_expand_offsets": 161,
+          "calls.converged_address": 161,
+          "calls.retrieval_adaptive_readout": 161,
+          "calls.retrieval_expand_diffusion": 161,
+          "calls.retrieval_join_responses": 161,
+          "calls.selectedEvidenceHydration": 166,
+          "calls.selectedNodeHydration": 166,
+          "calls.sqliteBm25Responses": 183,
+          "calls.sqliteCandidateRows": 183,
+          "calls.sqliteRecordHydration": 183,
+          "calls.sqliteTurnMetadata": 183,
+          "calls.sqliteVectorResponses": 183,
+          "generated.turn": 1610,
+          "readCandidateRows": 75161
+        },
+        "golds": 393,
+        "latencyMs": {
+          "mean": 22.84999437500022,
+          "p50": 20.5637999999999,
+          "p95": 36.517699999996694,
+          "p99": 46.02520000000368
+        },
+        "macroR20": 0.42929830629843374,
+        "maxSampledProcessRssBytes": 2181767168,
+        "mrrQuestion": 0.41287313023985844,
+        "ndcg20": 0.3791496219397256,
+        "orderedResultsDigest": "51b26ce3d4881dc3897332428310e1e1c986b07cd10fdd6cd6c9eb155a107a16",
+        "questions": 160,
+        "recall": [
+          0.26463104325699743,
+          0.30788804071246817,
+          0.3638676844783715
+        ],
+        "rerankMs": null,
+        "returnedScoresDigest": "60accbc625c532bf0969160459c4402d8a69396d2c85949043378d632928e419"
+      },
+      "http-ppr-reference": {
+        "budget": {
+          "recall": 0.4351145038167939,
+          "used": 4032.29375
+        },
+        "counts": {
+          "calls.channel_columns": 161,
+          "calls.retrieval_adaptive_readout": 161,
+          "calls.retrieval_expand_diffusion": 161,
+          "calls.retrieval_join_responses": 161,
+          "calls.retrieval_relation": 161,
+          "calls.selectedEvidenceHydration": 306,
+          "calls.selectedNodeHydration": 306,
+          "calls.sqliteBm25Responses": 183,
+          "calls.sqliteCandidateRows": 183,
+          "calls.sqliteRecordHydration": 183,
+          "calls.sqliteTurnMetadata": 183,
+          "calls.sqliteVectorResponses": 183,
+          "readCandidateRows": 75161
+        },
+        "golds": 393,
+        "latencyMs": {
+          "mean": 20.13989999999979,
+          "p50": 18.913899999999558,
+          "p95": 30.785600000002887,
+          "p99": 38.01269999999204
+        },
+        "macroR20": 0.5242789562504103,
+        "maxSampledProcessRssBytes": 2181218304,
+        "mrrQuestion": 0.5326622492091243,
+        "ndcg20": 0.4995777079943521,
+        "orderedResultsDigest": "6b3b2e187db9313485b321475ec042e333a086959f846876cad59a7550e0b6c3",
+        "questions": 160,
+        "recall": [
+          0.3511450381679389,
+          0.3842239185750636,
+          0.43256997455470736
+        ],
+        "rerankMs": null,
+        "returnedScoresDigest": "f427fb5268bcbf4e8d382b1315c59527f8a156f7b58e40f35cf2b2bf920d80c9"
+      },
+      "http-ppr-session": {
+        "budget": {
+          "recall": 0.43256997455470736,
+          "used": 4034.95
+        },
+        "counts": {
+          "calls.channel_columns": 161,
+          "calls.retrieval_adaptive_readout": 161,
+          "calls.retrieval_expand_diffusion": 161,
+          "calls.retrieval_join_responses": 161,
+          "calls.retrieval_relation": 161,
+          "calls.selectedEvidenceHydration": 281,
+          "calls.selectedNodeHydration": 281,
+          "calls.sqliteBm25Responses": 183,
+          "calls.sqliteCandidateRows": 183,
+          "calls.sqliteRecordHydration": 183,
+          "calls.sqliteTurnMetadata": 183,
+          "calls.sqliteVectorResponses": 183,
+          "generated.session": 322,
+          "readCandidateRows": 75161
+        },
+        "golds": 393,
+        "latencyMs": {
+          "mean": 20.362506875000456,
+          "p50": 18.976699999999255,
+          "p95": 30.148800000009942,
+          "p99": 43.76970000000438
+        },
+        "macroR20": 0.519767071210935,
+        "maxSampledProcessRssBytes": 2190311424,
+        "mrrQuestion": 0.5462059958459415,
+        "ndcg20": 0.5027816897001693,
+        "orderedResultsDigest": "880880bbb0ff3edea632a7e6299fe9effb033c0954856879a9b30f2bce9633b3",
+        "questions": 160,
+        "recall": [
+          0.3460559796437659,
+          0.37659033078880405,
+          0.4300254452926209
+        ],
+        "rerankMs": null,
+        "returnedScoresDigest": "d9353ca8c1daf06f6da8137057b596c6d53faebf66aaaf7cf42970c7641d46fb"
+      },
+      "http-topology-b": {
+        "budget": {
+          "recall": 0.45038167938931295,
+          "used": 4033.8
+        },
+        "counts": {
+          "calls.channel_anchor_score": 161,
+          "calls.channel_columns": 161,
+          "calls.channel_expand_offsets": 161,
+          "calls.channel_rank_norm": 161,
+          "calls.channel_tensor_idf": 161,
+          "calls.selectedEvidenceHydration": 287,
+          "calls.selectedNodeHydration": 287,
+          "calls.sqliteBm25Responses": 183,
+          "calls.sqliteCandidateRows": 183,
+          "calls.sqliteRecordHydration": 183,
+          "calls.sqliteTurnMetadata": 183,
+          "calls.sqliteVectorResponses": 183,
+          "readCandidateRows": 75161
+        },
+        "golds": 393,
+        "latencyMs": {
+          "mean": 21.174546874999592,
+          "p50": 19.59189999999944,
+          "p95": 35.86000000000058,
+          "p99": 50.666400000001886
+        },
+        "macroR20": 0.5421621189226643,
+        "maxSampledProcessRssBytes": 2187182080,
+        "mrrQuestion": 0.5663115671791658,
+        "ndcg20": 0.5262225349707851,
+        "orderedResultsDigest": "1f92de3784b8902a51a35fedcb1063e214dc9aa3a8bb767be0c8f84c6ecef5a1",
+        "questions": 160,
+        "recall": [
+          0.3638676844783715,
+          0.4071246819338422,
+          0.45038167938931295
+        ],
+        "rerankMs": null,
+        "returnedScoresDigest": "d5fcde531aa0c3141621002472577ece8b866f2b79a65ebe75491763948102cb"
+      }
+    },
+    "at": "2026-12-12T07:41:49.142Z",
+    "budget": 4096,
+    "datasets": [
+      {
+        "name": "locomo",
+        "sha256": "553cd5a15e25f2ceccc6ed185221eba645080c93e5b91087560a91aa5961f365"
+      },
+      {
+        "name": "longmemeval",
+        "sha256": "d6f21ea9d60a0d56f34a05b609c79c88a451d2ae03597821ea3d5a9678c3a442"
+      },
+      {
+        "name": "beam",
+        "sha256": "9b01435a8a931acd960082ad08414252ece6759cb69f9c9e47c7552c377b56a1"
+      },
+      {
+        "name": "personamem",
+        "sha256": "992ec03d11b71f58783a94eaf5e3328504785579fc127492bf37f9fbf7d12cee"
+      },
+      {
+        "name": "halumem",
+        "sha256": "486fbc130a5c8781a2af27ffa508a1d7855245137aa449c193ac4d29c45634e7"
+      }
+    ],
+    "frontier": [
+      "http-baseline",
+      "http-topology-b",
+      "http-ppr-session",
+      "http-ppr-day",
+      "http-ppr-reference"
+    ],
+    "httpK": 100,
+    "maxProcessRssBytes": 2284204032,
+    "node": "v26.13.0"
+  },
+  "protocol": {
+    "beirOfficial": "BEIR ef83d29307061c65d04b035b4f4e7c18bd8374af graded macro scores. beir-next and beir-final are separate timing runs.",
+    "budget": "rendered UTF-16 ceiling 4096",
+    "frontier": "macro corpus R@20, micro evidence coverage, negative P95 within run",
+    "http231": "Equal raw response hashes for the three arms. First hash per dataset is warmup. p50/p95/p99 exclude warmup.",
+    "recall": "micro R@5/10/20 in each memory arm",
+    "zh": "Frozen transfer only. Four concurrent runs, no cross-process timing comparison or selection."
+  },
+  "screen": {
+    "arms": {
+      "http-adaptive": {
+        "budget": {
+          "recall": 0.4351145038167939,
+          "used": 4032.29375
+        },
+        "counts": {
+          "calls.channel_columns": 161,
+          "calls.retrieval_adaptive_readout": 161,
+          "calls.selectedEvidenceHydration": 306,
+          "calls.selectedNodeHydration": 306,
+          "calls.sqliteBm25Responses": 183,
+          "calls.sqliteCandidateRows": 183,
+          "calls.sqliteRecordHydration": 183,
+          "calls.sqliteTurnMetadata": 183,
+          "calls.sqliteVectorResponses": 183,
+          "readCandidateRows": 75161
+        },
+        "golds": 393,
+        "latencyMs": {
+          "mean": 27.193380000000513,
+          "p50": 27.121500000001106,
+          "p95": 36.494800000000396,
+          "p99": 44.25080000000162
+        },
+        "macroR20": 0.5242789562504103,
+        "maxSampledProcessRssBytes": 2580336640,
+        "mrrQuestion": 0.5326622492091243,
+        "ndcg20": 0.4995777079943521,
+        "orderedResultsDigest": "6b3b2e187db9313485b321475ec042e333a086959f846876cad59a7550e0b6c3",
+        "questions": 160,
+        "recall": [
+          0.3511450381679389,
+          0.3842239185750636,
+          0.43256997455470736
+        ],
+        "rerankMs": null,
+        "returnedScoresDigest": "f427fb5268bcbf4e8d382b1315c59527f8a156f7b58e40f35cf2b2bf920d80c9"
+      },
+      "http-adaptive-offset": {
+        "budget": {
+          "recall": 0.36895674300254455,
+          "used": 4030.28125
+        },
+        "counts": {
+          "calls.channel_columns": 161,
+          "calls.channel_expand_offsets": 161,
+          "calls.retrieval_adaptive_readout": 161,
+          "calls.selectedEvidenceHydration": 172,
+          "calls.selectedNodeHydration": 172,
+          "calls.sqliteBm25Responses": 183,
+          "calls.sqliteCandidateRows": 183,
+          "calls.sqliteRecordHydration": 183,
+          "calls.sqliteTurnMetadata": 183,
+          "calls.sqliteVectorResponses": 183,
+          "readCandidateRows": 75161
+        },
+        "golds": 393,
+        "latencyMs": {
+          "mean": 27.43297937500074,
+          "p50": 27.785999999992782,
+          "p95": 36.68400000000838,
+          "p99": 45.68839999999909
+        },
+        "macroR20": 0.44354078019172966,
+        "maxSampledProcessRssBytes": 2580336640,
+        "mrrQuestion": 0.41003053917938803,
+        "ndcg20": 0.38122344533009817,
+        "orderedResultsDigest": "6eff42a552fe5ffc421058bed8ce48492519923c5e0a4d9a8bf47df444ad0ed6",
+        "questions": 160,
+        "recall": [
+          0.2595419847328244,
+          0.3053435114503817,
+          0.36895674300254455
+        ],
+        "rerankMs": null,
+        "returnedScoresDigest": "8eaafde8da3cb17c0833cd3f05a476175c8caa8e00553b4579083874b9a1c831"
+      },
+      "http-baseline": {
+        "budget": {
+          "recall": 0.4860050890585242,
+          "used": 4036.35625
+        },
+        "counts": {
+          "calls.converged_address": 161,
+          "calls.converged_match": 161,
+          "calls.converged_rerank": 161,
+          "calls.converged_responses": 161,
+          "calls.selectedEvidenceHydration": 223,
+          "calls.selectedNodeHydration": 223,
+          "calls.sqliteBm25Responses": 183,
+          "calls.sqliteCandidateRows": 183,
+          "calls.sqliteRecordHydration": 183,
+          "calls.sqliteTurnMetadata": 183,
+          "calls.sqliteVectorResponses": 183,
+          "mlp": 75161,
+          "readCandidateRows": 75161,
+          "responses": 75161
+        },
+        "golds": 393,
+        "latencyMs": {
+          "mean": 34.65717062500026,
+          "p50": 34.835800000000745,
+          "p95": 46.281400000007125,
+          "p99": 54.52469999997993
+        },
+        "macroR20": 0.5668335928970566,
+        "maxSampledProcessRssBytes": 2580570112,
+        "mrrQuestion": 0.5754866513184528,
+        "ndcg20": 0.5410369896533563,
+        "orderedResultsDigest": "64aba6c33c9996032c07210e42e966042948ea1dbb63226e032b2b2733719435",
+        "questions": 160,
+        "recall": [
+          0.35877862595419846,
+          0.4223918575063613,
+          0.48346055979643765
+        ],
+        "rerankMs": {
+          "invocations": 160,
+          "p50": 1.841099999999642,
+          "p95": 3.1511999999929685
+        },
+        "returnedScoresDigest": "0b2c68cb74f06c598c850ef6052b3c25aa098e7c88f1c712e54b34127a093888"
+      },
+      "http-bidir": {
+        "budget": {
+          "recall": 0.4402035623409669,
+          "used": 4033.90625
+        },
+        "counts": {
+          "calls.channel_anchor_values": 161,
+          "calls.channel_anchored_bidir": 161,
+          "calls.channel_columns": 161,
+          "calls.channel_direction_values": 161,
+          "calls.channel_expand_offsets": 161,
+          "calls.channel_pool_a": 161,
+          "calls.channel_rank_norm": 161,
+          "calls.selectedEvidenceHydration": 273,
+          "calls.selectedNodeHydration": 273,
+          "calls.sqliteBm25Responses": 183,
+          "calls.sqliteCandidateRows": 183,
+          "calls.sqliteRecordHydration": 183,
+          "calls.sqliteTurnMetadata": 183,
+          "calls.sqliteVectorResponses": 183,
+          "readCandidateRows": 75161
+        },
+        "golds": 393,
+        "latencyMs": {
+          "mean": 29.74565187500027,
+          "p50": 29.06290000000081,
+          "p95": 40.42990000000282,
+          "p99": 56.59530000000086
+        },
+        "macroR20": 0.5347056723914122,
+        "maxSampledProcessRssBytes": 2580586496,
+        "mrrQuestion": 0.5555193819338556,
+        "ndcg20": 0.5142663742507771,
+        "orderedResultsDigest": "dc32317406d52cb30b28de7bf7f16f836739389f57921d8985c52c6344aa4b34",
+        "questions": 160,
+        "recall": [
+          0.35368956743002544,
+          0.3944020356234097,
+          0.4402035623409669
+        ],
+        "rerankMs": null,
+        "returnedScoresDigest": "9ab1e7d2b1c05252594c987551d2744ea98b31afa82a2099353c68a0da30f220"
+      },
+      "http-bounded": {
+        "budget": {
+          "recall": 0.4860050890585242,
+          "used": 4036.35625
+        },
+        "counts": {
+          "calls.converged_address": 161,
+          "calls.converged_match": 161,
+          "calls.converged_rerank": 161,
+          "calls.converged_responses": 161,
+          "calls.selectedEvidenceHydration": 223,
+          "calls.selectedNodeHydration": 223,
+          "calls.sqliteBm25Responses": 183,
+          "calls.sqliteCandidateRows": 183,
+          "calls.sqliteRecordHydration": 183,
+          "calls.sqliteTurnMetadata": 183,
+          "calls.sqliteVectorResponses": 183,
+          "minimum": 235,
+          "mlp": 59467,
+          "readCandidateRows": 75161,
+          "responses": 75161
+        },
+        "golds": 393,
+        "latencyMs": {
+          "mean": 34.655731875001244,
+          "p50": 34.59769999999844,
+          "p95": 47.87619999999879,
+          "p99": 56.20629999999073
+        },
+        "macroR20": 0.5668335928970566,
+        "maxSampledProcessRssBytes": 2580541440,
+        "mrrQuestion": 0.5754866513184528,
+        "ndcg20": 0.5410369896533563,
+        "orderedResultsDigest": "64aba6c33c9996032c07210e42e966042948ea1dbb63226e032b2b2733719435",
+        "questions": 160,
+        "recall": [
+          0.35877862595419846,
+          0.4223918575063613,
+          0.48346055979643765
+        ],
+        "rerankMs": {
+          "invocations": 160,
+          "p50": 1.4541999999999007,
+          "p95": 2.619700000010198
+        },
+        "returnedScoresDigest": "0b2c68cb74f06c598c850ef6052b3c25aa098e7c88f1c712e54b34127a093888"
+      },
+      "http-coverage": {
+        "budget": {
+          "recall": 0.4122137404580153,
+          "used": 4009.53125
+        },
+        "counts": {
+          "calls.converged_address": 161,
+          "calls.converged_match": 161,
+          "calls.converged_rerank": 161,
+          "calls.converged_responses": 161,
+          "calls.selectedEvidenceHydration": 320,
+          "calls.selectedNodeHydration": 320,
+          "calls.sqliteBm25Responses": 183,
+          "calls.sqliteCandidateRows": 183,
+          "calls.sqliteRecordHydration": 183,
+          "calls.sqliteTurnMetadata": 183,
+          "calls.sqliteVectorResponses": 183,
+          "mlp": 75161,
+          "readCandidateRows": 75161,
+          "responses": 75161
+        },
+        "golds": 393,
+        "latencyMs": {
+          "mean": 42.57371874999959,
+          "p50": 43.3923000000068,
+          "p95": 56.81160000000091,
+          "p99": 69.58510000000024
+        },
+        "macroR20": 0.45978980027661054,
+        "maxSampledProcessRssBytes": 2580533248,
+        "mrrQuestion": 0.4259844055744309,
+        "ndcg20": 0.4021836736369848,
+        "orderedResultsDigest": "fbbaddd4170dfe2fdd3406a6db4738ef3a4b223e4c5495fa02cd39752efeb2e9",
+        "questions": 160,
+        "recall": [
+          0.2697201017811705,
+          0.3231552162849873,
+          0.4020356234096692
+        ],
+        "rerankMs": {
+          "invocations": 160,
+          "p50": 1.7415000000037253,
+          "p95": 3.1643000000040047
+        },
+        "returnedScoresDigest": "a0716d3b4f05a9e57a4446e1558da8f8e636af1cbe3a28237c042f14c3a3a0d6"
+      },
+      "http-entropy": {
+        "budget": {
+          "recall": 0.4122137404580153,
+          "used": 4033.18125
+        },
+        "counts": {
+          "calls.channel_columns": 161,
+          "calls.retrieval_adaptive_readout": 161,
+          "calls.selectedEvidenceHydration": 312,
+          "calls.selectedNodeHydration": 312,
+          "calls.sqliteBm25Responses": 183,
+          "calls.sqliteCandidateRows": 183,
+          "calls.sqliteRecordHydration": 183,
+          "calls.sqliteTurnMetadata": 183,
+          "calls.sqliteVectorResponses": 183,
+          "readCandidateRows": 75161
+        },
+        "golds": 393,
+        "latencyMs": {
+          "mean": 27.28827062499949,
+          "p50": 28.02100000000064,
+          "p95": 35.35159999999814,
+          "p99": 38.79590000000462
+        },
+        "macroR20": 0.5023055106399059,
+        "maxSampledProcessRssBytes": 2580258816,
+        "mrrQuestion": 0.4833817105774344,
+        "ndcg20": 0.45688356175654865,
+        "orderedResultsDigest": "039354d2c37c7b984f7be3f37002e30b9ecc4f0d0e64a534940b39788571df93",
+        "questions": 160,
+        "recall": [
+          0.29770992366412213,
+          0.366412213740458,
+          0.4122137404580153
+        ],
+        "rerankMs": null,
+        "returnedScoresDigest": "b97477d0b4ab2527fa7d864a4b8346d1cc2f9f46bf0df6a27ca71c93a65f8df9"
+      },
+      "http-final-heat": {
+        "budget": {
+          "recall": 0.4681933842239186,
+          "used": 4034.79375
+        },
+        "counts": {
+          "calls.converged_address": 161,
+          "calls.converged_match": 161,
+          "calls.converged_rerank": 161,
+          "calls.converged_responses": 161,
+          "calls.retrieval_graph_filter": 161,
+          "calls.selectedEvidenceHydration": 162,
+          "calls.selectedNodeHydration": 162,
+          "calls.sqliteBm25Responses": 183,
+          "calls.sqliteCandidateRows": 183,
+          "calls.sqliteRecordHydration": 183,
+          "calls.sqliteTurnMetadata": 183,
+          "calls.sqliteVectorResponses": 183,
+          "mlp": 75161,
+          "readCandidateRows": 75161,
+          "responses": 75161
+        },
+        "golds": 393,
+        "latencyMs": {
+          "mean": 34.88506562499966,
+          "p50": 34.42069999999512,
+          "p95": 48.04809999999998,
+          "p99": 52.51990000001388
+        },
+        "macroR20": 0.5481981753856356,
+        "maxSampledProcessRssBytes": 2580275200,
+        "mrrQuestion": 0.5565856247188486,
+        "ndcg20": 0.5250155247262451,
+        "orderedResultsDigest": "4cbff9de641f3192d75c088fa9fe5b0a8b4c7284e5055876d5fabd9be95ad660",
+        "questions": 160,
+        "recall": [
+          0.3435114503816794,
+          0.40458015267175573,
+          0.4681933842239186
+        ],
+        "rerankMs": {
+          "invocations": 160,
+          "p50": 1.7824000000000524,
+          "p95": 3.154000000009546
+        },
+        "returnedScoresDigest": "c4c192b7df4c47389d738b627e014f56bbbec7fc3f3ebfd199918ee779f0b184"
+      },
+      "http-floor": {
+        "budget": {
+          "recall": 0.4860050890585242,
+          "used": 4036.35625
+        },
+        "counts": {
+          "calls.converged_address": 161,
+          "calls.converged_match": 161,
+          "calls.converged_rerank": 161,
+          "calls.converged_responses": 161,
+          "calls.selectedEvidenceHydration": 223,
+          "calls.selectedNodeHydration": 223,
+          "calls.sqliteBm25Responses": 183,
+          "calls.sqliteCandidateRows": 183,
+          "calls.sqliteRecordHydration": 183,
+          "calls.sqliteTurnMetadata": 183,
+          "calls.sqliteVectorResponses": 183,
+          "minimum": 0,
+          "mlp": 59233,
+          "readCandidateRows": 75161,
+          "responses": 75161
+        },
+        "golds": 393,
+        "latencyMs": {
+          "mean": 34.40666812500041,
+          "p50": 34.265099999989616,
+          "p95": 46.26209999999992,
+          "p99": 50.30870000002324
+        },
+        "macroR20": 0.5668335928970566,
+        "maxSampledProcessRssBytes": 2580090880,
+        "mrrQuestion": 0.5754866513184528,
+        "ndcg20": 0.5410369896533563,
+        "orderedResultsDigest": "64aba6c33c9996032c07210e42e966042948ea1dbb63226e032b2b2733719435",
+        "questions": 160,
+        "recall": [
+          0.35877862595419846,
+          0.4223918575063613,
+          0.48346055979643765
+        ],
+        "rerankMs": {
+          "invocations": 160,
+          "p50": 1.384200000000419,
+          "p95": 2.5786999999836553
+        },
+        "returnedScoresDigest": "ea47ad0a87e5e3e2fc36affc25d8234da749413c34a998b3acea4994588f57a4"
+      },
+      "http-late-project": {
+        "budget": {
+          "recall": 0.4529262086513995,
+          "used": 4021.68125
+        },
+        "counts": {
+          "calls.late_interaction": 161,
+          "calls.late_readout": 161,
+          "calls.literal_match": 161,
+          "calls.match_address": 161,
+          "calls.selectedEvidenceHydration": 296,
+          "calls.selectedNodeHydration": 296,
+          "calls.sqliteBm25Responses": 183,
+          "calls.sqliteCandidateRows": 183,
+          "calls.sqliteRecordHydration": 183,
+          "calls.sqliteTurnMetadata": 183,
+          "calls.sqliteVectorResponses": 183,
+          "lateRows": 24083,
+          "readCandidateRows": 75161
+        },
+        "golds": 393,
+        "latencyMs": {
+          "mean": 29.360187500000354,
+          "p50": 29.69499999997788,
+          "p95": 39.708800000022165,
+          "p99": 44.217900000017835
+        },
+        "macroR20": 0.5479343416873683,
+        "maxSampledProcessRssBytes": 2580324352,
+        "mrrQuestion": 0.5491228328452593,
+        "ndcg20": 0.5217664097298778,
+        "orderedResultsDigest": "56a70b6c79c5274eb118a8b03e204086393f177cf668d477d43237947b03b0a8",
+        "questions": 160,
+        "recall": [
+          0.36895674300254455,
+          0.40966921119592875,
+          0.4529262086513995
+        ],
+        "rerankMs": null,
+        "returnedScoresDigest": "9e81171d857553476e1a447c6d127eb69abe30e5a21e9ec85890de69623dd74d"
+      },
+      "http-late-relation": {
+        "budget": {
+          "recall": 0.44529262086513993,
+          "used": 4025.00625
+        },
+        "counts": {
+          "calls.late_interaction": 161,
+          "calls.late_readout": 161,
+          "calls.literal_match": 161,
+          "calls.match_address": 161,
+          "calls.selectedEvidenceHydration": 297,
+          "calls.selectedNodeHydration": 297,
+          "calls.sqliteBm25Responses": 183,
+          "calls.sqliteCandidateRows": 183,
+          "calls.sqliteRecordHydration": 183,
+          "calls.sqliteTurnMetadata": 183,
+          "calls.sqliteVectorResponses": 183,
+          "lateRows": 24329,
+          "readCandidateRows": 75161
+        },
+        "golds": 393,
+        "latencyMs": {
+          "mean": 29.417806875000103,
+          "p50": 30.343299999978626,
+          "p95": 38.27610000001732,
+          "p99": 45.20049999997718
+        },
+        "macroR20": 0.540339611961888,
+        "maxSampledProcessRssBytes": 2580324352,
+        "mrrQuestion": 0.5440151421989174,
+        "ndcg20": 0.5155033099439411,
+        "orderedResultsDigest": "1649e5e55d655f8a17a98482705fa0eec01ef6a39b24ee2cfa7b15340b391be9",
+        "questions": 160,
+        "recall": [
+          0.3638676844783715,
+          0.4071246819338422,
+          0.44529262086513993
+        ],
+        "rerankMs": null,
+        "returnedScoresDigest": "31d13ba89b6c6557703a1d7f2ba07d556bcc556d346135f045b4b32a492b4bac"
+      },
+      "http-late-turn": {
+        "budget": {
+          "recall": 0.44274809160305345,
+          "used": 4021.93125
+        },
+        "counts": {
+          "calls.late_interaction": 161,
+          "calls.late_readout": 161,
+          "calls.literal_match": 161,
+          "calls.match_address": 161,
+          "calls.selectedEvidenceHydration": 296,
+          "calls.selectedNodeHydration": 296,
+          "calls.sqliteBm25Responses": 183,
+          "calls.sqliteCandidateRows": 183,
+          "calls.sqliteRecordHydration": 183,
+          "calls.sqliteTurnMetadata": 183,
+          "calls.sqliteVectorResponses": 183,
+          "lateRows": 24065,
+          "readCandidateRows": 75161
+        },
+        "golds": 393,
+        "latencyMs": {
+          "mean": 29.18286250000063,
+          "p50": 29.58190000000468,
+          "p95": 39.607400000008056,
+          "p99": 45.54690000000119
+        },
+        "macroR20": 0.5370730480173579,
+        "maxSampledProcessRssBytes": 2580299776,
+        "mrrQuestion": 0.5493702651515151,
+        "ndcg20": 0.5167865680139567,
+        "orderedResultsDigest": "3b0e25c9e80d19babbb875c1b515a417176bc1b5bece5fed05e079e2249c03a4",
+        "questions": 160,
+        "recall": [
+          0.366412213740458,
+          0.4071246819338422,
+          0.44274809160305345
+        ],
+        "rerankMs": null,
+        "returnedScoresDigest": "61c2367f6edc8ae7ffbe1888c54cd3389b5a7acdf8701b9bd59b75c8db65dcd9"
+      },
+      "http-match-heat": {
+        "budget": {
+          "recall": 0.4402035623409669,
+          "used": 4031.26875
+        },
+        "counts": {
+          "calls.channel_columns": 161,
+          "calls.converged_address": 161,
+          "calls.retrieval_adaptive_readout": 161,
+          "calls.retrieval_expand_diffusion": 161,
+          "calls.selectedEvidenceHydration": 269,
+          "calls.selectedNodeHydration": 269,
+          "calls.sqliteBm25Responses": 183,
+          "calls.sqliteCandidateRows": 183,
+          "calls.sqliteRecordHydration": 183,
+          "calls.sqliteTurnMetadata": 183,
+          "calls.sqliteVectorResponses": 183,
+          "readCandidateRows": 75161
+        },
+        "golds": 393,
+        "latencyMs": {
+          "mean": 27.363519999999472,
+          "p50": 27.651500000007218,
+          "p95": 36.898500000010245,
+          "p99": 41.670899999997346
+        },
+        "macroR20": 0.5250940249589415,
+        "maxSampledProcessRssBytes": 2580242432,
+        "mrrQuestion": 0.5565314250700281,
+        "ndcg20": 0.5082886038780126,
+        "orderedResultsDigest": "42a90449492eadc0b3e74fd8642f0fe5bfa2f5003db516c04a615983b3a7b2e6",
+        "questions": 160,
+        "recall": [
+          0.3435114503816794,
+          0.37404580152671757,
+          0.43765903307888043
+        ],
+        "rerankMs": null,
+        "returnedScoresDigest": "2f3c1b88674c8d3d233bd7be22dadfdc1591820b5dd4fd8e3a751fbc992f1097"
+      },
+      "http-match-ppr": {
+        "budget": {
+          "recall": 0.43765903307888043,
+          "used": 4030.94375
+        },
+        "counts": {
+          "calls.channel_columns": 161,
+          "calls.converged_address": 161,
+          "calls.retrieval_adaptive_readout": 161,
+          "calls.retrieval_expand_diffusion": 161,
+          "calls.selectedEvidenceHydration": 264,
+          "calls.selectedNodeHydration": 264,
+          "calls.sqliteBm25Responses": 183,
+          "calls.sqliteCandidateRows": 183,
+          "calls.sqliteRecordHydration": 183,
+          "calls.sqliteTurnMetadata": 183,
+          "calls.sqliteVectorResponses": 183,
+          "readCandidateRows": 75161
+        },
+        "golds": 393,
+        "latencyMs": {
+          "mean": 27.71677562499958,
+          "p50": 27.863099999998667,
+          "p95": 37.94959999999264,
+          "p99": 46.54989999999816
+        },
+        "macroR20": 0.5249750835375915,
+        "maxSampledProcessRssBytes": 2580627456,
+        "mrrQuestion": 0.5585362518404798,
+        "ndcg20": 0.5057763848963899,
+        "orderedResultsDigest": "3bab29e6ad0c7b47b6b590b452c7a73d8460d1aa0ad8048caf22beab15b513a5",
+        "questions": 160,
+        "recall": [
+          0.3435114503816794,
+          0.3842239185750636,
+          0.4351145038167939
+        ],
+        "rerankMs": null,
+        "returnedScoresDigest": "153d482c495cadbc71a8b934c3df72149c80017f6fff3382b9fc15ec739e5682"
+      },
+      "http-mmr": {
+        "budget": {
+          "recall": 0.35368956743002544,
+          "used": 4025.99375
+        },
+        "counts": {
+          "calls.converged_address": 161,
+          "calls.converged_match": 161,
+          "calls.converged_rerank": 161,
+          "calls.converged_responses": 161,
+          "calls.selectedEvidenceHydration": 316,
+          "calls.selectedNodeHydration": 316,
+          "calls.sqliteBm25Responses": 183,
+          "calls.sqliteCandidateRows": 183,
+          "calls.sqliteRecordHydration": 183,
+          "calls.sqliteTurnMetadata": 183,
+          "calls.sqliteVectorResponses": 183,
+          "mlp": 75161,
+          "readCandidateRows": 75161,
+          "responses": 75161
+        },
+        "golds": 393,
+        "latencyMs": {
+          "mean": 43.848083124999135,
+          "p50": 44.17639999999665,
+          "p95": 59.3466999999946,
+          "p99": 80.16589999999997
+        },
+        "macroR20": 0.33601910344869435,
+        "maxSampledProcessRssBytes": 2580512768,
+        "mrrQuestion": 0.18674974033322825,
+        "ndcg20": 0.2065193591771013,
+        "orderedResultsDigest": "c868e3dd9846df56685af378aef14c71ce8f033e7e7dc849fcc0d3085422f945",
+        "questions": 160,
+        "recall": [
+          0.12468193384223919,
+          0.19083969465648856,
+          0.3104325699745547
+        ],
+        "rerankMs": {
+          "invocations": 160,
+          "p50": 1.7194000000017695,
+          "p95": 3.079599999997299
+        },
+        "returnedScoresDigest": "b3d79ec876100b2d2eb5f3e7255a6b91bbfdecc11c6d96df20d936b4c203758c"
+      },
+      "http-offset-heat": {
+        "budget": {
+          "recall": 0.36895674300254455,
+          "used": 4028.9
+        },
+        "counts": {
+          "calls.channel_columns": 161,
+          "calls.channel_expand_offsets": 161,
+          "calls.converged_address": 161,
+          "calls.retrieval_adaptive_readout": 161,
+          "calls.retrieval_expand_diffusion": 161,
+          "calls.selectedEvidenceHydration": 168,
+          "calls.selectedNodeHydration": 168,
+          "calls.sqliteBm25Responses": 183,
+          "calls.sqliteCandidateRows": 183,
+          "calls.sqliteRecordHydration": 183,
+          "calls.sqliteTurnMetadata": 183,
+          "calls.sqliteVectorResponses": 183,
+          "readCandidateRows": 75161
+        },
+        "golds": 393,
+        "latencyMs": {
+          "mean": 29.366531250000417,
+          "p50": 29.543199999985518,
+          "p95": 39.29079999998794,
+          "p99": 42.92850000000908
+        },
+        "macroR20": 0.43789182399097015,
+        "maxSampledProcessRssBytes": 2580254720,
+        "mrrQuestion": 0.4140777354793901,
+        "ndcg20": 0.38069989387115194,
+        "orderedResultsDigest": "0a433f7ea60b9e48edf7645975987ab1abbc6974da23bf991daf82b50d13f91a",
+        "questions": 160,
+        "recall": [
+          0.26717557251908397,
+          0.3053435114503817,
+          0.36895674300254455
+        ],
+        "rerankMs": null,
+        "returnedScoresDigest": "d68f3adc85e06df0f10c8d0f5a1d1249984808f1143ef2c258c9d034c7ad7ddd"
+      },
+      "http-polynomial": {
+        "budget": {
+          "recall": 0.4732824427480916,
+          "used": 4041.225
+        },
+        "counts": {
+          "calls.converged_address": 161,
+          "calls.converged_match": 161,
+          "calls.converged_rerank": 161,
+          "calls.converged_responses": 161,
+          "calls.retrieval_graph_filter": 161,
+          "calls.selectedEvidenceHydration": 164,
+          "calls.selectedNodeHydration": 164,
+          "calls.sqliteBm25Responses": 183,
+          "calls.sqliteCandidateRows": 183,
+          "calls.sqliteRecordHydration": 183,
+          "calls.sqliteTurnMetadata": 183,
+          "calls.sqliteVectorResponses": 183,
+          "mlp": 75161,
+          "readCandidateRows": 75161,
+          "responses": 75161
+        },
+        "golds": 393,
+        "latencyMs": {
+          "mean": 34.6549893749995,
+          "p50": 35.045100000003,
+          "p95": 47.826800000009825,
+          "p99": 60.347600000000966
+        },
+        "macroR20": 0.5572412872374641,
+        "maxSampledProcessRssBytes": 2580598784,
+        "mrrQuestion": 0.5721669415143681,
+        "ndcg20": 0.5381336259159555,
+        "orderedResultsDigest": "5595a155804c5160dc9433195ef89ff9951efaee1ff12e7d8058aa5fb8e860ec",
+        "questions": 160,
+        "recall": [
+          0.3638676844783715,
+          0.41475826972010177,
+          0.4732824427480916
+        ],
+        "rerankMs": {
+          "invocations": 160,
+          "p50": 1.7213000000001557,
+          "p95": 3.2894000000087544
+        },
+        "returnedScoresDigest": "71255e1f5d7fcf65a6b3b56b3b8c64e741399868b5ae29c931f6d604ebddbdc3"
+      },
+      "http-ppr": {
+        "budget": {
+          "recall": 0.44783715012722647,
+          "used": 4025.88125
+        },
+        "counts": {
+          "calls.converged_address": 161,
+          "calls.converged_match": 161,
+          "calls.converged_rerank": 161,
+          "calls.converged_responses": 161,
+          "calls.retrieval_graph_filter": 161,
+          "calls.selectedEvidenceHydration": 161,
+          "calls.selectedNodeHydration": 161,
+          "calls.sqliteBm25Responses": 183,
+          "calls.sqliteCandidateRows": 183,
+          "calls.sqliteRecordHydration": 183,
+          "calls.sqliteTurnMetadata": 183,
+          "calls.sqliteVectorResponses": 183,
+          "mlp": 75161,
+          "readCandidateRows": 75161,
+          "responses": 75161
+        },
+        "golds": 393,
+        "latencyMs": {
+          "mean": 34.527218125000594,
+          "p50": 34.88039999999455,
+          "p95": 45.962899999998626,
+          "p99": 60.507400000002235
+        },
+        "macroR20": 0.5297571686204284,
+        "maxSampledProcessRssBytes": 2580598784,
+        "mrrQuestion": 0.5358046518432549,
+        "ndcg20": 0.5037279198577554,
+        "orderedResultsDigest": "4a48058cacd016b72d384373e183c2129a6057eccd57dc6e4c81422c13ee0896",
+        "questions": 160,
+        "recall": [
+          0.33078880407124683,
+          0.38676844783715014,
+          0.44783715012722647
+        ],
+        "rerankMs": {
+          "invocations": 160,
+          "p50": 1.6671000000060303,
+          "p95": 3.1252000000022235
+        },
+        "returnedScoresDigest": "34c1ce4329cc9eb2851de4beeecb7c9a43158d94fd186cebe3482107f242fe43"
+      },
+      "http-rrf": {
+        "budget": {
+          "recall": 0.44529262086513993,
+          "used": 4030.95625
+        },
+        "counts": {
+          "calls.converged_address": 161,
+          "calls.converged_match": 161,
+          "calls.converged_rerank": 161,
+          "calls.converged_responses": 161,
+          "calls.retrieval_rrf": 161,
+          "calls.selectedEvidenceHydration": 284,
+          "calls.selectedNodeHydration": 284,
+          "calls.sqliteBm25Responses": 183,
+          "calls.sqliteCandidateRows": 183,
+          "calls.sqliteRecordHydration": 183,
+          "calls.sqliteTurnMetadata": 183,
+          "calls.sqliteVectorResponses": 183,
+          "mlp": 75161,
+          "readCandidateRows": 75161,
+          "responses": 75161
+        },
+        "golds": 393,
+        "latencyMs": {
+          "mean": 35.40000874999855,
+          "p50": 35.736900000003516,
+          "p95": 47.8401999999769,
+          "p99": 54.70590000000084
+        },
+        "macroR20": 0.5258549300832976,
+        "maxSampledProcessRssBytes": 2580574208,
+        "mrrQuestion": 0.5573350954600955,
+        "ndcg20": 0.5179320221407779,
+        "orderedResultsDigest": "53f799ec0b791981b399d5f6ed2df6f3b63ef887d8a2141c631990547e098956",
+        "questions": 160,
+        "recall": [
+          0.3638676844783715,
+          0.3969465648854962,
+          0.44274809160305345
+        ],
+        "rerankMs": {
+          "invocations": 160,
+          "p50": 1.7139999999999418,
+          "p95": 3.1344000000099186
+        },
+        "returnedScoresDigest": "86a5f735b55baff5edb6b1f6575d1cd54c821cd26f9e35e443a1bd348b68f785"
+      },
+      "http-rrf-residual": {
+        "budget": {
+          "recall": 0.48091603053435117,
+          "used": 4038.1875
+        },
+        "counts": {
+          "calls.converged_address": 161,
+          "calls.converged_match": 161,
+          "calls.converged_rerank": 161,
+          "calls.converged_responses": 161,
+          "calls.retrieval_rrf": 161,
+          "calls.selectedEvidenceHydration": 227,
+          "calls.selectedNodeHydration": 227,
+          "calls.sqliteBm25Responses": 183,
+          "calls.sqliteCandidateRows": 183,
+          "calls.sqliteRecordHydration": 183,
+          "calls.sqliteTurnMetadata": 183,
+          "calls.sqliteVectorResponses": 183,
+          "mlp": 75161,
+          "readCandidateRows": 75161,
+          "responses": 75161
+        },
+        "golds": 393,
+        "latencyMs": {
+          "mean": 35.26863937499947,
+          "p50": 35.34549999999945,
+          "p95": 49.56750000000466,
+          "p99": 59.42809999999736
+        },
+        "macroR20": 0.5615066391490503,
+        "maxSampledProcessRssBytes": 2580611072,
+        "mrrQuestion": 0.5756354608422622,
+        "ndcg20": 0.5399385412453369,
+        "orderedResultsDigest": "e11bb4ba259b2bc2b88c57f383b5dad12283634ebce93527c999e128084b2695",
+        "questions": 160,
+        "recall": [
+          0.35877862595419846,
+          0.4223918575063613,
+          0.47837150127226463
+        ],
+        "rerankMs": {
+          "invocations": 160,
+          "p50": 1.7345000000022992,
+          "p95": 3.1365999999979977
+        },
+        "returnedScoresDigest": "a5c211d8cc90d1b819bc5d9bae6792d67b9b789a4353c8d52a97fb90ef0595de"
+      },
+      "http-structure-router": {
+        "budget": {
+          "recall": 0.4860050890585242,
+          "used": 4036.35625
+        },
+        "counts": {
+          "calls.converged_address": 161,
+          "calls.converged_match": 161,
+          "calls.converged_rerank": 161,
+          "calls.converged_responses": 161,
+          "calls.retrieval_route": 161,
+          "calls.selectedEvidenceHydration": 223,
+          "calls.selectedNodeHydration": 223,
+          "calls.sqliteBm25Responses": 183,
+          "calls.sqliteCandidateRows": 183,
+          "calls.sqliteRecordHydration": 183,
+          "calls.sqliteTurnMetadata": 183,
+          "calls.sqliteVectorResponses": 183,
+          "minimum": 235,
+          "mlp": 59467,
+          "readCandidateRows": 75161,
+          "responses": 75161,
+          "structuredExpert": 161
+        },
+        "golds": 393,
+        "latencyMs": {
+          "mean": 34.009595624999434,
+          "p50": 34.27340000000004,
+          "p95": 44.74669999998878,
+          "p99": 51.73649999999907
+        },
+        "macroR20": 0.5668335928970566,
+        "maxSampledProcessRssBytes": 2580287488,
+        "mrrQuestion": 0.5754866513184528,
+        "ndcg20": 0.5410369896533563,
+        "orderedResultsDigest": "64aba6c33c9996032c07210e42e966042948ea1dbb63226e032b2b2733719435",
+        "questions": 160,
+        "recall": [
+          0.35877862595419846,
+          0.4223918575063613,
+          0.48346055979643765
+        ],
+        "rerankMs": {
+          "invocations": 160,
+          "p50": 1.442300000002433,
+          "p95": 2.51490000000922
+        },
+        "returnedScoresDigest": "0b2c68cb74f06c598c850ef6052b3c25aa098e7c88f1c712e54b34127a093888"
+      },
+      "http-topology-b": {
+        "budget": {
+          "recall": 0.45038167938931295,
+          "used": 4033.8
+        },
+        "counts": {
+          "calls.channel_anchor_score": 161,
+          "calls.channel_columns": 161,
+          "calls.channel_expand_offsets": 161,
+          "calls.channel_rank_norm": 161,
+          "calls.channel_tensor_idf": 161,
+          "calls.selectedEvidenceHydration": 287,
+          "calls.selectedNodeHydration": 287,
+          "calls.sqliteBm25Responses": 183,
+          "calls.sqliteCandidateRows": 183,
+          "calls.sqliteRecordHydration": 183,
+          "calls.sqliteTurnMetadata": 183,
+          "calls.sqliteVectorResponses": 183,
+          "readCandidateRows": 75161
+        },
+        "golds": 393,
+        "latencyMs": {
+          "mean": 27.69704187500026,
+          "p50": 27.196899999980815,
+          "p95": 38.61710000000312,
+          "p99": 46.614400000020396
+        },
+        "macroR20": 0.5421621189226643,
+        "maxSampledProcessRssBytes": 2580574208,
+        "mrrQuestion": 0.5663115671791658,
+        "ndcg20": 0.5262225349707851,
+        "orderedResultsDigest": "1f92de3784b8902a51a35fedcb1063e214dc9aa3a8bb767be0c8f84c6ecef5a1",
+        "questions": 160,
+        "recall": [
+          0.3638676844783715,
+          0.4071246819338422,
+          0.45038167938931295
+        ],
+        "rerankMs": null,
+        "returnedScoresDigest": "d5fcde531aa0c3141621002472577ece8b866f2b79a65ebe75491763948102cb"
+      }
+    },
+    "at": "2026-12-12T07:35:34.725Z",
+    "budget": 4096,
+    "datasets": [
+      {
+        "name": "locomo",
+        "sha256": "553cd5a15e25f2ceccc6ed185221eba645080c93e5b91087560a91aa5961f365"
+      },
+      {
+        "name": "longmemeval",
+        "sha256": "d6f21ea9d60a0d56f34a05b609c79c88a451d2ae03597821ea3d5a9678c3a442"
+      },
+      {
+        "name": "beam",
+        "sha256": "9b01435a8a931acd960082ad08414252ece6759cb69f9c9e47c7552c377b56a1"
+      },
+      {
+        "name": "personamem",
+        "sha256": "992ec03d11b71f58783a94eaf5e3328504785579fc127492bf37f9fbf7d12cee"
+      },
+      {
+        "name": "halumem",
+        "sha256": "486fbc130a5c8781a2af27ffa508a1d7855245137aa449c193ac4d29c45634e7"
+      }
+    ],
+    "frontier": [
+      "http-topology-b",
+      "http-match-heat",
+      "http-entropy",
+      "http-structure-router",
+      "http-late-relation",
+      "http-late-project",
+      "http-adaptive"
+    ],
+    "httpK": 100,
+    "maxProcessRssBytes": 2624000000,
+    "node": "v26.13.0"
+  },
+  "zh-frozen-0": {
+    "arms": {
+      "http-baseline": {
+        "budget": {
+          "recall": 0.2868085106382979,
+          "used": 3768.9442675159235
+        },
+        "counts": {
+          "calls.converged_address": 628,
+          "calls.converged_match": 628,
+          "calls.converged_rerank": 628,
+          "calls.converged_responses": 628,
+          "calls.selectedEvidenceHydration": 805,
+          "calls.selectedNodeHydration": 805,
+          "calls.sqliteBm25Responses": 628,
+          "calls.sqliteCandidateRows": 628,
+          "calls.sqliteRecordHydration": 628,
+          "calls.sqliteTurnMetadata": 628,
+          "calls.sqliteVectorResponses": 628,
+          "mlp": 1688683,
+          "readCandidateRows": 2392454,
+          "responses": 1688683
+        },
+        "golds": 1175,
+        "latencyMs": {
+          "mean": 180.81608566879015,
+          "p50": 187.00410000000193,
+          "p95": 244.3627999999735,
+          "p99": 266.8231999999989
+        },
+        "macroR20": 0.2863688829339876,
+        "maxSampledProcessRssBytes": 483246080,
+        "mrrQuestion": 0.21513802736355533,
+        "ndcg20": 0.21011647923359358,
+        "orderedResultsDigest": "7158f534cb6fccd5240e4d4acc1ba89626dad22fa3763d59b376a367e6802c18",
+        "questions": 628,
+        "recall": [
+          0.19404255319148936,
+          0.2553191489361702,
+          0.2868085106382979
+        ],
+        "rerankMs": {
+          "invocations": 628,
+          "p50": 9.302700000000186,
+          "p95": 12.388200000000325
+        },
+        "returnedScoresDigest": "217ff342f3a8211d310dbe8908f8ea81962960a9fe0fb5eeffa6ec551d6de414"
+      },
+      "http-bounded": {
+        "budget": {
+          "recall": 0.2868085106382979,
+          "used": 3768.9442675159235
+        },
+        "counts": {
+          "calls.converged_address": 628,
+          "calls.converged_match": 628,
+          "calls.converged_rerank": 628,
+          "calls.converged_responses": 628,
+          "calls.selectedEvidenceHydration": 805,
+          "calls.selectedNodeHydration": 805,
+          "calls.sqliteBm25Responses": 628,
+          "calls.sqliteCandidateRows": 628,
+          "calls.sqliteRecordHydration": 628,
+          "calls.sqliteTurnMetadata": 628,
+          "calls.sqliteVectorResponses": 628,
+          "minimum": 1387,
+          "mlp": 75307,
+          "readCandidateRows": 2392454,
+          "responses": 1688683
+        },
+        "golds": 1175,
+        "latencyMs": {
+          "mean": 171.63922261146473,
+          "p50": 177.52690000002622,
+          "p95": 232.18569999999818,
+          "p99": 256.0881999999983
+        },
+        "macroR20": 0.2863688829339876,
+        "maxSampledProcessRssBytes": 485531648,
+        "mrrQuestion": 0.21513802736355533,
+        "ndcg20": 0.21011647923359358,
+        "orderedResultsDigest": "7158f534cb6fccd5240e4d4acc1ba89626dad22fa3763d59b376a367e6802c18",
+        "questions": 628,
+        "recall": [
+          0.19404255319148936,
+          0.2553191489361702,
+          0.2868085106382979
+        ],
+        "rerankMs": {
+          "invocations": 628,
+          "p50": 1.0659000000014203,
+          "p95": 2.443700000003446
+        },
+        "returnedScoresDigest": "217ff342f3a8211d310dbe8908f8ea81962960a9fe0fb5eeffa6ec551d6de414"
+      }
+    },
+    "at": "2026-12-12T07:47:55.094Z",
+    "budget": 4096,
+    "datasets": [
+      {
+        "name": "M01",
+        "sha256": "44b068b9996025cae25072bf7757745842a141ca71e526a44059f2b807eba3ce"
+      },
+      {
+        "name": "M02",
+        "sha256": "44b068b9996025cae25072bf7757745842a141ca71e526a44059f2b807eba3ce"
+      }
+    ],
+    "frontier": [
+      "http-bounded"
+    ],
+    "httpK": 20,
+    "maxProcessRssBytes": 491978752,
+    "node": "v26.13.0"
+  },
+  "zh-frozen-1": {
+    "arms": {
+      "http-adaptive": {
+        "budget": {
+          "recall": 0.24340425531914894,
+          "used": 3702
+        },
+        "counts": {
+          "calls.channel_columns": 628,
+          "calls.retrieval_adaptive_readout": 628,
+          "calls.selectedEvidenceHydration": 805,
+          "calls.selectedNodeHydration": 805,
+          "calls.sqliteBm25Responses": 628,
+          "calls.sqliteCandidateRows": 628,
+          "calls.sqliteRecordHydration": 628,
+          "calls.sqliteTurnMetadata": 628,
+          "calls.sqliteVectorResponses": 628,
+          "readCandidateRows": 2392454
+        },
+        "golds": 1175,
+        "latencyMs": {
+          "mean": 139.2464762738851,
+          "p50": 140.48470000000088,
+          "p95": 196.86239999999816,
+          "p99": 218.882099999988
+        },
+        "macroR20": 0.2426264594825036,
+        "maxSampledProcessRssBytes": 486809600,
+        "mrrQuestion": 0.2007596767300654,
+        "ndcg20": 0.18621176070115253,
+        "orderedResultsDigest": "b85be8fbc76c1b0529dd76aa0e588dca432973f19627a3e79bae55472ab49147",
+        "questions": 628,
+        "recall": [
+          0.1727659574468085,
+          0.20851063829787234,
+          0.24340425531914894
+        ],
+        "rerankMs": null,
+        "returnedScoresDigest": "6d7ed8c95a4bb0c12eb820e911f2e9bef580cb927b6ce256872b18bb7deafcb4"
+      },
+      "http-ppr-after": {
+        "budget": {
+          "recall": 0.21106382978723404,
+          "used": 3633.297770700637
+        },
+        "counts": {
+          "calls.channel_columns": 628,
+          "calls.converged_address": 628,
+          "calls.retrieval_adaptive_readout": 628,
+          "calls.retrieval_graph_filter": 628,
+          "calls.selectedEvidenceHydration": 805,
+          "calls.selectedNodeHydration": 805,
+          "calls.sqliteBm25Responses": 628,
+          "calls.sqliteCandidateRows": 628,
+          "calls.sqliteRecordHydration": 628,
+          "calls.sqliteTurnMetadata": 628,
+          "calls.sqliteVectorResponses": 628,
+          "readCandidateRows": 2392454
+        },
+        "golds": 1175,
+        "latencyMs": {
+          "mean": 142.65525541401203,
+          "p50": 146.1762999999919,
+          "p95": 202.14629999999306,
+          "p99": 218.68050000001676
+        },
+        "macroR20": 0.21041489034667965,
+        "maxSampledProcessRssBytes": 488378368,
+        "mrrQuestion": 0.1863765332644127,
+        "ndcg20": 0.1651243304285487,
+        "orderedResultsDigest": "1fa9120c0949d32f75a6805771c0df3ecdd25d959f252f24a9cfa0560b4e98c9",
+        "questions": 628,
+        "recall": [
+          0.13702127659574467,
+          0.18127659574468086,
+          0.21106382978723404
+        ],
+        "rerankMs": null,
+        "returnedScoresDigest": "66f0f740d1872861859c6419190c078321574450d0f17d0c2afa4fa156f09abd"
+      }
+    },
+    "at": "2026-12-12T07:47:10.800Z",
+    "budget": 4096,
+    "datasets": [
+      {
+        "name": "M01",
+        "sha256": "44b068b9996025cae25072bf7757745842a141ca71e526a44059f2b807eba3ce"
+      },
+      {
+        "name": "M02",
+        "sha256": "44b068b9996025cae25072bf7757745842a141ca71e526a44059f2b807eba3ce"
+      }
+    ],
+    "frontier": [
+      "http-adaptive"
+    ],
+    "httpK": 20,
+    "maxProcessRssBytes": 492101632,
+    "node": "v26.13.0"
+  },
+  "zh-frozen-2": {
+    "arms": {
+      "http-match-ppr": {
+        "budget": {
+          "recall": 0.24680851063829787,
+          "used": 3704.8359872611463
+        },
+        "counts": {
+          "calls.channel_columns": 628,
+          "calls.converged_address": 628,
+          "calls.retrieval_adaptive_readout": 628,
+          "calls.retrieval_expand_diffusion": 628,
+          "calls.selectedEvidenceHydration": 805,
+          "calls.selectedNodeHydration": 805,
+          "calls.sqliteBm25Responses": 628,
+          "calls.sqliteCandidateRows": 628,
+          "calls.sqliteRecordHydration": 628,
+          "calls.sqliteTurnMetadata": 628,
+          "calls.sqliteVectorResponses": 628,
+          "generated.turn": 1256,
+          "readCandidateRows": 2392454
+        },
+        "golds": 1175,
+        "latencyMs": {
+          "mean": 143.7269673566879,
+          "p50": 147.72939999999653,
+          "p95": 194.1417000000074,
+          "p99": 210.25810000000638
+        },
+        "macroR20": 0.2459267895155069,
+        "maxSampledProcessRssBytes": 465412096,
+        "mrrQuestion": 0.19655685327963038,
+        "ndcg20": 0.18494247234095493,
+        "orderedResultsDigest": "e3143e56f8d51f26dbfbdabbb92d811634a2f55199194d5bed596d369b7a4608",
+        "questions": 628,
+        "recall": [
+          0.1676595744680851,
+          0.2170212765957447,
+          0.24680851063829787
+        ],
+        "rerankMs": null,
+        "returnedScoresDigest": "899ae0e8e49f35cb9b129318c5ee1b1c00b1cd69ab32dfa1c25f1066d62c33d5"
+      },
+      "http-ppr-multi": {
+        "budget": {
+          "recall": 0.251063829787234,
+          "used": 3713.267515923567
+        },
+        "counts": {
+          "calls.channel_columns": 628,
+          "calls.converged_address": 628,
+          "calls.retrieval_adaptive_readout": 628,
+          "calls.retrieval_expand_diffusion": 2512,
+          "calls.retrieval_join_responses": 628,
+          "calls.retrieval_relation": 1884,
+          "calls.selectedEvidenceHydration": 805,
+          "calls.selectedNodeHydration": 805,
+          "calls.sqliteBm25Responses": 628,
+          "calls.sqliteCandidateRows": 628,
+          "calls.sqliteRecordHydration": 628,
+          "calls.sqliteTurnMetadata": 628,
+          "calls.sqliteVectorResponses": 628,
+          "generated.day": 1256,
+          "generated.session": 1256,
+          "generated.turn": 1256,
+          "readCandidateRows": 2392454
+        },
+        "golds": 1175,
+        "latencyMs": {
+          "mean": 149.19000207006388,
+          "p50": 155.79799999999523,
+          "p95": 203.04980000000796,
+          "p99": 218.45139999999083
+        },
+        "macroR20": 0.250427766854014,
+        "maxSampledProcessRssBytes": 462655488,
+        "mrrQuestion": 0.1965256322890145,
+        "ndcg20": 0.18625103225858816,
+        "orderedResultsDigest": "8b17eb434e577700e48f8500978650e43daf857c21d09600cc85475b2d3acc39",
+        "questions": 628,
+        "recall": [
+          0.17106382978723406,
+          0.2204255319148936,
+          0.251063829787234
+        ],
+        "rerankMs": null,
+        "returnedScoresDigest": "00e7447dcffce1e00fd8213b9c8ecf2a285a16c85e4bf1b5c2e4c9be19797ddb"
+      }
+    },
+    "at": "2026-12-12T07:47:17.726Z",
+    "budget": 4096,
+    "datasets": [
+      {
+        "name": "M01",
+        "sha256": "44b068b9996025cae25072bf7757745842a141ca71e526a44059f2b807eba3ce"
+      },
+      {
+        "name": "M02",
+        "sha256": "44b068b9996025cae25072bf7757745842a141ca71e526a44059f2b807eba3ce"
+      }
+    ],
+    "frontier": [
+      "http-ppr-multi",
+      "http-match-ppr"
+    ],
+    "httpK": 20,
+    "maxProcessRssBytes": 469352448,
+    "node": "v26.13.0"
+  },
+  "zh-frozen-3": {
+    "arms": {
+      "http-ppr-anchor": {
+        "budget": {
+          "recall": 0.29617021276595745,
+          "used": 3759.2372611464966
+        },
+        "counts": {
+          "calls.channel_anchor_score": 628,
+          "calls.channel_columns": 628,
+          "calls.channel_expand_offsets": 628,
+          "calls.channel_rank_norm": 628,
+          "calls.channel_tensor_idf": 628,
+          "calls.converged_address": 628,
+          "calls.retrieval_expand_diffusion": 2512,
+          "calls.retrieval_join_responses": 628,
+          "calls.retrieval_relation": 1884,
+          "calls.selectedEvidenceHydration": 805,
+          "calls.selectedNodeHydration": 805,
+          "calls.sqliteBm25Responses": 628,
+          "calls.sqliteCandidateRows": 628,
+          "calls.sqliteRecordHydration": 628,
+          "calls.sqliteTurnMetadata": 628,
+          "calls.sqliteVectorResponses": 628,
+          "generated.day": 6280,
+          "generated.session": 6280,
+          "generated.turn": 6280,
+          "readCandidateRows": 2392454
+        },
+        "golds": 1175,
+        "latencyMs": {
+          "mean": 188.5787958598724,
+          "p50": 198.4991000000009,
+          "p95": 253.27670000000217,
+          "p99": 281.76690000000235
+        },
+        "macroR20": 0.29560574686642654,
+        "maxSampledProcessRssBytes": 455938048,
+        "mrrQuestion": 0.22862006182069886,
+        "ndcg20": 0.22158073096827507,
+        "orderedResultsDigest": "c3c82eb26b82c1186b8613f6b95c94503de95cddc8aa1359aa650c1fa27466bd",
+        "questions": 628,
+        "recall": [
+          0.2076595744680851,
+          0.2672340425531915,
+          0.29617021276595745
+        ],
+        "rerankMs": null,
+        "returnedScoresDigest": "ca687271ba3dd0354fb622d43689ea16606401a69e2b1ae549307204967875b7"
+      }
+    },
+    "at": "2026-12-12T07:46:12.087Z",
+    "budget": 4096,
+    "datasets": [
+      {
+        "name": "M01",
+        "sha256": "44b068b9996025cae25072bf7757745842a141ca71e526a44059f2b807eba3ce"
+      },
+      {
+        "name": "M02",
+        "sha256": "44b068b9996025cae25072bf7757745842a141ca71e526a44059f2b807eba3ce"
+      }
+    ],
+    "frontier": [
+      "http-ppr-anchor"
+    ],
+    "httpK": 20,
+    "maxProcessRssBytes": 455938048,
+    "node": "v26.13.0"
+  }
+}

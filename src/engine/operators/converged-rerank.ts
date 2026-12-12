@@ -2,7 +2,7 @@
  * Converged retrieval rerank operator and compute graph (`converged-retrieval-v1`).
  *
  * Extracts the 32 shared O(N) live features from the eligible candidate pool and
- * scores all candidates with the exported store-grouped CV bounded residual MLP.
+ * applies the exported residual MLP where the readout needs exact values.
  */
 
 import type { ComputeGraphSpec, ComputeOperator } from "../../compute/compute-graph.ts";
@@ -14,18 +14,73 @@ import {
   extractConvergedFeatureMatrix,
   type ConvergedFeatureMatrix,
 } from "./converged-features.ts";
-import { scoreConvergedCandidates } from "./converged-scorer.ts";
-import type { RerankContext, ScoredCandidateId, ScoredRanking } from "./rerank-types.ts";
+import { scoreConvergedCandidates, scoreConvergedPrefix } from "./converged-scorer.ts";
+import { standardizeResponse } from "./response-readout.ts";
+import { qkvOperators, qkvGraph } from "./qkv.ts";
+import { positiveReadout } from "./bounded-readout.ts";
+import type { RerankContext, ScoredRanking } from "./rerank-types.ts";
 
 export interface ConvergedRerankGraphOptions {
   readonly id?: string;
-  readonly fusion?: "rrf";
+  readonly execution?: "bounded" | "floor";
+  readonly fusion?: "rrf" | "residual";
 }
 
 const TINY_POOL_THRESHOLD = 5;
 const Z_BM25_INDEX = 3;
 const Z_F0_INDEX = 5;
 const LIT_IDF_INDEX = 18;
+
+function fullScores(matrix: ConvergedFeatureMatrix, residualScale: number) {
+  const n = matrix.numCandidates;
+  const rawScores = new Float64Array(n);
+  if (n < TINY_POOL_THRESHOLD) {
+    const { data } = matrix;
+    for (let i = 0; i < n; i++) {
+      const base = i * CONVERGED_FEATURE_DIM;
+      rawScores[i] =
+        data[base + Z_F0_INDEX]! +
+        0.25 * data[base + Z_BM25_INDEX]! +
+        0.25 * data[base + LIT_IDF_INDEX]!;
+    }
+  } else {
+    const mlpScores = scoreConvergedCandidates(matrix, residualScale);
+    rawScores.set(mlpScores);
+  }
+
+  return rawScores;
+}
+
+function terminalScores(
+  context: RerankContext,
+  matrix: ConvergedFeatureMatrix,
+  residualScale: number,
+  execution: unknown,
+): ScoredRanking | undefined {
+  const { candidates } = context;
+  const n = candidates.length;
+  const count = context.trace?.count;
+  if (
+    context.terminalLimit !== undefined &&
+    matrix.numCandidates === n &&
+    (execution === "bounded" || execution === "floor")
+  ) {
+    const prefix = scoreConvergedPrefix(
+      matrix,
+      context.terminalLimit,
+      residualScale,
+      execution === "bounded",
+    );
+    if (prefix) {
+      count?.("minimum", prefix.minimumRows);
+      count?.("mlp", prefix.evaluated);
+      return {
+        scores: prefix.rows.map(({ index, score }) => ({ id: candidates[index]!.id, score })),
+      };
+    }
+  }
+  return undefined;
+}
 
 /** Score and deterministically rank all eligible candidates with the converged MLP scorer. */
 export const convergedRerankOperator: ComputeOperator<RerankContext> = (
@@ -43,64 +98,50 @@ export const convergedRerankOperator: ComputeOperator<RerankContext> = (
   const matrix =
     (inputs.default as ConvergedFeatureMatrix | undefined) ??
     extractConvergedFeatureMatrix(context);
-  const rawScores = new Float64Array(n);
-  if (n < TINY_POOL_THRESHOLD) {
-    const { data } = matrix;
-    for (let i = 0; i < n; i++) {
-      const base = i * CONVERGED_FEATURE_DIM;
-      rawScores[i] =
-        data[base + Z_F0_INDEX]! +
-        0.25 * data[base + Z_BM25_INDEX]! +
-        0.25 * data[base + LIT_IDF_INDEX]!;
-    }
-  } else {
-    const mlpScores = scoreConvergedCandidates(matrix, residualScale);
-    rawScores.set(mlpScores);
-  }
-
-  let minScore = Number.POSITIVE_INFINITY;
-  for (let i = 0; i < n; i++) {
-    const val = rawScores[i]!;
-    const resolved = Number.isFinite(val) ? val : candidates[i]!.combinedScore;
-    rawScores[i] = resolved;
-    if (resolved < minScore) minScore = resolved;
-  }
-  const shift = minScore < 1 ? 1 - minScore : 0;
-
-  const ranked: Array<{ id: string; index: number; score: number }> = new Array(n);
-  for (let i = 0; i < n; i++) {
-    ranked[i] = {
-      id: candidates[i]!.id,
-      index: i,
-      score: rawScores[i]! + shift,
-    };
-  }
-  ranked.sort((left, right) => right.score - left.score || left.index - right.index);
-  const scores: ScoredCandidateId[] = ranked.map(({ id, score }) => ({ id, score }));
-  return { scores };
+  const count = context.trace?.count;
+  count?.("responses", n);
+  const prefix = terminalScores(context, matrix, residualScale, params?.execution);
+  if (prefix) return prefix;
+  count?.("mlp", n < TINY_POOL_THRESHOLD ? 0 : n);
+  const rawScores = fullScores(matrix, residualScale);
+  const { rows } = positiveReadout(
+    {
+      evaluate: (i) =>
+        Number.isFinite(rawScores[i]!) ? rawScores[i]! : candidates[i]!.combinedScore,
+    },
+    n,
+  );
+  return { scores: rows.map(({ index, score }) => ({ id: candidates[index]!.id, score })) };
 };
 
-export const convergedMatchOperator: ComputeOperator<RerankContext> = (_inputs, context) =>
-  matchConvergedResponses(context);
-
-export const convergedAddressOperator: ComputeOperator<RerankContext> = (_inputs, context) =>
-  addressConvergedResponses(context);
-
-export const convergedResponsesOperator: ComputeOperator<RerankContext> = (inputs, context) =>
-  evaluateConvergedResponses(
-    context,
-    inputs.match as ReturnType<typeof matchConvergedResponses>,
-    inputs.address as ReturnType<typeof addressConvergedResponses>,
-  );
+export const {
+  match: convergedMatchOperator,
+  address: convergedAddressOperator,
+  kernel: convergedResponsesOperator,
+} = qkvOperators({
+  match: matchConvergedResponses,
+  address: addressConvergedResponses,
+  evaluate: evaluateConvergedResponses,
+});
 
 export const reciprocalRankFusionOperator: ComputeOperator<RerankContext> = (
   inputs,
   { candidates },
+  params,
 ) => {
   const { scores } = inputs.default as ScoredRanking;
   const byId = new Map(scores.map(({ id }, i) => [id, 1 / (61 + i)]));
   addReciprocalRanks(candidates, byId, "bm25");
   addReciprocalRanks(candidates, byId, "vectorScore");
+  if (params?.residual) {
+    // Bound the rank vote in the raw Converged score units.
+    const votes = standardizeResponse(scores.map(({ id }) => byId.get(id)!));
+    return {
+      scores: scores
+        .map(({ id, score }, i) => ({ id, score: score + 0.15 * Math.tanh(votes[i]!) }))
+        .sort((a, b) => b.score - a.score),
+    };
+  }
   return {
     scores: scores
       .map(({ id }) => ({ id, score: byId.get(id)! }))
@@ -133,22 +174,28 @@ export function createConvergedRerankGraph(
   options: ConvergedRerankGraphOptions = {},
 ): ComputeGraphSpec {
   const { id = "converged-retrieval-v1", fusion } = options;
-  return {
+  const base = qkvGraph(
     id,
+    {
+      match: "converged_match",
+      address: "converged_address",
+      kernel: "converged_responses",
+      readout: "converged_rerank",
+    },
+    {
+      output: "converged_rank",
+      readout: options.execution ? { execution: options.execution } : undefined,
+    },
+  );
+  if (!fusion) return base;
+  return {
+    ...base,
     nodes: [
-      { id: "match", op: "converged_match" },
-      { id: "address", op: "converged_address" },
-      { id: "responses", op: "converged_responses" },
-      { id: "converged_rank", op: "converged_rerank" },
-      ...(fusion ? [{ id: "fusion", op: "retrieval_rrf" }] : []),
+      ...base.nodes,
+      { id: "fusion", op: "retrieval_rrf", params: { residual: fusion === "residual" } },
     ],
-    edges: [
-      { from: "match", to: "responses", port: "match" },
-      { from: "address", to: "responses", port: "address" },
-      { from: "responses", to: "converged_rank" },
-      ...(fusion ? [{ from: "converged_rank", to: "fusion" }] : []),
-    ],
-    output: fusion ? "fusion" : "converged_rank",
+    edges: [...base.edges, { from: base.output!, to: "fusion" }],
+    output: "fusion",
   };
 }
 

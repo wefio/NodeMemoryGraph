@@ -162,7 +162,26 @@ function applyOptionalHydratedFields(
   if ("quarantineUntil" in ext) record.quarantineUntil = ext.quarantineUntil as string | null;
 }
 
-function hydrateMemoryFromRow(row: Record<string, unknown>, buckets: HydrateBuckets): MemoryRecord {
+// Snapshot reuse keeps the SQL inputs private. Each read still parses its own
+// scope and extension and gets fresh arrays for all bucket-backed fields.
+export function snapshotHydrator(
+  db: DatabaseSync,
+  namespace: string,
+  rows: readonly Record<string, unknown>[],
+) {
+  const buckets = loadHydrateBuckets(
+    db,
+    namespace,
+    rows.map((row) => String(row.id)),
+  );
+  return () => rows.map((row) => hydrateMemoryFromRow(row, buckets, true));
+}
+
+function hydrateMemoryFromRow(
+  row: Record<string, unknown>,
+  buckets: HydrateBuckets,
+  shared = false,
+): MemoryRecord {
   const id = String(row.id);
   const scopeStr = String(row.scope);
   const primaryEvidence = String(row.primary_evidence_id);
@@ -206,6 +225,11 @@ function hydrateMemoryFromRow(row: Record<string, unknown>, buckets: HydrateBuck
     writeSource: strOrDefault(row.write_source, "agent") as MemoryRecord["writeSource"],
     createdAt: String(row.created_at),
   };
+  if (shared) {
+    record.evidenceIds = record.evidenceIds.slice();
+    record.relatedMemoryIds = record.relatedMemoryIds.slice();
+    if (record.markers.length) record.markers = structuredClone(record.markers);
+  }
   applyOptionalHydratedFields(record, row, ext);
   return record;
 }

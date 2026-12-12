@@ -17,6 +17,12 @@
 - `smooth-packed-lexical-v1` 与 `legacy-engine-search-v1` 保留作回滚方案。其他算子方案仍可复现研究实验，但不是生产默认项。
 - 不新增嵌入模型、运行时训练、LLM 重排、索引或写入路径。数据集 category 与 gold 标签不进入实时评分。
 
+### 可选物理执行与替代读出
+
+- `memory.candidate_rerank` 的 `converged-bounded-v1` 保留全池匹配、寻址与统计。算出结构项后，逐行锚点为 Z(F0) + 0.15 clip(T, −4, 4)，半径为 0.85 乘以残差倍率的绝对值。按下界升序计算到剩余行都无法降低全局最小值，再按上界降序求值。有 K 个精确见证后，只有平移后的上界严格小于见证门槛才可停止。小池、稠密请求与异常倍率回退全量。独立的 `converged-floor-v1` 允许平移量改变，舍入平局也可能变化。
+- `memory.search` 的 `unified-cached-exact-v1` 只复用同一后端、同一只读连接、同一 SQLite data_version 和记忆版本的快照。SQL 过滤与参数必须相同，向量另核对模型、维数和有序 ID。每次重新创建可变对象并精确计算所有向量。每个后端只留一组记录和一组向量。最多 10 万条记录、正文和扩展合计 64 Mi 个 UTF-16 单元、15 万个向量及 256 MiB 向量载荷。对象、关系和多命名空间另占内存。写入或读连接轮换会降低命中率。
+- `structure-router-v1` 依据连续轮次或显式关系选择有界 Converged，否则选择 Topology B。该策略、词项最大交互、扩散、熵权、RRF 残差与 MMR 都可改变排名。恢复 `unified-search-converged-v1` 和 `converged-retrieval-v1` 即回滚，关闭后端释放缓存。无索引迁移。
+
 ## 考虑过的替代方案
 
 1. 继续默认使用 packed lexical 图。它是可靠的回滚基线，但本次全引擎英文评测中延迟明显更高。

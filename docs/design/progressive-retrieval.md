@@ -10,6 +10,16 @@ A ranking graph may change candidate order and combined scores, but it does not 
 
 The current production scorer contract and evidence are recorded in the [converged retrieval decision](../decisions/implemented/2026-12-09-converged-retrieval-architecture.md) and [full-engine experiment](../experiments/retrieval/converged-retrieval-integration-2026-12-09.md). The scorer consumes the bounded 32-coordinate live feature matrix; the named rollback graphs remain configuration alternatives. Budget selection is applied after ranking and cannot exceed the configured character budget under the response-readout contract.
 
+### Query–Kernel–Value graph
+
+`Qkv<M,V>` expresses V = K(Q(X), A) in the existing ComputeGraph. X supplies eligible records, attributes and statistics. Q extracts matches. A describes legal addresses. K evaluates selected axes. V retains candidate alignment and can feed another K. Converged consumes 32 columns, late interaction can evaluate individual rows and diffusion accepts any number of aligned columns. A direction and readout produce scores. Character admission and set selection remain separate consumers.
+
+A `LocalReadout` may supply full-pool anchors and a residual bound. Only a terminal ranking receives finite K. Rank fusion, population statistics, propagation and set selection retain their full inputs. Prefix ties use input order. See the [execution decision](../decisions/implemented/2026-12-09-converged-retrieval-architecture.md).
+
+Each PPR kernel independently reads the original match columns. The join keeps X once and omits relations with only self edges. Addresses use contiguous turns, explicit references, session or UTC event day. The last two distribute uniformly within a group. Their projections satisfy P² = P, reducing propagation with restart 0.25 to 0.25 X + 0.75 PX. Missing dates or sessions stay isolated.
+
+When `late-needs-v1` feeds coverage selection or MMR, search matches query terms once. Ranking and selection share sparse incidences. Selection gathers the rows by memory ID in ranked order. Matchers with other vocabularies compute their own responses.
+
 ## Evaluation boundary
 
 Ranking quality, candidate-pool reachability and budgeted-context recall are distinct measurements. Full-engine benchmarks report raw recall at rank cutoffs, candidate-pool ceiling, conditional recall relative to that ceiling, and budget-selected recall separately. A cross-lingual check over a previously used dataset is a repeated check, not an unseen blind test. Training-set replay is not an out-of-fold estimate; the experiment record identifies which metric each result represents.

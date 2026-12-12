@@ -108,6 +108,8 @@ function measureCoverageAndProximity(
   return { coverage, proximity };
 }
 
+export type QueryNeeds = ReturnType<typeof matchQueryNeeds>;
+
 /** Sparse query-need incidences over the same matching vocabulary as coverage. */
 export function matchQueryNeeds(
   statements: readonly string[],

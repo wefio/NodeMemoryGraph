@@ -95,6 +95,87 @@ function bruteForce(docs: readonly MemoryVectorDocument[], vectors: readonly num
     .sort((a, b) => b.recordScore - a.recordScore || (a.id < b.id ? -1 : 1));
 }
 
+test("cached snapshot rehydrates isolated records and respects filters and old views", async (t) => {
+  const { backend, engine } = setup(t);
+  const a = (
+    await engine.remember({ statement: "first signal", nodeName: "one", scope: { group: "one" } })
+  ).memory;
+  const view = await backend.openRead();
+  const hit: string[] = [];
+  const trace = Object.assign(() => {}, { count: (name: string) => hit.push(name) });
+  const read = (v: MemoryReadView, scope?: { group: string }) => {
+    const q = { ...query, text: "signal", scope };
+    const page = backend.allHybridCandidates(v, q, undefined, "hybrid", {
+      vectorRead: "cached-exact",
+      trace,
+    });
+    assert.deepEqual(page, backend.allHybridCandidates(v, q));
+    return page.candidates;
+  };
+  const record = read(view)[0]!.entity.value;
+  record.statement = "modified outside the backend";
+  record.evidenceIds.push("extra");
+  record.relatedMemoryIds.push("extra");
+  Object.assign(record.scope, { group: "external" });
+  assert.equal(read(view)[0]!.entity.value.statement, a.statement);
+  assert.ok(hit.includes("cachedCandidateRows"));
+  assert.equal(read(view, { group: "two" }).length, 0);
+  await engine.remember({ statement: "second signal", nodeName: "two", scope: { group: "two" } });
+  const other = await backend.openRead();
+  assert.equal(read(other).length, 2);
+  assert.equal(read(view).length, 1);
+  await backend.closeRead(other);
+  await backend.closeRead(view);
+  const fresh = await backend.openRead();
+  assert.equal(read(fresh).length, 2);
+  await backend.closeRead(fresh);
+});
+
+test("exact snapshot cache preserves chunks, isolates filters and sees vector-only commits", async (t) => {
+  const { backend, engine } = setup(t);
+  const a = (await engine.remember({ statement: "first signal", nodeName: "one" })).memory;
+  const b = (await engine.remember({ statement: "second signal", nodeName: "two" })).memory;
+  const vectors = backend.vectorIndex;
+  vectors.save(
+    model,
+    [doc(a), doc(a, 0), doc(b)],
+    [
+      [1, 0],
+      [0, 1],
+      [-1, 0],
+    ],
+  );
+  const ids = [a.id, b.id];
+  const counts: Record<string, number> = {};
+  const read = (
+    view: MemoryReadView,
+    keys = ids,
+    q: typeof semantic | { indexId: string; mode: "hybrid"; vector: number[] } = semantic,
+  ) => {
+    const scores = vectors.cachedSnapshotScores(view, keys, q, (name, value) => {
+      counts[name] = value;
+    });
+    assert.deepEqual(scores, vectors.scoresFor(view, keys, q));
+    return scores;
+  };
+  const first = await backend.openRead();
+  const original = read(first);
+  assert.equal(counts.readVectorRows, 3);
+  await backend.closeRead(first);
+  const pinned = await backend.openRead();
+  read(pinned, ids, { ...semantic, vector: [0, 1] });
+  assert.equal(counts.cachedVectorRows, 3);
+  vectors.save(model, [doc(a, 1)], [[0, -1]]);
+  assert.deepEqual(read(pinned), original);
+  await backend.closeRead(pinned);
+  const updated = await backend.openRead();
+  assert.equal(updated.revision, first.revision);
+  assert.notDeepEqual(read(updated), original);
+  assert.equal(read(updated, [b.id]).size, 1);
+  assert.equal(read(updated, ids, { ...semantic, indexId: "missing", vector: [1, 0] }).size, 0);
+  await backend.closeRead(updated);
+});
+
 test("vec0 and relational filters match exact record scoring with chunks and session isolation", async (t) => {
   const { backend, engine } = setup(t, true);
   const shared = (

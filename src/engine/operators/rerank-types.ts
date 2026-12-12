@@ -35,6 +35,8 @@ export interface ScoredRanking {
 }
 
 export interface RerankContext {
+  readonly terminalLimit?: number;
+  readonly queryNeeds?: import("./query-coverage.ts").QueryNeeds;
   readonly queryText: string;
   readonly trace?: EvaluationTrace;
   readonly vocabulary?: RetrievalVocabulary;

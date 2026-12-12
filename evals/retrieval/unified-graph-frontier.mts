@@ -116,8 +116,10 @@ function score(
   audit?: CandidateAudit,
   timings?: ReadonlyMap<string, number>,
   httpChars?: number,
+  counts?: Record<string, number>,
 ) {
   return {
+    counts,
     questionId: question.id,
     ...evaluateCoverage(question, direction, results, parts),
     returnedChars:
@@ -146,6 +148,9 @@ function score(
         direction,
       );
     }),
+    scoreDigest: createHash("sha256")
+      .update(JSON.stringify(results.map((row) => row.combinedScore)))
+      .digest("hex"),
     rankedIdsDigest: createHash("sha256")
       .update(JSON.stringify(results.map(({ memory }) => memory.id)))
       .digest("hex"),
@@ -184,6 +189,14 @@ function summarize(rows: readonly ReturnType<typeof score>[]) {
     : undefined;
   return {
     ...metrics,
+    counts: rows.reduce<Record<string, number>>((out, row) => {
+      for (const [key, value] of Object.entries(row.counts ?? {}))
+        out[key] = (out[key] ?? 0) + value;
+      return out;
+    }, {}),
+    returnedScoresDigest: createHash("sha256")
+      .update(rows.map((row) => row.scoreDigest).join(""))
+      .digest("hex"),
     orderedResultsDigest: createHash("sha256")
       .update(rows.map(({ rankedIdsDigest }) => rankedIdsDigest).join(""))
       .digest("hex"),
@@ -394,7 +407,7 @@ async function createHttpHarness(backend: AuditedBackend) {
     host: "127.0.0.1",
     port: 0,
     databasePath: "",
-    defaultTopK: 100,
+    defaultTopK: httpK,
     maxRequestBytes: 65536,
     searchMaxCharacters: studyBudget,
   };
@@ -438,7 +451,7 @@ async function createHttpHarness(backend: AuditedBackend) {
         body: JSON.stringify({
           user_id: question.userId,
           query: question.query,
-          top_k: 100,
+          top_k: httpK,
           ...(options?.now ? { now: options.now } : {}),
         }),
       });
@@ -622,10 +635,23 @@ async function evaluateHttp({
     httpHarnesses.set(backend, harness);
   }
   const timings = values.profile ? new Map<string, number>() : undefined;
+  const counts: Record<string, number> = {};
   const fixtureOptions: MemoryQueryOptions = {
     ...options,
     ...(timings
-      ? { evaluationTrace: (phase, ms) => timings.set(phase, (timings.get(phase) ?? 0) + ms) }
+      ? {
+          evaluationTrace: Object.assign(
+            (phase: string, ms: number) => {
+              counts["calls." + phase] = (counts["calls." + phase] ?? 0) + 1;
+              timings.set(phase, (timings.get(phase) ?? 0) + ms);
+            },
+            {
+              count: (key: string, value: number) => {
+                counts[key] = (counts[key] ?? 0) + value;
+              },
+            },
+          ),
+        }
       : {}),
   };
   const { results, elapsed, chars } = await harness.search(
@@ -639,7 +665,24 @@ async function evaluateHttp({
   const audit = values["candidate-audit"]
     ? await candidateAudit(backend, backend.pages, question, direction, parts, options)
     : undefined;
-  return score(question, direction, results, elapsed, parts, audit, timings, chars);
+  return score(
+    question,
+    direction,
+    results,
+    elapsed,
+    parts,
+    audit,
+    timings,
+    chars,
+    timings ? counts : undefined,
+  );
+}
+
+function needsQueryVector(plan: LivePlan) {
+  return !plan.searchGraph.nodes.some(
+    ({ id, params }) =>
+      id === "read" && (params?.channels === "bm25" || params?.channels === "match"),
+  );
 }
 
 async function evaluate(
@@ -688,16 +731,11 @@ async function evaluate(
             }
           : {}),
       },
-      plans[arm]!.searchGraph.nodes.some(
-        ({ id, params }) =>
-          id === "read" && (params?.channels === "bm25" || params?.channels === "match"),
-      )
-        ? undefined
-        : { mode: "hybrid", indexId, vector },
+      !needsQueryVector(plans[arm]!) ? undefined : { mode: "hybrid", indexId, vector },
     );
     const elapsed = performance.now() - started;
     const snapshot = backend.pages[0];
-    if (values.geometry && (plans[arm]!.id === "b" || plans[arm]!.id === "index-turn") && snapshot)
+    if (values.geometry && ["b", "index-turn"].includes(plans[arm]!.id) && snapshot)
       collectGeometry(snapshot, question, options);
     const audit = values["candidate-audit"]
       ? await candidateAudit(backend, backend.pages, question, direction, parts, options)
@@ -706,6 +744,15 @@ async function evaluate(
     ids[arm] = page.results.map(({ memory }) => memory.id);
   }
   if (!values["http-study"]) checkRankParity(plans, ids, question.id);
+  else {
+    const reference = rows[plans.findIndex((plan) => plan.id === "http-baseline")]?.at(-1);
+    const bounded = rows[plans.findIndex((plan) => plan.id === "http-bounded")]?.at(-1);
+    if (reference && bounded) {
+      assert.equal(bounded.rankedIdsDigest, reference.rankedIdsDigest, question.id);
+      assert.equal(bounded.scoreDigest, reference.scoreDigest, question.id);
+      assert.equal(bounded.returnedChars, reference.returnedChars, question.id);
+    }
+  }
 }
 
 function checkRankParity(plans: readonly LivePlan[], ids: readonly string[][], questionId: string) {
@@ -824,6 +871,7 @@ const { values } = parseArgs({
     "channel-topologies": { type: "boolean" },
     "channel-b-study": { type: "boolean" },
     "match-study": { type: "boolean" },
+    "http-k": { type: "string" },
     "http-study": { type: "boolean" },
     "standalone-match": { type: "boolean" },
     "standalone-id": { type: "string" },
@@ -837,6 +885,8 @@ const { values } = parseArgs({
   },
 });
 assert(values.out);
+const httpK = Number(values["http-k"] ?? 100);
+assert(Number.isInteger(httpK) && httpK >= 20 && httpK <= 100);
 const widths = [...new Set(values["shortlist-widths"]?.split(",").map(Number) ?? [])];
 const candidatePlans = [
   {
@@ -1185,6 +1235,8 @@ const operatorPlans = [
   ),
 ];
 const httpPlans: LivePlan[] = [
+  ["http-bounded", "converged-bounded-v1", 0],
+  ["http-floor", "converged-floor-v1", 0],
   ["http-baseline", "converged-retrieval-v1", 0],
   ["http-density", "converged-retrieval-v1", 0.75],
   ["http-engine-density", "converged-retrieval-v1", 0.75, "statement"],
@@ -1197,9 +1249,30 @@ const httpPlans: LivePlan[] = [
   ["http-bidir-density", "channel-topology-b-bidir-v1", 0.75],
   ["http-ppr", "converged-ppr-v1", 0],
   ["http-polynomial", "converged-polynomial-v1", 0],
+  ["http-rrf-residual", "rrf-residual-v1", 0],
+  ["http-ppr-after", "ppr-after-v1", 0],
+  ["http-ppr-session", "ppr-session-v1", 0],
+  ["http-ppr-day", "ppr-day-v1", 0],
+  ["http-ppr-reference", "ppr-reference-v1", 0],
+  ["http-ppr-multi", "ppr-multi-v1", 0],
+  ["http-ppr-offset", "ppr-offset-v1", 0],
+  ["http-ppr-anchor", "ppr-anchor-v1", 0],
+  ["http-match-ppr", "match-ppr-v1", 0],
+  ["http-match-heat", "match-heat-v1", 0],
+  ["http-offset-heat", "offset-heat-v1", 0],
+  ["http-entropy", "entropy-v1", 0],
+  ["http-final-heat", "final-heat-v1", 0],
+  ["http-structure-router", "structure-router-v1", 0],
+  ["http-late-turn", "late-turn-v1", 0],
+  ["http-late-relation", "late-relation-v1", 0],
+  ["http-late-project", "late-project-v1", 0],
   ["http-adaptive", "adaptive-fusion-v1", 0],
   ["http-adaptive-offset", "adaptive-offset-v1", 0],
   ["http-adaptive-polynomial", "adaptive-polynomial-v1", 0],
+  ["http-mmr", "converged-bounded-v1", 0.75, "statement", "unified-search-mmr-v1"],
+  ["http-needs-coverage", "late-needs-v1", 0.75, "statement", "unified-search-coverage-v1"],
+  ["http-needs-mmr", "late-needs-v1", 0.75, "statement", "unified-search-mmr-v1"],
+  ["http-needs", "late-needs-v1", 0],
   ["http-coverage", "converged-retrieval-v1", 0.75, "statement", "unified-search-coverage-v1"],
   [
     "http-polynomial-coverage",
@@ -1676,6 +1749,7 @@ try {
     at: new Date().toISOString(),
     language: release ? "zh" : "en",
     sample,
+    httpK,
     maxProcessRssBytes: process.resourceUsage().maxRSS * 1024,
     node: process.version,
     shortlistOrderedIdParity: !values.operators && plans.length > 1 ? true : null,

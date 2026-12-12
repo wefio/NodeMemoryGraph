@@ -4,6 +4,7 @@ import {
   type SubgraphOverrideSpec,
 } from "./capability-config.ts";
 import type { ComputeGraphSpec } from "../../compute/compute-graph.ts";
+import { createLateInteractionGraph } from "../../engine/operators/match-response.ts";
 import { createChannelTopologyGraph } from "../../engine/operators/channel-topology.ts";
 import { createChannelResponseGraph } from "../../engine/operators/channel-response-graph.ts";
 import type { MemoryEngineGraphOptions } from "../../engine/engine.ts";
@@ -26,7 +27,11 @@ import {
   CONVERGED_RERANK_GRAPH,
   createConvergedRerankGraph,
 } from "../../engine/operators/converged-rerank.ts";
-import { createRetrievalAlternativeGraph } from "../../engine/operators/retrieval-alternatives.ts";
+import {
+  adaptiveReadoutGraph,
+  pprResponseGraph,
+  createRetrievalAlternativeGraph,
+} from "../../engine/operators/retrieval-alternatives.ts";
 import { CONVERGED_DEFAULT_LENGTH_EXPONENT } from "../../engine/operators/converged-scorer.ts";
 import {
   createUnifiedSearchGraph,
@@ -106,13 +111,53 @@ export const NMG_NAMED_RECIPES: Readonly<Record<string, ComputeGraphSpec>> = {
     characterBudget: 4096,
     lengthExponent: CONVERGED_DEFAULT_LENGTH_EXPONENT,
   }),
+  "unified-cached-exact-v1": createUnifiedSearchGraph("snapshot", undefined, {
+    deferredNodes: true,
+    vectorRead: "cached-exact",
+  }),
   "unified-converged-16000-v1": createUnifiedSearchGraph("snapshot", undefined, {
     deferredNodes: true,
     characterBudget: 16000,
     lengthExponent: CONVERGED_DEFAULT_LENGTH_EXPONENT,
   }),
   "converged-retrieval-v1": CONVERGED_RERANK_GRAPH,
+  "converged-bounded-v1": createConvergedRerankGraph({
+    id: "converged-bounded-v1",
+    execution: "bounded",
+  }),
+  "converged-floor-v1": createConvergedRerankGraph({
+    id: "converged-floor-v1",
+    execution: "floor",
+  }),
   "converged-rrf-v1": createConvergedRerankGraph({ id: "converged-rrf-v1", fusion: "rrf" }),
+  "rrf-residual-v1": createConvergedRerankGraph({ id: "rrf-residual-v1", fusion: "residual" }),
+  "ppr-after-v1": pprResponseGraph("ppr-after-v1", ["turn"], "after"),
+  "ppr-session-v1": pprResponseGraph("ppr-session-v1", ["session"]),
+  "ppr-day-v1": pprResponseGraph("ppr-day-v1", ["day"]),
+  "ppr-reference-v1": pprResponseGraph("ppr-reference-v1", ["reference"]),
+  "ppr-multi-v1": pprResponseGraph("ppr-multi-v1", ["turn", "day", "session", "reference"]),
+  "ppr-offset-v1": pprResponseGraph("ppr-offset-v1", ["turn"], "adaptive", true),
+  "ppr-anchor-v1": pprResponseGraph(
+    "ppr-anchor-v1",
+    ["turn", "day", "session", "reference"],
+    "anchor",
+    true,
+  ),
+  "match-ppr-v1": adaptiveReadoutGraph("match-ppr-v1", false, "ppr"),
+  "match-heat-v1": adaptiveReadoutGraph("match-heat-v1", false, "heat"),
+  "offset-heat-v1": adaptiveReadoutGraph("offset-heat-v1", true, "heat"),
+  "entropy-v1": adaptiveReadoutGraph("entropy-v1", false, undefined, true),
+  "final-heat-v1": createRetrievalAlternativeGraph("final-heat-v1", "converged", "heat"),
+  "structure-router-v1": {
+    id: "structure-router-v1",
+    nodes: [{ id: "route", op: "retrieval_route", params: { execution: "bounded" } }],
+    edges: [],
+    output: "route",
+  },
+  "late-needs-v1": createLateInteractionGraph("late-needs-v1", { needs: true }),
+  "late-turn-v1": createLateInteractionGraph("late-turn-v1"),
+  "late-relation-v1": createLateInteractionGraph("late-relation-v1", { relation: true }),
+  "late-project-v1": createLateInteractionGraph("late-project-v1", { projectFirst: true }),
   "adaptive-fusion-v1": createRetrievalAlternativeGraph("adaptive-fusion-v1", "adaptive"),
   "adaptive-offset-v1": createRetrievalAlternativeGraph("adaptive-offset-v1", "adaptive-offset"),
   "converged-ppr-v1": createRetrievalAlternativeGraph("converged-ppr-v1", "converged", "ppr"),
@@ -126,6 +171,10 @@ export const NMG_NAMED_RECIPES: Readonly<Record<string, ComputeGraphSpec>> = {
     "adaptive",
     "polynomial",
   ),
+  "unified-search-mmr-v1": createUnifiedSearchGraph("snapshot", undefined, {
+    deferredNodes: true,
+    setObjective: "mmr",
+  }),
   "unified-search-coverage-v1": createUnifiedSearchGraph("snapshot", undefined, {
     deferredNodes: true,
     setObjective: "expected-coverage",

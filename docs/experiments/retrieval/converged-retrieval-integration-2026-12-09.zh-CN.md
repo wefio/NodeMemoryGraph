@@ -185,3 +185,59 @@ Topology B 与 Bidir。这组抽样 HTTP 结果不足以改变默认配方，628
 期望覆盖 P95 为 264ms。测试夹具最多返回 100 条，若截取结果本身短于 16K，
 16K 字符计数可与 4K 相同。
 本轮 HTTP 与排序器机器结果见[JSON](converged-retrieval-followup-2026-12-10.json)。
+
+## Query–Kernel–Value 算法适配与无损执行
+
+[实测数据](converged-qkv-2026-12-12.json)按批次保留配方、执行次数、分位数、RSS 和结果摘要。各批次的 arms 键可用作逗号分隔的计划参数。部分本机任务同时运行，只比较同批次延迟。RSS 由同一进程内的方案共享，不能解释为单个方案的增量内存。
+
+### 长期记忆检索
+
+英文五库共 2,639 题、5,365 个证据标签。22 组初筛每库等距抽取 32 题，K=100。在 4,096 个渲染字符内最大化宏平均 R@20 和微平均证据覆盖率、最小化 P95，前沿包括 Topology B、匹配热核、熵权、结构路由、显式关系词项交互、先投影的词项交互和自适应融合。小幅计时差异可能改变前沿成员。
+
+RRF 直接读出的微平均 R@20 为 44.27%，用作有界残差为 47.84%，Converged 为 48.35%。六阶热核近似作用于匹配、Offset 扩展、最终分数时分别为 43.77%、36.90%、46.82%。另取 60 题、K=20 测试集合选择。Noisy-OR 和 MMR 都复用了 28,235 行查询需求响应，覆盖率分别为 44.03% 和 28.36%，按排名选择为 51.49%。共享矩阵省去一次匹配，集合目标仍会改变结果。
+
+全量 K=20 的四组返回 ID 和顺序一致。微平均 R@5/10/20 为 38.27/46.60/53.29%，MRR 为 0.4964，nDCG@20 为 0.5028，平均渲染 3,958 字符。完整 HTTP P50/P95/P99 从 20.70/35.76/42.90 ms 降至 19.43/33.78/41.33 ms。读出中位数从 1.73 降至 0.44 ms。1,355,466 行中 MLP 实算 340,472 行，含确定最低分的 3,936 行。允许改变分数的下界方案 P95 为 33.63 ms，但分数摘要不同，建议保留精确分数。结构路由在 2,663 次英文排序中均选择有结构的分支。
+
+### 传播核提供的信息
+
+多关系 PPR 保留原始两列，再独立生成轮次、会话、事件日和引用响应。锚定方案先加入 Offset，再由 TensorIDF 和 RankNorm 读取整个空间。after 对照只传播自适应最终分数。英文 160 题初筛没有触发引用边，无法从中判断引用核价值。同会话和同日的投影简化在测试精度内与 16 次迭代一致。
+
+七组配方冻结后，在 benchmark-2.2 的 M01、M02 共 628 道有证据标签的题目上按题目截断点和缓存 Qwen 向量检查泛化。中文结果仅作重复迁移观察，不用于调参、选择前沿或上线决策。这里报告公开数据检索成绩，不代表封存问答得分。中文分批并行运行，不比较跨进程延迟。
+
+| HTTP | EN R@20 | EN nDCG@20 | ZH R@20 | ZH nDCG@20 |
+| --- | ---: | ---: | ---: | ---: |
+| http-adaptive | 48.46% | 0.4631 | 24.34% | 0.1862 |
+| http-baseline | 53.29% | 0.5028 | 28.68% | 0.2101 |
+| http-bounded | 53.29% | 0.5028 | 28.68% | 0.2101 |
+| http-match-ppr | 49.45% | 0.4625 | 24.68% | 0.1849 |
+| http-ppr-after | 51.54% | 0.4821 | 21.11% | 0.1651 |
+| http-ppr-anchor | 51.65% | 0.4922 | 29.62% | 0.2216 |
+| http-ppr-multi | 49.51% | 0.4694 | 25.11% | 0.1863 |
+
+### 文档迁移与 HTTP 瓶颈
+
+BGE 与 SQLite FTS5 全库匹配，不添加虚构轮次。用 BEIR ef83d293 官方评测器按分级测试标签复算，SciFact 和 NFCorpus 的 R@20 从 Converged 的 89.12/20.20% 提高至结构路由的 90.36/20.93%，623 题均选择 Topology B。词项交互为 90.52/20.36%。该核按词项二值匹配对合法邻居取最大值并加权。库中缺少 [ColBERT](https://github.com/stanford-futuredata/ColBERT/blob/main/colbert/modeling/colbert.py) 需要的词元向量。完整复现 OBR、OBLR、Simp3、Simp4 还需旧 67 维响应、反向亮度、基底和锚点，现有 Bidir 与 Offset 只覆盖部分环节。此前的留出树模型已消费 TensorIDF 特征，本轮没有再训练。
+
+针对 [#231](https://github.com/wefio/NodeMemoryGraph/issues/231) 另用四个已有 Qwen HTTP 命名空间的数据库副本。每组预热一次，每库等距取十题，K=100，字符上限 1,000,000，包含实时本地嵌入请求和 HTTP 渲染。所有配对响应字节一致。十个样本的 P95 和 P99 都是最大值。下表单位为毫秒。
+
+| Dataset | N | Full P50 | Bounded P50 | Cached + bounded P50 | Cached + bounded P95 | First cached |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| SciFact | 5,183 | 325 | 334 | 263 | 332 | 384 |
+| NFCorpus | 3,593 | 247 | 245 | 164 | 244 | 259 |
+| FiQA | 57,598 | 3,531 | 3,320 | 1,363 | 1,621 | 3,606 |
+| SCIDOCS | 25,656 | 1,509 | 1,517 | 697 | 803 | 1,644 |
+
+FiQA 热查询每次复用 61,449 条向量，含分块。采样进程 RSS 峰值为 1,776 MiB。全部向量仍参与校准，缓存适合有内存余量的重复读取，首个请求需填充缓存。写入频繁或未测负载保留默认方案。四库 HTTP 测量先于最后的 QKV 接口重构，英文五库和中文迁移覆盖了重构后的接口。
+
+[Lucene WAND](https://github.com/apache/lucene/blob/main/lucene/core/src/java/org/apache/lucene/search/WANDScorer.java)、[MaxScore](https://github.com/apache/lucene/blob/main/lucene/core/src/java/org/apache/lucene/search/MaxScoreBulkScorer.java) 和[阈值算法](https://www.sciencedirect.com/science/article/pii/S0022000003000266)为门槛设计提供参考。全局归一化和传播仍依赖门槛以下的行，因此保留全部词项与向量块。[逐层界](https://arxiv.org/abs/1810.12715)和剩余树贡献上界未实测，小 K 下廉价的末层激活界已能省去大部分 MLP 计算。
+
+### 复现
+
+```sh
+node evals/retrieval/unified-graph-frontier.mts --operators --http-study --profile --http-k 20 --budget 4096 --root <root> --plan http-baseline,http-bounded,http-adaptive,http-ppr-after,http-match-ppr,http-ppr-multi,http-ppr-anchor --out <en.json>
+node evals/retrieval/beir-frontier.mts --root <root> --cache <bge.sqlite> --plan converged-retrieval-v1,converged-bounded-v1,structure-router-v1,channel-topology-b-v1,late-turn-v1 --runs <heads.json> --out <metrics.json>
+python evals/retrieval/beir-official.py <heads.json>
+node evals/retrieval/beir-http-exact.mts --database <copy.sqlite> --summary <fiqa.summary.json> --endpoint <local-qwen-v1> --sample 10 --out <paired.json>
+```
+
+中文迁移用上文三个中文参数替换英文根目录。22 组初筛使用 screen 中的配方以及 --sample 32 和 --http-k 100。BEIR 使用其 Python 环境和基准根目录下的 BGE 数据。每个 Qwen 数据集清单各传一次 --summary。

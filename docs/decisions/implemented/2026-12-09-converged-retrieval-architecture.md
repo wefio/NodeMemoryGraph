@@ -18,6 +18,12 @@ The earlier retrieval experiments established that snapshot-wide candidate evalu
 - `smooth-packed-lexical-v1` and `legacy-engine-search-v1` remain rollback recipes. Other operator recipes remain available for reproducible experiments, not as production defaults.
 - No new embeddings, training at runtime, LLM reranking, index, or write path is introduced. Dataset category labels and gold labels are not features or inputs to live scoring.
 
+### Optional execution and alternative readouts
+
+- Bind `memory.candidate_rerank` to `converged-bounded-v1` to retain population matching, addresses and statistics. After the structural term, each anchor is Z(F0) + 0.15 clip(T, −4, 4) with radius 0.85 times the absolute residual scale. Evaluate ascending lower bounds until no remaining row can lower the minimum. Evaluate descending upper bounds until the shifted upper bound falls strictly below a threshold witnessed by K exact scores. Small pools, dense requests and unsupported scales use full scoring. Separate `converged-floor-v1` allows a different shift and possible rounding ties.
+- Bind `memory.search` to `unified-cached-exact-v1` for reuse on the same backend, pinned reader, SQLite data_version and memory revision. Records require identical SQL predicates and bindings. Vectors require matching model, dimensions and ordered IDs. Recreate mutable records and score every vector on each query. Each backend retains one record domain and one vector domain. Admission limits are 100,000 records, 64 Mi UTF-16 units of statement and extension text, 150,000 vectors and 256 MiB of vector payload. Objects, relations and additional namespaces consume extra memory. Writes and reader rotation can reduce reuse.
+- `structure-router-v1` chooses bounded Converged when contiguous turns or explicit links exist and Topology B otherwise. This gate, lexical late interaction, diffusion, entropy weights, RRF residuals and MMR can change ranking. Restore `unified-search-converged-v1` and `converged-retrieval-v1` to roll back. Closing the backend releases caches. No index migration is required.
+
 ## Alternatives considered
 
 1. Keep the packed lexical graph as default. It is a dependable rollback baseline but showed materially higher English latency than the converged scorer in the full-engine evaluation.

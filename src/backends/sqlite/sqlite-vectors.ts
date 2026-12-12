@@ -43,6 +43,17 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
   private readonly db: DatabaseSync;
   private readonly namespace: string;
   private readonly reader: (view: MemoryReadView) => DatabaseSync;
+  // At most one exact candidate domain per backend. Version stamps are
+  // connection-local and must never be compared across pooled readers.
+  private snapshot?: {
+    db: DatabaseSync;
+    version: number;
+    revision: number;
+    model: string;
+    dimensions: number;
+    ids: readonly string[];
+    rows: { id: string; vector: Float32Array }[];
+  };
   private emptyPending?: { indexId: string; version: number; changes: number };
 
   constructor(db: DatabaseSync, namespace: string, reader: (view: MemoryReadView) => DatabaseSync) {
@@ -390,11 +401,92 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
     return this.scoresForIds(this.reader(view), ids, semantic, candidateScorer(semantic));
   }
 
+  clearSnapshot() {
+    this.snapshot = undefined;
+  }
+
+  private matchingSnapshot(
+    db: DatabaseSync,
+    view: MemoryReadView,
+    version: number,
+    ids: readonly string[],
+    semantic: MemoryVectorQuery,
+  ) {
+    const cached = this.snapshot;
+    if (
+      cached &&
+      cached.db === db &&
+      cached.version === version &&
+      cached.revision === view.revision &&
+      cached.model === semantic.indexId &&
+      cached.dimensions === semantic.vector.length &&
+      ids.length === cached.ids.length &&
+      ids.every((id, i) => id === cached.ids[i])
+    ) {
+      return cached;
+    }
+    return undefined;
+  }
+
+  cachedSnapshotScores(
+    view: MemoryReadView,
+    ids: readonly string[],
+    semantic: MemoryVectorQuery,
+    count?: (name: string, n: number) => void,
+  ) {
+    const db = this.reader(view);
+    const dimensions = semantic.vector.length;
+    const cosine = candidateScorer(semantic);
+    // Only a pinned query-only connection can recycle a decoded snapshot.
+    // Vector saves need not advance the memory head. SQLite data_version
+    // observes those commits on the next transaction of this same reader.
+    if (db === this.db || !db.isTransaction || !ids.length || ids.length > 100000 || dimensions < 1)
+      return this.scoresForIds(db, ids, semantic, cosine);
+    const version = Number(db.prepare("PRAGMA data_version").get()!.data_version);
+    const cached = this.matchingSnapshot(db, view, version, ids, semantic);
+    if (cached) {
+      count?.("cachedVectorRows", cached.rows.length);
+      return aggregateVectorRows(cached.rows, cosine);
+    }
+    this.snapshot = undefined;
+    const maxRows = Math.min(150000, Math.floor((256 * 1024 ** 2) / (dimensions * 4)));
+    const rows: { id: string; vector: Float32Array }[] = [];
+    let cacheable = ids.length <= maxRows;
+    let read = 0;
+    const scores = this.scoresForIds(db, ids, semantic, cosine, (id, vector) => {
+      read++;
+      if (!cacheable) return;
+      if (
+        !(vector instanceof Float32Array) ||
+        vector.length !== dimensions ||
+        rows.length >= maxRows
+      ) {
+        cacheable = false;
+        rows.length = 0;
+        return;
+      }
+      rows.push({ id, vector });
+    });
+    count?.("readVectorRows", read);
+    if (cacheable)
+      this.snapshot = {
+        db,
+        version,
+        revision: view.revision,
+        model: semantic.indexId,
+        dimensions,
+        ids: ids.slice(),
+        rows,
+      };
+    return scores;
+  }
+
   private scoresForIds(
     db: DatabaseSync,
     ids: readonly string[],
     semantic: MemoryVectorQuery,
     cosine: VectorScorer,
+    observe?: VectorObserver,
   ): Map<string, number> {
     if (!ids.length) return new Map();
     const rows = db
@@ -417,7 +509,7 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
         semantic.indexId,
         semantic.vector.length,
       ) as Iterable<StoreRow>;
-    return aggregateVectorRows(rows, cosine);
+    return aggregateVectorRows(rows, cosine, observe);
   }
 
   vectorsForIds(
@@ -455,11 +547,18 @@ function candidateScorer(semantic: MemoryVectorQuery, unit?: Float32Array): Vect
   );
 }
 
-function aggregateVectorRows(rows: Iterable<StoreRow>, cosine: VectorScorer): Map<string, number> {
+type VectorObserver = (id: string, vector: ArrayLike<number>) => void;
+function aggregateVectorRows(
+  rows: Iterable<StoreRow | { id: string; vector: Float32Array }>,
+  cosine: VectorScorer,
+  observe?: VectorObserver,
+): Map<string, number> {
   const aggregates = new Map<string, { max: number; sum: number; count: number }>();
   for (const row of rows) {
     const id = String(row.id);
-    const value = cosine(scoringVector(row));
+    const vector = row.vector instanceof Float32Array ? row.vector : scoringVector(row as StoreRow);
+    observe?.(id, vector);
+    const value = cosine(vector);
     const score = Number.isFinite(value) ? value : 0;
     const current = aggregates.get(id);
     if (!current) {

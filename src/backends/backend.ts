@@ -358,9 +358,9 @@ export interface MemoryVectorCandidate {
 export type MemoryResponseChannels = "bm25" | "embedding" | "hybrid" | "match" | "match-dense";
 
 export interface SnapshotResponseExecution {
-  readonly vectorRead?: "eligible-scan";
+  readonly vectorRead?: "eligible-scan" | "cached-exact";
   readonly termPostings?: boolean;
-  readonly trace?: (phase: string, milliseconds: number) => void;
+  readonly trace?: import("../compute/evaluation-timing.ts").EvaluationTrace;
 }
 
 export interface MemoryHybridPage {

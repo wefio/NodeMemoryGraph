@@ -11,7 +11,7 @@ import {
   channelPropertyOperator,
   selectChannelColumns,
 } from "../../src/engine/operators/channel-properties.ts";
-import { selectExpectedCoverage } from "../../src/engine/operators/expected-coverage.ts";
+import { selectMmr, selectExpectedCoverage } from "../../src/engine/operators/expected-coverage.ts";
 import { offsetResponseOperator } from "../../src/engine/operators/offset-response.ts";
 import {
   lengthAwareSelection,
@@ -311,4 +311,14 @@ test("packed bigrams and cached fields preserve fitted BM25F and QTF scores", ()
       assert.deepEqual(fusedBm25(copy, query, options), normal);
     }
   }
+});
+
+test("MMR trades repeated term coverage for a distinct need within the remaining characters", () => {
+  const rows = [
+    { statement: "orchid", combinedScore: 1 },
+    { statement: "orchid", combinedScore: 1 },
+    { statement: "rose", combinedScore: 1 },
+  ];
+  assert.deepEqual(selectMmr(rows, "orchid rose", 12, 2), [rows[0], rows[2]]);
+  assert.deepEqual(selectMmr(rows, "orchid rose", 4, 2), [rows[2]]);
 });
