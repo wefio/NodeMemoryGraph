@@ -241,3 +241,16 @@ node evals/retrieval/beir-http-exact.mts --database <copy.sqlite> --summary <fiq
 ```
 
 中文迁移用上文三个中文参数替换英文根目录。22 组初筛使用 screen 中的配方以及 --sample 32 和 --http-k 100。BEIR 使用其 Python 环境和基准根目录下的 BGE 数据。每个 Qwen 数据集清单各传一次 --summary。
+
+### 行级复用与向量执行
+
+英文五库命令改用 --plan http-baseline,http-bounded,http-memo。K=20、4,096 字符，2,639 题逐题核对顺序、分数及渲染长度均相同。第三组在严格剪枝上增加归一化复用。1,355,466 行命中 1,288,805 行，未命中 66,661 行，没有淘汰。字节增量跨引擎累加，不能用作峰值 RSS。查找与映射每请求中位数 0.222 ms。匹配中位数从 0.448 降至 0.361 ms。HTTP P50/P95/P99 基线为 19.40/36.21/40.84 ms，严格剪枝为 18.08/33.98/38.43 ms，增加行缓存后为 18.18/34.08/38.76 ms。BEAM 的 P50 从 20.36 降至 19.23 ms，LongMemEval 零命中，从 20.92 升至 22.72 ms。并发本地工作和计时本身可能影响微小差异。
+
+对 FiQA 的 Qwen HTTP 库执行 `node evals/retrieval/vector-reuse.mts <database> <user>`。取 4,096 条 1,024 维向量，轮换四种路径，预热四次后用 32 条文档向量探测。下表给出中位数和相对逐行计算的最大余弦绝对误差。SQLite 计入读库和行返回，其余方案使用驻内存数据，均不含 HTTP 和记录归约。
+
+| Kernel | P50 ms | Max error |
+| --- | ---: | ---: |
+| NumKong row | 8.12 | 0 |
+| Row + norm | 4.28 | 0 |
+| Packed + norm | 2.29 | 2.22e-16 |
+| SQLite vec_distance_cosine | 32.68 | 1.99e-6 |

@@ -744,14 +744,21 @@ async function evaluate(
     ids[arm] = page.results.map(({ memory }) => memory.id);
   }
   if (!values["http-study"]) checkRankParity(plans, ids, question.id);
-  else {
-    const reference = rows[plans.findIndex((plan) => plan.id === "http-baseline")]?.at(-1);
-    const bounded = rows[plans.findIndex((plan) => plan.id === "http-bounded")]?.at(-1);
-    if (reference && bounded) {
-      assert.equal(bounded.rankedIdsDigest, reference.rankedIdsDigest, question.id);
-      assert.equal(bounded.scoreDigest, reference.scoreDigest, question.id);
-      assert.equal(bounded.returnedChars, reference.returnedChars, question.id);
-    }
+  else checkHttpParity(plans, rows, question.id);
+}
+
+function checkHttpParity(
+  plans: readonly LivePlan[],
+  rows: ReturnType<typeof score>[][],
+  questionId: string,
+) {
+  const reference = rows[plans.findIndex((plan) => plan.id === "http-baseline")]?.at(-1);
+  for (const id of ["http-bounded", "http-memo"]) {
+    const bounded = rows[plans.findIndex((plan) => plan.id === id)]?.at(-1);
+    if (!reference || !bounded) continue;
+    assert.equal(bounded.rankedIdsDigest, reference.rankedIdsDigest, questionId);
+    assert.equal(bounded.scoreDigest, reference.scoreDigest, questionId);
+    assert.equal(bounded.returnedChars, reference.returnedChars, questionId);
   }
 }
 
@@ -1235,6 +1242,7 @@ const operatorPlans = [
   ),
 ];
 const httpPlans: LivePlan[] = [
+  ["http-memo", "converged-bounded-v1", 0, "rendered", "unified-row-memo-v1"],
   ["http-bounded", "converged-bounded-v1", 0],
   ["http-floor", "converged-floor-v1", 0],
   ["http-baseline", "converged-retrieval-v1", 0],

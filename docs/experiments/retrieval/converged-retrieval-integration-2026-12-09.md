@@ -370,3 +370,16 @@ For Chinese transfer replace the English root with the three Chinese flags
 above. For the 22-arm screen use the stored screen plan, --sample 32 and
 --http-k 100. BEIR uses its Python environment and the BGE fixture layout
 under the benchmark root. Repeat --summary for each Qwen store manifest.
+
+### Row reuse and vector execution
+
+Repeat the five-suite HTTP command with --plan http-baseline,http-bounded,http-memo. With K=20 and 4,096 characters, all 2,639 paired queries matched in ordered IDs, scores and rendered lengths. The memo arm adds row normalization reuse to bounded scoring. Of 1,355,466 rows, 1,288,805 hit and 66,661 missed. There were no evictions. Estimated byte deltas sum across engines and do not measure peak RSS. Median lookup and mapping took 0.222 ms per request. Median matching fell from 0.448 to 0.361 ms. HTTP P50/P95/P99 in ms were 19.40/36.21/40.84 for baseline, 18.08/33.98/38.43 for bounded and 18.18/34.08/38.76 with memoization. BEAM P50 fell from 20.36 to 19.23 ms. LongMemEval had zero hits and rose from 20.92 to 22.72 ms. Concurrent local work and tracing can affect small timing differences.
+
+Run `node evals/retrieval/vector-reuse.mts <database> <user>` on the FiQA Qwen HTTP store. The probe rotates four paths over 4,096 stored 1,024-dimensional vectors with four warmups and 32 timed document probes. Median ms and maximum absolute cosine differences relative to row scoring follow. The SQLite arm includes reads and row materialization. The other arms use resident inputs. These measurements exclude HTTP and record aggregation.
+
+| Kernel | P50 ms | Max error |
+| --- | ---: | ---: |
+| NumKong row | 8.12 | 0 |
+| Row + norm | 4.28 | 0 |
+| Packed + norm | 2.29 | 2.22e-16 |
+| SQLite vec_distance_cosine | 32.68 | 1.99e-6 |

@@ -314,11 +314,18 @@ function writeFeatureRows(
   }
 }
 
-export function matchConvergedResponses({ candidates, queryText }: RerankContext) {
+export function matchConvergedResponses({
+  candidates,
+  queryText,
+  vocabulary,
+  trace,
+}: RerankContext) {
   const index = getRerankCandidateIndex(candidates);
   return {
     channels: createCandidateColumns(candidates, index),
-    normalizedStatements: index.normalizedStatements(),
+    normalizedStatements: vocabulary
+      ? vocabulary.normalizedText.map(candidates, (row) => row.statement, trace)
+      : index.normalizedStatements(),
     queryText,
   };
 }

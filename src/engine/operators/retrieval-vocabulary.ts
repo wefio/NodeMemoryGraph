@@ -1,3 +1,6 @@
+import { RowMemo } from "../../compute/row-memo.ts";
+import { normalize } from "../memory-normalization.ts";
+
 export interface TermField {
   readonly length: number;
   readonly frequencies: ReadonlyMap<string, number>;
@@ -11,6 +14,17 @@ export function termField(tokens: readonly string[]): TermField {
 
 /** Engine-local memo for deterministic field statistics. Keys include exact content and tokenizer. */
 export class RetrievalVocabulary {
+  private normalization?: RowMemo<string>;
+  get normalizedText() {
+    return (this.normalization ??= new RowMemo({
+      name: "normalizeStatement",
+      evaluate: normalize,
+      maxBytes: this.maxBytes,
+      maxEntries: 65536,
+      outputBytes: (value) => value.length * 2,
+    }));
+  }
+
   private readonly entries = new Map<string, { field: TermField; bytes: number }>();
   private usedBytes = 0;
 

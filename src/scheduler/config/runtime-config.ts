@@ -111,6 +111,10 @@ export const NMG_NAMED_RECIPES: Readonly<Record<string, ComputeGraphSpec>> = {
     characterBudget: 4096,
     lengthExponent: CONVERGED_DEFAULT_LENGTH_EXPONENT,
   }),
+  "unified-row-memo-v1": createUnifiedSearchGraph("snapshot", undefined, {
+    deferredNodes: true,
+    cacheVocabulary: true,
+  }),
   "unified-cached-exact-v1": createUnifiedSearchGraph("snapshot", undefined, {
     deferredNodes: true,
     vectorRead: "cached-exact",

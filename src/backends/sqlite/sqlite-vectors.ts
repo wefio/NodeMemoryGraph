@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
-import { cosineScorer } from "../../compute/vector.ts";
-import { normalizeF32, SIMD_MIN_DIMENSIONS } from "../../compute/vector-kernels.ts";
+import { cosineScorerWithNorm } from "../../compute/vector.ts";
+import { normalizeF32, SIMD_MIN_DIMENSIONS, squaredL2Norm } from "../../compute/vector-kernels.ts";
 import {
   memoryEmbeddingModelId,
   memoryEmbeddingText,
@@ -52,7 +52,7 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
     model: string;
     dimensions: number;
     ids: readonly string[];
-    rows: { id: string; vector: Float32Array }[];
+    rows: SnapshotVector[];
   };
   private emptyPending?: { indexId: string; version: number; changes: number };
 
@@ -449,11 +449,11 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
       return aggregateVectorRows(cached.rows, cosine);
     }
     this.snapshot = undefined;
-    const maxRows = Math.min(150000, Math.floor((256 * 1024 ** 2) / (dimensions * 4)));
-    const rows: { id: string; vector: Float32Array }[] = [];
+    const maxRows = Math.min(150000, Math.floor((256 * 1024 ** 2) / (dimensions * 4 + 8)));
+    const rows: SnapshotVector[] = [];
     let cacheable = ids.length <= maxRows;
     let read = 0;
-    const scores = this.scoresForIds(db, ids, semantic, cosine, (id, vector) => {
+    const scores = this.scoresForIds(db, ids, semantic, cosine, (id, vector, squaredNorm) => {
       read++;
       if (!cacheable) return;
       if (
@@ -465,7 +465,7 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
         rows.length = 0;
         return;
       }
-      rows.push({ id, vector });
+      rows.push({ id, vector: vector.slice(), squaredNorm });
     });
     count?.("readVectorRows", read);
     if (cacheable)
@@ -536,20 +536,33 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
   }
 }
 
-type VectorScorer = ReturnType<typeof cosineScorer>;
+type VectorScorer = ReturnType<typeof cosineScorerWithNorm>;
 type ScoredRecord = { id: string; recordScore: number };
 
 function candidateScorer(semantic: MemoryVectorQuery, unit?: Float32Array): VectorScorer {
-  return cosineScorer(
+  return cosineScorerWithNorm(
     semantic.vector.length < SIMD_MIN_DIMENSIONS
       ? semantic.vector
       : (unit ?? normalizeF32(semantic.vector)),
   );
 }
 
-type VectorObserver = (id: string, vector: ArrayLike<number>) => void;
+type SnapshotVector = { id: string; vector: Float32Array; squaredNorm: number | undefined };
+type VectorObserver = (
+  id: string,
+  vector: ArrayLike<number>,
+  squaredNorm: number | undefined,
+) => void;
+function snapshotNorm(id: string, vector: ArrayLike<number>, observe: VectorObserver) {
+  const norm =
+    vector instanceof Float32Array && vector.length >= SIMD_MIN_DIMENSIONS
+      ? squaredL2Norm(vector)
+      : undefined;
+  observe(id, vector, norm);
+  return norm;
+}
 function aggregateVectorRows(
-  rows: Iterable<StoreRow | { id: string; vector: Float32Array }>,
+  rows: Iterable<StoreRow | SnapshotVector>,
   cosine: VectorScorer,
   observe?: VectorObserver,
 ): Map<string, number> {
@@ -557,8 +570,8 @@ function aggregateVectorRows(
   for (const row of rows) {
     const id = String(row.id);
     const vector = row.vector instanceof Float32Array ? row.vector : scoringVector(row as StoreRow);
-    observe?.(id, vector);
-    const value = cosine(vector);
+    const norm = observe ? snapshotNorm(id, vector, observe) : (row as SnapshotVector).squaredNorm;
+    const value = cosine(vector, norm);
     const score = Number.isFinite(value) ? value : 0;
     const current = aggregates.get(id);
     if (!current) {

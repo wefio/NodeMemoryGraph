@@ -564,3 +564,25 @@ test("cosine indexes rebuild atomically as L2 and use 220 rows for 100 candidate
     db.close();
   }
 });
+
+test("exact snapshot reuses high-dimensional norms across queries and chunks", async (t) => {
+  const { backend, engine } = setup(t);
+  const a = (await engine.remember({ statement: "a repeated vector", nodeName: "one" })).memory;
+  const row = (seed: number) => Array.from({ length: 1024 }, (_, i) => Math.sin(i + seed) * seed);
+  const vectors = backend.vectorIndex;
+  vectors.save(model, [doc(a), doc(a, 0), doc(a, 1)], [row(1), row(2), row(3)]);
+  const view = await backend.openRead();
+  let reused = 0;
+  try {
+    for (const seed of [1, 3, 0, 7]) {
+      const q = { ...semantic, vector: row(seed) };
+      const result = vectors.cachedSnapshotScores(view, [a.id], q, (name, n) => {
+        if (name === "cachedVectorRows") reused += n;
+      });
+      assert.deepEqual(result, vectors.scoresFor(view, [a.id], q));
+    }
+    assert.equal(reused, 9);
+  } finally {
+    await backend.closeRead(view);
+  }
+});

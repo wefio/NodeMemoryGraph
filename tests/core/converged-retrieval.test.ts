@@ -5,6 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { openMemoryBackend } from "../../src/backends/open.ts";
 import { evaluateSyncComputeGraph } from "../../src/compute/compute-graph.ts";
+import { RetrievalVocabulary } from "../../src/engine/operators/retrieval-vocabulary.ts";
 import { MemoryEngine } from "../../src/engine/engine.ts";
 import {
   CONVERGED_FEATURE_DIM,
@@ -794,4 +795,36 @@ test("converged default MemoryEngine search preserves version priority, provenan
     assert.ok(lexicalChars <= characterBudget, `${recipeId} returned ${lexicalChars} characters`);
     assert.ok(lexicalFallback.results.length > 0, recipeId);
   }
+});
+
+test("row memo depends only on exact statement content and keeps global features live", () => {
+  const vocabulary = new RetrievalVocabulary();
+  const counters: Record<string, number> = {};
+  const trace = Object.assign(() => {}, {
+    count: (name: string, n: number) => {
+      counters[name] = n;
+    },
+  });
+  const original = Array.from({ length: 12 }, (_, i) => ({
+    id: String(i),
+    nodeId: "n",
+    statement: "Signal " + i,
+    sessionId: "s",
+    eventTime: null,
+    turnOrdinal: i,
+    combinedScore: i,
+  }));
+  function compare(candidates: typeof original, queryText: string, expected: number) {
+    const context = { candidates, queryText };
+    const actual = extractConvergedFeatureMatrix({ ...context, vocabulary, trace });
+    assert.deepEqual(actual, extractConvergedFeatureMatrix(context));
+    assert.equal(counters["normalizeStatement.hits"], expected);
+  }
+  compare(original, "signal", 0);
+  const changed = original
+    .map((r, i) => ({ ...r, combinedScore: -i, statement: i === 4 ? "other" : r.statement }))
+    .reverse();
+  compare(changed, "other", 11);
+  compare(changed.slice(1), "signal", 11);
+  compare(original, "signal", 12);
 });

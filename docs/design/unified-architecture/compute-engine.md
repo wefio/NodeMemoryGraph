@@ -79,7 +79,7 @@ Operators declare capabilities progressively via `ComputeRegisterOptions` resolv
 
 - **Effect classes (`ComputeEffectKind`):** `"pure"`, `"read"`, `"nondeterministic"`, `"write"`, `"opaque"`. Unannotated operators default to `"opaque"` (`cacheable: false`, `parallelSafe: false`, `reorderable: false`, `eliminable: false`).
 - **Cache safety and invalidation:**
-  - Mutable values in `ComputeMemoCache` (LRU, default 512) are isolated via `structuredClone` unless deeply frozen (`immutableOutput`); uncloneable values skip caching.
+  - `ComputeMemoCache` (LRU, 512 entries, optional byte cap) clones mutable values via `structuredClone`, shares deeply frozen values and skips uncloneable ones.
   - Closure identities use `COMPUTE_CACHE_TOKEN` or per-function `WeakMap` monotonic IDs rather than `.toString()` hashes.
   - Cacheable `"read"` operators require matching `ComputeStateStamp` fields (`namespace`, `revision` / `snapshotId`, `modelVersion`, clock) via `attachStateStamp`; missing stamps bypass caching.
   - Uncacheable, `write`, `nondeterministic`, and `opaque` nodes emit unique taint tokens that propagate to all transitive downstream consumers, while `SUBGRAPH_OPERATOR_META` recomputes dynamic child capability and signature hashes for nested `graphAsOperator` wrappers.
