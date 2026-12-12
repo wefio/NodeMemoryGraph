@@ -52,7 +52,8 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
     model: string;
     dimensions: number;
     ids: readonly string[];
-    rows: SnapshotVector[];
+    rowCount: number;
+    groups: Map<string, SnapshotVector[]>;
   };
   private emptyPending?: { indexId: string; version: number; changes: number };
 
@@ -445,27 +446,29 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
     const version = Number(db.prepare("PRAGMA data_version").get()!.data_version);
     const cached = this.matchingSnapshot(db, view, version, ids, semantic);
     if (cached) {
-      count?.("cachedVectorRows", cached.rows.length);
-      return aggregateVectorRows(cached.rows, cosine);
+      count?.("cachedVectorRows", cached.rowCount);
+      return scoreSnapshotGroups(cached.groups, cosine);
     }
     this.snapshot = undefined;
     const maxRows = Math.min(150000, Math.floor((256 * 1024 ** 2) / (dimensions * 4 + 8)));
-    const rows: SnapshotVector[] = [];
+    const groups = new Map<string, SnapshotVector[]>();
+    // Allocate contiguous pages only as rows arrive. Chunk count and missing
+    // vectors are unknown until the SQLite cursor has been consumed.
+    const copy = vectorPageWriter(dimensions, maxRows, ids.length);
     let cacheable = ids.length <= maxRows;
     let read = 0;
     const scores = this.scoresForIds(db, ids, semantic, cosine, (id, vector, squaredNorm) => {
       read++;
       if (!cacheable) return;
-      if (
-        !(vector instanceof Float32Array) ||
-        vector.length !== dimensions ||
-        rows.length >= maxRows
-      ) {
+      if (!(vector instanceof Float32Array) || vector.length !== dimensions || read > maxRows) {
         cacheable = false;
-        rows.length = 0;
+        groups.clear();
         return;
       }
-      rows.push({ id, vector: vector.slice(), squaredNorm });
+      const row = { vector: copy(vector), squaredNorm };
+      const group = groups.get(id);
+      if (group) group.push(row);
+      else groups.set(id, [row]);
     });
     count?.("readVectorRows", read);
     if (cacheable)
@@ -476,7 +479,8 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
         model: semantic.indexId,
         dimensions,
         ids: ids.slice(),
-        rows,
+        rowCount: read,
+        groups,
       };
     return scores;
   }
@@ -547,7 +551,53 @@ function candidateScorer(semantic: MemoryVectorQuery, unit?: Float32Array): Vect
   );
 }
 
-type SnapshotVector = { id: string; vector: Float32Array; squaredNorm: number | undefined };
+type SnapshotVector = { vector: Float32Array; squaredNorm: number | undefined };
+
+function vectorPageWriter(dimensions: number, remaining: number, records: number) {
+  const pageRows = Math.min(records, Math.max(1, Math.floor(1024 ** 2 / (4 * dimensions))));
+  let page = new Float32Array(0);
+  let offset = 0;
+  return (source: Float32Array) => {
+    if (offset === page.length) {
+      const count = Math.min(remaining, pageRows);
+      page = new Float32Array(count * dimensions);
+      remaining -= count;
+      offset = 0;
+    }
+    const row = page.subarray(offset, offset + dimensions);
+    row.set(source);
+    offset += dimensions;
+    return row;
+  };
+}
+
+function recordResponse(max: number, sum: number, count: number) {
+  return 0.8 * max + 0.2 * (sum / count);
+}
+
+// The snapshot owns the grouping, including original within-record order.
+// Preserve the first term exactly, even for a singleton or a signed zero.
+function scoreSnapshotGroups(groups: ReadonlyMap<string, SnapshotVector[]>, cosine: VectorScorer) {
+  const result = new Map<string, number>();
+  for (const [id, group] of groups) {
+    const first = group[0]!;
+    let max = finiteCosine(cosine(first.vector, first.squaredNorm));
+    let sum = max;
+    for (let i = 1; i < group.length; i++) {
+      const row = group[i]!;
+      const score = finiteCosine(cosine(row.vector, row.squaredNorm));
+      max = Math.max(max, score);
+      sum += score;
+    }
+    result.set(id, recordResponse(max, sum, group.length));
+  }
+  return result;
+}
+
+function finiteCosine(value: number) {
+  return Number.isFinite(value) ? value : 0;
+}
+
 type VectorObserver = (
   id: string,
   vector: ArrayLike<number>,
@@ -562,17 +612,16 @@ function snapshotNorm(id: string, vector: ArrayLike<number>, observe: VectorObse
   return norm;
 }
 function aggregateVectorRows(
-  rows: Iterable<StoreRow | SnapshotVector>,
+  rows: Iterable<StoreRow>,
   cosine: VectorScorer,
   observe?: VectorObserver,
 ): Map<string, number> {
   const aggregates = new Map<string, { max: number; sum: number; count: number }>();
   for (const row of rows) {
     const id = String(row.id);
-    const vector = row.vector instanceof Float32Array ? row.vector : scoringVector(row as StoreRow);
-    const norm = observe ? snapshotNorm(id, vector, observe) : (row as SnapshotVector).squaredNorm;
-    const value = cosine(vector, norm);
-    const score = Number.isFinite(value) ? value : 0;
+    const vector = scoringVector(row);
+    const norm = observe ? snapshotNorm(id, vector, observe) : undefined;
+    const score = finiteCosine(cosine(vector, norm));
     const current = aggregates.get(id);
     if (!current) {
       aggregates.set(id, { max: score, sum: score, count: 1 });
@@ -582,9 +631,10 @@ function aggregateVectorRows(
     current.sum += score;
     current.count++;
   }
-  return new Map(
-    Array.from(aggregates, ([id, { max, sum, count }]) => [id, 0.8 * max + 0.2 * (sum / count)]),
-  );
+  const result = new Map<string, number>();
+  for (const [id, { max, sum, count }] of aggregates)
+    result.set(id, recordResponse(max, sum, count));
+  return result;
 }
 
 function topRecordScores(scores: ReadonlyMap<string, number>, limit: number): ScoredRecord[] {

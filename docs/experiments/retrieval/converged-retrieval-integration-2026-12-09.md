@@ -383,3 +383,14 @@ Run `node evals/retrieval/vector-reuse.mts <database> <user>` on the FiQA Qwen H
 | Row + norm | 4.28 | 0 |
 | Packed + norm | 2.29 | 2.22e-16 |
 | SQLite vec_distance_cosine | 32.68 | 1.99e-6 |
+
+### Snapshot layout with record aggregation
+
+Run `node evals/retrieval/vector-reuse.mts <database> <user> --snapshot` on each Qwen HTTP store. Compare the same probe with sqlite-vectors.ts from 05d3fe1f and the paged implementation, in separate processes. A runs old first, B runs new first. Arrows always point from old to new. Probe 24 evenly spaced document vectors, discard the first four timings and include all main and chunk scores. All 24 ordered score digests matched in aggregate for each pair. RSS includes the reference scan. Measurements cover scoring and record aggregation only. First calls vary with the file cache. FiQA took 1,020 → 932 ms in A and 879 → 922 ms in B. No consistent cold-start gain.
+
+| Dataset | Rows | P50 A (ms) | P50 B (ms) | P95 B (ms) | Peak RSS B (MiB) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| SciFact | 5,954 | 9.85 → 5.80 | 6.77 → 5.13 | 8.95 → 6.67 | 155 → 140 |
+| NFCorpus | 4,153 | 4.61 → 3.44 | 3.96 → 3.14 | 6.77 → 5.22 | 127 → 115 |
+| SCIDOCS | 27,596 | 31.20 → 27.18 | 30.05 → 24.51 | 34.73 → 28.21 | 349 → 306 |
+| FiQA | 61,449 | 77.67 → 57.93 | 74.75 → 56.29 | 79.65 → 64.33 | 624 → 493 |

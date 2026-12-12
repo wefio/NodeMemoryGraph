@@ -570,18 +570,27 @@ test("exact snapshot reuses high-dimensional norms across queries and chunks", a
   const a = (await engine.remember({ statement: "a repeated vector", nodeName: "one" })).memory;
   const row = (seed: number) => Array.from({ length: 1024 }, (_, i) => Math.sin(i + seed) * seed);
   const vectors = backend.vectorIndex;
-  vectors.save(model, [doc(a), doc(a, 0), doc(a, 1)], [row(1), row(2), row(3)]);
+  const b = (await engine.remember({ statement: "another record", nodeName: "two" })).memory;
+  const ids = [b.id, a.id];
+  // Small primary set forces page transitions with groups spanning pages.
+  vectors.save(
+    model,
+    [doc(a), doc(a, 0), doc(a, 1), doc(b), doc(b, 0)],
+    [row(1), row(2), row(3), row(4), row(-5)],
+  );
   const view = await backend.openRead();
   let reused = 0;
   try {
     for (const seed of [1, 3, 0, 7]) {
       const q = { ...semantic, vector: row(seed) };
-      const result = vectors.cachedSnapshotScores(view, [a.id], q, (name, n) => {
+      const result = vectors.cachedSnapshotScores(view, ids, q, (name, n) => {
         if (name === "cachedVectorRows") reused += n;
       });
-      assert.deepEqual(result, vectors.scoresFor(view, [a.id], q));
+      const full = vectors.scoresFor(view, ids, q);
+      assert.deepEqual([...result], [...full]);
+      assert.deepEqual([...result.keys()], ids);
     }
-    assert.equal(reused, 9);
+    assert.equal(reused, 15);
   } finally {
     await backend.closeRead(view);
   }

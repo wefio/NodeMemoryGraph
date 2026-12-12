@@ -254,3 +254,14 @@ node evals/retrieval/beir-http-exact.mts --database <copy.sqlite> --summary <fiq
 | Row + norm | 4.28 | 0 |
 | Packed + norm | 2.29 | 2.22e-16 |
 | SQLite vec_distance_cosine | 32.68 | 1.99e-6 |
+
+### 包含记录归约的快照布局
+
+在四个 Qwen HTTP 库上执行 `node evals/retrieval/vector-reuse.mts <database> <user> --snapshot`。相同脚本分别使用 05d3fe1f 的 sqlite-vectors.ts 和分页实现，在独立进程中运行。A 先旧后新，B 先新后旧，箭头均从旧指向新。等距选 24 个文档向量，计时排除前四次。每对运行的 24 次有序分数合并摘要一致。RSS 包含参考扫描。只测向量评分和记录归约，包含主向量和分块。文件缓存会影响首次请求，FiQA 在 A 中为 1,020 → 932 ms，在 B 中为 879 → 922 ms，冷启动未见稳定收益。
+
+| Dataset | Rows | P50 A (ms) | P50 B (ms) | P95 B (ms) | Peak RSS B (MiB) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| SciFact | 5,954 | 9.85 → 5.80 | 6.77 → 5.13 | 8.95 → 6.67 | 155 → 140 |
+| NFCorpus | 4,153 | 4.61 → 3.44 | 3.96 → 3.14 | 6.77 → 5.22 | 127 → 115 |
+| SCIDOCS | 27,596 | 31.20 → 27.18 | 30.05 → 24.51 | 34.73 → 28.21 | 349 → 306 |
+| FiQA | 61,449 | 77.67 → 57.93 | 74.75 → 56.29 | 79.65 → 64.33 | 624 → 493 |
