@@ -23,6 +23,7 @@ import {
   scoreConvergedCandidates,
 } from "../../src/engine/operators/converged-scorer.ts";
 import { RERANK_COMPUTE_REGISTRY } from "../../src/engine/operators/piecewise-rerank.ts";
+import { walkCandidateMass } from "../../src/engine/operators/retrieval-alternatives.ts";
 import type {
   RerankCandidate,
   RerankContext,
@@ -341,6 +342,59 @@ test("convergedRerankOperator handles empty, single, tiny-pool, ties, and residu
   );
   assert.equal(noDelta.scores[0]!.score, noDelta.scores[1]!.score);
   assert.equal(createConvergedRerankGraph({ id: "custom-conv" }).id, "custom-conv");
+});
+
+test("converged match-address-kernel graph preserves direct operator scores and ties", () => {
+  const candidates = Array.from({ length: 9 }, (_, i) =>
+    makeCandidate(String(i), i % 2 ? "relay temperature note" : "relay warning", 2 / (i + 1), {
+      bm25: i % 3,
+      vectorScore: 0.8 - i / 20,
+      turnOrdinal: i,
+      sessionId: "shared",
+    }),
+  );
+  for (const rows of [[], candidates.slice(0, 3), candidates]) {
+    const context = { queryText: "relay temperature", candidates: rows };
+    const factored = evaluateSyncComputeGraph<Record<string, never>, ScoredRanking, RerankContext>(
+      CONVERGED_RERANK_GRAPH,
+      RERANK_COMPUTE_REGISTRY,
+      {},
+      context,
+    );
+    assert.deepEqual(factored, convergedRerankOperator({}, context, {}));
+  }
+});
+
+test("retrieval alternatives preserve membership and graph walks conserve mass", () => {
+  const seed = Float64Array.of(1, 0, 0, 2);
+  const addresses = [[0, 1], [0, 1, 2], [1, 2], []];
+  assert.deepEqual(walkCandidateMass(seed, addresses), Float64Array.of(0.5, 0.5, 0, 2));
+  const twice = walkCandidateMass(walkCandidateMass(seed, addresses), addresses);
+  assert.ok(Math.abs(twice[2]! - 1 / 6) < 1e-12);
+  assert.equal(twice[3], 2);
+  assert.equal(
+    twice.reduce((sum, value) => sum + value, 0),
+    3,
+  );
+
+  const candidates = [
+    makeCandidate("lexical", "relay temperature", 1, { bm25: 2 }),
+    makeCandidate("vector", "heat warning", 0.5, { vectorScore: 0.8 }),
+    makeCandidate("missing", "maintenance", 0.25),
+  ];
+  for (const id of ["adaptive-fusion-v1", "converged-ppr-v1", "adaptive-polynomial-v1"]) {
+    const result = evaluateSyncComputeGraph<Record<string, never>, ScoredRanking, RerankContext>(
+      NMG_NAMED_RECIPES[id]!,
+      RERANK_COMPUTE_REGISTRY,
+      {},
+      { candidates, queryText: "relay temperature" },
+    );
+    assert.deepEqual(
+      new Set(result.scores.map(({ id }) => id)),
+      new Set(candidates.map(({ id }) => id)),
+    );
+    assert.ok(result.scores.every(({ score }) => Number.isFinite(score) && score > 0));
+  }
 });
 
 test("converged default MemoryEngine search preserves version priority, provenance, neighbors, and 4K budget", async (t) => {

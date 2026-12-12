@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { ComputeGraphSpec } from "../../compute/compute-graph.ts";
 import { getRuntimeScheduler } from "../../compute/runtime/scheduler.ts";
 import type { MemoryEngine } from "../../engine/engine.ts";
+import type { MemoryQueryOptions } from "../../engine/hydration.ts";
 import type { MemoryInput } from "../../engine/model.ts";
 import { saveEmbeddedDocuments } from "../../backends/vector-backfill.ts";
 import { sortResultsChronologically } from "../../engine/operators/page-stitch-operators.ts";
@@ -56,6 +57,16 @@ function resolveBackfillLimit(explicit?: number): number {
     return DEFAULT_BACKFILL_LIMIT;
   }
   return Math.min(MAX_BACKFILL_LIMIT, candidate);
+}
+
+function singleClauseAdmission(
+  exponent: number,
+  admission: "statement" | "rendered" | undefined,
+  characters: number,
+): { deferResultLimit: boolean; statementBudget?: MemoryQueryOptions["statementBudget"] } {
+  if (exponent <= 0) return { deferResultLimit: false };
+  if (admission === "rendered") return { deferResultLimit: true };
+  return { deferResultLimit: false, statementBudget: { characters, lengthExponent: exponent } };
 }
 
 /** HTTP evidence semantics over the caller's already-isolated memory engine. */
@@ -255,15 +266,32 @@ export class HttpMemoryService {
     options: {
       readonly now?: string;
       readonly sortResultsByTime?: boolean;
+      readonly lengthExponent?: number;
+      readonly budgetAdmission?: "statement" | "rendered";
       readonly budget?: ExplicitSearchPageBudget;
     } = {},
   ): Promise<{ raw: MemoryContext; frame: ComposedFrame }> {
     if (this.options.allowBackfill !== false) await this.backfillVectors();
-    const baseRaw = await this.searchFeature(query, limit, { now: options.now });
+    const exponent = options.lengthExponent ?? 0;
+    const layout = explicitSearchLayout(limit, options.budget);
+    const maxCharacters = Math.min(
+      options.budget?.maxCharacters ?? layout.maxCharacters ?? Infinity,
+      this.engine.searchCharacterBudget() ?? Infinity,
+    );
+    const { deferResultLimit, statementBudget } = singleClauseAdmission(
+      exponent,
+      options.budgetAdmission,
+      maxCharacters,
+    );
+    const baseRaw = await this.searchFeature(query, limit, {
+      now: options.now,
+      deferResultLimit,
+      statementBudget,
+    });
     const raw = this.options.associativeTail
       ? await this.appendCrossSessionTail(query, limit, baseRaw, options.now)
       : baseRaw;
-    const candidates = raw.results.slice(0, limit);
+    const candidates = deferResultLimit ? raw.results : raw.results.slice(0, limit);
     const results = options.sortResultsByTime ? sortResultsChronologically(candidates) : candidates;
     const profile = this.options.preprocessMessages
       ? await this.profileSummary(query, options.now)
@@ -276,7 +304,22 @@ export class HttpMemoryService {
         includeGetHint: false,
         postamble: profile ? `\n${profile}` : "",
       },
-      { ...explicitSearchLayout(limit, options.budget), maxMemoryRows: limit },
+      {
+        ...layout,
+        maxCharacters,
+        maxMemoryRows: limit,
+        ...(deferResultLimit
+          ? {
+              searchDensity: {
+                exponent,
+                ...(raw !== baseRaw ? { protectedPrefix: limit } : {}),
+                scores: new Map(
+                  candidates.map(({ memory, combinedScore }) => [memory.id, combinedScore]),
+                ),
+              },
+            }
+          : {}),
+      },
       selectionRanks,
     );
     return { raw, frame };
@@ -292,26 +335,38 @@ export class HttpMemoryService {
     const quota = limit >= 20 ? Math.min(4, Math.max(2, Math.floor(limit * 0.1))) : 0;
     if (!quota || !raw.results.length) return raw;
     const probeHead = raw.results.slice(0, Math.max(1, limit - quota));
-    const bridge = bridgeQueryFromHits(query, probeHead);
+    const bridge = bridgeQueryFromHits(query, raw.results.slice(0, limit));
     if (!bridge) return raw;
     const extra = await this.searchFeature(bridge, Math.max(40, quota * 10), { now });
     const tail = selectDiverseTail(probeHead, extra.results, quota);
     if (!tail.length) return raw;
     const tailIds = new Set(tail.map((row) => row.memory.id));
-    const head = raw.results
-      .filter((row) => !tailIds.has(row.memory.id))
-      .slice(0, Math.max(1, limit - tail.length));
-    return { ...raw, results: [...head, ...tail] };
+    const ordered = raw.results.filter(({ memory }) => !tailIds.has(memory.id));
+    const headSize = Math.max(1, limit - tail.length);
+    return {
+      ...raw,
+      results: [...ordered.slice(0, headSize), ...tail, ...ordered.slice(headSize)],
+    };
   }
 
   async record(id: string) {
     return this.engine.record(id);
   }
 
-  async searchFeature(text: string, limit: number, context: { now?: string } = {}) {
+  async searchFeature(
+    text: string,
+    limit: number,
+    context: {
+      now?: string;
+      deferResultLimit?: boolean;
+      statementBudget?: MemoryQueryOptions["statementBudget"];
+    } = {},
+  ) {
     const options = {
       ...HTTP_MEMORY_SEARCH_PROFILE,
       limit,
+      deferResultLimit: context.deferResultLimit,
+      statementBudget: context.statementBudget,
       ...(this.options.rerankGraph !== undefined ? { rerankGraph: this.options.rerankGraph } : {}),
       ...(context.now ? { now: context.now, dueReminders: true } : {}),
     };
@@ -423,19 +478,20 @@ function stripSpeakerPrefix(text: string): string {
 
 function bridgeQueryFromHits(query: string, hits: readonly MemorySearchResult[]): string {
   const known = new Set(searchTerms(normalize(query)));
-  const found: string[] = [];
-  const seen = new Set<string>();
-  for (const hit of hits.filter((row) => !row.neighborhood).slice(0, 3)) {
+  const frequency = new Map<string, number>();
+  for (const hit of hits) {
+    if (hit.neighborhood) continue;
     const clean = stripSpeakerPrefix(hit.memory.statement);
     for (const token of searchTerms(normalize(clean))) {
-      if (token.length < 4 || BRIDGE_STOPWORDS.has(token) || known.has(token) || seen.has(token))
-        continue;
-      seen.add(token);
-      found.push(token);
-      if (found.length >= 5) return found.join(" ");
+      if (token.length < 4 || BRIDGE_STOPWORDS.has(token) || known.has(token)) continue;
+      frequency.set(token, (frequency.get(token) ?? 0) + 1);
     }
   }
-  return found.join(" ");
+  return [...frequency]
+    .sort((a, b) => a[1] - b[1])
+    .slice(0, 5)
+    .map(([term]) => term)
+    .join(" ");
 }
 
 function selectDiverseTail(

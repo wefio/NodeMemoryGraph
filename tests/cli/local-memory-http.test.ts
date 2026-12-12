@@ -25,6 +25,8 @@ async function startHttp(
       env: {
         ...process.env,
         NMG_TEST_LOCAL_HTTP_KEY: apiKey,
+        NMG_EMBED_PROVIDER: "",
+        NMG_EMBED_BASE_URL: "",
         ...(sharedConfigPath ? { NMG_CONFIG_PATH: sharedConfigPath } : {}),
         ...environment,
       },
@@ -102,7 +104,7 @@ test(
       const searched = await post(active.endpoint, "/search", {
         user_id: "frame-check",
         query: "moonstone telemetry",
-        top_k: messages.length,
+        top_k: 40,
       });
       assert.equal(searched.status, 200);
       const result = (await searched.json()) as {
@@ -146,8 +148,10 @@ test(
 test(
   "local memory HTTP command uses configured SQLite and returns the NMG search rendering",
   { timeout: 30_000 },
-  async () => {
+  async (t) => {
     const dir = await mkdtemp(join(tmpdir(), "nmg-local-http-"));
+    const cleanup = () => removeTempDirectory(dir);
+    t.after(cleanup);
     const configPath = join(dir, "http.json");
     const sharedConfigPath = join(dir, "nmg.config.json");
     await writeFile(sharedConfigPath, "{}");
@@ -297,7 +301,7 @@ test(
         await restarted.stop();
       }
     } finally {
-      await rm(dir, { recursive: true, force: true });
+      cleanup();
     }
   },
 );
@@ -529,7 +533,7 @@ test(
         assert.equal(new Set(ids).size, 20);
         assert.ok(
           body.data.slice(-2).some((row) => row.preview.includes("coastal ridge")),
-          "expected cross-session bridge evidence in associative tail",
+          `expected cross-session bridge evidence in associative tail: ${JSON.stringify(body.data.map(({ preview }) => preview))}`,
         );
       } finally {
         await active.stop();

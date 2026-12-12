@@ -46,6 +46,7 @@ import {
   isAdjacentTurnResult,
   toRerankCandidateFromRecord,
 } from "./operators/page-stitch-operators.ts";
+import { CONVERGED_DEFAULT_LENGTH_EXPONENT } from "./operators/converged-scorer.ts";
 import { CONVERGED_RERANK_GRAPH } from "./operators/converged-rerank.ts";
 import { rankCandidatesForSearch } from "./operators/piecewise-rerank.ts";
 import { expandTierThreeAssociativeCues } from "./operators/tiered-associative-cues.ts";
@@ -295,7 +296,7 @@ function evaluateHybridPage(
     typeof params.characterBudget === "number"
       ? {
           characters: params.characterBudget,
-          exponent: typeof params.lengthExponent === "number" ? params.lengthExponent : undefined,
+          exponent: lengthExponent(params),
           expectedCoverage: params.setObjective === "expected-coverage",
           penalty: typeof params.budgetPenalty === "number" ? params.budgetPenalty : 0,
           backfill: params.budgetBackfill === true,
@@ -430,7 +431,7 @@ function evaluateRawResponses(
               ({ score }) => score,
               ({ candidate }) => candidate.memory.statement.length,
               params.characterBudget,
-              typeof params.lengthExponent === "number" ? params.lengthExponent : 0,
+              lengthExponent(params),
               limit,
             )
           : scores.slice(0, limit);
@@ -514,8 +515,11 @@ function executeChannelRecall(
   exact?: RegExp,
   params: Readonly<Record<string, unknown>> = {},
 ): Promise<MemorySearchResult[]> {
+  const selection = responseSelectionParams(options, params);
   const candidateLimit =
-    typeof params.characterBudget === "number" ? Number.MAX_SAFE_INTEGER : limit;
+    typeof selection.characterBudget === "number" || options.deferResultLimit
+      ? Number.MAX_SAFE_INTEGER
+      : limit;
   const recall = semantic
     ? semanticRecall(port, text, query, options, semantic, candidateLimit)
     : useLexicalPushdown && !exact && port.lexicalSearchPage
@@ -534,7 +538,7 @@ function executeChannelRecall(
           }),
         )
       : lexicalRecall(port, text, query, options, candidateLimit, exact);
-  if (typeof params.characterBudget !== "number") return recall;
+  if (typeof selection.characterBudget !== "number") return recall;
   const terms = searchTerms(normalize(text));
   return recall.then((results) =>
     lengthAwareSelection(
@@ -549,17 +553,39 @@ function executeChannelRecall(
               terms,
             )),
       (result) => result.memory.statement.length,
-      params.characterBudget as number,
-      typeof params.lengthExponent === "number" ? params.lengthExponent : 0,
+      selection.characterBudget as number,
+      lengthExponent(selection),
       limit,
     ),
   );
+}
+
+function lengthExponent(params: Readonly<Record<string, unknown>>) {
+  return typeof params.lengthExponent === "number"
+    ? params.lengthExponent
+    : CONVERGED_DEFAULT_LENGTH_EXPONENT;
+}
+
+function responseLimit(options: MemoryQueryOptions, limit: number) {
+  return options.deferResultLimit ? Infinity : limit;
+}
+
+function responseSelectionParams(
+  options: MemoryQueryOptions,
+  params: Readonly<Record<string, unknown>>,
+) {
+  if (options.deferResultLimit) return { ...params, characterBudget: undefined };
+  const budget = options.statementBudget;
+  return budget
+    ? { ...params, characterBudget: budget.characters, lengthExponent: budget.lengthExponent }
+    : params;
 }
 
 function mergeTemporalWindow(
   normal: readonly MemorySearchResult[],
   windowed: readonly MemorySearchResult[],
   limit: number,
+  deferLimit = false,
 ): MemorySearchResult[] {
   if (!windowed.length) return [...normal];
   const maxNormal = normal.reduce((max, item) => Math.max(max, item.combinedScore), 0);
@@ -568,7 +594,8 @@ function mergeTemporalWindow(
     combinedScore: item.combinedScore + maxNormal + 1,
   }));
   const seen = new Set(boosted.map(({ memory }) => memory.id));
-  return [...boosted, ...normal.filter(({ memory }) => !seen.has(memory.id))].slice(0, limit);
+  const results = [...boosted, ...normal.filter(({ memory }) => !seen.has(memory.id))];
+  return deferLimit ? results : results.slice(0, limit);
 }
 
 function isDueMemoryCandidate(
@@ -862,6 +889,14 @@ async function searchIndependentTesserae(
   return [...new Map([...attached, ...independent].map((item) => [item.id, item])).values()];
 }
 
+function restoreCandidateTail(
+  head: MemorySearchResult[],
+  ranked: readonly MemorySearchResult[],
+): MemorySearchResult[] {
+  const selected = new Set(head.map(({ memory }) => memory.id));
+  return [...head, ...ranked.filter(({ memory }) => !selected.has(memory.id))];
+}
+
 function buildSearchRegistry(): ComputeRegistry<MemorySnapshotPort> {
   const registry = new ComputeRegistry<MemorySnapshotPort>();
   const readOp = (
@@ -957,14 +992,27 @@ function buildSearchRegistry(): ComputeRegistry<MemorySnapshotPort> {
       const analysis = inputs.analysis as AnalyzedSearchQuery;
       const { text, options, limit, baseQuery, semantic, exact } = analysis;
       const page = inputs.page as MemoryHybridPage | undefined;
+      const selection = responseSelectionParams(options, params);
       if (page && params.rawScores === true) {
         return {
-          results: await evaluateRawResponses(port, page, analysis, params),
+          results: await evaluateRawResponses(
+            port,
+            page,
+            { ...analysis, limit: responseLimit(options, limit) },
+            selection,
+          ),
           exactMiss: false,
         };
       }
       const results = page
-        ? await evaluateHybridPage(port, page, text, options, limit, params)
+        ? await evaluateHybridPage(
+            port,
+            page,
+            text,
+            options,
+            responseLimit(options, limit),
+            selection,
+          )
         : await executeChannelRecall(
             port,
             text,
@@ -974,7 +1022,7 @@ function buildSearchRegistry(): ComputeRegistry<MemorySnapshotPort> {
             params.$loweredTarget === "sqlite_pushdown",
             semantic,
             exact,
-            params,
+            selection,
           );
       return { results, exactMiss: Boolean(exact && !results.length) };
     },
@@ -1004,8 +1052,16 @@ function buildSearchRegistry(): ComputeRegistry<MemorySnapshotPort> {
         params.extent === "snapshot" || params.shortlistLimit !== undefined
           ? readHybridPage(port, { ...analysis, baseQuery, options }, params)
           : undefined;
+      const selection = responseSelectionParams(options, params);
       const windowed = page
-        ? await evaluateHybridPage(port, page, analysis.text, options, analysis.limit, params)
+        ? await evaluateHybridPage(
+            port,
+            page,
+            analysis.text,
+            options,
+            responseLimit(options, analysis.limit),
+            selection,
+          )
         : await executeChannelRecall(
             port,
             analysis.text,
@@ -1017,7 +1073,12 @@ function buildSearchRegistry(): ComputeRegistry<MemorySnapshotPort> {
           );
       return {
         exactMiss: false,
-        results: mergeTemporalWindow(state.results, windowed, analysis.limit),
+        results: mergeTemporalWindow(
+          state.results,
+          windowed,
+          analysis.limit,
+          options.deferResultLimit,
+        ),
       };
     },
     {
@@ -1037,7 +1098,10 @@ function buildSearchRegistry(): ComputeRegistry<MemorySnapshotPort> {
       const analysis = inputs.analysis as AnalyzedSearchQuery;
       if (state.exactMiss) return { results: [], relations: [], exactMiss: true };
       const stepOptions = { ...analysis.options, limit: analysis.limit };
-      const withDeepTail = await collectDeepTailNeighbors(port, state.results, analysis);
+      const head = stepOptions.deferResultLimit
+        ? state.results.slice(0, analysis.limit)
+        : state.results;
+      const withDeepTail = await collectDeepTailNeighbors(port, head, analysis);
       const withTurns = await collectMatchingSourceNeighbors(port, withDeepTail, analysis);
       const withDue = await spliceDueReminders(port, withTurns, {
         ...analysis,
@@ -1054,7 +1118,9 @@ function buildSearchRegistry(): ComputeRegistry<MemorySnapshotPort> {
       }
       const associativeCues = await expandTierThreeAssociativeCues(port, analysis, withDue);
       return {
-        results: withDue,
+        results: stepOptions.deferResultLimit
+          ? restoreCandidateTail(withDue, state.results)
+          : withDue,
         relations,
         exactMiss: false,
         ...(associativeCues.length ? { associativeCues } : {}),
@@ -1130,7 +1196,7 @@ function responsePlanSuffix(response: SearchResponsePlan): string {
   const budget =
     response.characterBudget === undefined
       ? ""
-      : `-budget-${response.characterBudget}-length-${response.lengthExponent ?? 0}`;
+      : `-budget-${response.characterBudget}-length-${response.lengthExponent ?? CONVERGED_DEFAULT_LENGTH_EXPONENT}`;
   const set = response.setObjective
     ? `-${response.setObjective}-${response.budgetPenalty ?? 0}-${Number(response.budgetBackfill ?? false)}`
     : "";

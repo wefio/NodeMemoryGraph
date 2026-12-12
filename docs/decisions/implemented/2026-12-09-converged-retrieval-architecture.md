@@ -13,7 +13,8 @@ The earlier retrieval experiments established that snapshot-wide candidate evalu
 
 - `memory.candidate_rerank` defaults to `converged-retrieval-v1`.
 - `memory.search` defaults to unified snapshot evaluation with deferred node hydration; selected candidates are hydrated through the existing path, preserving provenance and version priority.
-- Length-aware named recipes use exponent 0.75 at 4K and 16K character budgets.
+- The Converged graph has separate matching, turn-address, feature-kernel and bounded-score nodes. Only the Converged scorer requires its 32 columns. Adaptive fusion reads the shared array of match columns, and the graph filters accept a scored ranking from either readout plus turn addresses.
+- Single-clause HTTP defaults to rank-first admission. A positive `searchLengthExponent` opts into statement-length selection before evidence assembly on the exhaustive snapshot path. `searchBudgetAdmission: "rendered"` restores length selection using measured rows after assembly for comparison. The compositor enforces the same absolute rendered ceiling and row count in both modes.
 - `smooth-packed-lexical-v1` and `legacy-engine-search-v1` remain rollback recipes. Other operator recipes remain available for reproducible experiments, not as production defaults.
 - No new embeddings, training at runtime, LLM reranking, index, or write path is introduced. Dataset category labels and gold labels are not features or inputs to live scoring.
 

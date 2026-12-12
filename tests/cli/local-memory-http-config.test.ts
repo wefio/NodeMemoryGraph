@@ -45,6 +45,20 @@ test("HTTP config honors explicit bind, port zero, search and body budgets, and 
   );
 });
 
+test("HTTP config permits rendered-length admission as a paired benchmark mode", () => {
+  const result = parseLocalMemoryHttpConfig(
+    { ...base, searchLengthExponent: 0.75, searchBudgetAdmission: "rendered" },
+    path,
+    {},
+  );
+  assert.equal(result.searchLengthExponent, 0.75);
+  assert.equal(result.searchBudgetAdmission, "rendered");
+  assert.throws(
+    () => parseLocalMemoryHttpConfig({ ...base, searchBudgetAdmission: "after-ranking" }, path, {}),
+    /searchBudgetAdmission/u,
+  );
+});
+
 test("HTTP config refuses unknown fields, invalid limits and an unprotected public bind", () => {
   for (const [value, message] of [
     [null, /JSON object/u],

@@ -25,12 +25,17 @@ import {
   channelTensorIdfOperator,
 } from "./channel-response-graph.ts";
 import { matchStudyOperators } from "./match-response.ts";
+import { retrievalAlternativeOperators } from "./retrieval-alternatives.ts";
 import { channelTopologyOperators } from "./channel-topology.ts";
 import { incrementalBm25ScoreOperator } from "./incremental-bm25.ts";
 import { queryCoverageScoreOperator } from "./query-coverage.ts";
 import {
   CONVERGED_RERANK_GRAPH,
   convergedRerankOperator,
+  convergedResponsesOperator,
+  convergedMatchOperator,
+  convergedAddressOperator,
+  reciprocalRankFusionOperator,
   createConvergedRerankGraph,
   type ConvergedRerankGraphOptions,
 } from "./converged-rerank.ts";
@@ -461,6 +466,11 @@ function buildRerankRegistry(): ComputeRegistry<RerankContext> {
   for (const [name, operator] of Object.entries({
     ...channelTopologyOperators,
     ...matchStudyOperators,
+    ...retrievalAlternativeOperators,
+    converged_responses: convergedResponsesOperator,
+    converged_match: convergedMatchOperator,
+    converged_address: convergedAddressOperator,
+    retrieval_rrf: reciprocalRankFusionOperator,
   })) {
     registry.register(name, traceOperator(name, operator), rerankMeta());
   }

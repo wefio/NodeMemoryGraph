@@ -58,6 +58,10 @@ export interface MemoryQueryOptions {
   findTesserae?: boolean;
   expandLeafContext?: boolean;
   expandSourceContext?: boolean;
+  /** Leave row admission to the caller that owns the rendered character budget. */
+  deferResultLimit?: boolean;
+  /** Per-call budget for candidate statements, applied before evidence hydration where supported. */
+  statementBudget?: { readonly characters: number; readonly lengthExponent: number };
   /** Collect independent candidates for an injected evidence ranker before reading sources. */
   evidenceShortlist?: boolean;
   /** Restore vaulted secrets to plaintext when reading records explicitly via get(). */
