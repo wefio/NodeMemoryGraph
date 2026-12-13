@@ -160,11 +160,23 @@ else {
   process.stderr.write(magpie.output);
 }
 
+process.stdout.write("\nverify:packages — Antigravity self-contained distribution\n");
+const antigravity = capture(
+  "npm",
+  ["run", "antigravity:package", "--", "--output", ".nmg/verification/antigravity-package"],
+  root,
+);
+if (antigravity.ok) process.stdout.write("  ok\n");
+else {
+  failures += 1;
+  process.stderr.write(antigravity.output);
+}
+
 if (failures > 0) {
   process.stderr.write(`\nverify:packages — ${failures} subpackage(s) failed\n`);
   process.exitCode = 1;
 } else {
   process.stdout.write(
-    `\nverify:packages ok: ${SUBPACKAGES.length} subpackage(s) build from clean install; Codex and Magpie distributions pack\n`,
+    `\nverify:packages ok: ${SUBPACKAGES.length} subpackage(s) build from clean install; Antigravity, Codex, and Magpie distributions pack\n`,
   );
 }

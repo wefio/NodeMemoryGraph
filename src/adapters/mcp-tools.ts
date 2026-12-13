@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { AdapterCapability, AdapterEndpoint } from "./adapter-capability-assembly.ts";
 import type { NmgMethod } from "../host/daemon/protocol.ts";
+import type { SessionHandles } from "./session-handles.ts";
 
 export interface McpSessionBinding {
   sessionId: string;
@@ -19,6 +20,7 @@ export interface NmgMcpOptions {
   capabilities?: readonly AdapterCapability[];
   endpoint?: AdapterEndpoint;
   onContext?: (binding: McpSessionBinding, context: MemoryContext) => Promise<void>;
+  sessionHandles?: SessionHandles;
 }
 import {
   assembleAdapterCapabilities,
@@ -54,9 +56,13 @@ export function createNmgMcpServer(options: NmgMcpOptions) {
   };
   const withBinding = async <T>(
     extra: { _meta?: Record<string, unknown>; signal: AbortSignal },
+    rawHandle: unknown,
     run: () => Promise<T>,
   ) => {
-    const bound = await options.resolveBinding(extra._meta);
+    const bound =
+      options.sessionHandles && typeof rawHandle === "string" && rawHandle.trim().length > 0
+        ? await options.sessionHandles.resolve(rawHandle.trim())
+        : await options.resolveBinding(extra._meta);
     extra.signal.throwIfAborted();
     return scope.run({ binding: bound, signal: extra.signal }, run);
   };
@@ -93,18 +99,66 @@ export function createNmgMcpServer(options: NmgMcpOptions) {
     lastBoardHeartbeatAt.set(binding().agentId, Date.now());
   }
 
+  function toolSchemaWithSession(inputSchema: Record<string, unknown>): Record<string, unknown> {
+    if (!options.sessionHandles) return inputSchema;
+    const properties = (inputSchema.properties as Record<string, unknown> | undefined) ?? {};
+    return {
+      ...inputSchema,
+      properties: {
+        ...properties,
+        binding: {
+          type: "string",
+          description:
+            "Optional sealed session handle from nmg_session open for shared or sessionless MCP transports.",
+        },
+      },
+    };
+  }
+
+  function registerSessionTool(sessionHandles: SessionHandles): void {
+    const schema = z.fromJSONSchema({
+      type: "object",
+      properties: {
+        action: { type: "string", enum: ["open", "inspect"] },
+        binding: { type: "string" },
+        projectDir: { type: "string" },
+      },
+      required: ["action"],
+      additionalProperties: false,
+    });
+    server.registerTool(
+      "nmg_session",
+      {
+        description:
+          "Open an independent NMG session handle on shared or sessionless MCP transports. Pass the returned `handle` as `binding` to other NMG tools in this conversation; `inspect` validates an existing handle.",
+        inputSchema: schema,
+      },
+      async (params) => {
+        const args = params as { action?: string; binding?: string; projectDir?: string };
+        const result =
+          args.action === "inspect"
+            ? await sessionHandles.resolve(args.binding)
+            : await sessionHandles.open(args.projectDir);
+        return { content: [{ type: "text" as const, text: JSON.stringify(result) }] };
+      },
+    );
+  }
+
   const agentNames = new Map<string, string>();
   function registerTool(tool: SharedAdapterTool) {
     const schema = z.fromJSONSchema(
-      tool.inputSchema as unknown as Parameters<typeof z.fromJSONSchema>[0],
+      toolSchemaWithSession(tool.inputSchema as unknown as Record<string, unknown>) as Parameters<
+        typeof z.fromJSONSchema
+      >[0],
     );
     const registered = server.registerTool(
       tool.name,
       { description: tool.description, inputSchema: schema },
-      async (params, extra) =>
-        withBinding(extra, async () => {
+      async (params, extra) => {
+        const { binding: handle, ...toolArgs } = params as Record<string, unknown>;
+        return withBinding(extra, handle, async () => {
           const { sessionId, agentId } = binding();
-          const output = await tool.execute(params as Record<string, unknown>, {
+          const output = await tool.execute(toolArgs, {
             sessionId,
             requester: `agent:mcp:${agentId}`,
             invoke,
@@ -132,10 +186,13 @@ export function createNmgMcpServer(options: NmgMcpOptions) {
             },
           });
           return { content: [{ type: "text" as const, text: output.text }] };
-        }),
+        });
+      },
     );
     return () => registered.remove();
   }
+
+  if (options.sessionHandles) registerSessionTool(options.sessionHandles);
 
   const assembly = assembleAdapterCapabilities(
     options.capabilities ?? ADAPTER_CAPABILITY_CATALOG.mcp.capabilities,

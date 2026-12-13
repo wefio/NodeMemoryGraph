@@ -3,7 +3,8 @@
 [中文](README.zh-CN.md)
 
 This plugin provides shared NMG tools, gateway context and a management page.
-It targets Magpie 0.1.4338 with Bun and an already-running compatible NMG daemon.
+It targets Magpie 0.1.4338 with Bun. Memory tools and gateway context connect
+to a running compatible NMG daemon.
 The capability declaration is `src/adapters/manifests/magpie.json`.
 Plugin options are validated by `options.schema.json`.
 
@@ -42,7 +43,9 @@ preparation. Explicit tool sessions remain available.
 
 Options `nativeCapabilities` select lifecycle capabilities already handled by a
 native adapter for each Magpie agent name. Configure this through Magpie's plugin
-options. Tools remain independently available through Library selection.
+options. Set `exposeTools: false` to keep only the management page and gateway
+hooks when standalone NMG MCP is registered directly in Magpie Library.
+Tools remain independently available through Library selection.
 State bodies, evidence budgets and board batches use shared InformationView.
 Board delivery and answer diagnostics are recorded after a successful response
 whose accepted request contains the prepared context. Reported external tool
@@ -52,9 +55,12 @@ outputs retain unknown execution outcome.
 
 The page reports service-scoped counts, persistent automatic/explicit search
 attempts and separately labelled gateway usage. Unknown measurements stay unknown.
-The embedding usage table groups daemon HTTP attempts by provider and requested
-model, with successful response latency and failure and cancellation counts
-over the latest 30 UTC dates.
+The local embedding usage table groups the current OS user's published daemon HTTP
+attempts by provider and requested model over the latest 30 UTC dates. It shows
+successful response latency and failure and cancellation counts. Different
+database paths contribute to the same table. Magpie can read the saved totals
+while every daemon is stopped. Each upgraded daemon publishes its existing
+counters on startup and updates its rollup in batches.
 Embedding settings create a candidate configuration. Connection testing and
 index building are explicit actions that can call the selected provider.
 Activation requires a ready candidate and explicit selection of managed settings.
@@ -64,5 +70,6 @@ redacted from reads. Restart resumes saved settings. A cancelled or interrupted
 build can be restarted against its durable pending vectors.
 
 The page service binds loopback on port 3487, configurable by `port`. Its process
-token protects management requests. The daemon requires the `operator` method
-for management. Existing daemon versions continue to serve supported tools.
+token protects management requests. Store statistics and settings require a
+running daemon with `operator` support. Existing daemon versions continue to
+serve supported tools.

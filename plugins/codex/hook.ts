@@ -204,7 +204,7 @@ export class CodexHook {
     const prompt = typeof payload.prompt === "string" ? payload.prompt : "";
     const views = await this.context(binding, prompt);
     const pending = this.coordination() ? await this.pendingBoard(binding).catch(() => null) : null;
-    if (pending) {
+    if (pending?.entries.length) {
       const admitted = new Set(pending.entries.map((entry) => entry.id));
       views.push(
         ...pending.information.projectedRows.filter(
@@ -232,7 +232,8 @@ export class CodexHook {
         }),
       );
     }
-    if (pending && output.text) await this.receiptBoard(binding, pending.entries, output.included);
+    if (pending?.entries.length && output.text)
+      await this.receiptBoard(binding, pending.entries, output.included);
     if (this.coordination())
       await this.board.activity(this.options.invoke, binding.agentId, binding.sessionId, "busy", [
         "prompt-delivery",

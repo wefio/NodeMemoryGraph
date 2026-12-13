@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { MagpieRuntime } from "../../plugins/magpie/runtime.ts";
+import { readMagpieOptions } from "../../plugins/magpie/options.ts";
 import type { MagpieHookContext, MagpieInvoke } from "../../plugins/magpie/types.ts";
 import { NmgService } from "../../src/host/daemon/service.ts";
 import { ADAPTER_CAPABILITY_CATALOG } from "../../src/adapters/adapter-capability-catalog.ts";
@@ -181,6 +182,7 @@ test("native lifecycle ownership suppresses gateway effects while retaining stan
     assert.deepEqual(methods, ["hello"]);
     const opened = JSON.parse(await runtime.tools.nmg_session!.execute({ action: "open" }, {}));
     assert.ok(opened.handle);
+    assert.equal(readMagpieOptions({ exposeTools: false }).exposeTools, false);
   } finally {
     await service.close();
   }

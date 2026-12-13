@@ -2,6 +2,7 @@ import { Unsafe } from "typebox";
 import { Value } from "typebox/value";
 import type { AdapterCapability } from "./adapter-capability-assembly.ts";
 import manifestSchema from "./manifests/adapter-manifest.schema.json" with { type: "json" };
+import antigravity from "./manifests/antigravity.json" with { type: "json" };
 import codex from "./manifests/codex.json" with { type: "json" };
 import dsh from "./manifests/dsh.json" with { type: "json" };
 import kimi from "./manifests/kimi.json" with { type: "json" };
@@ -44,6 +45,7 @@ export function readAdapterManifest(id: string, manifest: unknown): AdapterManif
 }
 
 export const ADAPTER_CAPABILITY_CATALOG = {
+  antigravity: readAdapterManifest("antigravity", antigravity),
   codex: readAdapterManifest("codex", codex),
   dsh: readAdapterManifest("dsh", dsh),
   kimi: readAdapterManifest("kimi", kimi),

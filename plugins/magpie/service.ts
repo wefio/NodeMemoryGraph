@@ -2,6 +2,7 @@ import { randomBytes, timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { readLocalEmbeddingUsage } from "../../src/host/ops/embedding-usage.ts";
 import type { MagpieInvoke } from "./types.ts";
 
 export class MagpiePageService {
@@ -10,11 +11,13 @@ export class MagpiePageService {
   private readonly invoke: MagpieInvoke;
   private readonly uiDirectory: string;
   private readonly port: number;
+  private readonly usageDirectory?: string;
 
-  constructor(invoke: MagpieInvoke, uiDirectory: string, port: number) {
+  constructor(invoke: MagpieInvoke, uiDirectory: string, port: number, usageDirectory?: string) {
     this.invoke = invoke;
     this.uiDirectory = uiDirectory;
     this.port = port;
+    this.usageDirectory = usageDirectory;
   }
 
   async start(): Promise<void> {
@@ -75,6 +78,18 @@ export class MagpiePageService {
     }
     if (origin) response.setHeader("access-control-allow-origin", origin);
     response.setHeader("content-type", "application/json");
+    await this.respondOperator(request, response, path);
+  }
+
+  private async respondOperator(
+    request: IncomingMessage,
+    response: ServerResponse,
+    path: string,
+  ): Promise<void> {
+    if (request.method === "GET" && path === "/api/embedding-usage") {
+      response.end(JSON.stringify(await readLocalEmbeddingUsage(this.usageDirectory)));
+      return;
+    }
     if (request.method === "GET" && path === "/api/snapshot") {
       const [status, metrics] = await Promise.all([
         this.invoke("status", {}),

@@ -67,6 +67,13 @@ test("MCP adapter permits coordination to be explicitly disabled", async () => {
       tools.tools.some((tool) => tool.name === "nmg_search"),
       true,
     );
+    for (const expected of ["nmg_daemon", "nmg_reason", "nmg_session"]) {
+      assert.equal(
+        tools.tools.some((tool) => tool.name === expected),
+        true,
+        `expected ${expected} in standalone MCP tool list`,
+      );
+    }
   } finally {
     await client.close().catch(() => undefined);
     await shutdownOwnedDaemon(owner);
@@ -402,6 +409,81 @@ test("MCP adapter exposes shared logical-chain structure", async () => {
     const daemon = await connectDaemon(databasePath).catch(() => null);
     if (daemon) await invokeDaemon(daemon, "shutdown", {}).catch(() => undefined);
     await new Promise((resolveWait) => setTimeout(resolveWait, 100));
+    removeTempDirectory(dataDir);
+  }
+});
+
+test("Standalone MCP exposes nmg_session handles that isolate concurrent sessions", async () => {
+  const dataDir = mkdtempSync(resolve(tmpdir(), "nmg-claude-mcp-handles-"));
+  const owner = await connectDaemon(resolve(dataDir, "nmg.sqlite"));
+  const transport = new StdioClientTransport({
+    command: process.execPath,
+    args: ["--experimental-strip-types", serverPath],
+    env: {
+      ...process.env,
+      NMG_DATA_DIR: dataDir,
+      NMG_ENABLE_COORDINATION: "0",
+    },
+    stderr: "pipe",
+  });
+  const client = new Client({ name: "nmg-mcp-handles-test", version: "1.0.0" });
+  try {
+    await client.connect(transport);
+    const first = JSON.parse(
+      textOf(await client.callTool({ name: "nmg_session", arguments: { action: "open" } })),
+    ) as { sessionId: string; handle: string };
+    const second = JSON.parse(
+      textOf(await client.callTool({ name: "nmg_session", arguments: { action: "open" } })),
+    ) as { sessionId: string; handle: string };
+    assert.notEqual(first.sessionId, second.sessionId);
+
+    const inspected = JSON.parse(
+      textOf(
+        await client.callTool({
+          name: "nmg_session",
+          arguments: { action: "inspect", binding: first.handle },
+        }),
+      ),
+    ) as { sessionId: string };
+    assert.equal(inspected.sessionId, first.sessionId);
+
+    await client.callTool({
+      name: "nmg_state",
+      arguments: {
+        space: "ag",
+        operation: "enable",
+        reason: "Handle isolation test",
+        binding: first.handle,
+      },
+    });
+    const replaced = await client.callTool({
+      name: "nmg_state",
+      arguments: {
+        space: "ag",
+        operation: "replace",
+        text: "SealedSessionOneMarker",
+        binding: first.handle,
+      },
+    });
+    assert.equal(textOf(replaced), "updated");
+
+    const readFirst = textOf(
+      await client.callTool({
+        name: "nmg_state",
+        arguments: { operation: "read", space: "ag", binding: first.handle },
+      }),
+    );
+    const readSecond = textOf(
+      await client.callTool({
+        name: "nmg_state",
+        arguments: { operation: "read", space: "ag", binding: second.handle },
+      }),
+    );
+    assert.match(readFirst, /SealedSessionOneMarker/u);
+    assert.doesNotMatch(readSecond, /SealedSessionOneMarker/u);
+  } finally {
+    await client.close().catch(() => undefined);
+    await shutdownOwnedDaemon(owner);
     removeTempDirectory(dataDir);
   }
 });

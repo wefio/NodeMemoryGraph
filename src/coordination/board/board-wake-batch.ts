@@ -68,6 +68,15 @@ export function prepareBoardWakeBatch(
   const unique = [...new Map(candidates.map((entry) => [entry.id, { ...entry }])).values()];
   const ordered = fairOrder(unique);
   const page = ordered.slice(0, MAX_BOARD_DELIVERY_ENTRIES);
+  if (page.length === 0) {
+    return {
+      information: prepareInformationOutput([], {
+        format: "context",
+        maxCharacters: options.maxCharacters,
+      }),
+      entries: [],
+    };
+  }
   const rows: SurfaceRow[] = page.map((entry) => {
     const notice = wakeNoticeRow(entry);
     return {

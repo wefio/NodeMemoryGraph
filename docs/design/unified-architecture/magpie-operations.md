@@ -11,6 +11,8 @@ The page reads a store snapshot, UTC daily search attempts and managed embedding
 settings through the authenticated NMG daemon `operator` method. The Magpie usage
 bridge reports gateway tokens. The page shows main SQLite file size and active
 index vectors. It supports candidate testing, build, cancellation and activation.
+The embedding usage table reads local database publications directly and stays
+available when the selected daemon is stopped.
 The design below covers a complete NMG usage ledger, operation deduplication,
 delivery metrics and cross-adapter correlation.
 [Installation and operation](../../../plugins/magpie/README.md)

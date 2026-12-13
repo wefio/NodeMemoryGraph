@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -10,6 +10,7 @@ import {
   RPC_TIMEOUT_MS,
   compatibleLease,
   dropCompatibleLease,
+  ensureCompatibleLease,
   liveLease,
   rpcCall,
 } from "../../src/adapters/lease-transport.ts";
@@ -190,6 +191,40 @@ test("compatibleLease rejects leases without the session-active-graph capability
     } finally {
       globalThis.fetch = originalFetch;
     }
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("ensureCompatibleLease skips auto-start when disabled or when a live incompatible daemon exists", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "nmg-lease-autostart-"));
+  const marker = join(directory, "spawned.txt");
+  const missingCommand = `node -e "require('fs').writeFileSync(${JSON.stringify(marker)}, 'yes')"`;
+  try {
+    const previous = process.env.NMG_NO_AUTO_START;
+    process.env.NMG_NO_AUTO_START = "1";
+    try {
+      assert.equal(await ensureCompatibleLease(directory, { command: missingCommand }), null);
+    } finally {
+      if (previous === undefined) delete process.env.NMG_NO_AUTO_START;
+      else process.env.NMG_NO_AUTO_START = previous;
+    }
+
+    writeLease(directory);
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async () =>
+      jsonRpc({
+        protocol: "nmg.v9",
+        service: "node-memory-graph",
+        version: "test",
+        capabilities: [],
+      })) as typeof fetch;
+    try {
+      assert.equal(await ensureCompatibleLease(directory, { command: missingCommand }), null);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+    assert.equal(existsSync(marker), false);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }

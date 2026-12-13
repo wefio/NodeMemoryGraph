@@ -132,6 +132,8 @@
     "glossary:check": "node --experimental-strip-types scripts/check/glossary-check.ts",
     "check:policy-words": "node --experimental-strip-types scripts/check/policy-word-check.ts",
     "rtm:check": "node --experimental-strip-types scripts/check/rtm-check.ts",
+    "antigravity:build": "npm run prompts:generate && node --experimental-strip-types scripts/build/build-antigravity-plugin.ts",
+    "antigravity:package": "npm run prompts:generate && node --experimental-strip-types scripts/build/build-antigravity-plugin.ts --pack",
     "codex:build": "npm run prompts:generate && node --experimental-strip-types scripts/build/build-codex-plugin.ts",
     "codex:package": "npm run prompts:generate && node --experimental-strip-types scripts/build/build-codex-plugin.ts --pack",
     "magpie:build": "npm run prompts:generate && node --experimental-strip-types scripts/build/build-magpie-plugin.ts",

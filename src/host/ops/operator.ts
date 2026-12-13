@@ -120,8 +120,9 @@ export class NmgOperator {
     environment: NodeJS.ProcessEnv,
     formatStore: EmbeddingFormatStore,
     activated: () => void,
+    usageDirectory?: string,
   ) {
-    this.store = new OperatorStore(path);
+    this.store = new OperatorStore(path, usageDirectory);
     this.settings = this.store.read();
     this.memory = memory;
     this.environment = environment;

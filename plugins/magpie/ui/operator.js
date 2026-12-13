@@ -99,13 +99,17 @@
     }
   }
 
-  function embeddingUsage(rows) {
+  function embeddingUsage({ rows, databaseCount, unreadable, publishedAt }) {
     const body = byId("embedding-usage");
     body.replaceChildren();
-    if (!rows?.length) {
+    const coverage = [`${number(databaseCount)} 个数据库`];
+    if (publishedAt) coverage.push(`最近发布于 ${new Date(publishedAt).toLocaleString()}`);
+    if (unreadable) coverage.push(`${number(unreadable)} 份统计读取失败`);
+    byId("embedding-usage-status").textContent = coverage.join(" · ");
+    if (!rows.length) {
       const cell = body.insertRow().insertCell();
       cell.colSpan = 6;
-      cell.textContent = rows ? "当前统计期尚无向量请求" : "当前 daemon 尚未提供向量用量";
+      cell.textContent = "当前统计期尚无已发布的向量请求";
       return;
     }
     const latency = (ms) => (Number.isFinite(ms) ? `${number(Math.round(ms))} ms` : "—");
@@ -134,6 +138,7 @@
   }
 
   function renderConfiguration(config, embedding) {
+    byId("edit-model").disabled = false;
     byId("current-model").textContent = config.active
       ? `${config.active.provider} / ${config.active.model}`
       : embedding.provider
@@ -159,6 +164,23 @@
     pending = true;
     byId("refresh").disabled = true;
     try {
+      await Promise.all([refreshSnapshot(), refreshEmbeddingUsage()]);
+    } finally {
+      pending = false;
+      byId("refresh").disabled = false;
+    }
+  }
+
+  async function refreshEmbeddingUsage() {
+    try {
+      embeddingUsage(await api("api/embedding-usage"));
+    } catch {
+      byId("embedding-usage-status").textContent = "本机向量用量暂不可读";
+    }
+  }
+
+  async function refreshSnapshot() {
+    try {
       const { status, metrics } = await api("api/snapshot");
       const config = metrics.configuration;
       revision = config.revision;
@@ -173,15 +195,14 @@
         : "—";
       renderConfiguration(config, status.embedding);
       activity(metrics.activity);
-      embeddingUsage(metrics.embeddingUsage);
       byId("updated").textContent = `快照时间 ${new Date(metrics.measuredAt).toLocaleString()}`;
       message("");
     } catch (error) {
       byId("health").textContent = "记忆服务不可用";
+      byId("edit-model").disabled = true;
+      byId("model-form").hidden = true;
+      byId("candidate-actions").hidden = true;
       message(error.message, true);
-    } finally {
-      pending = false;
-      byId("refresh").disabled = false;
     }
   }
 

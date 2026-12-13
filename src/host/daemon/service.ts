@@ -220,6 +220,7 @@ export class NmgService {
   #embeddingClient: EmbeddingClient | undefined | null;
   #embeddingError: string | null = null;
   #operator: NmgOperator | undefined;
+  #embeddingUsageDirectory: string | undefined;
 
   #getOperator(): NmgOperator {
     return (this.#operator ??= new NmgOperator(
@@ -231,6 +232,7 @@ export class NmgService {
         this.#embeddingClient = undefined;
         this.#embeddingError = null;
       },
+      this.#embeddingUsageDirectory,
     ));
   }
 
@@ -280,7 +282,15 @@ export class NmgService {
     this.#reasoningWorkspaces = new ReasoningWorkspaces(join(dataDirectory, "lab", "reasoning"));
   }
 
-  prepareMemory(): Promise<void> {
+  prepareMemory(embeddingUsageDirectory?: string): Promise<void> {
+    if (embeddingUsageDirectory) {
+      this.#embeddingUsageDirectory = embeddingUsageDirectory;
+      try {
+        this.#getOperator();
+      } catch {
+        // Usage publication is optional and must not prevent daemon startup.
+      }
+    }
     return this.#portableMemory.prepare();
   }
 

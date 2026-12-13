@@ -1,0 +1,13 @@
+{
+  "name": "nmg",
+  "displayName": "NodeMemoryGraph",
+  "description": "Durable long-term memory, maintained working state, and shared task coordination for Antigravity via the local NMG daemon.",
+  "version": "0.1.0",
+  "author": "NodeMemoryGraph",
+  "repository": "https://github.com/wefio/NodeMemoryGraph",
+  "suggestedPrompts": [
+    "Search my NMG memory for prior decisions and context on this repo",
+    "Check my active working state and any pending NMG task board items",
+    "Save this confirmed architectural decision to durable NMG memory"
+  ]
+}

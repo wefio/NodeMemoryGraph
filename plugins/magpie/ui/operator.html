@@ -210,11 +210,12 @@
       <p id="gateway-usage">等待 Magpie 用量接口</p>
     </section>
     <section>
-      <h2>向量模型用量</h2>
+      <h2>本机向量模型用量</h2>
       <p class="muted">
-        最近 30 个 UTC 日期。每次向量服务请求计一次，批次和重试分别计数。
+        汇总当前系统用户下各 NMG 数据库已发布的记录，覆盖最近 30 个 UTC 日期。批次和重试分别计数。
         耗时统计成功响应，包含读取响应，排除排队和重试等待。
       </p>
+      <p class="muted" id="embedding-usage-status" role="status">正在读取本机统计</p>
       <table>
         <thead>
           <tr>
@@ -234,7 +235,7 @@
       <p id="current-model"></p>
       <p class="muted" id="config-source"></p>
       <p id="job" role="status"></p>
-      <button id="edit-model">设置候选模型</button>
+      <button id="edit-model" disabled>设置候选模型</button>
       <form id="model-form" hidden>
         <div class="grid">
           <label class="field"

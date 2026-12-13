@@ -14,6 +14,7 @@ export interface MagpieOptions {
   maxCharacters?: number;
   gatewayTimeoutMs?: number;
   coordination?: boolean;
+  exposeTools?: boolean;
   nativeCapabilities?: Record<string, AdapterCapability[]>;
 }
 export interface MagpieHookContext extends MagpieIdentity {
