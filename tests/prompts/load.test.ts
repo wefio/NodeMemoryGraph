@@ -108,14 +108,11 @@ test("stateKey guidance explains reuse, separation, scope, and supersession cons
 
 test("memory policy makes model-mediated durable capture proactive but attributable", () => {
   const text = loadPrompts().memory_policy;
-  assert.match(text, /Without waiting for an explicit "remember" request/u);
+  assert.match(text, /Without waiting to be asked/u);
   assert.match(text, /facts, preferences, constraints, decisions/u);
-  assert.match(
-    text,
-    /Ask instead of saving when attribution, scope, or durability is materially ambiguous/u,
-  );
-  assert.match(text, /do not save secrets/u);
-  assert.match(text, /information already stored/u);
+  assert.match(text, /ask the user if scope, attribution, or durability is ambiguous/u);
+  assert.match(text, /Leave out secrets/u);
+  assert.match(text, /anything already stored/u);
 });
 
 test("ongoing work has a current-state protocol separate from durable memory", () => {
@@ -125,10 +122,10 @@ test("ongoing work has a current-state protocol separate from durable memory", (
   assert.match(text, /nmg_state/u);
   assert.match(text, /space=ag/u);
   assert.doesNotMatch(text, /working_state through nmg_lab/u);
-  assert.match(text, /meaningful progress/u);
+  assert.match(text, /meaningful milestones/u);
   assert.match(text, /verified completion/u);
   assert.match(text, /daemon restart/u);
-  assert.match(text, /repository or explicit shared task references/u);
+  assert.match(text, /repository or shared task references/u);
 });
 
 test("tool descriptions are neutral: they state capability, not when to call", () => {
@@ -156,8 +153,8 @@ test("tool descriptions are neutral: they state capability, not when to call", (
 test("memory policy stops repeated searches for live-source facts", () => {
   const prompts = loadPrompts();
   assert.match(prompts.memory_policy, /historical memory, not a live code\/file\/web source/u);
-  assert.match(prompts.memory_policy, /after one deliberate search and selected get/u);
-  assert.match(prompts.memory_policy, /stop reformulating/u);
+  assert.match(prompts.memory_policy, /after one deliberate search and `nmg_get`/u);
+  assert.match(prompts.memory_policy, /stop rephrasing/u);
 });
 
 test("memory policy exposes the independently verified claim-outcome boundary", () => {
@@ -165,9 +162,9 @@ test("memory policy exposes the independently verified claim-outcome boundary", 
   assert.match(text, /nmg_remember action=claim_outcome/u);
   assert.match(text, /exact current-session user message or successful tool result/u);
   assert.match(text, /independently supports or contradicts/u);
-  assert.match(text, /otherwise omit it/u);
+  assert.match(text, /skip the call/u);
   assert.match(text, /Retrieval, answer reuse, task completion/u);
-  assert.match(text, /silence, or lack of correction are not claim evidence/u);
+  assert.match(text, /silence, or lack of correction are never claim evidence/u);
 });
 
 test("shared recall feedback names its graph once without weakening attribution or safety", () => {
@@ -177,7 +174,7 @@ test("shared recall feedback names its graph once without weakening attribution 
   assert.equal([...template.matchAll(/\{graph_id\}/gu)].length, 1);
   assert.equal(text.split(graphId).length - 1, 1);
   assert.ok(text.includes(`nmg_remember action=feedback with activeGraphId=${graphId}`));
-  assert.match(text, /helped, went unused, or misled the current work/u);
+  assert.match(text, /helped, went unused, or misled your work/u);
   assert.match(text, /you may rate it/u);
   for (const label of [
     "evidenceSufficient",
@@ -189,20 +186,19 @@ test("shared recall feedback names its graph once without weakening attribution 
   ]) {
     assert.ok(text.includes(label), `${label} remains available`);
   }
-  assert.match(text, /only the labels you can judge/u);
-  assert.match(text, /Omit the call when any label would be a guess/u);
-  assert.match(text, /never invent labels/u);
+  assert.match(text, /only labels you can genuinely judge/u);
+  assert.match(text, /Skip the call rather than guessing any label/u);
 });
 
 test("claim-outcome reminder is advisory and keeps the exact evidence boundary", () => {
   const text = loadPrompts().shadow_claim_outcome_nudge;
   assert.match(text, /\{memory_ids\}/u);
-  assert.match(text, /current user message or a successful tool result/u);
-  assert.match(text, /independently and unambiguously supports or contradicts/u);
+  assert.match(text, /user's new message or a successful tool result/u);
+  assert.match(text, /clearly and independently supports or contradicts/u);
   assert.match(text, /claimOutcomeSource=user/u);
-  assert.match(text, /exact evidence excerpt/u);
-  assert.match(text, /Otherwise omit the call/u);
-  assert.match(text, /failed tool output are not claim evidence/u);
+  assert.match(text, /verbatim evidence excerpt/u);
+  assert.match(text, /Otherwise leave it uncalled/u);
+  assert.match(text, /failed tool output aren't claim evidence/u);
 });
 
 test("disclosures keep placeholders for runtime substitution", () => {
@@ -221,10 +217,10 @@ test("short disclosure guidance keeps exact reads, folding, and withdrawal bound
   assert.match(prompts.get_disclosure, /Saved records; SOURCE=original evidence when different/u);
   assert.match(prompts.get_hint, /nmg_get/u);
   assert.match(prompts.get_hint, /selected IDs and activeGraphId/u);
-  assert.match(prompts.get_hint, /exact records and source evidence/u);
+  assert.match(prompts.get_hint, /full records and source evidence/u);
   assert.match(prompts.deferred_hint, /If needed/u);
   assert.match(prompts.deferred_hint, /deferred IDs once/u);
-  assert.match(prompts.deferred_hint, /do not repeat nmg_search/u);
+  assert.match(prompts.deferred_hint, /no need to repeat nmg_search/u);
   assert.match(prompts.forget_hint, /\[forget\].*withdrawn content/u);
   assert.match(prompts.forget_hint, /do not rely on it/u);
 });

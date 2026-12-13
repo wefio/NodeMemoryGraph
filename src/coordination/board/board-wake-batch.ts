@@ -97,7 +97,7 @@ export function prepareBoardWakeBatch(
     [
       textRow(
         "guidance",
-        "NMG board reply batch. Process available replies together. Discussion and event notices require no chat acknowledgement.",
+        "New board replies arrived — handle actionable items together, and skip empty acknowledgement posts for discussion or event notices.",
       ),
       ...(ordered.length > page.length
         ? [

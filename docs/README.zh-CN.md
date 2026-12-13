@@ -67,7 +67,7 @@
 
 ## CI 契约
 
-本节是自动文档检查的规则所有者。修改 `scripts/verify-docs.mts` 或 `scripts/verify-document-groups.ts` 前先修改本表；脚本只负责实现这些规则，不得自行增加政策。
+本节是自动文档检查的规则所有者。修改 `scripts/check/verify-docs.mts` 或 `scripts/check/verify-document-groups.ts` 前先修改本表；脚本只负责实现这些规则，不得自行增加政策。
 
 | 规则                                                                                        | 范围                                                                                                                                                                                                                                                 | CI 结果    |
 | ------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
@@ -85,6 +85,9 @@
 | 显式决策替代元数据使用有效的本地双向链接                                                    | 声明替代关系的决策记录                                                                                                                                                                                                                               | 警告       |
 | 常驻规则入口遵守既有 UTF-8 字节预算：Skill 入口 15,000 B，AGENTS 与决策索引 5,000 B         | AGENTS.md、全部 `skills/*/SKILL.md` 入口、决策索引                                                                                                                                                                                                   | 错误       |
 | 活跃设计阅读单元不超 15,000 UTF-8 字节，新增子主题继承同一上限                              | `docs/design/` 下全部 Markdown，排除 `docs/design/archived/`                                                                                                                                                                                         | 错误       |
+| 引用的 `npm run <script>` 在根 `package.json` 中存在                                        | `AGENTS.md`、`AGENTS.zh-CN.md` 与 `skills/**/*.md`                                                                                                                                                                                                   | 错误       |
+| 反引号中的 `src/`、`plugins/` 与 `scripts/` 路径存在                                        | `AGENTS.md`、`AGENTS.zh-CN.md` 与 `skills/**/*.md`                                                                                                                                                                                                   | 警告       |
+| 源码中引用的根相对 `docs/*.md` 与 `skills/*.md` 路径存在                                    | `src/`、`plugins/` 与 `scripts/` 下的源码（排除构建与生成产物）                                                                                                                                                                                      | 错误       |
 | 翻译质量、设计正确性、实验结论、文风，以及某个失败类别是否已被提升为规则                    | 所有文档                                                                                                                                                                                                                                             | 不自动判断 |
 
 分组从英文、中文与术语文件的并集发现，不依赖迁移清单；同时删除两版正文也不能隐藏残留术语文件。不遍历符号链接目录，符号链接配套也不算普通文件。唯一可丢弃例外是[运行草稿](experiments/execution/archive/ooo-arms-2026-09-19/speculation-earm/run2-2026-09-19T05-40-04-311Z/CLEANABLE-scratch-2026-09-19.md)，且仅在没有配套文件并保留所述清理条件时生效；新建 `CLEANABLE` 文件名不能获得豁免。准入语料之外的面向读者文件仍遵循双语规则，本检查不证明其覆盖完成，也不验证翻译含义、YAML 语义或确认新鲜度。现有链接和术语检查保留各自范围。
@@ -96,3 +99,7 @@
 Skill 字节预算锁的是其常读入口，而不是 Skill 下的每个文件。入口接近上限时，把偶发才需要的节路由进
 `skills/<name>/references/`，并在入口里写明每节的触发条件（[决策](decisions/implemented/2026-09-18-skill-grows-by-routing.md)），
 而不是抬上限、也不是把一条规则压到丢掉它依赖的事实。
+
+所有受预算约束的常驻文档（`AGENTS.md`、`docs/decisions/README.md`、`docs/design/` 与 `skills/*/SKILL.md`）都遵循同一优先级：先按职责搬去对应专题或 `references/`，其次压缩表达，最后确有需要再显式说明并调整上限——绝不为了凑字节删掉必要事实。
+
+活跃设计、指南与 Skill 只描述当前行为。不要在日常正文里留“已实现 / 未来待办”等状态标签或裸 commit hash；commit 索引留在 `design/implementation-lineage.md`、`decisions/`、`experiments/` 与 `postmortem/`。

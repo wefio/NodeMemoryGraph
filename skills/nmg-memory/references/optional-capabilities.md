@@ -181,7 +181,7 @@ native turn or lifecycle change. DSH CLI fallback does not learn cues.
   drops the session cache and event ring.
 
 Adding, changing or retiring a built-in trigger edits
-`src/core/recall-vocabulary.ts`; no regular expression is involved. One pool holds
+`src/scheduler/orchestration/recall-vocabulary.ts`; no regular expression is involved. One pool holds
 seed and learned terms with the same capacity, and distinct user turns decide which
 entries stay. The [decision](../../../docs/decisions/implemented/2026-10-20-unified-recall-vocabulary.md)
 owns that policy; the retrieval owner above owns its bounds.
@@ -338,16 +338,10 @@ retrieval. Read-only diagnostics; does not actuate.
 
 ## ANN index
 
-ANN remains optional because exact scan is the product baseline. With the
-optional `usearch` dependency and an embedding provider configured:
-
-```powershell
-$env:NMG_DB_PATH = ".nmg/nmg.sqlite"
-$env:NMG_ANN_PATH = ".nmg/indexes/qwen3.usearch"
-$env:NMG_ANN_TARGET = "leaves" # leaves | nodes | records
-$env:NMG_ANN_BATCH_SIZE = "512"
-npm run index:ann
-```
+ANN remains optional because exact scan is the product baseline. When the
+optional `usearch` dependency is installed and an embedding provider is
+configured, an ANN index can be maintained alongside the SQLite vector store; no
+standalone npm index script is exposed at the package root.
 
 Building an index does not automatically replace exact retrieval. Promote an ANN
 path only after its recall/latency crossover is measured on the target store.

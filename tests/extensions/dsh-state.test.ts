@@ -745,12 +745,12 @@ test("DSH carries a weak commit reminder for one turn and does not infer success
     };
     await emit("tools/result", exec, { ...result, isError: true });
     await admit();
-    assert.doesNotMatch(recall(), /A code commit or task completion was just detected/);
+    assert.doesNotMatch(recall(), /A commit or task milestone just landed/);
     await emit("tools/result", exec, { ...result, isError: false });
     await admit();
-    assert.match(recall(), /A code commit or task completion was just detected/);
+    assert.match(recall(), /A commit or task milestone just landed/);
     await admit();
-    assert.doesNotMatch(recall(), /A code commit or task completion was just detected/);
+    assert.doesNotMatch(recall(), /A commit or task milestone just landed/);
   });
 });
 

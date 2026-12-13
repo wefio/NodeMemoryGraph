@@ -138,8 +138,8 @@ quality or semantic equivalence.
 ## CI contract
 
 This section is the policy owner for automated documentation checks. Change this
-table before changing `scripts/verify-docs.mts` or
-`scripts/verify-document-groups.ts`; the scripts implement these rules and must
+table before changing `scripts/check/verify-docs.mts` or
+`scripts/check/verify-document-groups.ts`; the scripts implement these rules and must
 not invent additional policy.
 
 | Rule                                                                                                                               | Scope                                                                                                                                                                                                                                                                        | CI result     |
@@ -158,6 +158,9 @@ not invent additional policy.
 | Explicit decision supersession metadata uses valid local links in both directions                                                  | decision records that declare supersession                                                                                                                                                                                                                                   | warning       |
 | Standing rule entries stay within their existing UTF-8 byte budget: Skill entries 15,000 B; AGENTS.md and decision index 5,000 B   | AGENTS.md, all `skills/*/SKILL.md` entries, the decision index                                                                                                                                                                                                               | error         |
 | Active design reading units stay within 15,000 UTF-8 bytes; new nested topic files inherit the same ceiling                        | all Markdown under `docs/design/`, excluding `docs/design/archived/`                                                                                                                                                                                                         | error         |
+| `npm run <script>` references exist in root `package.json`                                                                       | `AGENTS.md`, `AGENTS.zh-CN.md`, and `skills/**/*.md`                                                                                                                                                                                                                         | error         |
+| Backticked `src/`, `plugins/`, and `scripts/` paths resolve                                                                        | `AGENTS.md`, `AGENTS.zh-CN.md`, and `skills/**/*.md`                                                                                                                                                                                                                         | warning       |
+| Root-relative `docs/*.md` and `skills/*.md` references resolve                                                                     | source files under `src/`, `plugins/`, and `scripts/` (excluding built/generated outputs)                                                                                                                                                                                    | error         |
 | Translation quality, design correctness, experimental conclusions, prose style, and whether a failure class was promoted to a rule | all documents                                                                                                                                                                                                                                                                | not automated |
 
 Group discovery uses the union of English, Chinese and terms files, not a
@@ -187,3 +190,14 @@ When an entry approaches its ceiling, route its occasionally-needed sections int
 decision](decisions/implemented/2026-09-18-skill-grows-by-routing.md)), rather
 than raising the ceiling or compressing a rule until it loses the facts it
 depends on.
+
+Apply the same priority order to any budgeted standing document (`AGENTS.md`,
+`docs/decisions/README.md`, `docs/design/`, and `skills/*/SKILL.md`): relocate
+detail to its owning topic or `references/` first, condense prose second, and
+only raise a ceiling with explicit justification — never drop required facts
+just to fit.
+
+Active designs, guides, and skills describe current behavior. Keep status
+markers ("implemented!", "future: ...") and raw commit hashes out of general
+prose; commit links belong in `design/implementation-lineage.md`, `decisions/`,
+`experiments/`, and `postmortem/`.

@@ -26,16 +26,20 @@ one-shot `nmg` command):
 Provider fallbacks: `NMG_EMBED_API_KEY` falls back to the provider's own
 variable (`GEMINI_API_KEY`, `JINA_API_KEY`, `CLOUDFLARE_API_TOKEN`).
 
-## 2. Building the index
+## 2. Building and checking the index
+
+When an embedding provider is configured, the NMG daemon builds and maintains
+the vector index automatically in the background (you can also configure and
+trigger a candidate index build from the Magpie management UI). Inspect index
+readiness via:
 
 ```text
-npm run index:embeddings   # batch-build the embedding index
-npm run index:status       # inspect index health (targets, pending, last success)
+nmg daemon status --json   # inspect status.embedding.health (targets, indexed, pending, status)
 ```
 
-`index:status` must show the store as ready before semantic retrieval will
-engage. Without a built index, semantic search degrades to lexical (visible
-in the result header's `retrieval` field: `degraded: true`).
+Semantic retrieval engages once `status.embedding.health.status` reports `ready`.
+Without a built index, semantic search degrades to lexical retrieval (visible in
+the result header's `retrieval` field: `degraded: true`).
 
 ## 3. Search modes
 

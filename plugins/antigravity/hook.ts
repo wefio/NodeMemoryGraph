@@ -181,7 +181,9 @@ export class AntigravityHook {
     if (nudge) views.push(...contextNoticeRows(nudge));
     if (storeNudge) {
       views.push(
-        ...contextNoticeRows("A completed code commit is available to review for durable memory."),
+        ...contextNoticeRows(
+          "A commit just landed — if it includes a durable decision or lesson worth keeping across sessions, save it with nmg_remember.",
+        ),
       );
     }
   }

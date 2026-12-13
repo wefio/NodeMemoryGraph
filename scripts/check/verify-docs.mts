@@ -779,6 +779,115 @@ function checkHygieneDocuments(
   }
 }
 
+const GENERATED_OR_EXAMPLE_PATH =
+  /(?:^\*|\*|\/lib\/|\.generated\.ts$|scripts\/nmg\.mjs$|\/example)/u;
+
+function readRootScripts(root: string): Set<string> {
+  const pkgPath = join(root, "package.json");
+  if (!existsSync(pkgPath)) return new Set();
+  try {
+    const parsed = JSON.parse(readFileSync(pkgPath, "utf8")) as {
+      scripts?: Record<string, unknown>;
+    };
+    return new Set(Object.keys(parsed.scripts ?? {}));
+  } catch {
+    return new Set();
+  }
+}
+
+function checkGuideReferences(
+  root: string,
+  display: string,
+  text: string,
+  rootScripts: ReadonlySet<string>,
+  report: DocumentationReport,
+): void {
+  if (rootScripts.size > 0) {
+    for (const match of text.matchAll(/\bnpm\s+run\s+([a-z0-9][a-z0-9:_-]*)/gu)) {
+      const script = match[1];
+      if (!rootScripts.has(script)) {
+        report.errors.push(`${display}: unknown root npm script 'npm run ${script}'`);
+      }
+    }
+  }
+  const seenPaths = new Set<string>();
+  for (const match of text.matchAll(/`((?:src|plugins|scripts)\/[a-zA-Z0-9._/-]+)`/gu)) {
+    const candidate = match[1].replace(/\/+$/u, "");
+    if (seenPaths.has(candidate) || GENERATED_OR_EXAMPLE_PATH.test(candidate)) continue;
+    seenPaths.add(candidate);
+    if (!existsSync(join(root, candidate))) {
+      report.warnings.push(`${display}: referenced repo path '${candidate}' does not exist`);
+    }
+  }
+}
+
+function checkAllGuideReferences(
+  root: string,
+  candidates: ReadonlySet<string>,
+  report: DocumentationReport,
+): void {
+  const rootScripts = readRootScripts(root);
+  for (const name of ["AGENTS.md", "AGENTS.zh-CN.md"]) {
+    const path = join(root, name);
+    if (existsSync(path))
+      checkGuideReferences(root, name, readFileSync(path, "utf8"), rootScripts, report);
+  }
+  for (const path of candidates) {
+    const display = relative(root, path).replaceAll("\\", "/");
+    if (display.startsWith("skills/")) {
+      checkGuideReferences(root, display, readFileSync(path, "utf8"), rootScripts, report);
+    }
+  }
+}
+
+const SOURCE_FILE_EXT = /\.(?:ts|mts|js|mjs)$/u;
+const SOURCE_SKIP_DIRS = new Set(["node_modules", "dist", "lib"]);
+const SOURCE_DOC_REF = /\b(?:docs|skills)\/[A-Za-z0-9._/-]+\.md\b/gu;
+
+function collectSourceFiles(directory: string): string[] {
+  if (!existsSync(directory)) return [];
+  const files: string[] = [];
+  for (const entry of readdirSync(directory, { withFileTypes: true })) {
+    if (entry.isDirectory()) {
+      if (!SOURCE_SKIP_DIRS.has(entry.name)) {
+        files.push(...collectSourceFiles(join(directory, entry.name)));
+      }
+      continue;
+    }
+    if (
+      entry.isFile() &&
+      SOURCE_FILE_EXT.test(entry.name) &&
+      !entry.name.endsWith(".d.ts") &&
+      !entry.name.endsWith(".generated.ts")
+    ) {
+      files.push(join(directory, entry.name));
+    }
+  }
+  return files;
+}
+
+function checkFileDocRefs(root: string, filePath: string, report: DocumentationReport): void {
+  const display = relative(root, filePath).replaceAll("\\", "/");
+  const seen = new Set<string>();
+  const text = readFileSync(filePath, "utf8");
+  for (const match of text.matchAll(SOURCE_DOC_REF)) {
+    const ref = match[0];
+    if (seen.has(ref) || GENERATED_OR_EXAMPLE_PATH.test(ref)) continue;
+    seen.add(ref);
+    if (!existsSync(join(root, ref))) {
+      report.errors.push(`${display}: broken documentation reference '${ref}'`);
+    }
+  }
+}
+
+function checkSourceDocRefs(root: string, report: DocumentationReport): void {
+  for (const directory of ["src", "plugins", "scripts"]) {
+    for (const filePath of collectSourceFiles(join(root, directory))) {
+      checkFileDocRefs(root, filePath, report);
+    }
+  }
+}
+
 export function verifyDocumentation(rootDirectory = process.cwd()): DocumentationReport {
   const root = resolve(rootDirectory);
   const report: DocumentationReport = {
@@ -884,6 +993,8 @@ export function verifyDocumentation(rootDirectory = process.cwd()): Documentatio
   checkCounterexamples(root, report);
   checkPostmortems(root, report);
   checkByteBudgets(root, candidates, report);
+  checkAllGuideReferences(root, candidates, report);
+  checkSourceDocRefs(root, report);
   return report;
 }
 

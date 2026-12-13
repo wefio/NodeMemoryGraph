@@ -1105,7 +1105,7 @@ export function apply(ctx: Context): (() => Promise<void>) & { ready: Promise<vo
   // Persistent (host-composition) packages have no harness.handle/host.call RPC
   // (that is the dynamic Cordis Runner's channel). The sanctioned way for the
   // browser half to read host-owned data is a same-origin HTTP route through
-  // `ctx.webServer` (docs/subsystems/web-server.md). We expose the current
+  // `ctx.webServer` (see DSH's `web-server` subsystem doc). We expose the current
   // session's latest recall snapshot — plain JSON projected from recallBatch;
   // the daemon bearer token never leaves the host. The service binds late (like
   // genui's asset route), so probe now AND subscribe to `internal/service`.

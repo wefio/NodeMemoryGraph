@@ -147,7 +147,7 @@ test("nmg_state schema uses space + operation without action", () => {
   const tool = createStateTool(["ag", "board"]);
   assert.equal("action" in tool.inputSchema.properties, false);
   assert.deepEqual(tool.inputSchema.required, ["space", "operation"]);
-  assert.match(tool.description, /set space=ag\|board and operation=<verb>/u);
+  assert.match(tool.description, /space=ag\|board.*operation=<verb>/u);
   assert.match(tool.inputSchema.properties.space.description, /ag.*board/u);
   assert.match(tool.inputSchema.properties.operation.description, /State operation to perform/u);
 });

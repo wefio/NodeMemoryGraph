@@ -14,6 +14,7 @@
 | [Pi](#pi) | 安装根目录 Pi 包 | 原生记忆／状态工具、自动召回、状态承载和黑板唤醒 |
 | [Claude Code 与其他 MCP 客户端](#claude-code-与其他-mcp-客户端) | 注册 stdio MCP 服务 | 显式记忆／状态／黑板工具；单独 MCP 不提供自动召回、状态承载或空闲唤醒 |
 | [Codex](#codex) | 安装生成的 Codex 插件包 | 原生会话绑定工具、自动召回、状态承载及 prompt 时黑板投递 |
+| [Antigravity](#antigravity) | 构建并安装 `plugins/antigravity/` 到 `~/.gemini/config/plugins/nmg/` | 自带 MCP 工具、自动召回（`PreInvocation`）、状态承载、工具观察与 `Stop` 归因／黑板投递 |
 | [WorkBuddy](#workbuddy) | MCP 工具，加可选事件 hook 与 Skill | Hook 增加自动召回和 prompt 时黑板轮询；hook 与 MCP 的 AG 会话不同 |
 | [Kimi Code CLI](#kimi-code-cli) | MCP 工具，加可选 Kimi hook 与 Skill | Hook 增加提醒、在场登记和 prompt 时黑板轮询，不搜索记忆或承载工作状态 |
 | [DeepSeek Harness](#deepseek-harness) | 构建并安装 `plugins/dsh/dsh-nmg/` 到指定 profile | 原生工具、自动召回、状态承载和面向实际会话的协作 |
@@ -25,8 +26,9 @@
 不要经 MCP 和 CLI 重复同一操作。Hook 可以补充工具服务，但不因此共享会话身份。
 
 安装或故障诊断时检查 `nmg daemon status --json`，按[daemon 操作](operations.zh-CN.md)处理。
-Pi 和 MCP 只管理自己启动的 daemon 生命周期；OpenCode、WorkBuddy／Kimi hook 不启动 daemon。
-DSH 可以确保 daemon 可用，但不暴露生命周期所有权。复用运行中且兼容的共享 owner；
+Pi 和 MCP 只管理自己启动的 daemon 生命周期；Antigravity、Magpie 与 DSH 可在无运行
+实例时按需拉起共享 daemon（但不接管关闭权）；OpenCode、WorkBuddy／Kimi hook 不启动 daemon。
+复用运行中且兼容的共享 owner；
 不兼容时在安全时机协调升级，不通过删除 lease 文件或停止共享服务测试插件。具体功能还可能要求声明相应能力。
 
 ## 日常使用
@@ -105,7 +107,8 @@ Claude Code 使用项目 `.mcp.json`；其他客户端将这些 stdio 字段映�
 [MCP 配置 owner](../../../plugins/claude/CLAUDE.zh-CN.md#接入任意-mcp-客户端)有客户端示例。
 不能假设 Claude 插件清单本身会在所有客户端注册服务。
 
-服务暴露 `nmg_search`、`nmg_get`、`nmg_remember`、`nmg_state` 和 `nmg_lab`。
+服务暴露 `nmg_search`、`nmg_get`、`nmg_remember`、`nmg_state`、`nmg_lab`、
+`nmg_daemon`、`nmg_reason` 和 `nmg_session`（在共享或无会话传输中可将 `nmg_session` 返回句柄作为 `binding` 传入工具）。
 普通 AG／黑板操作使用 `nmg_state`，不走独立 board 或 Lab 工具。连接时服务确保 daemon 可用，
 复用兼容已有进程，退出时只停止自己启动的进程。会话身份属于该服务连接，
 不要给互不相关的并发客户端配置同一个固定 session ID。
@@ -130,6 +133,15 @@ Claude Code 使用项目 `.mcp.json`；其他客户端将这些 stdio 字段映�
 使用上述 search/get 和 state enable/replace 操作。Hook 需要显式启用和信任。
 禁用 hook 时仍可使用工具，项目范围在准入后确定。Stop 可携带有预算的黑板批次续接一次，
 完全空闲的聊天等待原生事件。需要预先运行兼容 daemon，诊断归因要求 versioned-answer-attribution。
+
+## Antigravity
+
+在仓库根目录构建并安装原生 Antigravity 插件，详细构建、安装与 Magpie 共存说明见
+[Antigravity 安装指南](../../../plugins/antigravity/README.zh-CN.md)。
+
+插件自带 MCP 工具、常驻规则、`nmg-memory` Skill 以及原生生命周期 hook（`SessionStart`、
+仅在 `invocationNum === 0` 触发的 `PreInvocation`、`PostToolUse` 与 `Stop`）。
+通过 `ensureCompatibleLease` 优先连接已有兼容 daemon，未运行时按需拉起，退出时不停止共享 owner。
 
 ## WorkBuddy
 

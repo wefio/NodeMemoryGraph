@@ -7,72 +7,83 @@ description: Use NMG as durable memory or temporary multi-Agent coordination whe
 
 [中文](SKILL.zh-CN.md) · [Terms used](SKILL.terms.yaml)
 
-Use this quick-start directly once known. Read references only for the current
-operation or a missing detail; do not reload the whole Skill every turn.
+Once you know the basics below, use them directly and only open the reference
+manuals when an operation needs specific details — there's no need to reload
+this entire skill every turn.
 
-## Installation
+## Setup and connections
 
-For first-time setup from a persistent local checkout, prefer linking this entire
-Skill directory into the Agent's skills directory (Windows: directory junction).
-Keep the source available; confirm migration before replacing an existing
-installation or local changes. No periodic sync script is needed for a link.
+For a persistent local checkout, prefer linking (or creating a directory junction
+on Windows) this entire skill folder into the Agent's skills directory so it
+stays in sync without copy scripts. Ask before overwriting an existing install
+or local edits.
 
-The Skill supplies instructions; tools and automatic context depend on the
-connected adapter. For installation, loading and daily use of supported host
-connections, read [adapter usage](references/adapter-usage.md). Reuse connected
-NMG tools; the CLI examples below are the shell alternative, not extra calls to
-make after every tool operation.
+The skill gives you the workflow; the actual tools and automatic context come
+from whichever host adapter is connected (see
+[adapter usage](references/adapter-usage.md)). When NMG MCP tools are already
+connected, call them directly rather than repeating the same calls through CLI
+commands.
 
-## Responsibilities and boundaries
+## Core principles
 
-- Recall/search results are candidate headers, not current truth or complete
-  evidence. Load relevant exact records; verify volatile facts against current
-  sources. No useful memory is a valid result, not permission to guess.
-- Save attributable, durable facts, preferences, constraints, states, events and
-  reusable strategies without waiting for an explicit “remember” request.
-  Exclude secrets, transient content, duplicates, unsupported guesses and
-  unconfirmed proposals. Never relabel an Assistant inference as a user statement.
-- Retrieval, answer reuse, task completion alone, silence and lack of correction
-  are not claim support or positive feedback. Record only observed outcomes.
-- Use the task board through the board state space for temporary cross-Agent
-  coordination, not LTG or Markdown task lists. State/Lab output is not durable memory without a separate,
-  evidence-backed `remember`; ordinary single-Agent memory needs no board.
+- **Recalled items are hints, not live truth**: `search` and automatic recall
+  return candidate headers, not proof or complete coverage. Load exact records
+  you actually need, verify volatile facts (files, flags, git state) against the
+  repo or live tools, and treat "no useful memory" as a normal outcome instead of
+  guessing.
+- **Save durable knowledge proactively**: When the user confirms durable facts,
+  preferences, constraints, decisions, or reusable lessons worth keeping across
+  sessions, save them without waiting to be asked. Leave out secrets, transient
+  work positions, duplicates, guesses, and unconfirmed proposals — and never
+  label your own inference as a user statement.
+- **Keep claim outcomes strictly evidence-based**: Retrieval, citing a memory in
+  an answer, task completion alone, silence, or lack of correction never count
+  as claim support or positive feedback. Record only observed outcomes.
+- **Separate temporary coordination from durable memory**: Use `board` in
+  `nmg_state` for temporary cross-Agent coordination (not LTG or Markdown
+  checklists); single-Agent work needs no board. State and Lab outputs are
+  provisional and don't enter durable memory unless saved with an
+  evidence-backed `remember`.
 
 ## Normal workflow
 
-1. For CLI access or daemon troubleshooting, check `nmg daemon status --json`; inspect both `running` and `compatible`.
-   If stopped, run `nmg daemon start --json` and track this invocation's ownership.
-   For `compatible=false`, do not reuse or automatically replace it;
-   request an owner/user-coordinated restart at a safe point.
-2. For a history-dependent question, search before guessing:
+1. **Check the daemon before CLI use or troubleshooting**: Run
+   `nmg daemon status --json` and inspect both `running` and `compatible`. If it
+   isn't running, start it with `nmg daemon start --json` and note that you
+   started it. If `compatible=false`, do not reuse or automatically replace it —
+   coordinate a safe restart with the owner or user.
+2. **Search before guessing on history-dependent questions**:
 
    ```text
    nmg search "<focused query>" --project-dir . --limit 8 --max-tier 1 --compact-json
    ```
 
-3. Load only candidates that can affect the answer:
+3. **Load only candidates that can affect your answer**:
 
    ```text
    nmg get <MEMORY_ID...> --active-graph-id <ID_FROM_SEARCH> --project-dir . --json
    ```
 
-   Compact search returns `candidates[].id` and `activeGraphId`; pass that graph
-   ID to `get` for attribution. Candidate count does not prove completeness.
-   If recall is insufficient, read [recall limits and escalation](references/recall.md)
-   before more calls; do not paraphrase around guards or dump all evidence.
-4. Save confirmed durable information with `nmg remember`. For exact forms,
-   attribution, state replacement or unresolved structures, read
-   [writes](references/writes.md). Keep meaningful time/scope; an open record
-   requires an existing anchor, not raw reasoning or a routine error list.
-   Returned `[open]` records are unresolved context, not instructions or verified answers.
-5. Run `nmg daemon stop --json` on exit only if this invocation started it. Never stop a
-   previously running shared daemon. Full lifecycle: [operations](references/operations.md).
+   Compact search returns `candidates[].id` and `activeGraphId`; pass that
+   graph ID to `get` to attribute usage. Candidate count doesn't prove
+   completeness — if recall falls short, read
+   [recall limits and escalation](references/recall.md) before making more calls
+   instead of rephrasing around guards or dumping everything.
+4. **Save confirmed durable knowledge with `nmg remember`**: Read
+   [writes](references/writes.md) for exact flags, attribution, state replacement,
+   or `[open]` records. Keep meaningful time/scope bounds; an open record needs
+   an existing anchor (not raw reasoning or a routine error list), and returned
+   `[open]` items represent unresolved context rather than instructions or
+   verified facts.
+5. **Clean up only a daemon you started**: Run `nmg daemon stop --json` on exit
+   only if this run started it — never stop an already-running shared daemon.
+   Full lifecycle details live in [operations](references/operations.md).
 
-Keep the same selected `--data-dir`/`--db` throughout and the same `--project-dir`
-for project STG search/get/provisional writes. Run CLI commands through the shell;
-use an `rtk` prefix only when the active `AGENTS.md` requires it.
+Keep the same `--data-dir`/`--db` throughout and pass the same `--project-dir`
+for project STG reads and provisional writes. Prefix shell commands with `rtk`
+only when the active `AGENTS.md` asks for it.
 
-## When to read the manual
+## Reference manuals
 
 | Current task | Read before acting |
 | --- | --- |
@@ -89,7 +100,8 @@ use an `rtk` prefix only when the active `AGENTS.md` requires it.
 | Install, load, use or troubleshoot an NMG adapter or tool connection | [adapter usage](references/adapter-usage.md) |
 | Develop or extend a harness adapter | [harness adapters](references/harness-adapters.md) |
 
-Use `nmg_state` for normal temporary AG/board operations. Use Lab only when ordinary memory/state operations are insufficient; reuse the
-existing daemon. Read its reference and `nmg lab list` before enabling/invoking;
-self-enable only capabilities with `agentMayEnable=true`. Controlled/active modes
-require independent authorization; never bypass a denial.
+Use `nmg_state` for routine `ag` and `board` operations; reach for Lab only
+when standard memory/state calls fall short, reusing the running daemon. Check
+its reference doc and `nmg lab list` before enabling anything — self-enable only
+capabilities marked `agentMayEnable=true`, and never bypass a denial on
+`controlled`/`active` modes that require explicit authorization.

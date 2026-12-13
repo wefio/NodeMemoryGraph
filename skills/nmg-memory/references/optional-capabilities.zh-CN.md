@@ -198,14 +198,6 @@ nmg lab invoke memory_graph_reasoner --session-id <SESSION> \
 
 ## ANN 索引
 
-ANN 仍为可选项，因为 exact scan 是产品基线。满足可选 `usearch` 依赖并配置 embedding provider 后，可以运行：
-
-```powershell
-$env:NMG_DB_PATH = ".nmg/nmg.sqlite"
-$env:NMG_ANN_PATH = ".nmg/indexes/qwen3.usearch"
-$env:NMG_ANN_TARGET = "leaves" # leaves | nodes | records
-$env:NMG_ANN_BATCH_SIZE = "512"
-npm run index:ann
-```
+ANN 仍为可选项，因为 exact scan 是产品基线。在安装了可选 `usearch` 依赖并配置 embedding provider 时，可配合 SQLite 向量库使用；根 package 当前未暴露独立的 ANN 构建 npm 脚本。
 
 构建索引不会自动替代 exact retrieval。只有在目标 store 上测得 recall／latency 交叉点后，才提升 ANN 路径。

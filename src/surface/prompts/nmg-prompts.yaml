@@ -1,16 +1,14 @@
 # ============================================
 # NMG 提示词单一来源 (single source of truth)
 # --------------------------------------------
-# 修改此处即可生效：重启 daemon（Pi 扩展）或重跑评测桥即可，无需改代码。
+# 修改此处后运行 `npm run prompts:generate` 同步生成文件。
 #
 # 各部分说明：
-#   *_description  —— 工具描述。LLM 决定是否调用工具时看到。保持中立：
-#                     只说明工具做什么、返回什么、存什么，不指示何时调用。
-#   *_parameter_description —— 工具参数说明。解释参数语义与协议后果；
-#                     参数类型、必填性、枚举和数值范围仍由 TypeBox 定义。
-#   *_disclosure   —— 渐进披露。工具返回结果时附带的使用说明（只解释
-#                     数据格式与下一步操作，不指示回答策略）。
-#   memory_policy  —— 注入 system prompt 的 NMG 使用策略（Pi 扩展用）。
+#   *_description  —— 工具描述。保持中立：只说明工具做什么、返回什么、存什么，
+#                     不指示模型何时调用。
+#   *_parameter_description —— 工具参数说明。解释参数语义与协议边界。
+#   *_disclosure   —— 渐进披露。工具返回结果时附带的简短格式与下一步提示。
+#   memory_policy  —— 注入 system prompt 的 NMG 记忆使用规范。
 #
 # 占位符（运行时由代码替换，勿删）：
 #   {count}        —— 返回记录条数
@@ -21,428 +19,345 @@
 # ---- 工具描述 ------------------------------------------------------------
 
 search_description: >-
-  Search long-term memory. Queries match saved records by literal terms,
-  semantic similarity, and learned graph routes; returns ranked candidate
-  headers (memory id, node, type, match terms, event date, preview) plus an
-  activeGraphId. Exact records and source evidence are loaded via nmg_get.
-  To browse a memory's neighborhood on a local daemon, use its full ID
-  as the query, or its complete ref: key with the original activeGraphId.
-  The store only contains what was explicitly saved - it is not a live
-  source. A date phrase in the query ("as of Mar 10, 2029", "上周三", "3月10号之前")
-  bounds the event-time window; time:from..to or the eventTimeFrom/eventTimeTo
-  parameters are the explicit form.
-  Advanced syntax: key:value filters (type:preference,constraint
-  node:"Conversation ..." state:key time:2026-01-01..2026-06-30), -term
-  exclusions, and quoted phrases.
+  Search saved long-term memories by literal terms, semantic similarity, and
+  learned graph routes. Returns ranked candidate headers (memory ID, node, type,
+  match terms, event date, preview) along with an activeGraphId. To load full
+  records and source evidence, pass selected IDs to nmg_get. On a local daemon,
+  passing a full memory ID or complete ref: key with its original activeGraphId
+  browses that record's neighborhood. The store holds only explicitly saved
+  records, never live files or state. Date phrases in queries ("as of Mar 10,
+  2029", "上周三", "3月10号之前") bound the event-time window; time:from..to or
+  eventTimeFrom/eventTimeTo sets the window explicitly. Supports key:value
+  filters (type:preference,constraint node:"Conversation ..." state:key
+  time:2026-01-01..2026-06-30), -term exclusions, and quoted phrases.
 
 get_description: >-
-  Load exact memory records and source evidence using IDs from nmg_search (or
-  nmg_automatic_recall). Copy ref: keys whole and supply their original
-  activeGraphId; refs require a unique match. Full memory IDs need no graph.
-  Pass activeGraphId to attribute use. Returns the full statement, canonical
-  memory ID, evidence content and source reference.
+  Load full memory records and original source evidence using IDs from
+  nmg_search (or automatic recall). Copy ref: keys verbatim with their original
+  activeGraphId so refs resolve unambiguously; full memory IDs work without a
+  graph ID, though passing activeGraphId records attribution. Returns the full
+  statement, canonical memory ID, evidence excerpt, and source reference.
 
 remember_description: >-
-  Save a durable record (fact, state, event, preference, constraint,
-  strategy), resolve a possible supersession, attach explicit evaluation
-  feedback to a retrieval trace, or record an attributable supported/contradicted
-  outcome for selected saved claims.
-  You decide the semantic content and whether a candidate is truly an older
-  value; NMG validates scope, identity, provenance, and applies the transaction.
-  The record persists across sessions. Only save attributable information -
-  not secrets, transient content, or unsupported guesses. Never label an
-  Assistant inference as a user statement. A stateKey names one
-  replaceable property within a stable scope; it is not a topic or grouping tag.
-  recallTriggers may name a few short aliases or likely query phrases that should
-  retrieve this record when its factual statement uses different wording.
+  Save a durable record (fact, state, event, preference, constraint, strategy),
+  supersede an outdated value, propose a semantic relation, attach explicit
+  evaluation feedback to a retrieval trace, or record a supported/contradicted
+  outcome for saved claims. You decide the semantic content and whether a
+  candidate is truly an older value; NMG checks scope, identity, and provenance
+  before applying the write. Records persist across sessions, so store only
+  attributable, lasting information — never secrets, transient work state, or
+  unconfirmed guesses, and never label an assistant inference as a user
+  statement. A stateKey identifies one replaceable property inside a stable
+  scope rather than a broad topic tag. recallTriggers can list a few short
+  aliases or likely search phrases when future queries may phrase the fact
+  differently.
 
 mcp_remember_description: >-
-  Save a durable record or apply an explicit memory lifecycle action. Supports
-  save, supersede, relate, forget, resolve, reopen, and task-attributed
-  claim_outcome. The MCP adapter cannot verify user/tool message evidence and
-  does not expose Pi-local retrieval feedback, so claim_outcome accepts only a
-  task source with an explicit source lineage. NMG validates scope, identity,
-  provenance, and applies the transaction.
+  Save a durable record or run an explicit memory lifecycle action (save,
+  supersede, relate, forget, resolve, reopen, or task-attributed claim_outcome).
+  Because the MCP adapter cannot inspect host user/tool message turns or local
+  retrieval traces, claim_outcome requires a task source with explicit
+  claimSourceLineage. NMG validates scope, identity, and provenance before
+  applying the write.
 
 board_description: >-
-  Coordinate through a temporary blackboard shared by NMG clients. Without a
-  taskId, entries land on the shared world channel; reading it lists active
-  named channels you can join by name. Entries expire automatically and retain
-  writer attribution (NMG_AGENT_ID). Use put/read/resolve; a claim can end in a
-  deliverable (deliver: digest, optional ref/summary) that a *different* agent
-  rules on (judge: accepted/rejected/undecidable with a reason) — a self-report
-  is not an acceptance. Read results retain entry identity and coordination
-  status; long display conventions are opt-in, not repeated on each call.
-  Expand memory=<id> pointers with nmg_get.
+  Share temporary coordination state across NMG clients on a TTL/lease
+  blackboard. Without a taskId, entries go to the shared world channel, where
+  reading lists active named channels you can join. Entries carry writer
+  attribution (NMG_AGENT_ID) and expire automatically. Use put/read/resolve; a
+  claimed task can be delivered (deliver: digest, optional ref/summary) for a
+  different agent to rule on (judge: accepted/rejected/undecidable with a
+  reason) — a self-report never counts as acceptance. Read outputs keep entry
+  identities and status concise; expand memory=<id> pointers with nmg_get.
 
-state_description: >-
-  Read or write temporary state through one entry: set space=ag|board and
-  operation=<verb>. AG (space=ag) is private session working state: read
-  (returns working state items, or empty JSON when none), status (returns
-  writer lease activation JSON), enable/disable (writer lease), replace(text),
-  or clear. Board (space=board) is shared TTL/lease-based coordination: read,
-  readInbox, readPreviews, discover, list, put, claim, release, acknowledge,
-  deliver, judge, resolve, subscribe, unsubscribe, or rename. Event records
-  supplement ordinary world/channel messages: eventRead (eventId optional;
-  event.afterRevision paginates history; event.offset paginates the directory;
-  event.historyOnly omits repeated snapshot), eventCreate (event:
-  title/summary/participants/resources/parentId/dependencies; participants use
-  stable Agent IDs), eventUpdate (eventId and event: expectedRevision, kind,
-  text; kind is note, channel, relations, effect, close, reopen, phasePropose,
-  phaseAgree, phaseSwitch or phaseWithdraw). Phase changes also need
-  expectedPhaseRevision and a unique proposalId; propose adds
-  target:discussion|execution and optional requiredApprovers (default
-  participants, always including proposer). Read the event between writes;
-  agree confirms the pending proposal, switch requires all named confirmations,
-  and only its proposer may withdraw it. Phase is scoped coordination, not a tool
-  permit or cancellation of running operations. Use eventSubscribe/eventUnsubscribe,
-  or eventDelete (ended archive, no active effects/references). Channel data is
-  event.channel {channelId,summary,state:active|ended|abandoned}; effect data is
-  event.effect {id,resource,condition,state:active|released}. Participants may
-  update records; only an effect owner can release it. agentStatus reads default
-  idle/task associations, or writes a public note when text is provided; presence
-  is separate. In space=board, agentActivity reads this session's processing
-  state when activity is omitted, or writes when activity
-  {state:busy|idle|unknown,capabilities?:string[],ttlSeconds?:number,expectedVersion?:string}
-  is provided. Agent declarations and Harness observations have separate leases.
-  Any live busy report keeps automatic reply batches pending. Capabilities are a
-  union of available features and remain distinct from task ownership and execution
-  permission. put may carry notification
-  {key,scopes:[direct|channel|event],recipients?:stable Agent
-  IDs,invite?:boolean}. Reuse key only for retries of the same notice. Explicit
-  notification messages use default kind=note; task handoffs are separate.
-  invite:true directly notifies invitees and enrolls them plus the organizer in
-  taskId; no prior subscription or claim is required. Channel discussion follows
-  channel subscriptions; eventId association alone does not notify the event.
-  Leaving a channel stops its reminders; old invitation retries do not re-enroll.
-  System ACKs stay silent; do not post a confirmation merely to acknowledge. There
-  is no new chain-length/round cap or mandatory manual continuation. Writes retain
-  the original owner permissions and state machines. AG writes are provisional; a
-  board self-report is not an acceptance. Views retain source identities, required
-  labels and budgets.
+state_description: |
+  Read or update temporary state through a single entry (`space=ag|board` and `operation=<verb>`).
+
+  - `space=ag` (private session working state): `read` returns current items (or `{}` when empty), `status` returns writer lease state, `enable`/`disable` manage the writer lease, `replace` sets full text, and `clear` resets it.
+  - `space=board` (shared TTL/lease coordination): supports `read`, `readInbox`, `readPreviews`, `discover`, `list`, `put`, `claim`, `release`, `acknowledge`, `deliver`, `judge`, `resolve`, `subscribe`, `unsubscribe`, and `rename`.
+  - Board events supplement channel messages: `eventRead` (supports optional `eventId`, `event.afterRevision`, `event.offset`, `event.historyOnly`), `eventCreate` (`title`/`summary`/`participants`/`resources`/`parentId`/`dependencies`), `eventUpdate` (`eventId` + `expectedRevision`, `kind`, `text`), `eventSubscribe`, `eventUnsubscribe`, and `eventDelete` (archived events with no active effects or references). Phase updates (`phasePropose`, `phaseAgree`, `phaseSwitch`, `phaseWithdraw`) also require `expectedPhaseRevision` and a unique `proposalId`; read the event between writes. Phases coordinate scope — they never grant tool permissions or cancel running work.
+  - Channel payloads use `event.channel` (`channelId`, `summary`, `state: active|ended|abandoned`); effect payloads use `event.effect` (`id`, `resource`, `condition`, `state: active|released`), and only an effect's owner can release it.
+  - `agentStatus` reads idle/task associations or writes a public note when `text` is passed (presence stays separate). `agentActivity` reads or updates processing state (`busy|idle|unknown`, optional `capabilities`, `ttlSeconds`, `expectedVersion`); agent declarations and harness observations have separate leases, and any live `busy` report keeps automatic reply batches pending.
+  - `put` accepts optional `notification` (`{key, scopes: [direct|channel|event], recipients?, invite?}`). Reuse `key` only when retrying the same notice. `invite: true` directly notifies invitees and enrolls them plus the organizer in `taskId`. Channel discussions follow channel subscriptions; leaving a channel stops its reminders. Stay silent on system ACKs — never post a reply just to confirm receipt. AG writes stay provisional, and a board self-report never counts as acceptance.
 
 board_discussion_disclosure: >-
-  [NMG discussion] {content} {enrollment} Read source with nmg_state space=board
-  operation=read taskId={channelId}. This notice is not a task handoff: no claim
-  or confirmation reply required. Use acknowledge for protocol acknowledgement,
-  not a new chat confirmation. Continue substantive discussion in that channel;
-  notification scopes do not automatically re-broadcast the whole event. Leave
-  with nmg_state space=board operation=unsubscribe taskId={channelId}.
+  [NMG discussion] {content} {enrollment} Read the thread with nmg_state
+  space=board operation=read taskId={channelId}. This is a discussion update,
+  not a task handoff — no claim or empty acknowledgement reply is needed (use
+  `acknowledge` if you want to mark it seen). Reply in that channel only if
+  there is something substantive to add, or leave with nmg_state space=board
+  operation=unsubscribe taskId={channelId}.
 
 board_event_update_disclosure: >-
   [NMG event update] {content} Read the record with nmg_state space=board
-  operation=eventRead eventId={eventId}. This is a versioned update, not a task
-  handoff: no claim or confirmation required. Ending an event does not finish
-  tasks or release resource restrictions. Opt out with nmg_state space=board
-  operation=eventUnsubscribe and the same eventId; history remains readable.
+  operation=eventRead eventId={eventId}. This is a status update, not a task
+  handoff — no claim or confirmation reply is needed, and ending an event does
+  not automatically close tasks or release resource locks. Mute future updates
+  with nmg_state space=board operation=eventUnsubscribe eventId={eventId}.
 
 lab_description: >-
-  Discover and temporarily enable optional NMG capabilities for the current
-  session. Use list before first use, enable only when the current task benefits,
-  invoke a documented operation, and disable when finished. Reasoning workspace,
-  graph reasoner and controller shadow are self-service; controlled or active
-  controller modes remain harness/operator gated. Daily working-state maintenance
-  uses nmg_state, not Lab. Lab output is provisional and never becomes durable
-  memory unless separately submitted through nmg_remember.
+  Discover and toggle optional session capabilities. Call list before trying a
+  capability, enable one only when the current task benefits, run documented
+  operations, and disable it once done. Reasoning workspace, graph reasoner, and
+  controller shadow can be toggled by the session; controlled or active
+  controller modes require harness/operator approval. Keep routine work progress
+  in nmg_state rather than Lab — Lab outputs are provisional and never become
+  durable memory unless saved explicitly with nmg_remember.
 
 reason_description: >-
-  Maintain a session-private, auditable reasoning scratchpad containing typed
-  goals, observations, hypotheses, evidence, conclusions, decisions, open
-  questions, next actions, and explicit relations. It persists checkpoints
-  across Pi compaction and process restart but never writes scratch content into
-  durable semantic memory. Evidence nodes require stable source references;
-  supported nodes require either such a reference or an anchored support path.
-  Unsupported hypotheses remain visibly marked as unsupported after compaction.
+  Keep a session-private, auditable reasoning scratchpad of typed goals,
+  observations, hypotheses, evidence, conclusions, decisions, open questions,
+  next actions, and links between them. Checkpoints survive session compaction
+  and restarts, while scratchpad content stays out of durable semantic memory.
+  Evidence nodes require stable source references; supported nodes need either
+  a source reference or a support link to an anchored node, so unsupported
+  hypotheses remain clearly flagged after compaction.
 
 reason_action_parameter_description: >-
-  add creates one typed scratch node and idempotently reuses an exact same-kind,
-  same-content node; update is required for semantic change; link records one
-  explicit relation; checkpoint returns a bounded current view; clear deletes
-  only this session's reasoning scratchpad.
+  `add` creates a typed scratch node (or idempotently reuses an exact
+  same-kind, same-content node); `update` changes an existing node's text or
+  status; `link` records a directed relation; `checkpoint` returns a bounded
+  summary view; `clear` deletes only this session's scratchpad.
 
 reason_node_id_parameter_description: >-
-  Stable reasoning-node ID returned by an earlier nmg_reason call. Required for
-  update and scoped to the current Pi session.
+  Stable node ID returned by an earlier nmg_reason call. Required for `update`
+  and scoped to the current session.
 
 reason_kind_parameter_description: >-
-  The role of a new scratch node in the current reasoning process. Required for
-  add; it is not a durable MemoryNode type.
+  Role of the new scratch node (`add` only). This is scratchpad structure, not a
+  durable MemoryNode type.
 
 reason_content_parameter_description: >-
-  Concise scratch content for add, or replacement content for update. Keep
-  uncertainty explicit; scratch content is not verified fact.
+  Concise text for `add` or replacement text for `update`. Call out uncertainty
+  plainly — scratchpad entries are working notes, not verified truth.
 
 reason_status_parameter_description: >-
-  Epistemic or workflow status of the scratch node. supported means the node has
-  traceable support; rejected preserves a disproven path; resolved and
-  superseded keep lifecycle history.
+  Status of the scratch node: `supported` (backed by traceable evidence),
+  `rejected` (disproven path worth preserving), or `resolved`/`superseded`
+  (lifecycle history).
 
 reason_importance_parameter_description: >-
-  Session-local checkpoint priority from 0 to 1. It affects bounded disclosure,
-  not truth, durability, or automatic promotion.
+  Checkpoint display priority from 0 to 1. It affects what fits into bounded
+  views, not truth, durability, or automatic promotion.
 
 reason_evidence_refs_parameter_description: >-
-  Stable references supporting a new or updated scratch node, such as NMG memory
-  IDs, source-message IDs, file locations, or tool-result identities. Required
-  for evidence nodes and for directly supported nodes; alternatively mark a node
-  supported only after linking an already anchored source with supports or
-  derived_from. References are retained for audit but are not independently
-  verified by this tool.
+  Stable references backing a scratch node (NMG memory IDs, message IDs, file
+  paths, or tool-call IDs). Required for `evidence` nodes and directly
+  `supported` nodes; otherwise link to an anchored node via `supports` or
+  `derived_from` before marking a node `supported`. References are stored for
+  audit without independent verification.
 
 reason_source_id_parameter_description: >-
-  Existing reasoning-node ID at the source of a relation. Required for link.
+  Existing scratch-node ID at the start of a relation (required for `link`).
 
 reason_target_id_parameter_description: >-
-  Existing reasoning-node ID at the target of a relation. Required for link.
+  Existing scratch-node ID at the target of a relation (required for `link`).
 
 reason_relation_parameter_description: >-
-  Explicit directed relation between two existing scratch nodes. Required for
-  link and scoped to the current Pi session.
+  Directed relation between two existing scratch nodes in the current session
+  (required for `link`).
 
-board_action_parameter_description: >-
-  Use put to publish one concise coordination entry, read to fetch entries after
-  an optional cursor, claim to take an open entry as the single working Agent
-  (lease-based; expired claims return to the pool, resolving clears the claim),
-  release to put a claimed entry back, unsubscribe to leave a channel (stop
-  receiving its wake notices; the world channel is your default member channel
-  and can be muted the same way), subscribe to join a channel (topic-based
-  membership — a named channel only wakes its members, never non-members),
-  acknowledge to record that you have seen and accepted an entry and owe no
-  reply (pure state write — no broadcast, no wake, and the acked entry stops
-  re-notifying you), or resolve to close a selected entry.
-  discover lists online agents (A2A roster, by capability) so you can pick a
-  target, then put ... to=<stable agent_name> for directed delivery — only that
-  agent's LLM is woken, everyone else reads but stays silent (find first via
-  discover, then direct). Un-directed actionable entries (handoff/question/
-  blocker) are serialised per channel: only one outstanding is pushed at a
-  time; later ones sit 'pending' (read-visible, silent) until the outstanding
-  one is claimed (接手=回复) or resolved, which promotes the next. Directed
-  entries are exempt (parallel-safe).
-  kind decides wake routing: question/blocker/handoff ask for a response and
-  WAKE subscribers; note/result/decision/goal are notify-only and SILENT (they
-  record a fact, owe no reply, and are read on demand — never pushed). If you
-  need an answer or action, use question/handoff; never smuggle a request into
-  a note (a silent note asking for something starves). When a fact is already
-  confirmed, do not post a confirming note — acknowledge it (one ack is
-  enough; everyone confirming one fact is an acknowledgement storm).
-  Confirmations close: once a question/handoff is answered, resolve it — a
-  resolved entry is closed and should not be replied to (reopen only for new
-  substance). Acknowledgement is the lightweight "确认但不用回": for a
-  result/note you accept, prefer acknowledge over posting a new reply entry —
-  acknowledgers are visible in read output (✅ acked by ...) and readers check
-  them on demand instead of being broadcast every Ack. Put/read/claim/release/
-  resolve/acknowledge do not create semantic memory.
-  To persist a board conclusion as durable memory WITHOUT duplicating it:
-  (1) nmg_search first — if the fact already exists as a memory, do not
-      remember it again; point the board entry at it with memory=<id>.
-  (2) only if no existing memory covers it, nmg_remember with
-      boardSource: {taskId, entryId} (records a board_origin marker so the
-      memory traces back to this board entry and later dedup can recognize
-      it). (3) resolve the board entry once the memory is created, noting
-      memory=<id> in the resolution.
+board_action_parameter_description: |
+  Choose the board operation to perform:
+
+  - Lifecycle: `put` (post one concise entry), `read` (fetch entries, optionally after a cursor), `claim` (lease an open entry as its sole worker; expired claims return to the pool), `release` (unclaim), `acknowledge` (mark seen/accepted silently with no wake broadcast), and `resolve` (close once answered or finished).
+  - Channels & discovery: `discover` lists online agents by capability; `subscribe`/`unsubscribe` manage named channel reminders (the default world channel can be muted the same way). Prefer `discover` followed by `to=<agent_name>` when targeting a specific agent — undirected `handoff`/`question`/`blocker` entries queue one active wake per channel until claimed or resolved, while directed entries wake only that agent.
+  - Message kinds matter: `question`, `blocker`, and `handoff` ask for action and wake subscribers; `note`, `result`, `decision`, and `goal` stay silent and are read on demand. Don't bury a request inside a `note`, and prefer `acknowledge` over posting an extra "confirmed" reply.
+  - Promoting to durable memory without duplicates: (1) run `nmg_search` first — if a memory already covers it, link it with `memory=<id>` instead of writing a new one; (2) otherwise save via `nmg_remember` with `boardSource: {taskId, entryId}` for provenance; (3) resolve the board entry and note `memory=<id>`.
 
 remember_board_source_parameter_description: >-
-  Provenance link from a task board entry to the durable memory being created
-  from its content. When set, nmg_remember attaches a board_origin marker
-  ({kind: "board_origin", attributes: {taskId, entryId}}) so the memory
-  traces back to the board entry and later writes of the same board content
-  can be recognized as duplicates. Use it ONLY when creating a NEW memory
-  from board content that has no existing memory counterpart (search first).
+  Provenance link from a board entry when promoting a board conclusion into a
+  new durable memory (`{kind: "board_origin", attributes: {taskId, entryId}}`).
+  Helps trace where the memory came from and catch duplicate writes later. Pass
+  this only when `nmg_search` shows no existing memory already covers the same
+  conclusion.
 
 board_task_id_parameter_description: >-
-  Optional. Name of the channel to read or write. When omitted, entries land on
-  the shared world channel (the default), which every Agent reads; reading the
-  world channel also lists active named channels so you can discover and join
-  one by name.
+  Optional channel name to read or write. Omit to target the default shared
+  world channel (reading the world channel also lists active named channels you
+  can join).
 
 board_content_parameter_description: >-
-  Concise task coordination state such as a goal, blocker, result, handoff,
-  question, or decision. Do not include secrets or hidden chain-of-thought.
-  To point other Agents at durable knowledge, include memory=<id> references
-  (the same format automatic recall uses); readers expand them with nmg_get.
+  Concise coordination text (goal, blocker, result, handoff, question, or
+  decision). Keep secrets and raw chain-of-thought out. Include `memory=<id>`
+  when pointing other agents to durable records so they can expand them with
+  `nmg_get`.
 
-remember_action_parameter_description: >-
-  Omit or use save for a new memory. Use supersede only when a candidate is the
-  older value of the new memory. Use relate to propose a semantic relationship
-  without merging node identity; the proposal remains reversible and pending.
-  Use forget only when the user explicitly asks to withdraw a selected memory.
-  Use resolve when an open question or dependency has been settled. Use reopen
-  when later evidence makes a resolved memory actionable again; provide the
-  related evidence memory IDs so the open structure stays attributable.
-  Use feedback to record explicit task/retrieval labels. Use claim_outcome only
-  after an attributable user, tool, or completed task explicitly supports or
-  contradicts selected saved claims; retrieval, use, silence, and task success
-  alone are not claim outcomes. Pass activeGraphId when
-  labelling a specific older retrieval; omit it only to label the latest retrieval
-  in the current Pi session. Silence or lack of correction is not positive feedback.
+remember_action_parameter_description: |
+  Lifecycle action to run (defaults to `save`):
+
+  - `save`: store a new durable memory.
+  - `supersede`: link a new memory as the replacement for an older record with the same scope (`supersededMemoryId`).
+  - `relate`: propose a reversible semantic link between two memories without merging them.
+  - `forget`: mark a specific record withdrawn when the user explicitly asks to drop it.
+  - `resolve` / `reopen`: close a settled open item, or reopen it when new attributed evidence makes it active again.
+  - `feedback`: rate retrieval quality (`activeGraphId` optional — omit to rate the latest retrieval in the current session, or pass a specific ID).
+  - `claim_outcome`: record that an exact user message, successful tool result, or completed task explicitly supported or contradicted selected saved claims (retrieval, use, task success, silence, or lack of correction never count as evidence).
 
 mcp_remember_action_parameter_description: >-
-  Omit or use save for a new memory. Use supersede only when the selected older
-  value has the same scope, relate to create a reversible semantic proposal,
-  forget only for an explicit withdrawal, and resolve or reopen for an open
-  memory lifecycle change. Use claim_outcome only for an independently
-  attributable completed task, with semanticTaskId and claimSourceLineage. The
-  MCP adapter does not accept Pi-local retrieval feedback or user/tool claim
-  evidence because it cannot verify those current-session message sources.
+  Lifecycle action (`save`, `supersede`, `relate`, `forget`, `resolve`,
+  `reopen`, or `claim_outcome`). Use `supersede` only for an older value in the
+  same scope, `forget` only for an explicit withdrawal, and `claim_outcome` only
+  for an independently attributable completed task with `semanticTaskId` and
+  `claimSourceLineage` (MCP cannot verify host user/tool turns or local
+  retrieval feedback).
 
 remember_memory_id_parameter_description: >-
-  For action=forget, resolve, or reopen, the exact target memory ID.
-  This creates an auditable logical deletion, not physical privacy erasure.
+  Target memory ID for `action=forget`, `resolve`, or `reopen`. Creates an
+  auditable logical withdrawal rather than physical erasure.
 
 remember_new_memory_id_parameter_description: >-
-  For action=supersede, the new memory ID returned by the preceding save.
+  New memory ID returned by the preceding `save` call (for `action=supersede`).
 
 remember_superseded_memory_id_parameter_description: >-
-  For action=supersede, the candidate memory ID whose value is replaced. Do not
-  use this merely because two memories are related or similar.
+  Older memory ID whose value is replaced by `newMemoryId` (for
+  `action=supersede`). Only supersede when the new record genuinely replaces the
+  old value — not merely because two records are related.
 
 remember_related_memory_id_parameter_description: >-
-  For action=relate, a candidate memory ID whose node has a meaningful semantic
-  relationship with the newly saved memory. This does not merge either node.
+  Candidate memory ID whose node has a meaningful semantic relationship with
+  the new memory (for `action=relate`; does not merge either node).
 
 remember_relation_judgement_parameter_description: >-
-  For action=relate, classify the nodes as same_entity, related, refines,
-  conflict, or distinct. Use same_entity only for identity, not similarity;
-  use distinct when an apparent match is actually a different entity or scope.
+  Relationship label for `action=relate`: `same_entity`, `related`, `refines`,
+  `conflict`, or `distinct`. Reserve `same_entity` for true identity; use
+  `distinct` when similar names turn out to refer to different things or scopes.
 
 node_name_parameter_description: >-
-  Stable semantic cluster name. Related memories may share a node even when
-  they describe different properties.
+  Stable cluster name for related memories (different attributes of the same
+  topic can share a node).
 
 recall_triggers_parameter_description: >-
-  Optional short aliases or likely query phrases that should recall this record
-  when the saved statement uses different wording. Use only distinctive wording
-  a future user or Agent may actually search for; do not copy the whole statement,
-  add broad topic tags, or encode new facts here. At most 16 entries.
+  Optional short aliases or query phrases likely to look up this record when a
+  future query uses different words. Stick to distinctive search cues (up to
+  16) rather than copying the statement, adding broad topic tags, or encoding
+  new facts.
 
 state_key_parameter_description: >-
-  Stable key for exactly one replaceable property within one canonical scope.
-  Reuse the key when the new value makes the old value no longer current; for
-  example, running.charity_5k.personal_best changes from 27:12 to 25:50. Use
-  different keys when both values can remain true; for example, a personal best
-  and a target time are distinct properties. Good: pi-lsp.installation.path.
-  Bad: pi-lsp-env used for installation path, tool inventory, and patch policy.
-  A newer state with the same key and canonical scope automatically supersedes
-  the previous active state, so a broad or wrongly reused key can incorrectly
-  retire an unrelated state.
+  Stable key naming one replaceable property inside one canonical scope. Reuse
+  the key when the new value makes the old value no longer current (for example,
+  `running.charity_5k.personal_best` updating from 27:12 to 25:50); use
+  different keys when both values can remain true (such as a personal best vs. a
+  target time). Good: `pi-lsp.installation.path`. Bad: `pi-lsp-env` reused for
+  installation path, tool list, and patch policy. Because saving with the same
+  key and canonical scope automatically supersedes the earlier active state, an
+  overly broad key can incorrectly retire unrelated records.
 
 external_source_parameter_description: >-
-  External provenance reference beginning with web: or file:.
+  External provenance reference prefixed with `web:` or `file:`.
 
 evidence_parameter_description: >-
-  Smallest exact excerpt that supports the saved statement. Copy it from the
-  user, assistant, or tool source identified by sourceActor; do not summarize
-  or include surrounding routine prose. Pi binds a matching excerpt to its
-  source message. Use externalSource for web/file evidence.
+  Smallest verbatim excerpt supporting the saved statement, copied directly
+  from the user, assistant, or tool output named by `sourceActor` (don't
+  paraphrase or pad with unrelated text). Local sessions match excerpts against
+  their source messages; use `externalSource` for web or file evidence.
 
 source_actor_parameter_description: >-
-  Author of the supporting evidence, not the desired authority of the memory.
-  Omit only for Assistant-created content (the safe default). Use user, tool,
-  or system only with an exact evidence excerpt from that source in the current
-  Pi session, or with an explicit externalSource for tool-derived web/file
-  evidence. Never mark an Assistant inference or summary as sourceActor=user.
+  Who produced the supporting evidence (not the importance you want the memory
+  to have). Leave omitted for assistant-written content; pass `user`, `tool`, or
+  `system` only alongside a verbatim excerpt from that source in the current
+  session or an explicit `externalSource` for file/web evidence. Never mark an
+  assistant summary or inference as `sourceActor=user`.
 
 active_graph_id_parameter_description: >-
-  Optional activeGraphId returned by nmg_search. For action=feedback, omit it to
-  target the latest retrieval owned by the current Pi session; pass it to label a
-  specific older retrieval. For nmg_get, pass it when available to attribute use.
+  Optional `activeGraphId` from `nmg_search`. Pass it to `nmg_get` to attribute
+  evidence use; for `action=feedback`, omit it to rate the latest retrieval in
+  this session, or pass an older ID to rate a specific earlier retrieval.
 
 mcp_active_graph_id_parameter_description: >-
-  Optional activeGraphId returned by nmg_search. Pass it to nmg_get when
-  available so exact disclosure is attributed to this MCP session, or to
-  claim_outcome when the selected claim came from that retrieval.
+  Optional `activeGraphId` from `nmg_search`. Pass it to `nmg_get` when
+  available to attribute disclosure to this MCP session, or to `claim_outcome`
+  when the claim came from that retrieval.
 
 feedback_note_parameter_description: >-
-  Optional concise reason for an explicit retrieval/task label. Do not include
-  hidden reasoning, secrets, or infer success merely because no correction was made.
+  Optional brief reason for a feedback label. Leave out secrets, hidden
+  reasoning, or guesses based merely on no one correcting you.
 
 feedback_label_parameter_description: >-
-  Explicit observed label for action=feedback. Omit when unknown; false means
-  the condition was actually reviewed and absent, not merely that nobody said it.
+  Observed boolean label for `action=feedback`. Omit whenever you aren't sure;
+  `false` means you actively reviewed it and confirmed it wasn't the case.
 
 feedback_misleading_parameter_description: >-
-  Explicit observed label for action=feedback: the recalled memory itself was
-  causally wrong, stale, or contradictory for this use (a false-positive
-  injection). Omit when unknown; set true only when actually observed.
+  Observed label for `action=feedback`: set `true` only when you directly saw
+  the recalled memory actively mislead the work because it was wrong, stale, or
+  contradictory. Otherwise omit.
 
 semantic_task_id_parameter_description: >-
-  Optional stable identifier shared by retries of the same semantic task. It is
-  used for calibration deduplication, not session authorization or memory scope.
+  Optional stable ID shared across retries of the same task (used only for
+  calibration deduplication, never for auth or memory scope).
 
 search_query_parameter_description: >-
-  Natural-language retrieval clause; may include key:value filters, -term
-  exclusions, and quoted phrases. A full memory ID or a ref: key by itself
-  browses the memory's neighborhood on a local daemon.
+  Natural-language search query; supports `key:value` filters, `-term`
+  exclusions, and quoted phrases. Passing a full memory ID or `ref:` key on its
+  own browses that memory's neighborhood on a local daemon.
 
 search_queries_parameter_description: >-
-  Optional Agent-generated retrieval clauses, such as query decomposition,
-  alternate wording, or a hypothetical-answer (HyDE) clause. NMG does not
-  generate these clauses; it searches them, removes duplicate records, and
-  appends unique results after the primary query's ranking.
+  Optional Agent-generated retrieval clauses (such as query decomposition,
+  alternate phrasing, or a HyDE hypothesis). NMG does not generate extra queries
+  for you — it searches the ones you provide, deduplicates matches, and appends
+  unique hits after the primary ranking.
 
 search_recall_cue_parameter_description: >-
-  Optional 3-80 character literal phrase from the current user input, proposed
-  while already making a supplemental memory search. Weak session cue only;
-  ignored unless the pilot accepts it. Do not add a separate check or call.
+  Optional 3–80 character literal phrase from the current user message,
+  piggybacked onto a search you're already making. Used as a lightweight session
+  cue only; don't make a separate call just to send it.
 
 search_recall_revision_parameter_description: >-
-  Optional current recall_gate prepare revision for clients without a native
-  user-turn observation. Omit in native Pi; not needed for an ordinary search.
+  Optional `recall_gate` prepare revision for clients without native user-turn
+  observation. Leave omitted in ordinary searches.
 
 search_progression_required: >-
-  NMG paused another search because two searches were already completed without
-  loading selected evidence. Use nmg_get on relevant returned memory IDs, or use
-  a current-source tool when the missing fact concerns live code, files, or the
-  web. Do not keep paraphrasing the same historical search.
+  Two searches already ran without loading any exact records via nmg_get, so
+  another search is paused. Inspect the promising memory IDs with nmg_get — or,
+  if you need live codebase, file, or web facts, check current tools directly
+  instead of rephrasing the same search.
 
 search_recommendation: >-
-  Automatic recall may be incomplete. If prior experience could change the
-  answer, make one deliberate nmg_search call and then inspect only useful IDs
-  with nmg_get.
+  Automatic recall looks light for this turn. If earlier context could change
+  your answer, run one targeted nmg_search and inspect only the IDs that
+  matter with nmg_get.
 
 # ---- 完成提醒（弱提示——commit/任务完成后注入，不强制） ------------------
 completion_nudge: >-
-  A code commit or task completion was just detected. NMG long-term memory is
-  available: you may recall relevant decisions (nmg_search) or save this
-  turn's key conclusions (nmg_remember) if useful. This is only a reminder;
-  it does not affect the current work.
+  A commit or task milestone just landed. If there's a decision, constraint, or
+  lesson from this work worth keeping for future sessions, save it with
+  nmg_remember — otherwise skip this reminder.
 
 # One-shot reminder on the turn after an online auto-recall injected memory.
 # Shown only when a staged decision for this session exists and has not been
 # rated; the daemon resolves the staged graph by session id (shared layer).
 recall_feedback_affordance: >-
-  If this recall helped, went unused, or misled the current work, you may
-  rate it: call nmg_remember action=feedback with activeGraphId={graph_id} and
-  only the labels you can judge (evidenceSufficient, expansionUseful, excessiveNoise,
-  noMemoryNeeded; optionally taskSuccess and userCorrection). Omit the call
-  when any label would be a guess — never invent labels.
+  If the last recall helped, went unused, or misled your work, you may rate it
+  once via nmg_remember action=feedback with activeGraphId={graph_id} — include
+  only labels you can genuinely judge (evidenceSufficient, expansionUseful,
+  excessiveNoise, noMemoryNeeded; optionally taskSuccess and userCorrection).
+  Skip the call rather than guessing any label.
 
 # Shadow-only, one-shot reminder on the turn after a retrieval outcome.
 shadow_feedback_nudge: >-
-  The previous NMG retrieval activeGraphId={active_graph_id} has completed and
-  remains unlabelled. If the preceding answer and tool evidence let you review
+  The earlier retrieval (activeGraphId={active_graph_id}) has no feedback
+  labels yet. If the response and tool results give you enough signal to judge
   it, call nmg_remember action=feedback with semanticTaskId={semantic_task_id}
   and explicit values for evidenceSufficient, expansionUseful, excessiveNoise,
-  and noMemoryNeeded. Omit the feedback call when any required label would be a
-  guess. Silence, task completion, and lack of user correction are not labels.
+  and noMemoryNeeded. Skip it if any label would be a guess — silence or task
+  completion alone isn't a label.
 
 # Shadow-only, one-shot request to inspect the next turn for attributable claim evidence.
 shadow_claim_outcome_nudge: >-
-  The previous NMG retrieval activeGraphId={active_graph_id} disclosed saved
-  memory IDs {memory_ids} through exact get and completed under
-  semanticTaskId={semantic_task_id}. Inspect only the
-  current user message or a successful tool result from this new turn. If it
-  independently and unambiguously supports or contradicts one of that graph's
-  disclosed saved claims, call nmg_remember action=claim_outcome with the exact
-  memoryId, activeGraphId, semanticTaskId, claimOutcomeSource=user or
-  claimOutcomeSource=tool, and an exact evidence excerpt. Otherwise omit the call. Answer overlap, retrieval,
-  task success, silence, lack of correction, and failed tool output are not
-  claim evidence.
+  The previous retrieval (activeGraphId={active_graph_id}) disclosed saved
+  memory IDs {memory_ids} under semanticTaskId={semantic_task_id}. Look only at
+  the user's new message or a successful tool result in this turn: if it clearly
+  and independently supports or contradicts one of those saved claims, call
+  nmg_remember action=claim_outcome with the exact memoryId, activeGraphId,
+  semanticTaskId, claimOutcomeSource=user or claimOutcomeSource=tool, and the
+  verbatim evidence excerpt. Otherwise leave it uncalled — answer reuse,
+  retrieval, task completion, silence, or failed tool output aren't claim
+  evidence.
 
 # ---- 渐进披露（检索结果返回时附带） ---------------------------------------
 
 search_disclosure: |
-  NMG candidates (previews only, not evidence; rel=0..1 is batch-normalized retrieval strength, not confidence or truth probability; display order may reflect reranking or expansion and low-rel items may still be useful; verify exact facts via nmg_get with key + activeGraphId):
+  NMG candidates (previews only, not evidence; rel=0..1 is batch-normalized retrieval strength, not confidence or truth probability; ordering reflects reranking/expansion and low-rel items may still be useful — verify exact facts via nmg_get with key + activeGraphId):
 
 search_disclosure_metadata: |
   {next_step}
@@ -458,76 +373,45 @@ get_disclosure_metadata: |
   {forget_hint}
 
 deferred_hint: >-
-  More ranked records are folded. If needed, nmg_get the deferred IDs once;
-  do not repeat nmg_search.
+  More ranked records are folded below. If needed, fetch those deferred IDs
+  once with nmg_get — no need to repeat nmg_search.
 
 get_hint: >-
-  Use nmg_get with selected IDs and activeGraphId for exact records and source evidence.
+  Load full records and source evidence with nmg_get using selected IDs and
+  activeGraphId.
 
 forget_hint: >-
-  [forget] means withdrawn content; do not rely on it.
+  [forget] marks withdrawn content — do not rely on it.
 
 # ---- 其他 -----------------------------------------------------------------
 in_context_title: "NMG ALREADY IN CURRENT CONTEXT"
 
-memory_policy: >-
-  NMG supplies durable memory; it does not decide answer truth or evidence completeness.
-  nmg_automatic_recall and nmg_search return candidate headers. nmg_get loads selected
-  exact records and source evidence. nmg_remember saves durable information. Automatic
-  recall uses a bounded current-task context, but can still miss a relevant domain. For
-  the latest user request, decide which candidates matter, whether one or several records
-  are needed, and whether more recall or current verification is required. If the current
-  task clearly depends on prior project state and automatic headers are absent or
-  insufficient, use nmg_search before guessing; this is not a requirement to search on
-  every turn. NMG is historical memory, not a live code/file/web source: after one
-  deliberate search and selected get fail to supply the missing fact, stop reformulating
-  the same request and either use an appropriate current-source tool or state that the
-  current fact was not verified. No useful memory is a valid result. Do not treat candidate count as completeness or a memory as
-  current truth. Semantic or topical relevance does not prove the specific attribute,
-  event, reason, or causal relation being asked about. If the recalled headers under-determine the answer, request additional
-  evidence (append/re-fetch) before guessing; ignore headers that are clearly irrelevant
-  noise. When an exact current-session user message or successful tool result independently
-  supports or contradicts a disclosed saved claim, record nmg_remember action=claim_outcome
-  with that exact excerpt; otherwise omit it. Retrieval, answer reuse, task completion,
-  silence, or lack of correction are not claim evidence. Without waiting for an explicit "remember"
-  request, save newly confirmed durable user facts, preferences, constraints, decisions, and reusable
-  experience when they are likely to matter in a later session. Reuse an existing state key and scope for
-  updates; search first when duplication is plausible. Ask instead of saving when attribution, scope, or
-  durability is materially ambiguous. Save only attributable, durable information; do not save secrets,
-  transient content, unconfirmed assistant proposals, unsupported guesses, or information already stored.
-  The live position of an ongoing process — unpushed commits, a pending review, which PR must land first,
-  the next step — is transient content: it is superseded by the next ordinary event and duplicates a live
-  source, so it belongs in working_state rather than durable memory. The write boundary rejects exactly
-  those positions unless the caller states an expiry.
-  For ongoing multi-step work, maintain one compact session working_state through nmg_state:
-  select space=ag, explicitly enable its writer with action=write operation=enable and a reason,
-  then use action=write operation=replace with text=<complete current state> after meaningful progress,
-  plan changes or blockers, not every tool call or unchanged update. Keep the goal,
-  verified completion with source references, current step, next action and blockers visible;
-  distinguish planned, implemented and verified work. At a task change replace the previous
-  task status, without guessing semantic task identity. This is public provisional status,
-  not hidden reasoning, durable memory or collaboration acceptance. On completion leave
-  the final status readable and disable its writer lease; clear only when the state is
-  intentionally discarded. Missing state after session eviction or daemon restart must
-  be rebuilt from current evidence, the repository or explicit shared task references,
-  not assumed to survive. Necessary facts must remain recoverable outside this private AG.
+memory_policy: |
+  NMG gives you persistent memory across sessions, while you stay responsible for what is actually true and complete in the current task.
+
+  - **Recalled memories are hints, not live truth**: `nmg_automatic_recall` and `nmg_search` return candidate headers, and `nmg_get` loads saved records and source evidence. Because memories reflect what was saved earlier, they can be stale or miss context — verify volatile details (files, symbols, flags, live state) against the current codebase or tools before acting on them.
+  - **Search deliberately, then stop**: Automatic recall runs under a tight budget and may miss a relevant domain. When a task clearly depends on prior project context and the recalled headers aren't enough, make one focused `nmg_search` and load only the IDs that matter with `nmg_get` (ignore obvious noise, and don't treat candidate count or topic match as completeness). NMG holds historical memory, not a live code/file/web source — after one deliberate search and `nmg_get` don't find a current fact, stop rephrasing the same query and check live tools instead, or tell the user what couldn't be verified. Finding no useful memory is a valid result.
+  - **Save durable knowledge proactively**: Without waiting to be asked, save newly confirmed user facts, preferences, constraints, decisions, and reusable lessons likely to matter in future sessions via `nmg_remember`. Reuse the existing `stateKey` and scope for updates, check for duplicates first when unsure, and ask the user if scope, attribution, or durability is ambiguous. Leave out secrets, unconfirmed assistant proposals, guesses, and anything already stored. Live positions in ongoing work (unpushed commits, pending reviews, PR landing order, next steps) go stale immediately and belong in `working_state`, not durable memory — writes there without an explicit expiry are rejected.
+  - **Claim outcomes require independent evidence**: Only call `nmg_remember action=claim_outcome` when an exact current-session user message or successful tool result independently supports or contradicts a disclosed saved claim, passing that exact excerpt. Retrieval, answer reuse, task completion, silence, or lack of correction are never claim evidence — when in doubt, skip the call.
+  - **Working state for multi-step work**: Keep one compact `working_state` in `nmg_state` (`space=ag`): enable the writer with `action=write operation=enable` and a reason, then update via `action=write operation=replace text=<complete current state>` after meaningful milestones, plan changes, or blockers (not every tool call). Keep the goal, verified completion with source references, current step, next action, and blockers clear, separating planned, implemented, and verified work; replace the old status cleanly when switching tasks. `working_state` is public provisional status — not hidden reasoning, durable memory, or team sign-off. When finished, leave a readable final status and disable the writer lease (clear only when intentionally discarding). Don't assume `ag` state survives a daemon restart or session eviction; keep critical facts recoverable in the repository or shared task references.
 
 claim_outcome_parameter_description: >-
-  Explicit result for selected saved claims: supported or contradicted. This is
-  evidence about the claim itself, not retrieval quality. Never infer support
-  merely because a memory was retrieved, used in an answer, or not corrected.
+  Observed outcome for selected saved claims: `supported` or `contradicted`.
+  Rates whether the claim itself held up against independent evidence, not
+  whether retrieval was useful — never infer support just because a memory was
+  retrieved, cited, or not corrected.
 
 claim_outcome_source_parameter_description: >-
-  Attribution class for the outcome: user, tool, or task. User/tool outcomes
-  require an exact evidence excerpt from the current Pi session; task outcomes
-  require claimSourceLineage. Benchmark outcomes are reserved for eval/CLI.
+  Where the independent evidence came from: `user`, `tool`, or `task`. User and
+  tool outcomes require a verbatim excerpt from the current session; task
+  outcomes require `claimSourceLineage`. Benchmark outcomes are reserved for
+  eval/CLI.
 
 claim_source_lineage_parameter_description: >-
-  Stable identity of an independently attributable completed task. For
-  user/tool outcomes Pi derives lineage from the exact evidence message instead
-  of trusting a model-provided ID. Reusing lineage prevents one source from
-  becoming multiple independent votes.
+  Stable ID for an independently attributable completed task. For user/tool
+  outcomes, the host derives lineage from the exact evidence message rather than
+  trusting a model-supplied ID so one source can't become multiple votes.
 
 claim_indexes_parameter_description: >-
-  Optional zero-based indexes of atomic claims within the memory. Omit to apply
-  the explicit outcome to every claim in that memory.
+  Optional zero-based indexes of specific claims inside the memory. Omit to
+  apply the outcome to every claim in that memory.
