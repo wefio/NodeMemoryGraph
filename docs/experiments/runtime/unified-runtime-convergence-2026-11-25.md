@@ -132,3 +132,19 @@ node docs/experiments/runtime/hybrid-isolation-probe.mjs --baseline-ref 604a89e9
 The isolated arms reproduce the eight-request hybrid arm at parity and the whole-batch latency clusters disappear from every round. GC time inside the window is also equal (`16.0` vs `14.8 ms` median for lexical, `6.5` vs `6.9 ms` for hybrid).
 
 The two arms are still separate processes measured a second or so apart on a host whose load is not controlled, so only differences larger than the run-to-run spread are attributable to the code. That spread is `±5–8%` per round, which makes the `-0.9%` hybrid and `-1.9%` lexical figures at eight concurrent requests indistinguishable from noise, and the single-concurrency figures (`-2.9%` hybrid, `-6.2%` lexical) too small to attribute without a load-controlled host or an interleaved design. They are recorded as parity, not as a residual dispatch cost: the `-22.9%` this section set out to explain is an order of magnitude larger than this noise floor, order-dependent, and absent under isolation. Raw observations are in [hybrid-isolation.json](artifacts/unified-runtime-2026-11-25/hybrid-isolation.json).
+
+## Shared admission and subgraph placement
+
+Run `node docs/experiments/runtime/shared-admission.mjs mixed 2` with caps 0, 1, 2, 4 and then reverse. In each isolated Node 26.13 process, 16 rounds each launch two loopback HTTP searches, two plugin-style daemon auto recalls via NmgService.invoke, a write and a background batch with fixture embeddings. Separate temporary SQLite stores share one scheduler. All runs verified namespace markers, finished 96 read scopes and saved 32 vectors. Peak concurrent reads were 4/1/2/4. At cap 2 HTTP P95 was 24.40/22.30 ms and daemon P95 was 8.98/13.31 ms. Backfill P95 varied from 13.64 to 84.55 ms. These short runs test isolation and progress, without plugin transport, live providers or a tail latency guarantee.
+
+For ranking only, run the same script with `batch latency 0` then `batch throughput N` for 1, 2, 4 and 8, reversing order for B. Each process submits nine batches of eight simultaneous columnar Converged calls on 2,048 synthetic candidates. All 720 Top-20 outputs matched inline, including scores. Each process reports its first batch, eight warm samples and peak RSS.
+
+| Worker cap | Cold ms A/B | Warm median ms A/B | Peak MiB A/B | Worker calls A/B |
+| --- | --- | --- | --- | --- |
+| Inline | 104/111 | 87.7/87.2 | 144/139 | 0/0 |
+| 1 | 148/156 | 83.8/81.9 | 192/184 | 9/9 |
+| 2 | 143/146 | 73.6/72.4 | 252/240 | 18/18 |
+| 4 | 161/162 | 61.5/56.4 | 367/364 | 36/36 |
+| 8 | 161/183 | 49.9/67.0 | 401/397 | 43/36 |
+
+Keep latency defaults for interactive requests. Four Workers are worth testing on sustained concurrent CPU batches if memory permits. Only exact built-in graphs with an unchanged registry qualify. Candidates travel once and ranking stays inside one Worker. Database handles, local memo and callbacks remain on the caller. Profile `snapshot.queueMs`, `snapshot.openMs` and `ranking.*` separately from root graph counters. Use the same `runtime.maxConcurrentReads` on participating engines. This admission covers the transaction through close. Set 0 to bypass. Set `runtime.hostPartitions` consistently to the number of local scheduler processes sharing a host. This static division of each governor estimate has no interprocess lease or dynamic borrowing. A zero share runs inline. Restore 1 for independent sizing.
