@@ -139,7 +139,7 @@ test("Antigravity PostToolUse observes tools and Stop handles attribution, board
       cwd: directory,
       lastUserInput: "Run tests and verify",
     });
-    assert.doesNotMatch(output.join("\n"), /NMG board reply batch/u);
+    assert.doesNotMatch(output.join("\n"), /New board replies arrived|NMG board reply batch/u);
 
     output.length = 0;
     await hook.run({

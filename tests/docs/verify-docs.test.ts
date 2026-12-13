@@ -793,3 +793,18 @@ test("removing a registered hygiene document cannot turn its check into a silent
     ),
   );
 });
+
+test("skills fail on unknown npm scripts and warn on missing repo source paths", () => {
+  const root = fixture();
+  writeFileSync(join(root, "package.json"), JSON.stringify({ scripts: { check: "tsc --noEmit" } }));
+  const skillDir = join(root, "skills", "sample");
+  mkdirSync(skillDir, { recursive: true });
+  writeFileSync(
+    join(skillDir, "SKILL.md"),
+    "---\nname: sample\ndescription: sample skill\n---\n\n# Sample\n\n## Details\n\nRun `npm run check` or `npm run missing:script`, and inspect `src/missing/file.ts`.\n",
+  );
+  const report = verifyDocumentation(root);
+  assert.ok(report.errors.some((error) => error.includes("npm run missing:script")));
+  assert.ok(!report.errors.some((error) => error.includes("npm run check")));
+  assert.ok(report.warnings.some((warning) => warning.includes("src/missing/file.ts")));
+});

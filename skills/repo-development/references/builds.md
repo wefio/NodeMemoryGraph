@@ -9,7 +9,7 @@ Regenerable outputs are **not** tracked (see the rejected decision
 [Track build artifacts in version control](../../../docs/decisions/rejected/2026-09-02-track-build-artifacts-in-git.md)):
 
 - `dist/` (root tsc build), `plugins/dsh/dsh-nmg/lib/` (tsdown), and
-  `src/prompts/nmg-prompts.generated.ts` (from `nmg-prompts.yaml`) are
+  `src/surface/prompts/nmg-prompts.generated.ts` (from `nmg-prompts.yaml`) are
   gitignored; the tree stays clean only if you never `git add` them.
 - A change to `src/` that feeds a generated output is verified by
   regeneration, not by committing the output.
@@ -17,7 +17,7 @@ Regenerable outputs are **not** tracked (see the rejected decision
 Reproduce locally, in this order:
 
 1. Root package: `npm ci` (or `npm install` when adding a dependency), then
-   `npm run build` — regenerates `src/prompts/nmg-prompts.generated.ts` and
+   `npm run build` — regenerates `src/surface/prompts/nmg-prompts.generated.ts` and
    `dist/`.
 2. Subpackages with their own lockfile (currently `plugins/dsh/dsh-nmg`, pnpm):
    `cd plugins/dsh/dsh-nmg && pnpm install --frozen-lockfile && pnpm run build` —

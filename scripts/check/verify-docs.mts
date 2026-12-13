@@ -779,6 +779,67 @@ function checkHygieneDocuments(
   }
 }
 
+const GENERATED_OR_EXAMPLE_PATH =
+  /(?:^\*|\*|\/lib\/|\.generated\.ts$|scripts\/nmg\.mjs$|\/example)/u;
+
+function readRootScripts(root: string): Set<string> {
+  const pkgPath = join(root, "package.json");
+  if (!existsSync(pkgPath)) return new Set();
+  try {
+    const parsed = JSON.parse(readFileSync(pkgPath, "utf8")) as {
+      scripts?: Record<string, unknown>;
+    };
+    return new Set(Object.keys(parsed.scripts ?? {}));
+  } catch {
+    return new Set();
+  }
+}
+
+function checkGuideReferences(
+  root: string,
+  display: string,
+  text: string,
+  rootScripts: ReadonlySet<string>,
+  report: DocumentationReport,
+): void {
+  if (rootScripts.size > 0) {
+    for (const match of text.matchAll(/\bnpm\s+run\s+([a-z0-9][a-z0-9:_-]*)/gu)) {
+      const script = match[1];
+      if (!rootScripts.has(script)) {
+        report.errors.push(`${display}: unknown root npm script 'npm run ${script}'`);
+      }
+    }
+  }
+  const seenPaths = new Set<string>();
+  for (const match of text.matchAll(/`((?:src|plugins|scripts)\/[a-zA-Z0-9._/-]+)`/gu)) {
+    const candidate = match[1].replace(/\/+$/u, "");
+    if (seenPaths.has(candidate) || GENERATED_OR_EXAMPLE_PATH.test(candidate)) continue;
+    seenPaths.add(candidate);
+    if (!existsSync(join(root, candidate))) {
+      report.warnings.push(`${display}: referenced repo path '${candidate}' does not exist`);
+    }
+  }
+}
+
+function checkAllGuideReferences(
+  root: string,
+  candidates: ReadonlySet<string>,
+  report: DocumentationReport,
+): void {
+  const rootScripts = readRootScripts(root);
+  for (const name of ["AGENTS.md", "AGENTS.zh-CN.md"]) {
+    const path = join(root, name);
+    if (existsSync(path))
+      checkGuideReferences(root, name, readFileSync(path, "utf8"), rootScripts, report);
+  }
+  for (const path of candidates) {
+    const display = relative(root, path).replaceAll("\\", "/");
+    if (display.startsWith("skills/")) {
+      checkGuideReferences(root, display, readFileSync(path, "utf8"), rootScripts, report);
+    }
+  }
+}
+
 export function verifyDocumentation(rootDirectory = process.cwd()): DocumentationReport {
   const root = resolve(rootDirectory);
   const report: DocumentationReport = {
@@ -884,6 +945,7 @@ export function verifyDocumentation(rootDirectory = process.cwd()): Documentatio
   checkCounterexamples(root, report);
   checkPostmortems(root, report);
   checkByteBudgets(root, candidates, report);
+  checkAllGuideReferences(root, candidates, report);
   return report;
 }
 

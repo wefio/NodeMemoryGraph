@@ -24,9 +24,11 @@ their owning docs rather than here.
 ## Keeping shared knowledge accurate
 
 Establish facts from the current code and owning docs; use past experiments and
-decision records to understand *why* things were built that way. When a change
-alters behavior, update the existing owner doc instead of adding a duplicate
-summary, and leave unrelated working-tree changes untouched.
+decision records to understand *why* things were built that way. Each rule or
+command lives once in its owning doc — link to the owner rather than copying it
+across guides. When a change alters behavior, update the existing owner doc
+instead of adding a duplicate summary, and leave unrelated working-tree changes
+untouched.
 
 Any knowledge the team needs must stay recoverable from the shared repo or an
 explicit shared task reference — keep required files out of cache or temp

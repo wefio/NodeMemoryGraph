@@ -11,8 +11,11 @@ Durable-memory tools plus the task board, served over MCP stdio:
 - `nmg_state` — explicit AG working-state operations and Task Board access through
   `space=ag|board`; use board operations for discovery, subscriptions and replies.
 - `nmg_lab` — listed optional capabilities, not ordinary state updates.
+- `nmg_daemon` — check running daemon health and protocol compatibility (`action="status"`).
+- `nmg_reason` — session-private, auditable reasoning scratchpad (`add`, `update`, `link`, `checkpoint`, `clear`).
+- `nmg_session` — open or inspect a sealed session handle (`binding`) for shared or sessionless MCP transports (pass `binding` to other NMG tools to keep logical sessions isolated).
 
-Board identity: `NMG_AGENT_ID` / `NMG_SESSION_ID` env vars win; otherwise the
+Board identity: `NMG_AGENT_ID` / `NMG_SESSION_ID` env vars (or an explicit `nmg_session` `binding` handle) win; otherwise the
 server uses its own pid (`mcp:<pid>`), which is stable per host session.
 The server registers this identity when it connects and refreshes its heartbeat
 on board use. `NMG_AGENT_CAPABILITIES` is an optional comma-separated discovery

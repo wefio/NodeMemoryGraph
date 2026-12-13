@@ -22,14 +22,15 @@ NMG 有两条检索路径：**词法检索**（FTS5，零配置）和**语义检
 
 Provider key 的回退：`NMG_EMBED_API_KEY` 可回退到对应 provider 的环境变量（`GEMINI_API_KEY`、`JINA_API_KEY`、`CLOUDFLARE_API_TOKEN`）。
 
-## 2. 构建索引
+## 2. 构建与检查索引
+
+配置好 embedding provider 后，NMG daemon 会在后台自动构建和维护向量索引（也可以通过 Magpie 管理页面配置并触发候选索引构建）。查看索引就绪状态：
 
 ```text
-npm run index:embeddings   # 批量构建 embedding 索引
-npm run index:status       # 查看索引健康状态（目标、待处理项、最近成功时间）
+nmg daemon status --json   # 查看 status.embedding.health（targets、indexed、pending、status）
 ```
 
-只有当 `index:status` 显示 store 已就绪时，语义检索才会启用。没有已构建索引时，语义搜索会降级为词法检索（结果标题的 `retrieval` 字段会显示 `degraded: true`）。
+只有当 `status.embedding.health.status` 显示 `ready` 时，语义检索才会启用。没有已构建索引时，语义搜索会降级为词法检索（结果标题的 `retrieval` 字段会显示 `degraded: true`）。
 
 ## 3. 搜索模式
 

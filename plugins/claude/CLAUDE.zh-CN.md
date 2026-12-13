@@ -11,8 +11,11 @@
 - `nmg_state` — 通过 `space=ag|board` 提供显式 AG 工作状态和 Task Board；
   黑板操作负责发现、订阅与回复。
 - `nmg_lab` — 已列出的可选能力，不用于普通状态更新。
+- `nmg_daemon` — 检查本地 daemon 健康与协议兼容性（`action="status"`）。
+- `nmg_reason` — 会话私有的可审计推理草稿本（`add`、`update`、`link`、`checkpoint`、`clear`）。
+- `nmg_session` — 在共享或无会话传输（如网关 hub）中签发或校验密封会话句柄（`binding`），传入其余 NMG 工具以维持会话隔离。
 
-看板身份：`NMG_AGENT_ID` / `NMG_SESSION_ID` 环境变量优先；否则该 server
+看板身份：`NMG_AGENT_ID` / `NMG_SESSION_ID` 环境变量（或显式传入 `nmg_session` 的 `binding` 句柄）优先；否则该 server
 用自己的 pid（`mcp:<pid>`），它在同一宿主会话内稳定。
 该 server 在连接时注册这个身份，并在使用看板时刷新自己的心跳。
 `NMG_AGENT_CAPABILITIES` 是可选的、逗号分隔的发现提示。

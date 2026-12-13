@@ -2,9 +2,9 @@
 
 [中文](harness-adapters.zh-CN.md) · [Terms used](harness-adapters.terms.yaml)
 
-NMG ships a thin adapter per harness (Pi, Claude Code MCP, DeepSeek Harness,
-plus event hooks in `plugins/workbuddy/` and `plugins/kimi/`, and the OpenCode v2
-plugin in `plugins/opencode/`). This reference is the recipe for writing one.
+NMG ships a thin adapter per harness (Pi, Claude Code MCP, Codex, Antigravity,
+DeepSeek Harness, plus event hooks in `plugins/workbuddy/` and `plugins/kimi/`,
+and the OpenCode v2 plugin in `plugins/opencode/`). This reference is the recipe for writing one.
 Per-adapter coverage of the capability surface is compared in the
 [harness capability matrix](../../../docs/design/harness-capability-matrix.md).
 Read it when developing or extending an adapter. For installation, loading and
@@ -24,15 +24,17 @@ are not evidence of real hook activation or final provider delivery.
 
 ## The stable contract
 
-An adapter is **thin**: it never imports the NMG core store
-(`src/core`, `src/cli/service.ts`). It talks to the running daemon over HTTP
+An adapter is **thin**: it never imports the NMG core engine or daemon store
+(`src/engine/`, `src/host/daemon/service.ts`). It talks to the running daemon over HTTP
 JSON-RPC (read `<data-dir>/nmg.sqlite.server.json`, POST
 `{ jsonrpc: '2.0', method, params, id }` with `Authorization: Bearer <token>`).
 For operations whose host contract permits it, the adapter may fall back to the
 one-shot CLI (`node bin/nmg.mjs`) when no daemon exists. Session-owned state
-writes require the resident owner and must not use that fallback. The adapter
-does not own daemon lifecycle and should avoid per-call process spawn (~180 ms)
-while the daemon is up.
+writes require the resident owner and must not use that fallback. Thin adapters
+connect to a compatible running daemon via `compatibleLease` (or
+`ensureCompatibleLease` when starting a stopped daemon on demand without owning
+shutdown), never replace an incompatible live daemon, and avoid per-call process
+spawns (~180 ms) while the daemon is up.
 
 Expose the shared model-facing operations with compact output:
 
@@ -46,7 +48,7 @@ Expose the shared model-facing operations with compact output:
 | `nmg_daemon(status)` (optional) | RPC `status` · fallback `nmg daemon status --json` |
 
 Do not hand-build the shared search, evidence or remember result strings in the
-adapter. Import the pure functions from `src/integration/agent-surface.ts`:
+adapter. Import the pure functions from `src/surface/renderers/index.ts`:
 
 - `renderSearchSurface` for compact candidates and the `activeGraphId`;
 - `renderEvidenceSurface` for exact records and bounded logical structure;
@@ -54,7 +56,7 @@ adapter. Import the pure functions from `src/integration/agent-surface.ts`:
 - `renderTaskBoardSurface` only when maintaining a separate legacy board tool.
 
 The unified `nmg_state` surface owns current AG and Task Board operations. Render
-its result through `src/integration/state.ts`'s `renderStateOutput` or the host's
+its result through `src/surface/state.ts`'s `renderStateOutput` or the host's
 shared state wrapper; do not fork its field names, permissions or state machine.
 
 `compactSearchContext` remains the structured compact DTO for shell/automatic
@@ -83,7 +85,7 @@ Rules every adapter must preserve:
 - `get` forwards the `activeGraphId` so actual use is recorded, not mere exposure.
 - Search headers expose logical-chain names per candidate and the represented
   chain count. Exact `get` consumes the shared Agent Surface, which delegates to
-  `src/integration/chain-projection`
+  `src/surface/chain-projection.ts`
   to render each evidence statement once, prefix records with its returned
   response-local label, and append the bounded label-only DAG. Do not implement
   host-specific edge grouping or reuse these labels as stable IDs.
@@ -100,12 +102,12 @@ through `action="write", space="ag", operation="enable"`; then replace the
 complete current text or clear it. The Task Board uses the same entry with
 `space="board"` and its domain operations. These are separate owners and state
 machines, not one shared graph. Keep the operation enum, per-space permissions,
-input fields and result shapes from `src/integration/state.ts` and the public
+input fields and result shapes from `src/surface/state.ts` and the public
 [state-space contract](../../../docs/design/state-spaces.md).
 
 An AG replacement or clear must carry the binding captured for that lease outside
 model-authored input. Use `captureStateInvocation` from
-`src/integration/state.ts` (or the equivalent shared host helper) before
+`src/surface/state.ts` (or the equivalent shared host helper) before
 transport. Preserve a supplied fence across retries; never re-read status to
 borrow a newer activation. A binding fences context changes; it is not
 authentication. Do not silently fall back to another writer after capturing a
@@ -116,7 +118,7 @@ maintenance, and its [Lab section](optional-capabilities.md#session-lab-capabili
 for optional experiments and administrative compatibility paths.
 
 State carriage into model input is a separate, host-specific contract. Use
-`integration/working-state-input.ts` only where the host has an admitted carriage
+`src/scheduler/orchestration/working-state-input.ts` only where the host has an admitted carriage
 path. Pi carries one labelled state block once per user turn in the persisted
 `nmg-context` message; it does not re-inject state through a `context` hook on
 every inference. Final provider-input confirmation remains unsupported. Do not

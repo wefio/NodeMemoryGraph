@@ -7,71 +7,56 @@ description: Maintain a compact temporary working state during multi-step work, 
 
 [简体中文](SKILL.zh-CN.md) · [Terms used](SKILL.terms.yaml)
 
-Keep the smallest provisional snapshot that lets a capable reader choose the
-next authorized action with the available evidence. A working state is not a
-journal, a second task contract, or proof of completion. This procedure works
-without reading a task-semantics design document.
+Keep `working_state` as the smallest honest snapshot that lets someone else (or
+you after compaction) pick the next step from real evidence. It is neither a
+logbook nor proof that anything passed. You don't need to read a task-semantics
+design doc to maintain it.
 
-## Maintain the current snapshot
+## How to update the snapshot
 
-1. Reconcile the visible state with the latest user request and completed tool
-   results. Reuse what is already available; read an owner or evidence reference
-   only to settle a missing or conflicting fact. Replace the old task when the
-   request changes; do not carry its pending actions into the new task or invent
-   a semantic task identifier. A new request can end a previous wait for input.
-2. Check any new completion claim against the actual result: exit status,
-   assertions, verification scope, and the relevant owner. A returned tool call,
-   live process, or written artifact is not a passing check. Distinguish planned,
-   attempted, implemented, verified, and unresolved work. Unknown stays unknown;
-   do not expand a targeted pass into a full verification claim.
-3. Keep an item only if removing it could change the next action, lose an unmet
-   obligation, violate a constraint, or hide evidence needed to resume. Preserve
-   necessary exact values, permission boundaries, unresolved assumptions, and
-   accessible evidence references. Detailed logs and completed-task history
-   belong at their existing owners, not in this snapshot.
-4. Rewrite the whole current snapshot rather than appending a progress entry.
-   Remove superseded observations, resolved blockers, and irrelevant runtime
-   details; retain an unresolved blocker until evidence settles it. A PID or test
-   count belongs here only while a current decision depends on it. Do not remove
-   a necessary condition merely to meet a line target.
-5. Use only the fields the task needs: goal, relevant verified progress, current
-   step, next action, blockers, constraints, or evidence. Omit empty fields and
-   repeated standing instructions. A small task can use one sentence; no fixed
-   template, field count, or length proves sufficiency.
-6. Before writing, check whether the reader can identify the next action and its
-   limits without the original Agent's private reasoning. Write only when the
-   current state materially changes. On completion leave a short result,
-   remaining limits, and an evidence entry point, not a deployment narrative.
+1. **Align with reality first**: Reconcile what's written with the latest user
+   request and actual tool results — only open another file if you need to settle
+   a missing or conflicting fact. When the user switches tasks, replace the old
+   status cleanly instead of carrying stale pending steps forward or inventing a
+   semantic task ID.
+2. **State verification honestly**: Check completion claims against real exit
+   codes, assertions, and scope. A tool call returning, a process running, or a
+   file existing doesn't mean a check passed — keep planned, implemented,
+   verified, and unresolved work distinct, and never turn a targeted test pass
+   into "all checks passed".
+3. **Keep only what changes the next step**: Drop superseded notes, resolved
+   blockers, and raw runtime chatter (keep a PID or test count only while a live
+   decision depends on it). Never drop a constraint, permission limit,
+   unresolved blocker, or evidence pointer just to hit a line count.
+4. **Rewrite whole, using only the fields you need**: Pick only the fields the
+   task actually uses (`goal`, verified progress, current step, next action,
+   blockers, constraints, evidence). A short task can be a single sentence;
+   write only when the state materially changes, and when finished leave a concise
+   outcome + limits/evidence pointer rather than a narrative.
 
-For NMG, use the existing `nmg_state` AG writer and complete-text replacement.
-The shared `memory_policy` owns its activation, completion, and recovery rules.
-Read [working-state operations](../nmg-memory/references/optional-capabilities.md#working_state-operations)
-only when the operation, binding, or lifecycle needs clarification. Do not put
-secrets or hidden chain-of-thought in the state or create another state store.
+In NMG, use `nmg_state` (`space=ag`) with complete-text `replace`; the shared
+`memory_policy` owns lease lifecycle and recovery rules. Check
+[working-state operations](../nmg-memory/references/optional-capabilities.md#working_state-operations)
+only if you need operation or binding details. Never put secrets or hidden
+reasoning into `working_state`, and don't build a second store for it.
 
-## Existing task contracts
+## Respect existing task contracts
 
-When a task has a contract or governed lifecycle, its owner determines allowed
-moves and authoritative facts. Reference those facts; a status sentence cannot
-approve a deliverable, grant a lease, undo cancellation, or unlock dependencies.
-Do not create a run, Task IR, or board entry merely to maintain a single-Agent
-snapshot. Missing required evidence is a gap, not evidence that nothing happened.
+When a task already has a governing contract or board entry, that owner decides
+what is approved — a sentence in `working_state` can't approve a deliverable,
+grant a lease, or clear dependencies. Don't create a run, Task IR, or board
+entry just to track single-Agent progress.
 
 [Task-unit semantics](../../docs/design/task-unit-semantics.md) is optional
-background for understanding NMG's governed collaboration, not a prerequisite,
-mandatory read, or definition this workflow depends on. Consult the relevant
-current owner only when an actual managed task needs its contract interpreted.
-No section layout or task-schema fields from that long document are required here.
+background for governed multi-Agent work, not a prerequisite here.
 
-## Small review cases
+## Quick review examples
 
-- A target check exits 0; full verification has not run. Keep the target scope
-  and the remaining required verification, not "all checks passed".
-- A probe exits 1 after producing output. Keep the failure or uncertainty, not
-  "verified" merely because an artifact or tool response exists.
-- A blocker is resolved and the user changes tasks. Drop the old blocker and
-  pending actions; retain only constraints and evidence relevant to the new task.
-- A long snapshot ends with a necessary permission limit. Preserve that limit
-  while removing irrelevant history; shortening by cutting the tail is unsafe.
-
-These are review examples, not executed evaluations or evidence of token savings.
+- A targeted check exited 0 while the full suite hasn't run → record the exact
+  targeted scope and remaining checks, not "all checks passed".
+- A probe exited 1 after writing output → record the failure/uncertainty, not
+  "verified".
+- A blocker cleared and the user switched tasks → drop the old blocker and
+  pending steps; keep only constraints relevant to the new task.
+- A long snapshot ends with an active permission boundary → trim old history,
+  never truncate blindly from the bottom and drop the constraint.

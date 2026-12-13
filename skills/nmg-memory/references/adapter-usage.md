@@ -17,6 +17,7 @@ carriage depend on the adapter connected to the current conversation.
 | [Pi](#pi) | Install the root Pi package | Native memory/state tools, automatic recall, state carriage and board wake |
 | [Claude Code and other MCP clients](#claude-code-and-other-mcp-clients) | Register the stdio MCP server | Explicit memory/state/board tools; no automatic recall, state carriage or idle wake from MCP alone |
 | [Codex](#codex) | Install the generated Codex plugin | Native session-bound tools, automatic recall, state carriage and prompt-time board delivery |
+| [Antigravity](#antigravity) | Build and install `plugins/antigravity/` into `~/.gemini/config/plugins/nmg/` | Bundled MCP tools, automatic recall (`PreInvocation`), state carriage, tool observations and `Stop` attribution/board delivery |
 | [WorkBuddy](#workbuddy) | MCP tools plus optional event hook and Skill | Hook adds automatic recall and prompt-time board polling; hook and MCP have different AG sessions |
 | [Kimi Code CLI](#kimi-code-cli) | MCP tools plus optional Kimi hook and Skill | Hook adds reminders, presence and prompt-time board polling; it does not search memory or carry maintained state |
 | [DeepSeek Harness](#deepseek-harness) | Build and install `plugins/dsh/dsh-nmg/` into the selected profile | Native tools, automatic recall, state carriage and session-directed coordination |
@@ -31,9 +32,9 @@ CLI. A hook can complement a tool server without sharing its session identity.
 
 During setup or failure diagnosis, inspect `nmg daemon status --json` and follow
 [daemon operations](operations.md). Pi and MCP manage only their own daemon
-lifecycle; OpenCode and the WorkBuddy/Kimi hooks do not start a daemon. DSH may
-ensure one is available but does not expose lifecycle ownership. Reuse a running
-compatible shared owner. Coordinate upgrades of an incompatible live owner at a
+lifecycle; Antigravity, Magpie, and DSH may start a stopped daemon on demand
+without owning its shutdown; OpenCode and the WorkBuddy/Kimi hooks do not start
+a daemon. Reuse a running compatible shared owner. Coordinate upgrades of an incompatible live owner at a
 safe point; do not delete lease files or stop shared services to test a plugin.
 Individual features may also require advertised capabilities.
 
@@ -129,8 +130,9 @@ list. The [MCP setup owner](../../../plugins/claude/CLAUDE.md#adding-to-any-mcp-
 has client examples. Do not assume that a Claude plugin manifest alone registers
 the server in every client.
 
-The server exposes `nmg_search`, `nmg_get`, `nmg_remember`, `nmg_state` and
-`nmg_lab`. Ordinary AG/board work uses `nmg_state`, not a separate board or Lab
+The server exposes `nmg_search`, `nmg_get`, `nmg_remember`, `nmg_state`,
+`nmg_lab`, `nmg_daemon`, `nmg_reason`, and `nmg_session` (pass `nmg_session`
+handles as `binding` on shared/sessionless transports). Ordinary AG/board work uses `nmg_state`, not a separate board or Lab
 tool. The server ensures a daemon on connect, reuses a compatible existing one
 and stops only its own process on exit. Session identity belongs to that server
 connection. Do not assign one fixed session ID to unrelated concurrent clients.
@@ -157,6 +159,17 @@ final-tool observations, answer-overlap diagnostics and prompt/completion board 
 assembly. Native MCP metadata and hook admission bind tools to the same chat and
 project. Resume retains the binding. Forks have independent AG state. Native clear
 starts a fresh generation and requires a newly admitted turn.
+
+## Antigravity
+
+Build and install the native Antigravity plugin from the repository checkout.
+Its README owns build, installation, and Magpie coexistence steps:
+[Antigravity setup](../../../plugins/antigravity/README.md).
+
+The plugin bundles MCP tools, always-on rules, the `nmg-memory` skill, and
+native hooks (`SessionStart`, `PreInvocation` gated on `invocationNum === 0`,
+`PostToolUse`, and `Stop`). On `ensureCompatibleLease`, it connects to a running
+compatible daemon first or starts one on demand without stopping a shared owner.
 
 Use the same search/get and state enable/replace operations described above.
 Hooks require explicit enablement and trust. Tools work when hooks are disabled,
