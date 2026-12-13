@@ -44,7 +44,9 @@ Node daemon and portable RPC paths resolve L1 from `NMG_CONFIG_PATH` or the serv
 | --- | --- |
 | `runtime.profile` | Selects the load hysteresis, background concurrency, CPU budget and Worker allowance from `HostLoadGovernor`. |
 | `runtime.objective` | Chooses the EFT margin for responding inline versus dispatching to the selected Worker. |
-| `runtime.maxWorkers` | Caps placement against the host allowance and domain availability. Zero uses automatic sizing. Threads are lazy and idle threads retire. |
+| `runtime.maxWorkers` | Local cap, zero for auto. Lazy threads retire when idle. |
+| `runtime.hostPartitions` | Divide host Worker allowance by process count, rounding down. Default 1. |
+| `runtime.maxConcurrentReads` | Root snapshot cap per scheduler, zero for unrestricted. Descendants share admission. |
 | `runtime.minOffloadCpuMs` | Rejects transfer for an operator and input-size bucket below the CPU estimate floor. |
 | `runtime.maxConcurrentBackground` | Caps admitted background operations, including outstanding provider I/O. Foreground work can reduce the cap to one. |
 | `runtime.backgroundCpuBudgetMs` | Caps the profile CPU allowance per 100 ms admission window. Inline slices and measured Worker CPU charge the budget. Worker admission reserves estimated CPU until settlement. |
@@ -59,7 +61,7 @@ Physical runtime and optimization policies sit outside `resultIdentityHash`, whi
 
 Ready nodes compete by foreground lane and critical-path rank. A conflicting read/write resource set waits without a partial lock or execution slot. The runtime holds acquired locks through actual settlement, including a timed-out write, and aborts queued siblings on failure. Graph completion drains started siblings before the caller closes its snapshot. A dynamic nested task declaring a lock while its parent holds named resources fails at admission. Ordinary child plans acquire their own resources. Write-plan state belongs to each mutation and durable writer arbitration remains with revision-checked commit and receipt replay.
 
-CPU placement prices runnable CPU work, caller-resident input bytes, observed communication, and the selected leaf's availability. Approved Worker operators share their implementation with inline execution. Larger default ranking batches can enter this path, while small batches, alternate graphs and non-transferable data can use the inline implementation. A Worker error propagates and cancellation terminates its active thread. Node and the host OS provide thread execution and CPU counters. [Node.js process API](https://nodejs.org/docs/latest-v22.x/api/process.html#processthreadcpuusagepreviousvalue)
+CPU placement prices ready work, bytes, communication and leaf availability. Default smooth ranking and built-in full, bounded and columnar Converged can run as one Worker task. Small, custom and non-transferable batches can stay inline. Both paths share code. Worker failure propagates and cancellation stops the thread.
 
 The governor samples host CPU times and event-loop pressure. Hysteresis and background event-loop yields let host capacity recover gradually. Queue/resource wait, synchronous thread CPU, I/O wait, Worker queue time and communication time are recorded as separate dimensions: an operator declaring `execution: "async_io"` records only its suspended wall time through `ComputeCostModel.observeWait`, which feeds critical-path ranks without moving its CPU estimate. Post-yield wall time includes application continuations. Arbitrary synchronous JavaScript remains non-preemptible. In-flight merging uses the same node signature and configuration identity as a memo scope, so it can share work between callers that already share a snapshot identity and never merges distinct per-request snapshots. See the matched [production and synthetic measurements](../../experiments/runtime/unified-runtime-convergence-2026-11-25.md).
 

@@ -44,7 +44,9 @@ Node daemon 和 portable RPC 从 `NMG_CONFIG_PATH` 或服务数据目录读取 L
 | --- | --- |
 | `runtime.profile` | 选择 `HostLoadGovernor` 的负载迟滞、后台并发、CPU 预算和 Worker 额度。 |
 | `runtime.objective` | 选择内联与 Worker 之间的最早完成时间比较裕量。 |
-| `runtime.maxWorkers` | 在主机额度和域容量内限制放置。零表示自动选取。线程按需创建，空闲后回收。 |
+| `runtime.maxWorkers` | 本地上限，零为自动。线程按需创建，空闲回收。 |
+| `runtime.hostPartitions` | 主机 Worker 额度按独立进程数整除，默认 1。 |
+| `runtime.maxConcurrentReads` | 调度器根快照并发上限，零不限。子图共享额度。 |
 | `runtime.minOffloadCpuMs` | 算子在当前输入规模分桶的 CPU 估计低于该值时，保持内联。 |
 | `runtime.maxConcurrentBackground` | 限制已准入的后台操作数，包含仍在等待服务 I/O 的操作。前台活跃时可将其收紧到一。 |
 | `runtime.backgroundCpuBudgetMs` | 限制每 100 ms 准入窗口的后台 CPU 毫秒。纯同步片段和 Worker CPU 实测计费，Worker 准入到完成之间保留估计额度。 |
@@ -59,7 +61,7 @@ Node daemon 和 portable RPC 从 `NMG_CONFIG_PATH` 或服务数据目录读取 L
 
 就绪节点按前后台队列和关键路径排序。读写冲突的节点等待完整资源集合，期间不持有部分锁或执行槽。已获取的锁保留到操作实际完成，包括已经对调用者超时的写入。图失败会取消未启动的节点，等待已启动分支结束后再通知调用者关闭快照。动态嵌套任务如果在父任务持有命名锁时请求命名资源，会在准入时失败。普通子图由子节点自行申请资源。写计划状态属于单次变更，持久写入由存储层修订号检查和回执重放仲裁。
 
-CPU 放置考虑就绪 CPU 工作量、调用端输入字节数、已观测通信开销和被选叶节点的可用性。获准的 Worker 算子与内联共用实现。较大的默认重排批次可以进入放置路径，小批次、替代图和不宜转移的数据仍可内联计算。Worker 失败向调用者传播，取消会终止正在运行的线程。
+CPU 放置考虑就绪工作、输入字节、通信和叶节点余量。默认平滑排序或内置 Converged 全量、有界、列式重排可整图派发。小批次、定制图和不可传输输入可内联。Worker 与内联共用实现，失败上抛，取消终止线程。
 
 主机治理器采样系统 CPU 时间和进程事件循环压力，使用迟滞和后台事件循环让渡逐步恢复容量。队列／资源等待、同步线程 CPU、I/O 等待、Worker 排队与通信时间分别记账：声明 `execution: "async_io"` 的算子只把挂起墙钟时间记为等待（`ComputeCostModel.observeWait`），用于关键路径排序，不改写该算子的 CPU 估计。让渡后时间包含应用回调；任意同步 JavaScript 仍无法抢占。在途合并使用与 memo 作用域相同的节点签名和配置身份，因此只能在同一快照身份内共享工作，不会合并不同的逐请求快照。实测见[生产与合成对照](../../experiments/runtime/unified-runtime-convergence-2026-11-25.zh-CN.md)。
 

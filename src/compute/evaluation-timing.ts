@@ -35,7 +35,7 @@ export async function measureEvaluationAsync<T>(
 
 // One accumulator per traced graph. Node times may overlap, so never add
 // them to request latency. The scheduler currently aliases async and I/O wait.
-export function traceGraphExecution(trace: EvaluationTrace) {
+export function traceGraphExecution(trace: EvaluationTrace, prefix = "scheduler.") {
   const runtime = {
     queueMs: 0,
     resourceWaitMs: 0,
@@ -58,10 +58,10 @@ export function traceGraphExecution(trace: EvaluationTrace) {
   return {
     diagnostics,
     report() {
-      trace.count?.("scheduler.executedNodes", diagnostics.executedNodes);
-      trace.count?.("scheduler.cacheHits", diagnostics.cacheHits);
-      trace.count?.("scheduler.workerNodes", runtime.workerNodes);
-      trace.count?.("scheduler.coalescedNodes", runtime.coalescedNodes);
+      trace.count?.(prefix + "executedNodes", diagnostics.executedNodes);
+      trace.count?.(prefix + "cacheHits", diagnostics.cacheHits);
+      trace.count?.(prefix + "workerNodes", runtime.workerNodes);
+      trace.count?.(prefix + "coalescedNodes", runtime.coalescedNodes);
       for (const key of [
         "queueMs",
         "resourceWaitMs",
@@ -71,7 +71,7 @@ export function traceGraphExecution(trace: EvaluationTrace) {
         "workerQueueMs",
         "communicationMs",
       ] as const)
-        trace("scheduler." + key, runtime[key]);
+        trace(prefix + key, runtime[key]);
     },
   };
 }
