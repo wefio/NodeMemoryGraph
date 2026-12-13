@@ -808,3 +808,21 @@ test("skills fail on unknown npm scripts and warn on missing repo source paths",
   assert.ok(!report.errors.some((error) => error.includes("npm run check")));
   assert.ok(report.warnings.some((warning) => warning.includes("src/missing/file.ts")));
 });
+
+test("source comments fail when referencing a missing docs or skills markdown file", () => {
+  const root = fixture();
+  mkdirSync(join(root, "src", "sample"), { recursive: true });
+  mkdirSync(join(root, "docs", "design"), { recursive: true });
+  writeFileSync(join(root, "docs", "design", "current.md"), "# Current\n\n## Scope\n\nValid.\n");
+  writeFileSync(
+    join(root, "src", "sample", "index.ts"),
+    "// See docs/design/current.md and docs/design/missing.md\nexport const ok = true;\n",
+  );
+  const report = verifyDocumentation(root);
+  assert.ok(
+    report.errors.some((error) =>
+      error.includes("broken documentation reference 'docs/design/missing.md'"),
+    ),
+  );
+  assert.ok(!report.errors.some((error) => error.includes("docs/design/current.md")));
+});
