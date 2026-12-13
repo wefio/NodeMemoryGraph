@@ -38,14 +38,17 @@ export interface RuntimePolicyOverride {
   readonly profile?: RuntimePowerProfile;
   readonly objective?: SchedulingObjective;
   readonly maxWorkers?: number;
+  readonly hostPartitions?: number;
+  readonly maxConcurrentReads?: number;
   readonly minOffloadCpuMs?: number;
   readonly maxConcurrentBackground?: number;
   readonly starvationMaxWaitMs?: number;
   readonly backgroundCpuBudgetMs?: number;
 }
 
-export type RuntimePolicy = Required<Omit<RuntimePolicyOverride, "backgroundCpuBudgetMs">> &
-  Pick<RuntimePolicyOverride, "backgroundCpuBudgetMs">;
+type OptionalLimits = "backgroundCpuBudgetMs" | "maxConcurrentReads" | "hostPartitions";
+export type RuntimePolicy = Required<Omit<RuntimePolicyOverride, OptionalLimits>> &
+  Pick<RuntimePolicyOverride, OptionalLimits>;
 
 export interface OptimizationPolicyOverride {
   readonly backend?: OptimizationBackendChoice;
@@ -341,6 +344,24 @@ export const L0_PARAMETER_SCHEMA: readonly ParameterSchemaEntry[] = [
     max: 64,
     affectsResult: false,
     summary: "Max local worker threads (0 = auto by profile and CPU cores).",
+  },
+  {
+    path: "runtime.hostPartitions",
+    kind: "integer",
+    default: 1,
+    min: 1,
+    max: 64,
+    affectsResult: false,
+    summary: "Divide the host Worker allowance among independent scheduler processes.",
+  },
+  {
+    path: "runtime.maxConcurrentReads",
+    kind: "integer",
+    default: 0,
+    min: 0,
+    max: 1024,
+    affectsResult: false,
+    summary: "Admit at most this many root snapshot operations per scheduler (0 = unrestricted).",
   },
   {
     path: "runtime.minOffloadCpuMs",

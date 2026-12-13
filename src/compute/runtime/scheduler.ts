@@ -69,6 +69,7 @@ export interface ScheduledTaskOptions {
   readonly retryPolicy?: RetryPolicy;
   readonly upwardRankMs?: number;
   readonly label?: string;
+  readonly snapshotRead?: boolean;
   readonly onAdmission?: (queueMs: number, resourceWaitMs: number) => void;
 }
 
@@ -149,6 +150,7 @@ interface RuntimeScope {
   readonly scheduler?: UnifiedRuntimeScheduler;
   readonly priority?: TaskPriority;
   readonly signal?: AbortSignal;
+  readonly readPermit?: { active: boolean; owner: UnifiedRuntimeScheduler };
   readonly admission?: { active: boolean; locked: boolean; priority?: TaskPriority };
 }
 
@@ -168,7 +170,7 @@ export function withRuntimePolicy<T>(
   return scope.run(
     {
       ...parent,
-      policy: policy ?? parent?.policy ?? defaults,
+      policy: policy ?? parent?.policy ?? scheduler?.policy ?? defaults,
       scheduler: scheduler ?? parent?.scheduler,
     },
     run,
@@ -232,7 +234,7 @@ export class UnifiedRuntimeScheduler {
   readonly locks: ResourceLockManager;
   readonly coalescer = new InFlightCoalescer();
   readonly inFlightLatch = new ZeroPollLatch();
-  private readonly policy: RuntimePolicy;
+  readonly policy: RuntimePolicy;
   private readonly governors = new Map<RuntimePowerProfile, HostLoadGovernor>();
   private readonly queues: Record<TaskPriority, QueuedEntry[]> = {
     foreground: [],
@@ -245,6 +247,7 @@ export class UnifiedRuntimeScheduler {
     background: 0,
   };
   private readonly shutdown = new AbortController();
+  private activeReads = 0;
   private pumpPending = false;
   private backgroundTurn?: ReturnType<typeof setImmediate>;
   private stopWatchingLocks?: () => void;
@@ -277,6 +280,7 @@ export class UnifiedRuntimeScheduler {
   get activeCounts() {
     return {
       ...this.active,
+      activeReads: this.activeReads,
       queuedBackground: this.queues.background.length,
       foregroundCompletions: this.foregroundCompletions,
       backgroundSkippedSteps: this.backgroundSkippedSteps,
@@ -289,6 +293,18 @@ export class UnifiedRuntimeScheduler {
     return this.costModel.estimate(op, hint, itemCount).cpuMs >= policy.minOffloadCpuMs;
   }
 
+  // A local, synchronous batch with no ready CPU competitors already wins
+  // the latency objective. Avoid walking its entire transfer payload.
+  canPlaceBatch(): boolean {
+    const current = scope.getStore();
+    return (
+      !current?.admission?.locked &&
+      this.domain.capacity > 0 &&
+      ((current?.policy ?? this.policy).objective === "throughput" ||
+        readyCpuCount(this.queues) > 0)
+    );
+  }
+
   private budget(policy: RuntimePolicy): AdaptiveDispatchBudget {
     let governor = this.governors.get(policy.profile);
     if (!governor) {
@@ -296,6 +312,21 @@ export class UnifiedRuntimeScheduler {
       this.governors.set(policy.profile, governor);
     }
     return governor.sampleHost();
+  }
+
+  // A root read reserves capacity before opening its transaction. Descendant
+  // plans share the permit and can still drain when every slot is occupied.
+  runRead<T>(run: () => Promise<T>, onAdmission?: (ms: number) => void): Promise<T> {
+    const parent = scope.getStore();
+    const limit = (parent?.policy ?? this.policy).maxConcurrentReads;
+    if (!limit || (parent?.readPermit?.active && parent.readPermit.owner === this)) return run();
+    // Waiting while holding a resource could block the very reader that
+    // must finish to free capacity.
+    if (holdsNamedResources(parent))
+      return Promise.reject(
+        new Error("Cannot queue a snapshot read while holding named resources"),
+      );
+    return this.runTask(run, { snapshotRead: true, onAdmission });
   }
 
   runTask<T>(
@@ -390,6 +421,13 @@ export class UnifiedRuntimeScheduler {
       }
       if (priority === "background" && !this.canAdmitBackground(entry, now)) {
         i += 1;
+        continue;
+      }
+      if (
+        entry.options.snapshotRead &&
+        this.activeReads >= (entry.lifetime.policy.maxConcurrentReads || Infinity)
+      ) {
+        i++;
         continue;
       }
       const acquisition = this.acquireWithStatus(entry);
@@ -495,11 +533,20 @@ export class UnifiedRuntimeScheduler {
       priority,
       locked: release !== NO_RELEASE || Boolean(parent?.active && parent.locked),
     };
-    const run = () => scope.run({ ...entry.lifetime, admission }, () => this.invokeTask(entry));
+    const readPermit = entry.options.snapshotRead
+      ? { active: true, owner: this }
+      : entry.lifetime.readPermit;
+    if (entry.options.snapshotRead) this.activeReads++;
+    const run = () =>
+      scope.run({ ...entry.lifetime, admission, readPermit }, () => this.invokeTask(entry));
     executeWithRetry(run, entry.options, entry.lifetime.signal)
       .then(entry.resolve, entry.reject)
       .finally(() => {
         admission.active = false;
+        if (entry.options.snapshotRead && readPermit) {
+          readPermit.active = false;
+          this.activeReads--;
+        }
         release();
         if (!nested) {
           this.active[priority] -= 1;
@@ -761,7 +808,10 @@ export class UnifiedRuntimeScheduler {
     const current = scope.getStore()!;
     const policy = current.policy;
     const budget = this.budget(policy);
-    const limit = Math.min(policy.maxWorkers || Infinity, budget.recommendedWorkers);
+    const limit = Math.min(
+      policy.maxWorkers || Infinity,
+      Math.floor(budget.recommendedWorkers / (policy.hostPartitions ?? 1)),
+    );
     if (this.domain.activeLoad >= limit || current.admission?.locked) return;
     if (!this.exceedsOffloadFloor(node.op, node.capabilities.costHint, itemCount)) return;
     const fn = state.registry.get(node.op);

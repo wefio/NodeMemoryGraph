@@ -27,6 +27,7 @@ import {
   withRuntimePolicy,
 } from "../../src/compute/runtime/index.ts";
 import {
+  createConvergedRerankGraph,
   rankCandidatesForSearch,
   rerankCandidatesWithGraph,
 } from "../../src/engine/operators/piecewise-rerank.ts";
@@ -870,6 +871,134 @@ test("drainSummaryTasks dispatches slices through UnifiedRuntimeScheduler as bac
     assert.deepEqual(result, { summarized: 3, failed: 0, truncated: false });
     assert.deepEqual(committed, ["a->sum:a", "b->sum:b", "c->sum:c"]);
     assert.ok(priorities.every((p) => p === "background"));
+  } finally {
+    await scheduler.close();
+  }
+});
+
+test("snapshot admission leaves child work and writers runnable and releases after failure", async () => {
+  const scheduler = new UnifiedRuntimeScheduler({ maxConcurrentReads: 1 });
+  const entered = latch(),
+    release = latch();
+  const order: string[] = [];
+  try {
+    const first = scheduler.runRead(async () => {
+      await scheduler.runRead(async () => order.push("nested"));
+      entered.resolve();
+      await release.promise;
+      throw new Error("read failed");
+    });
+    await entered.promise;
+    const second = scheduler.runRead(async () => order.push("second"));
+    await scheduler.runTask(() => order.push("write"), { effect: "write" });
+    assert.equal(scheduler.activeCounts.activeReads, 1);
+    assert.deepEqual(order, ["nested", "write"]);
+    release.resolve();
+    await assert.rejects(first, /read failed/);
+    await second;
+    assert.deepEqual(order, ["nested", "write", "second"]);
+    await assert.rejects(
+      scheduler.runTask(() => scheduler.runRead(async () => {}), {
+        resources: { writes: ["snapshot-lock"] },
+        effect: "write",
+      }),
+      /holding named resources/,
+    );
+    const independent = new UnifiedRuntimeScheduler({ maxConcurrentReads: 1 });
+    try {
+      await withRuntimePolicy(
+        undefined,
+        () =>
+          independent.runRead(async () => {
+            assert.equal(independent.activeCounts.activeReads, 1);
+          }),
+        independent,
+      );
+    } finally {
+      await independent.close();
+    }
+  } finally {
+    release.resolve();
+    await scheduler.close();
+  }
+});
+
+test("a profiled Converged subgraph can occupy one worker and preserves score and demand", async () => {
+  const governor = new HostLoadGovernor();
+  governor.sampleHost = () => ({
+    ...governor.evaluateSample({ eventLoopUtilization: 0, p99DelayMs: 0, nowMs: Date.now() }),
+    recommendedWorkers: 2,
+    preferWorkerOffload: true,
+  });
+  const pool = new LocalWorkerThreadPool({ maxWorkers: 1 });
+  pool.estimatedQueueWaitMs = () => 0;
+  const scheduler = new UnifiedRuntimeScheduler({
+    domain: new SchedulingDomain("host", [pool]),
+    governor,
+    objective: "throughput",
+    minOffloadCpuMs: 0.1,
+  });
+  const candidates = Array.from({ length: 160 }, (_, i) => ({
+    id: String(i),
+    statement: "Database migration " + i,
+    combinedScore: i % 13,
+    vectorScore: i % 7,
+    bm25: i % 3,
+    eventTime: null,
+    sessionId: "s",
+    turnOrdinal: i,
+    nodeId: String(i),
+  }));
+  const graph = createConvergedRerankGraph({
+    id: "converged-columns-v1",
+    execution: "bounded",
+    columnar: true,
+  });
+  const counts = new Map<string, number>();
+  const trace = Object.assign(() => {}, {
+    count: (key: string, n: number) => {
+      counts.set(key, n);
+    },
+  });
+  const expected = rerankCandidatesWithGraph(
+    candidates,
+    "migration",
+    graph,
+    undefined,
+    undefined,
+    10,
+  );
+  const policy = resolveEffectiveNmgConfig({
+    l1: { runtime: { objective: "throughput", minOffloadCpuMs: 0.1 } },
+  }).runtime;
+  const run = () => rankCandidatesForSearch(candidates, "migration", graph, trace, undefined, 10);
+  try {
+    scheduler.costModel.observe("converged_rank_batch", { cpuMs: 200, itemCount: 160 });
+    assert.deepEqual(await withRuntimePolicy(policy, run, scheduler), expected);
+    assert.equal(counts.get("ranking.workerNodes"), 1);
+    const config = resolveEffectiveNmgConfig({
+      l1: {
+        runtime: {
+          objective: "throughput",
+          hostPartitions: 3,
+          maxConcurrentReads: 2,
+          minOffloadCpuMs: 0.1,
+        },
+      },
+    });
+    assert.deepEqual(await withRuntimePolicy(config.runtime, run, scheduler), expected);
+    assert.equal(counts.get("ranking.workerNodes"), 0);
+    counts.clear();
+    const custom = { ...graph, output: "match" };
+    assert.throws(() => rerankCandidatesWithGraph(candidates, "migration", custom));
+    await assert.rejects(
+      withRuntimePolicy(
+        policy,
+        () => rankCandidatesForSearch(candidates, "migration", custom, trace),
+        scheduler,
+      ),
+    );
+    assert.equal(counts.has("ranking.workerNodes"), false);
   } finally {
     await scheduler.close();
   }

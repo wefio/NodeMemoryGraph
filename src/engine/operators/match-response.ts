@@ -1,5 +1,8 @@
 import type { ComputeGraphSpec, ComputeOperator } from "../../compute/compute-graph.ts";
-import { normalize } from "../memory-normalization.ts";
+import { qkvGraph, qkvOperators, type Addressing } from "./qkv.ts";
+import { positiveReadout } from "./bounded-readout.ts";
+
+import { matchQueryNeeds } from "./query-coverage.ts";
 import { bm25Idf, bm25TfFraction } from "./bm25-pool.ts";
 import { createChannelTopologyGraph } from "./channel-topology.ts";
 import {
@@ -24,7 +27,6 @@ export interface MatchColumn {
   readonly frequency?: number;
 }
 
-type Addressing = readonly (readonly number[])[];
 export type MatchTransform = "raw" | "normalized" | "saturated";
 export type MatchIdf = "tensor" | "term" | "none";
 export type MatchAddress = "none" | "turn" | "relation" | "turn-relation";
@@ -61,9 +63,15 @@ export function propagateMatchColumn(column: MatchColumn, addresses: Addressing)
   return { ...column, values, observed };
 }
 
+export type TurnRuns = { length: number; runs: ReturnType<typeof contiguousRuns> };
+
 export function turnAddress(candidates: RerankContext["candidates"]): Addressing {
-  const rows = candidates.map((_, i) => [i]);
-  for (const run of contiguousRuns(candidates)) {
+  return turnRows({ length: candidates.length, runs: contiguousRuns(candidates) });
+}
+
+export function turnRows({ length, runs }: TurnRuns): Addressing {
+  const rows = Array.from({ length }, (_, i) => [i]);
+  for (const run of runs) {
     for (const [i, { index }] of run.entries()) {
       rows[index] = run.slice(Math.max(0, i - 1), i + 2).map((turn) => turn.index);
     }
@@ -71,7 +79,7 @@ export function turnAddress(candidates: RerankContext["candidates"]): Addressing
   return rows;
 }
 
-function relationAddress(candidates: RerankContext["candidates"]): Addressing {
+export function relationAddress(candidates: RerankContext["candidates"]): Addressing {
   const byId = new Map(candidates.map(({ id }, i) => [id, i]));
   return candidates.map(({ relatedMemoryIds, supersedesId }, i) => {
     const row = new Set([i]);
@@ -189,7 +197,7 @@ interface MatchResponses {
 function literalFrame({ candidates, queryText }: RerankContext): TermFrequencyFrame | undefined {
   const terms = searchTerms(queryText);
   if (!candidates.length || !terms.length) return undefined;
-  const rows = candidates.map(({ statement }) => normalize(statement));
+  const rows = getRerankCandidateIndex(candidates).normalizedStatements();
   const width = terms.length;
   const tfGrid = new Int32Array(rows.length * width);
   const dlArr = Int32Array.from(rows, ({ length }) => length);
@@ -370,7 +378,108 @@ const reduceOperator: ComputeOperator<RerankContext> = (inputs, { candidates }, 
   );
 };
 
+// Candidate × query term × addressed record. Literal equality is a sparse
+// binary interaction. Keep the reductions separate: sum(max) and max(sum)
+// differ whenever the evidence spans more than one record.
+function literalHits(context: RerankContext) {
+  const frame = literalFrame(context);
+  if (!frame) return;
+  const width = frame.qTerms.length;
+  return {
+    frequency: frame.dfArr,
+    hit: (i: number, t: number) => Boolean(frame.tfGrid[i * width + t]),
+  };
+}
+
+const needMatch: ComputeOperator<RerankContext> = (_, context): ReturnType<typeof literalHits> => {
+  const { needs, count } =
+    context.queryNeeds ??
+    matchQueryNeeds(
+      context.candidates.map((row) => row.statement),
+      context.queryText,
+    );
+  const frequency = new Int32Array(count);
+  for (const hits of needs) for (const t of hits) frequency[t] = frequency[t]! + 1;
+  return { frequency, hit: (i, t) => needs[i]!.includes(t) };
+};
+
+const late = qkvOperators({
+  match: literalHits,
+  address: ({ candidates }, params) =>
+    params.relation ? relationAddress(candidates) : turnAddress(candidates),
+  evaluate: ({ candidates }, frame, addresses, params) => {
+    const width = frame?.frequency.length ?? 0;
+    const weights = frame
+      ? Float64Array.from(frame.frequency, (df) => bm25Idf(candidates.length, df))
+      : new Float64Array();
+    const total = weights.reduce((a, b) => a + b, 0);
+    function response(i: number) {
+      if (!frame || !total) return 0;
+      const neighbors = addresses[i]!;
+      let value = 0;
+      if (params.projectFirst) {
+        for (const j of neighbors) {
+          let sum = 0;
+          for (let t = 0; t < width; t++) if (frame.hit(j, t)) sum += weights[t]!;
+          value = Math.max(value, sum);
+        }
+      } else {
+        for (let t = 0; t < width; t++) {
+          if (neighbors.some((j) => frame.hit(j, t))) value += weights[t]!;
+        }
+      }
+      return Math.min(1, value / total);
+    }
+    return { response };
+  },
+});
+
+const lateReadout: ComputeOperator<RerankContext> = (
+  inputs,
+  { candidates, terminalLimit, trace },
+  params,
+) => {
+  const { response } = inputs.default as { response: (i: number) => number };
+  const anchors = standardizeResponse(candidates.map((row) => row.combinedScore));
+  const radius = numParam(params, "strength", 0.3);
+  const result = positiveReadout(
+    {
+      bounds: { anchors, radius },
+      evaluate: (i) => anchors[i]! + radius * response(i),
+    },
+    candidates.length,
+    params.execution === "bounded" ? terminalLimit : undefined,
+  );
+  trace?.count?.("lateRows", result.evaluated);
+  return { scores: result.rows.map(({ index, score }) => ({ id: candidates[index]!.id, score })) };
+};
+
+export function createLateInteractionGraph(
+  id: string,
+  options: { relation?: boolean; projectFirst?: boolean; needs?: boolean } = {},
+) {
+  return qkvGraph(
+    id,
+    {
+      match: options.needs ? "query_need_match" : "literal_match",
+      address: "match_address",
+      kernel: "late_interaction",
+      readout: "late_readout",
+    },
+    {
+      address: { relation: !!options.relation },
+      kernel: { projectFirst: !!options.projectFirst },
+      readout: { execution: "bounded" },
+    },
+  );
+}
+
 export const matchStudyOperators = {
+  query_need_match: needMatch,
+  literal_match: late.match,
+  match_address: late.address,
+  late_interaction: late.kernel,
+  late_readout: lateReadout,
   match_frequency: frequencyOperator,
   match_response: responseOperator,
   match_exact_bm25: exactOperator,

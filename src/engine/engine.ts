@@ -1,5 +1,9 @@
 import type { OptimizationPolicy, RuntimePolicy } from "../scheduler/config/capability-config.ts";
-import { withRuntimePolicy, type UnifiedRuntimeScheduler } from "../compute/runtime/scheduler.ts";
+import {
+  getRuntimeScheduler,
+  withRuntimePolicy,
+  type UnifiedRuntimeScheduler,
+} from "../compute/runtime/scheduler.ts";
 import { randomUUID } from "node:crypto";
 import type {
   ComputeGraphSpec,
@@ -784,7 +788,7 @@ export class MemoryEngine {
         graphs.searchMemo,
         planOptions,
       );
-    });
+    }, options.evaluationTrace);
     return this.applySecretProjection(context);
   }
 
@@ -802,19 +806,28 @@ export class MemoryEngine {
       view: MemoryReadView,
       graphs: MemoryEngineGraphOptions,
     ) => Promise<T>,
+    trace?: MemoryQueryOptions["evaluationTrace"],
   ): Promise<T> {
-    const view = await this.backend.openRead();
-    try {
-      const port = this.withCfFallback(createSnapshotPort(this.backend, view, this.now()));
-      const graphs = this.effectiveGraphs();
-      return await withRuntimePolicy(
-        graphs.runtime,
-        () => run(port, view, graphs),
-        graphs.scheduler,
-      );
-    } finally {
-      await this.backend.closeRead(view);
-    }
+    const graphs = this.effectiveGraphs();
+    return withRuntimePolicy(
+      graphs.runtime,
+      () =>
+        getRuntimeScheduler().runRead(
+          async () => {
+            const start = trace ? performance.now() : 0;
+            const view = await this.backend.openRead();
+            try {
+              trace?.("snapshot.openMs", performance.now() - start);
+              const port = this.withCfFallback(createSnapshotPort(this.backend, view, this.now()));
+              return await run(port, view, graphs);
+            } finally {
+              await this.backend.closeRead(view);
+            }
+          },
+          trace && ((ms) => trace("snapshot.queueMs", ms)),
+        ),
+      graphs.scheduler,
+    );
   }
 
   private runLifecyclePlan<T>(

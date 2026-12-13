@@ -79,6 +79,7 @@ import {
   projectRelationalMemoriesWithTopology,
   readRelationalCounts,
   hydrateMemoriesFromRows,
+  snapshotHydrator,
   readRelationalLexicalMemoryRows,
   readRelationalLexicalSearchPage,
   readRelationalMemoryNeighbors,
@@ -95,6 +96,16 @@ const LOCAL_MEMORY_TABLE = "nmg_local_memory";
 const MAX_IDLE_READERS = 4;
 const SURFACE_TRIGRAM_WEIGHT = 0.35;
 export const LOCAL_MEMORY_NAMESPACE = "local-memory-v1";
+
+function fitsSnapshot(rows: readonly Record<string, unknown>[]): boolean {
+  if (rows.length > 100000) return false;
+  let remaining = 64 * 1024 ** 2;
+  for (const row of rows) {
+    remaining -= String(row.statement).length + String(row.ext_json).length;
+    if (remaining < 0) return false;
+  }
+  return true;
+}
 
 function localNamespace(db: DatabaseSync): string | undefined {
   const exists = db
@@ -128,6 +139,14 @@ export class SqliteMemoryBackend implements MemoryBackend {
   readonly vectorIndex: SqliteMemoryVectors;
   readonly secretStore: SqliteSecretStore;
   private readonly requestScoped: boolean;
+  private snapshot?: {
+    db: DatabaseSync;
+    version: number;
+    revision: number;
+    filter: string;
+    hydrate: ReturnType<typeof snapshotHydrator>;
+    turns: ReturnType<typeof readSourceTurnMetadata>;
+  };
 
   constructor(path: string, namespace: string, requestScoped = false) {
     this.path = path;
@@ -336,6 +355,74 @@ export class SqliteMemoryBackend implements MemoryBackend {
     };
   }
 
+  private lookupSnapshot(
+    db: DatabaseSync,
+    view: MemoryReadView,
+    filter: ReturnType<typeof buildMemoryQueryFilter>,
+    vectorRead: SnapshotResponseExecution["vectorRead"],
+  ) {
+    const reusable = vectorRead === "cached-exact" && db !== this.writer && db.isTransaction;
+    const version = reusable
+      ? Number(db.prepare("PRAGMA data_version").get()!.data_version)
+      : undefined;
+    const key = reusable ? JSON.stringify([filter.sql, filter.bind]) : "";
+    const cached = this.snapshot;
+    const hit =
+      cached?.db === db &&
+      cached.version === version &&
+      cached.revision === view.revision &&
+      cached.filter === key
+        ? cached
+        : undefined;
+    if (reusable && !hit) this.snapshot = undefined;
+    return { hit, key, version };
+  }
+
+  private snapshotRecords(
+    db: DatabaseSync,
+    view: MemoryReadView,
+    filter: ReturnType<typeof buildMemoryQueryFilter>,
+    vectorRead: SnapshotResponseExecution["vectorRead"],
+    trace: SnapshotResponseExecution["trace"],
+  ) {
+    const { hit, key, version } = this.lookupSnapshot(db, view, filter, vectorRead);
+    const rows = hit
+      ? []
+      : measureEvaluation(trace, "sqliteCandidateRows", () =>
+          db
+            .prepare(
+              `SELECT ${MEMORY_SELECT_COLUMNS} FROM nmg_memories m
+          WHERE ${filter.sql} AND ${INDEXABLE_MEMORY} ORDER BY m.id`,
+            )
+            .all(...filter.bind),
+        );
+    let snapshot = hit;
+    const memories = measureEvaluation(trace, "sqliteRecordHydration", () => {
+      if (hit) return hit.hydrate();
+      if (version !== undefined && fitsSnapshot(rows)) {
+        const hydrate = snapshotHydrator(db, this.namespace, rows);
+        const records = hydrate();
+        const turns = sourceTurns(
+          db,
+          this.namespace,
+          records.map((r) => r.evidenceId),
+        );
+        snapshot = this.snapshot = {
+          db,
+          version,
+          revision: view.revision,
+          filter: key,
+          hydrate,
+          turns,
+        };
+        return records;
+      }
+      return hydrateMemoriesFromRows(db, this.namespace, rows).memories;
+    });
+    trace?.count?.(hit ? "cachedCandidateRows" : "readCandidateRows", memories.length);
+    return { memories, snapshot };
+  }
+
   allHybridCandidates(
     view: MemoryReadView,
     query: MemoryEntityQuery & { text: string },
@@ -345,17 +432,7 @@ export class SqliteMemoryBackend implements MemoryBackend {
   ): MemoryHybridPage {
     const db = this.reader(view);
     const filter = buildMemoryQueryFilter(this.namespace, query, "m");
-    const rows = measureEvaluation(trace, "sqliteCandidateRows", () =>
-      db
-        .prepare(
-          `SELECT ${MEMORY_SELECT_COLUMNS} FROM nmg_memories m
-          WHERE ${filter.sql} AND ${INDEXABLE_MEMORY} ORDER BY m.id`,
-        )
-        .all(...filter.bind),
-    );
-    const { memories } = measureEvaluation(trace, "sqliteRecordHydration", () =>
-      hydrateMemoriesFromRows(db, this.namespace, rows),
-    );
+    const { memories, snapshot } = this.snapshotRecords(db, view, filter, vectorRead, trace);
     const ids = memories.map(({ id }) => id);
     const matchOnly = channels === "match" || channels === "match-dense";
     const matched =
@@ -369,7 +446,9 @@ export class SqliteMemoryBackend implements MemoryBackend {
         ? measureEvaluation(trace, "sqliteVectorResponses", () =>
             vectorRead === "eligible-scan"
               ? this.vectorIndex.scoreEligibleSnapshot(view, filter, semantic)
-              : this.vectorIndex.scoresFor(view, ids, semantic),
+              : vectorRead === "cached-exact"
+                ? this.vectorIndex.cachedSnapshotScores(view, ids, semantic, trace?.count)
+                : this.vectorIndex.scoresFor(view, ids, semantic),
           )
         : undefined;
     const lexical =
@@ -400,6 +479,7 @@ export class SqliteMemoryBackend implements MemoryBackend {
             ...(matchOnly ? { vectorObserved: vector?.has(value.id) ?? false } : {}),
             recordScore: vector?.get(value.id) ?? 0,
           })),
+          snapshot?.turns,
         ),
       ),
     };
@@ -581,6 +661,8 @@ export class SqliteMemoryBackend implements MemoryBackend {
     while (this.idleReaders.length > 0) this.idleReaders.pop()?.close();
     this.writer.close();
     this.closed = true;
+    this.snapshot = undefined;
+    this.vectorIndex.clearSnapshot();
   }
 
   private revision(db: DatabaseSync): number {
@@ -732,15 +814,20 @@ function readCrossBm25(
   return scores;
 }
 
+function sourceTurns(db: DatabaseSync, namespace: string, ids: string[]) {
+  return readSourceTurnMetadata(db, namespace, [...new Set(ids.filter(Boolean))]);
+}
+
 function withSourceTurnMetadata(
   db: DatabaseSync,
   namespace: string,
   candidates: Array<MemoryVectorCandidate & { bm25: number }>,
+  bySource = sourceTurns(
+    db,
+    namespace,
+    candidates.map(({ entity }) => entity.value.evidenceId),
+  ),
 ): MemoryHybridPage["candidates"] {
-  const sourceIds = [
-    ...new Set(candidates.map(({ entity }) => entity.value.evidenceId).filter(Boolean)),
-  ];
-  const bySource = readSourceTurnMetadata(db, namespace, sourceIds);
   return candidates.map((item) => {
     const meta = bySource.get(item.entity.value.evidenceId);
     return meta ? { ...item, sourceSessionId: meta.sessionId, turnOrdinal: meta.ordinal } : item;

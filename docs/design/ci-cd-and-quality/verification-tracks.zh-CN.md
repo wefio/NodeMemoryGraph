@@ -29,6 +29,11 @@
 
 以下三个命令只用于本地，刻意不作为 CI 轨道：`npm run lint:fix`（与 `lint` 同一 ESLint 范围，加 `--fix`）、`npm run hotspot:modules`（对 store 各方法做静态调用点计数）、`npm run perf:hotspots`（从某个 store 的 `perf_aggregates` 打印分段延迟占比）。
 
+重复静态检查使用各工具在 `node_modules/.cache` 下维护的状态。两个不生成产物的
+TypeScript 项目分别保存增量编译信息，ESLint 和 Prettier 按文件内容判定失效。
+用 `npm ci` 重装依赖会重置上述状态。构建和测试仍照常执行，验证器每次收集
+实际退出状态，先前的验证凭据不会跳过命令。
+
 ### 判断 lint 与格式检查覆盖了哪里
 
 `npm run lint` 扫描

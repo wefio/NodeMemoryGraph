@@ -1,5 +1,10 @@
+import { isDeepStrictEqual } from "node:util";
 import type { RetrievalVocabulary } from "./retrieval-vocabulary.ts";
-import { measureEvaluation, type EvaluationTrace } from "../../compute/evaluation-timing.ts";
+import {
+  measureEvaluation,
+  traceGraphExecution,
+  type EvaluationTrace,
+} from "../../compute/evaluation-timing.ts";
 import {
   ComputeRegistry,
   INPUT_NODE_ID,
@@ -26,7 +31,8 @@ import {
 } from "./channel-response-graph.ts";
 import { matchStudyOperators } from "./match-response.ts";
 import { retrievalAlternativeOperators } from "./retrieval-alternatives.ts";
-import { channelTopologyOperators } from "./channel-topology.ts";
+import { contiguousRuns } from "./offset-response.ts";
+import { createChannelTopologyGraph, channelTopologyOperators } from "./channel-topology.ts";
 import { incrementalBm25ScoreOperator } from "./incremental-bm25.ts";
 import { queryCoverageScoreOperator } from "./query-coverage.ts";
 import {
@@ -259,6 +265,29 @@ function traceOperator(
     measureEvaluation(context.trace, name, () => op(input, context, params));
 }
 
+const flatExpert = createChannelTopologyGraph("channel-topology-b-v1", "b");
+const structuredExpert = createConvergedRerankGraph({
+  id: "converged-bounded-v1",
+  execution: "bounded",
+});
+
+/** Hard gate on observable address support only. Run just one subgraph. */
+function routeByStructure(_inputs: Readonly<Record<string, unknown>>, context: RerankContext) {
+  const { candidates, queryText, trace, vocabulary, terminalLimit } = context;
+  const hasStructure =
+    candidates.some((row) => row.relatedMemoryIds?.length || row.supersedesId) ||
+    contiguousRuns(candidates).length > 0;
+  trace?.count?.(hasStructure ? "structuredExpert" : "flatExpert", 1);
+  return rankGraphResult(
+    candidates,
+    queryText,
+    hasStructure ? structuredExpert : flatExpert,
+    trace,
+    vocabulary,
+    terminalLimit,
+  );
+}
+
 function buildRerankRegistry(): ComputeRegistry<RerankContext> {
   const registry = new ComputeRegistry<RerankContext>();
   const rerankMeta = (opVersion = "1.0.0") => ({
@@ -467,6 +496,7 @@ function buildRerankRegistry(): ComputeRegistry<RerankContext> {
     ...channelTopologyOperators,
     ...matchStudyOperators,
     ...retrievalAlternativeOperators,
+    retrieval_route: routeByStructure,
     converged_responses: convergedResponsesOperator,
     converged_match: convergedMatchOperator,
     converged_address: convergedAddressOperator,
@@ -766,12 +796,37 @@ export function createPiecewiseRerankGraph(
 
 export const DEFAULT_PIECEWISE_RERANK_GRAPH: ComputeGraphSpec = createPiecewiseRerankGraph();
 
+// Never pass an output demand through a rank fusion, a propagation step,
+// a second bounded consumer or a custom graph with an ambiguous sink.
+function terminalDemand(
+  graph: ComputeGraphSpec,
+  candidates: readonly RerankCandidate[],
+  limit?: number,
+) {
+  if (limit === undefined || !Number.isSafeInteger(limit) || limit <= 0) return;
+  const consumers = graph.nodes.filter(
+    (node) =>
+      node.op === "converged_rerank" || node.op === "late_readout" || node.op === "retrieval_route",
+  );
+  const sink = consumers[0];
+  if (
+    consumers.length !== 1 ||
+    !sink?.params?.execution ||
+    sink.id !== graph.output ||
+    graph.edges.some((edge) => edge.from === sink.id)
+  )
+    return;
+  return new Set(candidates.map((row) => row.id)).size === candidates.length ? limit : undefined;
+}
+
 function rankGraphResult(
   candidates: readonly RerankCandidate[],
   queryText: string,
   graph: ComputeGraphSpec,
   trace?: EvaluationTrace,
   vocabulary?: RetrievalVocabulary,
+  limit?: number,
+  queryNeeds?: RerankContext["queryNeeds"],
 ): string[] | ScoredRanking {
   return evaluateSyncComputeGraph<
     readonly ScoredCandidateId[],
@@ -782,6 +837,8 @@ function rankGraphResult(
     candidates,
     trace,
     vocabulary,
+    queryNeeds,
+    terminalLimit: terminalDemand(graph, candidates, limit),
   });
 }
 
@@ -837,6 +894,93 @@ const rankingGraph: ComputeGraphSpec = {
   output: "rank",
 };
 
+// A sealed pure subgraph is one placement decision. No engine, SQLite
+// handle, vocabulary cache or trace callback crosses a worker boundary.
+const CONVERGED_BATCH = "converged_rank_batch";
+const batchCost = { baseMs: 0.1, perItemUs: 6 };
+const batchRecipes = [
+  createConvergedRerankGraph(),
+  createConvergedRerankGraph({ id: "converged-bounded-v1", execution: "bounded" }),
+  createConvergedRerankGraph({ id: "converged-columns-v1", execution: "bounded", columnar: true }),
+];
+interface BatchRequest extends RankRequest {
+  recipe: number;
+  limit?: number;
+  profile: boolean;
+}
+// Only an inline fallback can reuse the engine's existing memo. A cloned
+// request has a new identity and the worker normalizes its own input.
+const localVocabulary = new WeakMap<BatchRequest, RetrievalVocabulary>();
+function rankBatch(inputs: Readonly<Record<string, unknown>>) {
+  const { candidates, queryText, recipe, limit, profile } = inputs.default as BatchRequest;
+  const times: [string, number][] = [];
+  const counts: [string, number][] = [];
+  const trace = profile
+    ? Object.assign(
+        (name: string, value: number) => {
+          times.push([name, value]);
+        },
+        {
+          count: (name: string, value: number) => {
+            counts.push([name, value]);
+          },
+        },
+      )
+    : undefined;
+  const ranking = rankGraphResult(
+    candidates,
+    queryText,
+    batchRecipes[recipe]!,
+    trace,
+    localVocabulary.get(inputs.default as BatchRequest),
+    limit,
+  ) as ScoredRanking;
+  return { ranking, times, counts };
+}
+defineLocalWorkerOperator(CONVERGED_BATCH, rankBatch, import.meta.url);
+rankingRegistry.register(CONVERGED_BATCH, rankBatch, {
+  effect: "pure",
+  resources: { execution: "cpu" },
+  costHint: batchCost,
+});
+const batchGraph: ComputeGraphSpec = {
+  id: "converged-ranking-batch",
+  nodes: [{ id: "rank", op: CONVERGED_BATCH }],
+  edges: [],
+  output: "rank",
+};
+
+function batchRecipe(graph: ComputeGraphSpec, size: number) {
+  const scheduler = getRuntimeScheduler();
+  if (
+    !scheduler.canPlaceBatch() ||
+    !scheduler.exceedsOffloadFloor(CONVERGED_BATCH, batchCost, size)
+  )
+    return -1;
+  // Id alone cannot authorize substituting the worker's built-in graph.
+  return batchRecipes.findIndex((r) => r.id === graph.id && isDeepStrictEqual(graph, r));
+}
+
+async function rankConvergedBatch(
+  request: BatchRequest,
+  trace?: EvaluationTrace,
+  vocabulary?: RetrievalVocabulary,
+) {
+  if (vocabulary) localVocabulary.set(request, vocabulary);
+  const profile = trace && traceGraphExecution(trace, "ranking.");
+  const { ranking, times, counts } = await executeComputeGraph<
+    BatchRequest,
+    ReturnType<typeof rankBatch>
+  >(batchGraph, rankingRegistry, request, undefined, undefined, undefined, profile?.diagnostics, {
+    itemEstimate: request.candidates.length,
+  });
+  profile?.report();
+  for (const [name, value] of times) trace?.(name, value);
+  for (const [name, value] of counts) trace?.count?.(name, value);
+  const ordered = applyScoredRanking(request.candidates, ranking, request.limit);
+  return request.limit === undefined ? ordered : ordered.slice(0, request.limit);
+}
+
 /** Search can share CPU placement across concurrent requests with larger candidate batches. */
 export async function rankCandidatesForSearch(
   candidates: readonly RerankCandidate[],
@@ -844,17 +988,39 @@ export async function rankCandidatesForSearch(
   graph: ComputeGraphSpec = CONSERVATIVE_SMOOTH_KSENSITIVE_RERANK_GRAPH,
   trace?: EvaluationTrace,
   vocabulary?: RetrievalVocabulary,
+  limit?: number,
+  queryNeeds?: RerankContext["queryNeeds"],
 ): Promise<RerankCandidate[]> {
+  const builtin =
+    !queryNeeds &&
+    candidates.length >= 2 &&
+    RERANK_COMPUTE_REGISTRY.generation === builtinRankingGeneration;
+  if (builtin && graph !== CONSERVATIVE_SMOOTH_KSENSITIVE_RERANK_GRAPH) {
+    const recipe = batchRecipe(graph, candidates.length);
+    if (recipe >= 0)
+      return rankConvergedBatch(
+        { candidates, queryText, recipe, limit, profile: !!trace },
+        trace,
+        vocabulary,
+      );
+  }
   if (
-    trace ||
+    !builtin ||
     vocabulary ||
     graph !== CONSERVATIVE_SMOOTH_KSENSITIVE_RERANK_GRAPH ||
-    candidates.length < 2 ||
-    RERANK_COMPUTE_REGISTRY.generation !== builtinRankingGeneration ||
     !getRuntimeScheduler().exceedsOffloadFloor(RANK_IDS_OP, rankCost, candidates.length)
   ) {
-    return rerankCandidatesWithGraph(candidates, queryText, graph, trace, vocabulary);
+    return rerankCandidatesWithGraph(
+      candidates,
+      queryText,
+      graph,
+      trace,
+      vocabulary,
+      limit,
+      queryNeeds,
+    );
   }
+  const profile = trace && traceGraphExecution(trace, "ranking.");
   const ids = await executeComputeGraph<RankRequest, string[]>(
     rankingGraph,
     rankingRegistry,
@@ -862,10 +1028,12 @@ export async function rankCandidatesForSearch(
     undefined,
     undefined,
     undefined,
-    undefined,
+    profile?.diagnostics,
     { itemEstimate: candidates.length },
   );
-  return applyRanks(candidates, ids);
+  profile?.report();
+  const ranked = applyRanks(candidates, ids);
+  return limit === undefined ? ranked : ranked.slice(0, limit);
 }
 
 /** Apply explicit score readouts or preserve the score scale of legacy ID-only graphs. */
@@ -875,17 +1043,29 @@ export function rerankCandidatesWithGraph<T extends RerankCandidate>(
   graph: ComputeGraphSpec = CONSERVATIVE_SMOOTH_KSENSITIVE_RERANK_GRAPH,
   trace?: EvaluationTrace,
   vocabulary?: RetrievalVocabulary,
+  limit?: number,
+  queryNeeds?: RerankContext["queryNeeds"],
 ): T[] {
-  if (candidates.length < 2) return [...candidates];
-  const result = rankGraphResult(candidates, queryText, graph, trace, vocabulary);
-  return Array.isArray(result)
+  if (candidates.length < 2) return candidates.slice(0, limit);
+  const result = rankGraphResult(
+    candidates,
+    queryText,
+    graph,
+    trace,
+    vocabulary,
+    limit,
+    queryNeeds,
+  );
+  const ordered = Array.isArray(result)
     ? applyRanks(candidates, result)
-    : applyScoredRanking(candidates, result);
+    : applyScoredRanking(candidates, result, limit);
+  return limit === undefined || ordered.length === limit ? ordered : ordered.slice(0, limit);
 }
 
 function applyScoredRanking<T extends RerankCandidate>(
   candidates: readonly T[],
   { scores }: ScoredRanking,
+  limit?: number,
 ): T[] {
   const byId = new Map(candidates.map((candidate) => [candidate.id, candidate]));
   const ordered: T[] = [];
@@ -893,6 +1073,7 @@ function applyScoredRanking<T extends RerankCandidate>(
     const candidate = byId.get(id);
     if (!candidate || !Number.isFinite(score)) continue;
     ordered.push({ ...candidate, combinedScore: score });
+    if (ordered.length === limit) return ordered;
     byId.delete(id);
   }
   return [...ordered, ...byId.values()];

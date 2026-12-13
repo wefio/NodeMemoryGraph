@@ -6,6 +6,7 @@ import {
   type ComputeMemoCache,
   type PhysicalPlanOptions,
 } from "../compute/compute-graph.ts";
+import { traceGraphExecution } from "../compute/evaluation-timing.ts";
 import { calendarDay, eventWindowEnd, eventWindowStart, futureDueDays } from "./event-time.ts";
 import { normalize } from "./memory-normalization.ts";
 import { recallTriggersFromStoredMarkers } from "../scheduler/orchestration/recall-triggers.ts";
@@ -37,7 +38,8 @@ import {
   type MemorySnapshotPort,
   type SearchCandidate,
 } from "./hydration.ts";
-import { selectExpectedCoverage } from "./operators/expected-coverage.ts";
+import { matchQueryNeeds, type QueryNeeds } from "./operators/query-coverage.ts";
+import { selectExpectedCoverage, selectMmr } from "./operators/expected-coverage.ts";
 import { lengthAwareSelection } from "./operators/response-readout.ts";
 import { rankLocalLogOdds } from "./operators/local-log-odds.ts";
 import { searchableMemory } from "./model.ts";
@@ -110,7 +112,7 @@ async function lexicalRecall(
 interface ResponseBudget {
   readonly characters: number;
   readonly exponent?: number;
-  readonly expectedCoverage: boolean;
+  readonly objective?: SearchResponsePlan["setObjective"];
   readonly penalty: number;
   readonly backfill: boolean;
 }
@@ -120,9 +122,13 @@ function selectBudgetedResponse(
   text: string,
   budget: ResponseBudget,
   limit: number,
+  matches?: QueryNeeds,
 ) {
-  if (budget.expectedCoverage) {
+  if (budget.objective === "mmr")
+    return selectMmr(ordered, text, budget.characters, limit, budget.exponent, matches);
+  if (budget.objective === "expected-coverage") {
     return selectExpectedCoverage(ordered, text, budget.characters, limit, {
+      matches,
       alpha: 1,
       penalty: budget.penalty,
       backfill: budget.backfill,
@@ -141,6 +147,19 @@ function selectBudgetedResponse(
 
 type RankableMemory = Pick<SearchCandidate, "memory" | "combinedScore">;
 type HybridSignals = ReadonlyMap<string, MemoryHybridPage["candidates"][number]>;
+
+function alignNeeds(
+  shared: ReturnType<typeof matchQueryNeeds> | undefined,
+  candidates: readonly { id: string }[],
+  ordered: readonly { id: string }[],
+) {
+  const byRow = shared ? new Map(candidates.map(({ id }, i) => [id, shared.needs[i]!])) : undefined;
+  const aligned =
+    shared && byRow
+      ? { count: shared.count, needs: ordered.map(({ id }) => byRow.get(id)!) }
+      : undefined;
+  return aligned;
+}
 
 async function selectStandardHybrid<T extends RankableMemory>(
   ranked: readonly T[],
@@ -178,12 +197,34 @@ async function selectStandardHybrid<T extends RankableMemory>(
       matchedTerms: meta?.matchedTerms,
     });
   });
+  // A shared Q has two consumers. Preserve source alignment during ranking
+  // and gather its sparse rows in ranked order only at the selection boundary.
+  const shared =
+    budget?.objective &&
+    rerankGraph &&
+    byId.size === candidates.length &&
+    rerankGraph.nodes.some((node) => node.op === "query_need_match")
+      ? matchQueryNeeds(
+          candidates.map((row) => row.statement),
+          text,
+        )
+      : undefined;
   const ordered =
     rerankGraph === false
       ? candidates
-      : await rankCandidatesForSearch(candidates, text, rerankGraph, trace, vocabulary);
+      : await rankCandidatesForSearch(
+          candidates,
+          text,
+          rerankGraph,
+          trace,
+          vocabulary,
+          budget ? undefined : limit,
+          shared,
+        );
+  const aligned = alignNeeds(shared, candidates, ordered);
+  if (aligned) trace?.count?.("reusedNeedRows", aligned.needs.length);
   const chosen = budget
-    ? selectBudgetedResponse(ordered, text, budget, limit)
+    ? selectBudgetedResponse(ordered, text, budget, limit, aligned)
     : ordered.slice(0, limit);
   return chosen.map(({ id, combinedScore }) => ({ ...byId.get(id)!, combinedScore }));
 }
@@ -292,12 +333,15 @@ function evaluateHybridPage(
   limit: number,
   params: Readonly<Record<string, unknown>> = {},
 ): Promise<MemorySearchResult[]> {
-  const budget =
+  const budget: ResponseBudget | undefined =
     typeof params.characterBudget === "number"
       ? {
           characters: params.characterBudget,
           exponent: lengthExponent(params),
-          expectedCoverage: params.setObjective === "expected-coverage",
+          objective:
+            params.setObjective === "mmr" || params.setObjective === "expected-coverage"
+              ? params.setObjective
+              : undefined,
           penalty: typeof params.budgetPenalty === "number" ? params.budgetPenalty : 0,
           backfill: params.budgetBackfill === true,
         }
@@ -341,7 +385,7 @@ export interface SearchResponsePlan {
   readonly deferredNodes?: boolean;
   readonly cacheVocabulary?: boolean;
   readonly vectorRead?: SnapshotResponseExecution["vectorRead"];
-  readonly setObjective?: "expected-coverage";
+  readonly setObjective?: "expected-coverage" | "mmr";
   readonly budgetPenalty?: number;
   readonly budgetBackfill?: boolean;
 }
@@ -351,7 +395,10 @@ function readSnapshotExecution(
   trace: SnapshotResponseExecution["trace"],
 ): SnapshotResponseExecution {
   return {
-    vectorRead: params.vectorRead === "eligible-scan" ? "eligible-scan" : undefined,
+    vectorRead:
+      params.vectorRead === "eligible-scan" || params.vectorRead === "cached-exact"
+        ? params.vectorRead
+        : undefined,
     ...(params.termPostings === true ? { termPostings: true } : {}),
     trace,
   };
@@ -1205,7 +1252,11 @@ function responsePlanSuffix(response: SearchResponsePlan): string {
     (response.termPostings ? "-postings" : "") +
     budget +
     set +
-    (response.vectorRead ? "-scan" : "") +
+    (response.vectorRead === "cached-exact"
+      ? "-cached-exact"
+      : response.vectorRead
+        ? "-scan"
+        : "") +
     (response.deferredNodes ? "-deferred" : "") +
     (response.cacheVocabulary ? "-vocabulary" : "")
   );
@@ -1230,7 +1281,7 @@ function validateResponsePlan(extent: "snapshot" | "shortlist", response: Search
     characterBudget !== undefined &&
     (!Number.isSafeInteger(characterBudget) ||
       characterBudget < 1 ||
-      (rawScores && response.setObjective === "expected-coverage"))
+      (rawScores && response.setObjective !== undefined))
   ) {
     throw new RangeError("A positive character budget must use a compatible selection objective");
   }
@@ -1326,7 +1377,9 @@ export function executeEngineSearchGraph(
   memo?: ComputeMemoCache,
   planOptions?: PhysicalPlanOptions,
 ): Promise<MemoryContext> {
-  return executeComputeGraph<EngineSearchInput, MemoryContext, MemorySnapshotPort>(
+  const trace = input.options.evaluationTrace;
+  const profile = trace && traceGraphExecution(trace);
+  const result = executeComputeGraph<EngineSearchInput, MemoryContext, MemorySnapshotPort>(
     spec,
     registry,
     input,
@@ -1336,5 +1389,7 @@ export function executeEngineSearchGraph(
       backendTarget: port.hasRelationalPushdown ? "sqlite" : "portable",
       ...planOptions,
     },
+    profile?.diagnostics,
   );
+  return profile ? result.finally(profile.report) : result;
 }

@@ -14,13 +14,23 @@ export function standardizeResponse(values: ArrayLike<number>): Float64Array {
 }
 
 /** Mean and maximum reciprocal ranks of nonconstant columns with competition ties. */
-export function reciprocalRankResponse(columns: readonly Float64Array[]): Float64Array {
+export function reciprocalRankResponse(
+  columns: readonly Float64Array[],
+  prefix?: { length: number; write: (response: Float64Array) => void },
+): Float64Array {
   const size = columns[0]?.length ?? 0;
   const sums = new Float64Array(size);
   const maxima = new Float64Array(size);
   let active = 0;
   const order = Array.from({ length: size }, (_, i) => i);
-  for (const column of columns) {
+  // Snapshot the partial reduction before the next column, even when the
+  // previous column was constant. Standardization must not mutate the sums.
+  const read = () =>
+    active
+      ? standardizeResponse(sums.map((sum, i) => sum / active + 0.5 * maxima[i]!))
+      : sums.slice();
+  for (const [index, column] of columns.entries()) {
+    if (index === prefix?.length) prefix.write(read());
     order.sort((lhs, rhs) => column[rhs]! - column[lhs]!);
     if (Math.abs(column[order[0]!]! - column[order.at(-1)!]!) <= 1e-12 || !size) continue;
     active++;
@@ -32,7 +42,9 @@ export function reciprocalRankResponse(columns: readonly Float64Array[]): Float6
       maxima[item] = Math.max(maxima[item]!, rr);
     }
   }
-  return active ? standardizeResponse(sums.map((sum, i) => sum / active + 0.5 * maxima[i]!)) : sums;
+  const result = read();
+  if (prefix?.length === columns.length) prefix.write(result.slice());
+  return result;
 }
 
 /** Length-density and first-fit packing from the lightweight production study. */

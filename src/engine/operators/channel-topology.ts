@@ -88,7 +88,7 @@ interface ChannelGraphOptions {
 type Nodes = ComputeGraphSpec["nodes"][number][];
 type Edges = ComputeGraphSpec["edges"][number][];
 
-function appendAnchorReadout(
+export function appendAnchorReadout(
   nodes: Nodes,
   edges: Edges,
   source: string,

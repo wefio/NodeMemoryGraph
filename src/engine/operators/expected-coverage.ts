@@ -1,4 +1,4 @@
-import { matchQueryNeeds } from "./query-coverage.ts";
+import { matchQueryNeeds, type QueryNeeds } from "./query-coverage.ts";
 import { lengthAwareSelection, standardizeResponse } from "./response-readout.ts";
 
 interface CoverageCandidate {
@@ -45,6 +45,7 @@ export function selectExpectedCoverage<T extends CoverageCandidate>(
   budget: number,
   limit: number,
   options: {
+    readonly matches?: QueryNeeds;
     readonly alpha: number;
     readonly penalty: number;
     readonly backfill: boolean;
@@ -52,7 +53,7 @@ export function selectExpectedCoverage<T extends CoverageCandidate>(
   },
 ): T[] {
   const statements = ordered.map(({ statement }) => statement);
-  const { needs, count } = matchQueryNeeds(statements, query);
+  const { needs, count } = options.matches ?? matchQueryNeeds(statements, query);
   const fallback = (items: readonly T[], available: number, slots: number) =>
     lengthAwareSelection(
       items,
@@ -104,4 +105,56 @@ export function selectExpectedCoverage<T extends CoverageCandidate>(
       state.unmet[need] = state.unmet[need]! * (1 - state.gates[winner]!);
   }
   return chosen;
+}
+
+/** Greedy MMR on matched query terms. Redundancy is the largest Jaccard
+ * overlap with one selected item. The complete candidate axis remains live. */
+export function selectMmr<T extends CoverageCandidate>(
+  ordered: readonly T[],
+  query: string,
+  budget: number,
+  limit: number,
+  exponent = 0,
+  matches?: QueryNeeds,
+): T[] {
+  const { needs } =
+    matches ??
+    matchQueryNeeds(
+      ordered.map((row) => row.statement),
+      query,
+    );
+  const scores = standardizeResponse(ordered.map((row) => row.combinedScore)).map(
+    (z) => 1 / (1 + Math.exp(-z)),
+  );
+  const redundancy = new Float64Array(ordered.length);
+  const used = new Uint8Array(ordered.length);
+  const costs = ordered.map((row) => Math.max(1, row.statement.length) ** exponent);
+  const result: T[] = [];
+  let remaining = budget;
+  while (result.length < limit) {
+    let best = -Infinity,
+      winner = -1;
+    for (let i = 0; i < ordered.length; i++) {
+      if (used[i] || ordered[i]!.statement.length > remaining) continue;
+      const gain = (0.8 * scores[i]! - 0.2 * redundancy[i]!) / costs[i]!;
+      if (gain > best) {
+        winner = i;
+        best = gain;
+      }
+    }
+    if (winner < 0) break;
+    used[winner] = 1;
+    const selected = ordered[winner]!;
+    result.push(selected);
+    remaining -= selected.statement.length;
+    const hits = new Set(needs[winner]);
+    if (!hits.size) continue;
+    for (let i = 0; i < ordered.length; i++) {
+      if (used[i] || ordered[i]!.statement.length > remaining) continue;
+      let common = 0;
+      for (const term of needs[i]!) if (hits.has(term)) common++;
+      redundancy[i] = Math.max(redundancy[i]!, common / (hits.size + needs[i]!.length - common));
+    }
+  }
+  return result;
 }

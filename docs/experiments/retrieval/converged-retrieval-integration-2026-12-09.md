@@ -252,3 +252,188 @@ length-aware mode is the HTTP default. The default continues to be
 rank-first, and statement admission is opt-in for direct comparison.
 Machine-readable HTTP and ranking results are in
 [the follow-up JSON](converged-retrieval-followup-2026-12-10.json).
+
+## Query–Kernel–Value placement and exact execution
+
+The [measurements](converged-qkv-2026-12-12.json) cover separate paired runs.
+Use the arm keys under each run as the comma-separated plan. Compare timing
+within a run. The processes overlapped other local workloads. RSS is sampled
+for a shared process and cannot isolate each arm's incremental memory.
+
+### Memory retrieval
+
+The five English corpora above contribute 2,639 questions and 5,365 labels.
+The 22-arm screen sampled 32 questions per corpus with K=100. The frontier
+maximizes macro R@20 and micro evidence coverage at 4,096 rendered characters
+and minimizes P95. It retained Topology B, match heat, entropy, the structure
+router, relation and projected lexical interaction and adaptive fusion. Small
+timing differences can move a point on or off this frontier.
+
+Use rank votes as a residual only for experiments. RRF as the final readout
+reached 44.27% micro R@20. Its bounded residual reached 47.84% against 48.35%
+for Converged. The degree-six heat approximation reached 43.77% on matches,
+36.90% on Offset expansion and 46.82% on final scores. A separate 60-question
+K=20 screen reused all 28,235 query-need rows for Noisy-OR or MMR. Coverage
+was 44.03% and 28.36% respectively against 51.49% for rank-first. Reuse saves
+a matching pass, but the set objectives changed evidence selection.
+
+For the full K=20 run, all four arms returned the same ordered candidate IDs.
+Micro R@5/10/20 was 38.27/46.60/53.29%, MRR 0.4964 and nDCG@20 0.5028.
+Mean rendered size was 3,958 characters. Full HTTP P50/P95/P99 was
+20.70/35.76/42.90 ms. Exact bounds reduced it to 19.43/33.78/41.33 ms.
+The median readout fell from 1.73 to 0.44 ms. The MLP evaluated 340,472 of
+1,355,466 rows. Finding the exact minimum cost 3,936 evaluations. The floor
+variant led on P95 at 33.63 ms but changed score digests. Keep exact scores.
+The router chose the structured expert on all 2,663 English rank calls.
+
+### Where propagation adds information
+
+Use PPR as a source of extra responses. The multi-relation kernel joins the
+two original columns with separate turn, session, event-day and reference
+responses. The anchor variant expands Offset first and consumes the larger
+space with TensorIDF and RankNorm. The after arm propagates adaptive scores.
+No reference edges fired in the English 160-query screen. A missing signal
+cannot establish the value of reference propagation. The session and day
+projection shortcut agrees with 16 iterations within floating-point tolerance.
+
+Freeze these seven arms for the 628 labeled M01/M02 questions from
+benchmark-2.2 with query-specific cutoffs and cached Qwen vectors. Chinese
+results are a repeated transfer check only. They were excluded from tuning,
+frontier selection and promotion. These are retrieval metrics on public data,
+not sealed answer scores. Parallel Chinese batches are unsuitable for latency
+comparisons.
+
+| HTTP | EN R@20 | EN nDCG@20 | ZH R@20 | ZH nDCG@20 |
+| --- | ---: | ---: | ---: | ---: |
+| http-adaptive | 48.46% | 0.4631 | 24.34% | 0.1862 |
+| http-baseline | 53.29% | 0.5028 | 28.68% | 0.2101 |
+| http-bounded | 53.29% | 0.5028 | 28.68% | 0.2101 |
+| http-match-ppr | 49.45% | 0.4625 | 24.68% | 0.1849 |
+| http-ppr-after | 51.54% | 0.4821 | 21.11% | 0.1651 |
+| http-ppr-anchor | 51.65% | 0.4922 | 29.62% | 0.2216 |
+| http-ppr-multi | 49.51% | 0.4694 | 25.11% | 0.1863 |
+
+### Document transfer and the HTTP bottleneck
+
+BGE paired with SQLite FTS5 used all documents without manufactured turns.
+The official BEIR evaluator at ef83d293 used graded test qrels. On SciFact
+and NFCorpus, R@20 moved from 89.12/20.20% for Converged to 90.36/20.93%
+for the structure router. It chose Topology B on all 623 queries. Lexical
+late interaction reached 90.52/20.36%. This is weighted binary term matching
+over legal neighbors. [ColBERT](https://github.com/stanford-futuredata/ColBERT/blob/main/colbert/modeling/colbert.py)
+needs token vectors absent from these stores. A full OBR/OBLR or Simp3/4
+reproduction would require the historical 67-coordinate responses, reverse
+brightness, basis and anchor definitions. Live Bidir and Offset are partial
+controls. The earlier held-out tree study already consumed TensorIDF features.
+No new tree model was trained.
+
+For [#231](https://github.com/wefio/NodeMemoryGraph/issues/231), a separate
+test used the existing four Qwen HTTP namespaces on a database copy. One
+warmup per arm preceded ten evenly spaced test queries per dataset. Timings
+include a live local embedding request, HTTP and rendering at K=100 with
+a 1,000,000 character ceiling. Response bytes agreed on every paired request.
+With ten measurements P95 and P99 are both the maximum. Times are in ms.
+
+| Dataset | N | Full P50 | Bounded P50 | Cached + bounded P50 | Cached + bounded P95 | First cached |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| SciFact | 5,183 | 325 | 334 | 263 | 332 | 384 |
+| NFCorpus | 3,593 | 247 | 245 | 164 | 244 | 259 |
+| FiQA | 57,598 | 3,531 | 3,320 | 1,363 | 1,621 | 3,606 |
+| SCIDOCS | 25,656 | 1,509 | 1,517 | 697 | 803 | 1,644 |
+
+FiQA reused 61,449 vector rows including chunks per warm query. Sampled
+process RSS reached 1,776 MiB. All vectors still contribute to calibration.
+Use the cache for repeated reads with sufficient memory. The first request
+pays population cost. Keep the default for write-heavy or unmeasured traffic.
+These HTTP measurements preceded the final QKV adapter refactor. The
+five-corpus and Chinese runs exercised that adapter.
+
+[Lucene WAND](https://github.com/apache/lucene/blob/main/lucene/core/src/java/org/apache/lucene/search/WANDScorer.java),
+[MaxScore](https://github.com/apache/lucene/blob/main/lucene/core/src/java/org/apache/lucene/search/MaxScoreBulkScorer.java)
+and [threshold aggregation](https://www.sciencedirect.com/science/article/pii/S0022000003000266)
+motivate a witnessed threshold. Corpus normalization and propagation still
+need rows below that threshold. No term or vector block is skipped.
+[Layer bounds](https://arxiv.org/abs/1810.12715) and tree suffix bounds
+remain unmeasured. The cheap final activation bound already removes most
+MLP work at small K.
+
+### Reproduction
+
+```sh
+node evals/retrieval/unified-graph-frontier.mts --operators --http-study --profile --http-k 20 --budget 4096 --root <root> --plan http-baseline,http-bounded,http-adaptive,http-ppr-after,http-match-ppr,http-ppr-multi,http-ppr-anchor --out <en.json>
+node evals/retrieval/beir-frontier.mts --root <root> --cache <bge.sqlite> --plan converged-retrieval-v1,converged-bounded-v1,structure-router-v1,channel-topology-b-v1,late-turn-v1 --runs <heads.json> --out <metrics.json>
+python evals/retrieval/beir-official.py <heads.json>
+node evals/retrieval/beir-http-exact.mts --database <copy.sqlite> --summary <fiqa.summary.json> --endpoint <local-qwen-v1> --sample 10 --out <paired.json>
+```
+
+For Chinese transfer replace the English root with the three Chinese flags
+above. For the 22-arm screen use the stored screen plan, --sample 32 and
+--http-k 100. BEIR uses its Python environment and the BGE fixture layout
+under the benchmark root. Repeat --summary for each Qwen store manifest.
+
+### Row reuse and vector execution
+
+Repeat the five-suite HTTP command with --plan http-baseline,http-bounded,http-memo. With K=20 and 4,096 characters, all 2,639 paired queries matched in ordered IDs, scores and rendered lengths. The memo arm adds row normalization reuse to bounded scoring. Of 1,355,466 rows, 1,288,805 hit and 66,661 missed. There were no evictions. Estimated byte deltas sum across engines and do not measure peak RSS. Median lookup and mapping took 0.222 ms per request. Median matching fell from 0.448 to 0.361 ms. HTTP P50/P95/P99 in ms were 19.40/36.21/40.84 for baseline, 18.08/33.98/38.43 for bounded and 18.18/34.08/38.76 with memoization. BEAM P50 fell from 20.36 to 19.23 ms. LongMemEval had zero hits and rose from 20.92 to 22.72 ms. Concurrent local work and tracing can affect small timing differences.
+
+Run `node evals/retrieval/vector-reuse.mts <database> <user>` on the FiQA Qwen HTTP store. The probe rotates four paths over 4,096 stored 1,024-dimensional vectors with four warmups and 32 timed document probes. Median ms and maximum absolute cosine differences relative to row scoring follow. The SQLite arm includes reads and row materialization. The other arms use resident inputs. These measurements exclude HTTP and record aggregation.
+
+| Kernel | P50 ms | Max error |
+| --- | ---: | ---: |
+| NumKong row | 8.12 | 0 |
+| Row + norm | 4.28 | 0 |
+| Packed + norm | 2.29 | 2.22e-16 |
+| SQLite vec_distance_cosine | 32.68 | 1.99e-6 |
+
+### Snapshot layout with record aggregation
+
+Run `node evals/retrieval/vector-reuse.mts <database> <user> --snapshot` on each Qwen HTTP store. Compare the same probe with sqlite-vectors.ts from 05d3fe1f and the paged implementation, in separate processes. A runs old first, B runs new first. Arrows always point from old to new. Probe 24 evenly spaced document vectors, discard the first four timings and include all main and chunk scores. All 24 ordered score digests matched in aggregate for each pair. RSS includes the reference scan. Measurements cover scoring and record aggregation only. First calls vary with the file cache. FiQA took 1,020 → 932 ms in A and 879 → 922 ms in B. No consistent cold-start gain.
+
+| Dataset | Rows | P50 A (ms) | P50 B (ms) | P95 B (ms) | Peak RSS B (MiB) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| SciFact | 5,954 | 9.85 → 5.80 | 6.77 → 5.13 | 8.95 → 6.67 | 155 → 140 |
+| NFCorpus | 4,153 | 4.61 → 3.44 | 3.96 → 3.14 | 6.77 → 5.22 | 127 → 115 |
+| SCIDOCS | 27,596 | 31.20 → 27.18 | 30.05 → 24.51 | 34.73 → 28.21 | 349 → 306 |
+| FiQA | 61,449 | 77.67 → 57.93 | 74.75 → 56.29 | 79.65 → 64.33 | 624 → 493 |
+
+### Demand-driven Converged features
+
+Repeat the five-suite HTTP command above with `--plan http-baseline,http-bounded,http-columns`. All 2,639 queries matched on ordered IDs, scores and rendered lengths at K=20 and 4,096 characters. Evidence coverage was 53.29%. Counts include 3,936 minimum witnesses in each bounded plan. The full pool still contributes to response statistics. Only row assembly and local predicates inherit the output and minimum demand. The 74.88% reduction in feature writes adds no further reduction in MLP calls. Median response generation fell from 3.94 to 3.57 ms, while the readout now includes assembly and rose from 0.46 to 0.52 ms. Timings are paired within this run with concurrent local activity. Small differences may reflect noise.
+
+| Plan | Feature rows | MLP rows | P50 ms | P95 ms | P99 ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| http-baseline | 1,355,466 | 1,355,466 | 23.67 | 37.39 | 44.40 |
+| http-bounded | 1,355,466 | 340,472 | 22.38 | 36.18 | 42.77 |
+| http-columns | 340,472 | 340,472 | 22.26 | 35.78 | 41.73 |
+
+For the BGE command use `--plan converged-retrieval-v1,converged-bounded-v1,converged-columns-v1`. All 623 ordered Top-20 lists and scores matched. Compared with dense bounded execution, SciFact assembled 56,357 of 1,554,900 rows and rerank P50 changed from 69.34 to 69.67 ms. NFCorpus assembled 119,103 of 1,173,459 rows and P50 fell from 25.69 to 24.04 ms. Shared SQL, vector and calibration costs are excluded. See columnReadout in the linked JSON. The column plan stays optional.
+
+## Turn addressing and planar tensor costs
+
+Compared with edaf1b24 on the same machine, the five-suite HTTP command with `--plan http-columns --profile` preserved both digests over 2,639 queries. Sharing sorted runs and normalizing private Offset buffers in place changed address P50 from 0.1270 to 0.1076 ms and response P50 from 2.8884 to 2.7829 ms. HTTP P50/P95/P99 changed from 17.44/22.68/28.51 to 17.26/22.86/28.56 ms. One pair supports no tail improvement claim. A separate rejected snapshot experiment packed row references and norms by record with Uint32 offsets. All eight paired vector digests across four Qwen stores matched. FiQA warm P50 regressed from 47.46 to 51.84 ms and from 45.99 to 49.79 ms in reverse order. Keep the original pages and groups.
+
+Save this dense linear example and run `node evals/retrieval/tensor-geometry.mts problem.json` or pass `-` for stdin.
+
+```json
+{
+  "equation": "qd,nd,mn->qm",
+  "sizes": { "q": 1, "n": 128, "d": 1024, "m": 128 },
+  "sites": [
+    [0, 0],
+    [3, 0],
+    [0, 4],
+    [3, 4]
+  ],
+  "copies": [{ "label": "d", "at": [1, 0] }],
+  "orders": "all"
+}
+```
+
+Each letter names an independent label in the contraction's coefficient tensor. Give each input and then the output a planar integer site (absolute coordinates up to one million, at most 12 sites). Use positive safe integer sizes. Remove private reductions and within-operand diagonals first. By [Theorem 1.1 and Proposition 5.2](https://github.com/openai/math/blob/main/preprints/Euclidean-geometry-in-the-asymptotic-spectrum-of-tensors-November-24-2026/paper.pdf), each label costs half its convex hull perimeter times log2(size), with a segment counted once. Each copy independently extends the original hull. An interior copy has zero geometric increment even if physical copying costs time.
+
+Dividing total price by all-site width estimates a lower bound on log2 tensor rank. A collapsed placement gives null. Exact decimal bounds use the strongest flattening cut and the expansion over label assignments. For these independent labels the planar bound cannot beat the best cut, since projection ranges integrate crossing cuts. For `qd,nd->qn` with these sizes both exact bounds equal 131,072 when both inputs vary. This does not bind a fixed database or a nonlinear scorer.
+
+Orders default to input order. Supply permutations such as `[[0,1,2],[1,2,0]]` or search all left-deep orders up to six inputs modulo the first swap. The Pareto objectives are additions plus multiplications and peak live temporary elements excluding inputs and output. Scoring first uses 147,456 multiplications and 128 temporary elements versus 16,908,288 and 131,072 for propagating dense vectors first. Actual Offset is structured. The model excludes sparsity, layout, floating-point reassociation and backend costs. It authorizes no pruning or automatic rewrite.
+
+### Scheduler observations
+
+Add `--sample 10 --profile` to the five-suite HTTP columns run. The engine forwards root graph diagnostics to the optional evaluation trace. In 50 serial requests, 300 nodes executed. Per-request node sums at P50 were 0.089 ms queued, 7.360 ms inline and 2.427 ms suspended. In a local stress probe each fixture sent four identical concurrent POSTs before advancing. All four data arrays matched and the ordered ID and score digests matched serial execution. Across 50 bursts, 1,200 nodes executed and **per-burst** P50 sums were 0.213, 23.841 and 8.507 ms respectively. Both runs had zero worker nodes and P95 resource wait of zero. The harness uses recorded embeddings. These sums may overlap and exclude admission before the compute graph. They cannot isolate event-loop delay, connection acquisition or mixed-user contention.

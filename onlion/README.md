@@ -76,6 +76,27 @@ Optional fields in `nmg-http.json`:
 | `searchMaxCharacters`     | `integer` (`5500`)       | Explicit search page character budget (`256..1000000`).                                 |
 | `preprocessMessages`      | `boolean` (`false`)      | Enable deterministic `forget_directive`, preference extraction, and user profile view.  |
 | `sortResultsByTime`       | `boolean` (`false`)      | Display admitted single-clause search results chronologically in `data` and `rendered`. |
+| `runtime`                 | `object` (inherited)     | Override scheduler settings for the HTTP service. See the example below.              |
+
+#### Trial configuration for sustained concurrent search
+
+Keep the default latency objective for interactive use. For sustained concurrency with memory to spare, merge the top-level `runtime` object below into `nmg-http.json`. Keep your database path, listener and authentication settings. Restart the HTTP service to apply the changes.
+
+```json
+{
+  "databasePath": "./http-test.sqlite",
+  "runtime": {
+    "objective": "throughput",
+    "maxWorkers": 4,
+    "maxConcurrentReads": 4,
+    "hostPartitions": 1
+  }
+}
+```
+
+`maxWorkers` caps worker dispatch. `maxConcurrentReads` independently caps concurrent root snapshot reads per scheduler. If HTTP and the daemon are the only two scheduler processes on one host, set `hostPartitions: 2` in both to divide each governor's estimated host allowance statically. The HTTP file only affects HTTP. Set `runtime` in the daemon's `nmg.config.json` for plugins using that daemon.
+
+In the [concurrent ranking experiment](../docs/experiments/runtime/unified-runtime-convergence-2026-11-25.md#shared-admission-and-subgraph-placement), four workers shortened warm batches but increased cold start time and memory use. Compare throughput, P95 latency and peak memory on your workload. To roll back, restore the previous `runtime` settings or remove the field if previously absent, then restart.
 
 #### Recommended search budgets by scenario
 

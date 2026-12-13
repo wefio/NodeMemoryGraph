@@ -68,16 +68,27 @@ export function cosineSimilarity(left: ArrayLike<number>, right: ArrayLike<numbe
 
 /** Reuse the query's squared norm when scoring many candidates. */
 export function cosineScorer(query: ArrayLike<number>): (candidate: ArrayLike<number>) => number {
+  const score = cosineScorerWithNorm(query);
+  return (candidate) => score(candidate);
+}
+
+/** Reuse the squared norm of a retained Float32 row. Keep the scalar
+ * accumulation order for short vectors and legacy numeric arrays. */
+export function cosineScorerWithNorm(query: ArrayLike<number>) {
   const dimensions = query.length;
   const queryNorm = squaredL2Norm(query);
-  return (candidate) => {
+  return (candidate: ArrayLike<number>, squaredNorm?: number) => {
     if (candidate.length !== dimensions) return 0;
     if (
       query instanceof Float32Array &&
       candidate instanceof Float32Array &&
       dimensions >= SIMD_MIN_DIMENSIONS
     )
-      return normalizedDot(dotF32(query, candidate), queryNorm, squaredL2Norm(candidate));
+      return normalizedDot(
+        dotF32(query, candidate),
+        queryNorm,
+        squaredNorm ?? squaredL2Norm(candidate),
+      );
     let dot = 0;
     let norm = 0;
     for (let index = 0; index < dimensions; index += 1) {

@@ -879,3 +879,28 @@ test("Adapter & convergence guardrails: thin adapters share config and wake/stit
   assert.equal(dshTs.includes("configuredAutoRecallLimit"), true);
   assert.equal(dshTs.includes("readWakeConfig"), true);
 });
+
+test("memo byte admission respects pins, replacement, mutable views and LRU order", () => {
+  const cache = new ComputeMemoCache({
+    maxEntries: 5,
+    budget: { maxBytes: 12, sizeOf: (_, v) => (v as Float32Array).byteLength },
+  });
+  const v = new Float32Array([1]);
+  for (const id of ["a", "b", "c"]) assert(cache.set(id, v));
+  v[0] = 100;
+  const a = cache.getPinned("a");
+  assert.deepEqual(a.value, new Float32Array([1]));
+  assert.equal(cache.set("d", new Float32Array(3)), false);
+  assert.equal(cache.estimatedBytes, 12);
+  assert.equal(cache.evictions, 0);
+  assert(cache.set("c", new Float32Array(2)));
+  assert(!cache.get("b").found);
+  assert.equal(cache.estimatedBytes, 12);
+  assert(!cache.set("c", new Float32Array(4)));
+  assert(cache.get("c").found);
+  a.unpin();
+  assert(cache.set("d", new Float32Array(3)));
+  assert.equal(cache.size, 1);
+  cache.clear();
+  assert.equal(cache.estimatedBytes, 0);
+});

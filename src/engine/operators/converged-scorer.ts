@@ -9,10 +9,12 @@
  * Topology-B-anchored zF0 baseline. Trained solely on EN stores without category inputs.
  */
 
+import { positiveReadout } from "./bounded-readout.ts";
 import {
   CONVERGED_FEATURE_DIM,
   CONVERGED_FEATURE_NAMES,
   type ConvergedFeatureMatrix,
+  type ConvergedInput,
 } from "./converged-features.ts";
 
 export const CONVERGED_SCORER_VERSION = "converged-mlp-bounded-32x48-topob-v1" as const;
@@ -469,6 +471,81 @@ function finiteFeature(data: Float64Array, index: number): number {
   return Number.isFinite(value) ? value : 0;
 }
 
+function anchor(data: Float64Array, base: number) {
+  return anchorValue(
+    finiteFeature(data, base + ZF0_INDEX),
+    finiteFeature(data, base + TOPOB_TIDF_INDEX),
+  );
+}
+
+function anchorValue(z: number, t: number) {
+  return z + CONVERGED_TOPOB_WEIGHT * Math.max(-4, Math.min(4, t));
+}
+
+function prefixAnchor(input: ConvergedInput, i: number) {
+  return "data" in input
+    ? anchor(input.data, i * CONVERGED_FEATURE_DIM)
+    : anchorValue(finiteFeature(input.zF0, i), finiteFeature(input.topoBTidf, i));
+}
+
+function localResidual(input: ConvergedInput) {
+  const normalized = new Float64Array(CONVERGED_FEATURE_DIM);
+  if ("data" in input)
+    return (i: number) => residual(input.data, i * CONVERGED_FEATURE_DIM, normalized);
+  const row = new Float64Array(CONVERGED_FEATURE_DIM);
+  return (i: number) => {
+    input.write(i, row, 0);
+    return residual(row, 0, normalized);
+  };
+}
+
+function residual(data: Float64Array, base: number, normalized: Float64Array) {
+  normalizeFeatureRow(data, base, normalized);
+  return CONVERGED_RESIDUAL_ALPHA * Math.tanh(scoreHiddenLayer(normalized));
+}
+
+export function scoreConvergedPrefix(
+  matrix: ConvergedInput,
+  k: number,
+  scale: number,
+  preserveMinimum: boolean,
+) {
+  const { numCandidates: n } = matrix;
+  if (
+    matrix.numFeatures !== CONVERGED_FEATURE_DIM ||
+    n < 128 ||
+    !Number.isSafeInteger(k) ||
+    k < 1 ||
+    k * 2 > n ||
+    !Number.isFinite(scale) ||
+    Math.abs(scale) > 1
+  )
+    return;
+  const anchors = new Float64Array(n);
+  let min = Infinity;
+  let max = -Infinity;
+  for (let i = 0; i < n; i++) {
+    const value = prefixAnchor(matrix, i);
+    // Unusual magnitudes can overflow the final shift. Use legacy fallback.
+    if (!(Math.abs(value) < 1e12)) return;
+    anchors[i] = value;
+    min = Math.min(min, value);
+    max = Math.max(max, value);
+  }
+  const radius = Math.abs(scale) * CONVERGED_RESIDUAL_ALPHA;
+  if (max - min <= 2 * radius) return;
+  const evaluateResidual = localResidual(matrix);
+  return positiveReadout(
+    {
+      bounds: { anchors, radius },
+      evaluate: (i) => anchors[i]! + scale * evaluateResidual(i),
+    },
+    n,
+    k,
+    preserveMinimum,
+  );
+}
+
 /** Score a converged feature matrix using the trained Topology-B-anchored bounded residual MLP. */
 export function scoreConvergedCandidates(
   matrix: ConvergedFeatureMatrix,
@@ -487,11 +564,7 @@ export function scoreConvergedCandidates(
   const normalized = new Float64Array(CONVERGED_FEATURE_DIM);
   for (let candidate = 0; candidate < n; candidate++) {
     const base = candidate * CONVERGED_FEATURE_DIM;
-    normalizeFeatureRow(data, base, normalized);
-    const f0 = finiteFeature(data, base + ZF0_INDEX);
-    const topoB = Math.max(-4, Math.min(4, finiteFeature(data, base + TOPOB_TIDF_INDEX)));
-    const delta = CONVERGED_RESIDUAL_ALPHA * Math.tanh(scoreHiddenLayer(normalized));
-    output[candidate] = f0 + CONVERGED_TOPOB_WEIGHT * topoB + scale * delta;
+    output[candidate] = anchor(data, base) + scale * residual(data, base, normalized);
   }
   return output;
 }

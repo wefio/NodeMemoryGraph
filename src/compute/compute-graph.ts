@@ -286,6 +286,7 @@ export class ComputeRegistry<TContext = unknown> implements ComputeOperatorLooku
 }
 
 interface CacheEntry {
+  readonly bytes: number;
   readonly value: unknown;
   readonly deeplyFrozen: boolean;
   pinCount: number;
@@ -297,12 +298,26 @@ const NOOP_UNPIN = () => {};
 export class ComputeMemoCache {
   private readonly values = new Map<string, CacheEntry>();
   private readonly maxEntries: number;
+  private readonly budget?: { maxBytes: number; sizeOf: (key: string, value: unknown) => number };
+  private retained = 0;
+  get estimatedBytes(): number {
+    return this.retained;
+  }
   hits = 0;
   executions = 0;
   evictions = 0;
   skippedUncacheable = 0;
 
-  constructor(options?: { readonly maxEntries?: number }) {
+  constructor(options?: {
+    readonly maxEntries?: number;
+    budget?: { maxBytes: number; sizeOf: (key: string, value: unknown) => number };
+  }) {
+    if (options?.budget) {
+      const { maxBytes, sizeOf } = options.budget;
+      if (!Number.isSafeInteger(maxBytes) || maxBytes < 0)
+        throw new RangeError("Invalid memo budget");
+      this.budget = { maxBytes, sizeOf };
+    }
     this.maxEntries = Math.max(1, Math.floor(options?.maxEntries ?? 512));
   }
 
@@ -375,16 +390,23 @@ export class ComputeMemoCache {
 
   set(key: string, value: unknown): boolean {
     this.executions += 1;
+    const bytes = this.budget?.sizeOf(key, value) ?? 0;
+    if (!Number.isSafeInteger(bytes) || bytes < 0 || bytes > (this.budget?.maxBytes ?? Infinity))
+      return false;
     const prepared = this.prepareStoredValue(value);
     if (!prepared.ok) return false;
     const existing = this.values.get(key);
     const pinCount = existing ? existing.pinCount : 0;
+    if (this.budget && !this.reserve(key, bytes, existing)) return false;
     if (existing) {
+      this.retained -= existing.bytes;
       this.values.delete(key);
     } else if (this.values.size >= this.maxEntries) {
       this.evictOneUnpinned();
     }
+    this.retained += bytes;
     this.values.set(key, {
+      bytes,
       value: prepared.value,
       deeplyFrozen: prepared.deeplyFrozen,
       pinCount,
@@ -392,7 +414,30 @@ export class ComputeMemoCache {
     return true;
   }
 
+  // A pinned entry cannot be displaced. Check admission before mutating LRU state.
+  private reserve(key: string, bytes: number, existing: CacheEntry | undefined): boolean {
+    let excess = this.retained - (existing?.bytes ?? 0) - (this.budget!.maxBytes - bytes);
+    if (excess <= 0) return true;
+    const victims: string[] = [];
+    for (const [id, entry] of this.values) {
+      if (id === key || entry.pinCount) continue;
+      victims.push(id);
+      excess -= entry.bytes;
+      if (excess <= 0) break;
+    }
+    if (excess > 0) return false;
+    for (const id of victims) this.evict(id);
+    return true;
+  }
+
+  private evict(key: string) {
+    this.retained -= this.values.get(key)!.bytes;
+    this.values.delete(key);
+    this.evictions++;
+  }
+
   clear(): void {
+    this.retained = 0;
     this.values.clear();
     this.hits = 0;
     this.executions = 0;
@@ -420,8 +465,7 @@ export class ComputeMemoCache {
   private evictOneUnpinned(): boolean {
     for (const [key, entry] of this.values) {
       if (entry.pinCount === 0) {
-        this.values.delete(key);
-        this.evictions += 1;
+        this.evict(key);
         return true;
       }
     }

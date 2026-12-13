@@ -5,11 +5,16 @@ import { join } from "node:path";
 import test from "node:test";
 import { openMemoryBackend } from "../../src/backends/open.ts";
 import { evaluateSyncComputeGraph } from "../../src/compute/compute-graph.ts";
+import { RetrievalVocabulary } from "../../src/engine/operators/retrieval-vocabulary.ts";
 import { MemoryEngine } from "../../src/engine/engine.ts";
 import {
   CONVERGED_FEATURE_DIM,
   CONVERGED_FEATURE_NAMES,
   extractConvergedFeatureMatrix,
+  evaluateConvergedColumns,
+  matchConvergedResponses,
+  addressConvergedResponses,
+  materializeConverged,
   type ConvergedFeatureMatrix,
 } from "../../src/engine/operators/converged-features.ts";
 import {
@@ -22,8 +27,19 @@ import {
   CONVERGED_TOPOB_WEIGHT,
   scoreConvergedCandidates,
 } from "../../src/engine/operators/converged-scorer.ts";
-import { RERANK_COMPUTE_REGISTRY } from "../../src/engine/operators/piecewise-rerank.ts";
-import { walkCandidateMass } from "../../src/engine/operators/retrieval-alternatives.ts";
+import { standardizeResponse } from "../../src/engine/operators/response-readout.ts";
+import { boundedPrefix } from "../../src/engine/operators/bounded-readout.ts";
+import {
+  rerankCandidatesWithGraph,
+  RERANK_COMPUTE_REGISTRY,
+} from "../../src/engine/operators/piecewise-rerank.ts";
+import {
+  filterCandidateMass,
+  partitionAddress,
+  partitionPpr,
+  pprResponseGraph,
+  walkCandidateMass,
+} from "../../src/engine/operators/retrieval-alternatives.ts";
 import type {
   RerankCandidate,
   RerankContext,
@@ -365,10 +381,283 @@ test("converged match-address-kernel graph preserves direct operator scores and 
   }
 });
 
+test("independent QKV kernels keep X once and evaluate each relation from X", () => {
+  const candidates = [
+    makeCandidate("a", "one", 1, {
+      sessionId: "s",
+      turnOrdinal: 1,
+      bm25: 4,
+      vectorScore: 0.1,
+      eventTime: "2026-01-01",
+      relatedMemoryIds: ["c"],
+    }),
+    makeCandidate("b", "two", 0.5, {
+      sessionId: "s",
+      turnOrdinal: 2,
+      bm25: 2,
+      vectorScore: 0.6,
+      eventTime: "2026-01-02",
+    }),
+    makeCandidate("c", "three", 0.25, {
+      sessionId: "s",
+      turnOrdinal: 3,
+      vectorScore: 0.9,
+      eventTime: "2026-01-01",
+    }),
+    makeCandidate("d", "four", 0),
+  ];
+  const context = { candidates, queryText: "test" };
+  const graph = pprResponseGraph("test", ["turn", "session", "day", "reference", "turn"]);
+  const space = evaluateSyncComputeGraph<Record<string, never>, Float64Array[], RerankContext>(
+    {
+      ...graph,
+      output: "space",
+      nodes: graph.nodes.filter((n) => n.id !== "order"),
+      edges: graph.edges.filter((e) => e.to !== "order"),
+    },
+    RERANK_COMPUTE_REGISTRY,
+    {},
+    context,
+  );
+  const x = Float64Array.of(4, 2, 0, 0);
+  assert.equal(space.length, 10);
+  assert.deepEqual(space[0], x);
+  assert.deepEqual(space[2], filterCandidateMass(x, [[0, 1], [0, 1, 2], [1, 2], [3]], "ppr"));
+  for (const [i, relation] of (["session", "day"] as const).entries()) {
+    const groups = partitionAddress(context, relation);
+    const expected = filterCandidateMass(x, groups, "ppr");
+    const folded = partitionPpr(x, groups);
+    assert.deepEqual(space[4 + i * 2], folded);
+    assert.ok(folded.every((v, j) => Math.abs(v - expected[j]!) < 1e-12));
+  }
+  assert.deepEqual(space[8], filterCandidateMass(x, [[0, 2], [1], [2], [3]], "ppr"));
+  const run = (name: string) =>
+    rerankCandidatesWithGraph(candidates, "test", NMG_NAMED_RECIPES[name]!);
+  assert.notDeepEqual(run("ppr-after-v1"), run("match-ppr-v1"));
+  assert.notDeepEqual(run("match-ppr-v1"), run("ppr-multi-v1"));
+});
+
+test("QKV late interaction distinguishes reduction order and enforces address boundaries", () => {
+  const candidates = [
+    makeCandidate("a", "orchid", 0, { sessionId: "s", turnOrdinal: 1 }),
+    makeCandidate("b", "rose", 0, { sessionId: "s", turnOrdinal: 2 }),
+    makeCandidate("c", "orchid rose", 0, { sessionId: "other", turnOrdinal: 3 }),
+  ];
+  const rank = (id: string) =>
+    rerankCandidatesWithGraph(candidates, "orchid rose", NMG_NAMED_RECIPES[id]!);
+  assert.equal(rank("late-turn-v1")[0]!.id, "a");
+  assert.equal(rank("late-project-v1")[0]!.id, "c");
+  assert.equal(rank("late-relation-v1")[0]!.id, "c");
+  const context = { candidates, queryText: "orchid rose" };
+  assert.throws(
+    () => RERANK_COMPUTE_REGISTRY.get("late_interaction")!({ address: [[0]] }, context, {}),
+    /axis mismatch/,
+  );
+});
+
+test("the structure gate evaluates only one expert and late responses preserve full-pool results", () => {
+  const flat = Array.from({ length: 300 }, (_, i) =>
+    makeCandidate(String(i), i % 3 ? "orchid" : "rose", Math.log(i + 1), {
+      bm25: i,
+      vectorScore: i / 300,
+    }),
+  );
+  const structured = flat.map((row, i) => ({ ...row, sessionId: "s", turnOrdinal: i }));
+  const counts: Record<string, number> = {};
+  const trace = Object.assign(() => {}, {
+    count: (key: string, value: number) => {
+      counts[key] = value;
+    },
+  });
+  for (const candidates of [flat, structured]) {
+    const run = (name: string, k?: number) =>
+      rerankCandidatesWithGraph(
+        candidates,
+        "orchid rose",
+        NMG_NAMED_RECIPES[name]!,
+        trace,
+        undefined,
+        k,
+      );
+    const expert = candidates === flat ? "channel-topology-b-v1" : "converged-retrieval-v1";
+    const routed = run("structure-router-v1", 15);
+    if (candidates === flat) assert.equal(counts.mlp, undefined);
+    else assert.ok(counts.mlp! < candidates.length);
+    assert.deepEqual(routed, run(expert).slice(0, 15));
+    for (const graph of ["late-turn-v1", "late-relation-v1", "late-project-v1"]) {
+      const full = run(graph);
+      assert.deepEqual(run(graph, 15), full.slice(0, 15));
+      assert.ok(counts.lateRows! < candidates.length);
+    }
+  }
+});
+
+test("bounded readout retains ties after the minimum shift and evaluates a row only once", () => {
+  for (const anchors of [
+    Float64Array.of(0, 2, -5),
+    Float64Array.of(0, 2.0000000000000004, -1e10),
+  ]) {
+    const visited = new Set<number>();
+    const result = boundedPrefix(
+      {
+        bounds: { anchors, radius: 1 },
+        evaluate: (i) => {
+          assert(!visited.has(i));
+          visited.add(i);
+          return anchors[i]! + (i === 0 ? 1 : -1);
+        },
+      },
+      1,
+    );
+    assert.equal(result.rows[0]!.index, 0);
+    assert.equal(visited.size, 3);
+  }
+});
+
+test("terminal prefix matches the full readout including nonfinite inputs and minimum shifts", () => {
+  const n = 401;
+  const candidates = Array.from({ length: n }, (_, i) => makeCandidate(String(i), "alpha", i));
+  let seed = 42;
+  const random = () => (seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 2 ** 32;
+  const matrix: ConvergedFeatureMatrix = {
+    numCandidates: n,
+    numFeatures: CONVERGED_FEATURE_DIM,
+    featureNames: CONVERGED_FEATURE_NAMES,
+    data: Float64Array.from({ length: n * CONVERGED_FEATURE_DIM }, () => random() * 10 - 5),
+  };
+  matrix.data[5] = NaN;
+  matrix.data[16] = Infinity;
+  let mlp = 0;
+  const trace = Object.assign(() => {}, {
+    count: (key: string, n: number) => {
+      if (key === "mlp") mlp = n;
+    },
+  });
+  const run = (residualScale: number, terminalLimit?: number) =>
+    (
+      convergedRerankOperator(
+        { default: matrix },
+        { queryText: "alpha", candidates, terminalLimit, trace },
+        { execution: "bounded", residualScale },
+      ) as ScoredRanking
+    ).scores;
+  for (const scale of [1, 0.5, 0, -1, NaN, 2]) {
+    const full = run(scale);
+    for (const k of [1, 20, 100, 201, 401]) {
+      assert.deepEqual(run(scale, k).slice(0, k), full.slice(0, k));
+      if (k === 20 && scale === 1) assert.ok(mlp < n / 2);
+      if (k > n / 2 || scale === 2) assert.equal(mlp, n);
+    }
+  }
+  matrix.data.fill(0);
+  assert.deepEqual(run(1, 20), run(1));
+  matrix.data[5] = Number.MAX_VALUE;
+  assert.deepEqual(run(1, 20), run(1));
+});
+
+test("column readout matches dense features with ties, constant prefixes and linked targets", () => {
+  for (const constant of [false, true]) {
+    const candidates = Array.from({ length: 327 }, (_, i) =>
+      makeCandidate(String(i), "alpha 2022 " + i, i % 23, {
+        bm25: constant ? 0 : i % 5,
+        vectorScore: constant ? 1 : i % 17,
+        sessionId: "s",
+        turnOrdinal: i,
+        eventTime: "2022-04-21",
+        relatedMemoryIds: ["0", "3", "3", String(i), "absent"],
+        supersedesId: "2",
+      }),
+    );
+    const context = { candidates, queryText: "how many days in 2022?" };
+    const columns = evaluateConvergedColumns(
+      context,
+      matchConvergedResponses(context),
+      addressConvergedResponses(context),
+    );
+    assert.deepEqual(materializeConverged(columns), extractConvergedFeatureMatrix(context));
+    const graph = createConvergedRerankGraph({ execution: "bounded", columnar: true });
+    const full = rerankCandidatesWithGraph(candidates, context.queryText, CONVERGED_RERANK_GRAPH);
+    for (const k of [1, 5, 20, 160, 164, 327])
+      assert.deepEqual(
+        rerankCandidatesWithGraph(candidates, context.queryText, graph, undefined, undefined, k),
+        full.slice(0, k),
+      );
+  }
+});
+
+test("terminal demand skips local relation gathers while retaining losing targets", () => {
+  const candidates = Array.from({ length: 512 }, (_, i) =>
+    makeCandidate(String(i), "alpha", i, {
+      bm25: i % 3,
+      vectorScore: i / 512,
+      relatedMemoryIds: ["5", "11"],
+    }),
+  );
+  const full = rerankCandidatesWithGraph(candidates, "alpha", CONVERGED_RERANK_GRAPH);
+  let reads = 0;
+  const observed = candidates.map((row) => ({
+    ...row,
+    get relatedMemoryIds() {
+      reads++;
+      return row.relatedMemoryIds;
+    },
+  }));
+  const counts: Record<string, number> = {};
+  const trace = Object.assign(() => {}, {
+    count: (key: string, n: number) => {
+      counts[key] = n;
+    },
+  });
+  const graph = createConvergedRerankGraph({ execution: "bounded", columnar: true });
+  // Inspect graph scores before the public API copies winner metadata.
+  const top = evaluateSyncComputeGraph<unknown[], ScoredRanking, RerankContext>(
+    graph,
+    RERANK_COMPUTE_REGISTRY,
+    [],
+    { candidates: observed, queryText: "alpha", trace, terminalLimit: 10 },
+  );
+  assert.deepEqual(
+    top.scores,
+    full.slice(0, 10).map(({ id, combinedScore }) => ({ id, score: combinedScore })),
+  );
+  assert.equal(counts.responses, 512);
+  assert.equal(counts.featureRows, counts.mlp);
+  assert.equal(reads, counts.mlp);
+  assert.ok(reads < 512);
+});
+
+test("a downstream rank consumer or unbounded selection requires the entire response", () => {
+  const candidates = Array.from({ length: 300 }, (_, i) =>
+    makeCandidate(String(i), "alpha", i, { bm25: i, vectorScore: i / 300 }),
+  );
+  let count = 0;
+  const trace = Object.assign(() => {}, {
+    count: (name: string, n: number) => {
+      if (name === "mlp") count = n;
+    },
+  });
+  for (const fusion of [undefined, "rrf", "residual"] as const) {
+    const graph = createConvergedRerankGraph({ execution: "bounded", fusion, columnar: true });
+    const full = rerankCandidatesWithGraph(candidates, "alpha", graph, trace);
+    assert.equal(count, candidates.length);
+    assert.deepEqual(
+      rerankCandidatesWithGraph(candidates, "alpha", graph, trace, undefined, 10),
+      full.slice(0, 10),
+    );
+    if (fusion) assert.equal(count, candidates.length);
+    else assert.ok(count < candidates.length);
+  }
+});
+
 test("retrieval alternatives preserve membership and graph walks conserve mass", () => {
   const seed = Float64Array.of(1, 0, 0, 2);
   const addresses = [[0, 1], [0, 1, 2], [1, 2], []];
   assert.deepEqual(walkCandidateMass(seed, addresses), Float64Array.of(0.5, 0.5, 0, 2));
+  for (const filter of ["heat", "ppr", "polynomial"] as const) {
+    const response = filterCandidateMass(seed, addresses, filter);
+    assert.ok(Math.abs(response.reduce((a, b) => a + b, 0) - 3) < 1e-12);
+    assert.ok(response[2]! > 0 && Math.abs(response[3]! - 2) < 1e-12);
+  }
   const twice = walkCandidateMass(walkCandidateMass(seed, addresses), addresses);
   assert.ok(Math.abs(twice[2]! - 1 / 6) < 1e-12);
   assert.equal(twice[3], 2);
@@ -382,7 +671,17 @@ test("retrieval alternatives preserve membership and graph walks conserve mass",
     makeCandidate("vector", "heat warning", 0.5, { vectorScore: 0.8 }),
     makeCandidate("missing", "maintenance", 0.25),
   ];
-  for (const id of ["adaptive-fusion-v1", "converged-ppr-v1", "adaptive-polynomial-v1"]) {
+  for (const id of [
+    "adaptive-fusion-v1",
+    "converged-ppr-v1",
+    "adaptive-polynomial-v1",
+    "match-ppr-v1",
+    "match-heat-v1",
+    "offset-heat-v1",
+    "entropy-v1",
+    "final-heat-v1",
+    "rrf-residual-v1",
+  ]) {
     const result = evaluateSyncComputeGraph<Record<string, never>, ScoredRanking, RerankContext>(
       NMG_NAMED_RECIPES[id]!,
       RERANK_COMPUTE_REGISTRY,
@@ -507,6 +806,38 @@ test("converged default MemoryEngine search preserves version priority, provenan
           : [0, 1],
     ),
   );
+  for (const objective of ["coverage", "mmr"]) {
+    const counts: Record<string, number> = {};
+    const phases = new Map<string, number>();
+    const evaluationTrace = Object.assign(
+      (key: string, ms: number) => {
+        phases.set(key, ms);
+      },
+      {
+        count: (key: string, value: number) => {
+          counts[key] = value;
+        },
+      },
+    );
+    const result = await engine.search(
+      "semantic budget",
+      {
+        limit: 2,
+        searchGraph: NMG_NAMED_RECIPES["unified-search-" + objective + "-v1"],
+        rerankGraph: NMG_NAMED_RECIPES["late-needs-v1"],
+        statementBudget: { characters: 4096, lengthExponent: 0.75 },
+        evaluationTrace,
+      },
+      { mode: "hybrid", indexId: "conv-v1", vector: [1, 0] },
+    );
+    assert.ok(result.results.length > 0);
+    assert.ok(counts.reusedNeedRows! > 2);
+    assert.ok(counts["scheduler.executedNodes"]! > 0);
+    for (const phase of ["queueMs", "inlineCpuMs", "resourceWaitMs", "workerQueueMs"])
+      assert.ok(phases.get("scheduler." + phase)! >= 0);
+    assert.equal(counts.reusedNeedRows, counts.lateRows);
+  }
+
   const vectorBudgeted = await engine.search(
     "unrelated vector budget probe",
     {
@@ -548,5 +879,62 @@ test("converged default MemoryEngine search preserves version priority, provenan
     );
     assert.ok(lexicalChars <= characterBudget, `${recipeId} returned ${lexicalChars} characters`);
     assert.ok(lexicalFallback.results.length > 0, recipeId);
+  }
+});
+
+test("row memo depends only on exact statement content and keeps global features live", () => {
+  const vocabulary = new RetrievalVocabulary();
+  const counters: Record<string, number> = {};
+  const trace = Object.assign(() => {}, {
+    count: (name: string, n: number) => {
+      counters[name] = n;
+    },
+  });
+  const original = Array.from({ length: 12 }, (_, i) => ({
+    id: String(i),
+    nodeId: "n",
+    statement: "Signal " + i,
+    sessionId: "s",
+    eventTime: null,
+    turnOrdinal: i,
+    combinedScore: i,
+  }));
+  function compare(candidates: typeof original, queryText: string, expected: number) {
+    const context = { candidates, queryText };
+    const actual = extractConvergedFeatureMatrix({ ...context, vocabulary, trace });
+    assert.deepEqual(actual, extractConvergedFeatureMatrix(context));
+    assert.equal(counters["normalizeStatement.hits"], expected);
+  }
+  compare(original, "signal", 0);
+  const changed = original
+    .map((r, i) => ({ ...r, combinedScore: -i, statement: i === 4 ? "other" : r.statement }))
+    .reverse();
+  compare(changed, "other", 11);
+  compare(changed.slice(1), "signal", 11);
+  compare(original, "signal", 12);
+});
+
+test("shared turn runs preserve gaps, duplicates, missing turns and original candidate order", () => {
+  const candidates = [3, 1, 2, 4, 4, 5, 7, null, 6].map((turnOrdinal, i) =>
+    makeCandidate(String(i), i % 2 ? "orchid" : "rose", 0, { turnOrdinal, sessionId: "s" }),
+  );
+  const context = { candidates, queryText: "orchid" };
+  const address = addressConvergedResponses(context);
+  assert.deepEqual(
+    address.runs.map((r) => r.map((t) => t.index)),
+    [
+      [1, 2, 0],
+      [5, 8, 6],
+    ],
+  );
+  const { data, numFeatures } = extractConvergedFeatureMatrix(context);
+  const column = (k: number) => Float64Array.from(candidates, (_, i) => data[i * numFeatures + k]!);
+  for (const k of [18, 19]) {
+    const x = column(k);
+    const rows = [[2, 0], [1, 2], [1, 2, 0], [3], [4], [5, 8], [8, 6], [7], [5, 8, 6]];
+    const expected = standardizeResponse(
+      Float64Array.from(rows, (r) => r.reduce((s, i) => s + x[i]!, 0) / r.length),
+    );
+    assert.ok(column(k + 3).every((v, i) => Math.abs(v - expected[i]!) < 1e-12));
   }
 });

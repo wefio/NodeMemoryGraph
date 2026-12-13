@@ -185,3 +185,126 @@ Topology B 与 Bidir。这组抽样 HTTP 结果不足以改变默认配方，628
 期望覆盖 P95 为 264ms。测试夹具最多返回 100 条，若截取结果本身短于 16K，
 16K 字符计数可与 4K 相同。
 本轮 HTTP 与排序器机器结果见[JSON](converged-retrieval-followup-2026-12-10.json)。
+
+## Query–Kernel–Value 算法适配与无损执行
+
+[实测数据](converged-qkv-2026-12-12.json)按批次保留配方、执行次数、分位数、RSS 和结果摘要。各批次的 arms 键可用作逗号分隔的计划参数。部分本机任务同时运行，只比较同批次延迟。RSS 由同一进程内的方案共享，不能解释为单个方案的增量内存。
+
+### 长期记忆检索
+
+英文五库共 2,639 题、5,365 个证据标签。22 组初筛每库等距抽取 32 题，K=100。在 4,096 个渲染字符内最大化宏平均 R@20 和微平均证据覆盖率、最小化 P95，前沿包括 Topology B、匹配热核、熵权、结构路由、显式关系词项交互、先投影的词项交互和自适应融合。小幅计时差异可能改变前沿成员。
+
+RRF 直接读出的微平均 R@20 为 44.27%，用作有界残差为 47.84%，Converged 为 48.35%。六阶热核近似作用于匹配、Offset 扩展、最终分数时分别为 43.77%、36.90%、46.82%。另取 60 题、K=20 测试集合选择。Noisy-OR 和 MMR 都复用了 28,235 行查询需求响应，覆盖率分别为 44.03% 和 28.36%，按排名选择为 51.49%。共享矩阵省去一次匹配，集合目标仍会改变结果。
+
+全量 K=20 的四组返回 ID 和顺序一致。微平均 R@5/10/20 为 38.27/46.60/53.29%，MRR 为 0.4964，nDCG@20 为 0.5028，平均渲染 3,958 字符。完整 HTTP P50/P95/P99 从 20.70/35.76/42.90 ms 降至 19.43/33.78/41.33 ms。读出中位数从 1.73 降至 0.44 ms。1,355,466 行中 MLP 实算 340,472 行，含确定最低分的 3,936 行。允许改变分数的下界方案 P95 为 33.63 ms，但分数摘要不同，建议保留精确分数。结构路由在 2,663 次英文排序中均选择有结构的分支。
+
+### 传播核提供的信息
+
+多关系 PPR 保留原始两列，再独立生成轮次、会话、事件日和引用响应。锚定方案先加入 Offset，再由 TensorIDF 和 RankNorm 读取整个空间。after 对照只传播自适应最终分数。英文 160 题初筛没有触发引用边，无法从中判断引用核价值。同会话和同日的投影简化在测试精度内与 16 次迭代一致。
+
+七组配方冻结后，在 benchmark-2.2 的 M01、M02 共 628 道有证据标签的题目上按题目截断点和缓存 Qwen 向量检查泛化。中文结果仅作重复迁移观察，不用于调参、选择前沿或上线决策。这里报告公开数据检索成绩，不代表封存问答得分。中文分批并行运行，不比较跨进程延迟。
+
+| HTTP | EN R@20 | EN nDCG@20 | ZH R@20 | ZH nDCG@20 |
+| --- | ---: | ---: | ---: | ---: |
+| http-adaptive | 48.46% | 0.4631 | 24.34% | 0.1862 |
+| http-baseline | 53.29% | 0.5028 | 28.68% | 0.2101 |
+| http-bounded | 53.29% | 0.5028 | 28.68% | 0.2101 |
+| http-match-ppr | 49.45% | 0.4625 | 24.68% | 0.1849 |
+| http-ppr-after | 51.54% | 0.4821 | 21.11% | 0.1651 |
+| http-ppr-anchor | 51.65% | 0.4922 | 29.62% | 0.2216 |
+| http-ppr-multi | 49.51% | 0.4694 | 25.11% | 0.1863 |
+
+### 文档迁移与 HTTP 瓶颈
+
+BGE 与 SQLite FTS5 全库匹配，不添加虚构轮次。用 BEIR ef83d293 官方评测器按分级测试标签复算，SciFact 和 NFCorpus 的 R@20 从 Converged 的 89.12/20.20% 提高至结构路由的 90.36/20.93%，623 题均选择 Topology B。词项交互为 90.52/20.36%。该核按词项二值匹配对合法邻居取最大值并加权。库中缺少 [ColBERT](https://github.com/stanford-futuredata/ColBERT/blob/main/colbert/modeling/colbert.py) 需要的词元向量。完整复现 OBR、OBLR、Simp3、Simp4 还需旧 67 维响应、反向亮度、基底和锚点，现有 Bidir 与 Offset 只覆盖部分环节。此前的留出树模型已消费 TensorIDF 特征，本轮没有再训练。
+
+针对 [#231](https://github.com/wefio/NodeMemoryGraph/issues/231) 另用四个已有 Qwen HTTP 命名空间的数据库副本。每组预热一次，每库等距取十题，K=100，字符上限 1,000,000，包含实时本地嵌入请求和 HTTP 渲染。所有配对响应字节一致。十个样本的 P95 和 P99 都是最大值。下表单位为毫秒。
+
+| Dataset | N | Full P50 | Bounded P50 | Cached + bounded P50 | Cached + bounded P95 | First cached |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| SciFact | 5,183 | 325 | 334 | 263 | 332 | 384 |
+| NFCorpus | 3,593 | 247 | 245 | 164 | 244 | 259 |
+| FiQA | 57,598 | 3,531 | 3,320 | 1,363 | 1,621 | 3,606 |
+| SCIDOCS | 25,656 | 1,509 | 1,517 | 697 | 803 | 1,644 |
+
+FiQA 热查询每次复用 61,449 条向量，含分块。采样进程 RSS 峰值为 1,776 MiB。全部向量仍参与校准，缓存适合有内存余量的重复读取，首个请求需填充缓存。写入频繁或未测负载保留默认方案。四库 HTTP 测量先于最后的 QKV 接口重构，英文五库和中文迁移覆盖了重构后的接口。
+
+[Lucene WAND](https://github.com/apache/lucene/blob/main/lucene/core/src/java/org/apache/lucene/search/WANDScorer.java)、[MaxScore](https://github.com/apache/lucene/blob/main/lucene/core/src/java/org/apache/lucene/search/MaxScoreBulkScorer.java) 和[阈值算法](https://www.sciencedirect.com/science/article/pii/S0022000003000266)为门槛设计提供参考。全局归一化和传播仍依赖门槛以下的行，因此保留全部词项与向量块。[逐层界](https://arxiv.org/abs/1810.12715)和剩余树贡献上界未实测，小 K 下廉价的末层激活界已能省去大部分 MLP 计算。
+
+### 复现
+
+```sh
+node evals/retrieval/unified-graph-frontier.mts --operators --http-study --profile --http-k 20 --budget 4096 --root <root> --plan http-baseline,http-bounded,http-adaptive,http-ppr-after,http-match-ppr,http-ppr-multi,http-ppr-anchor --out <en.json>
+node evals/retrieval/beir-frontier.mts --root <root> --cache <bge.sqlite> --plan converged-retrieval-v1,converged-bounded-v1,structure-router-v1,channel-topology-b-v1,late-turn-v1 --runs <heads.json> --out <metrics.json>
+python evals/retrieval/beir-official.py <heads.json>
+node evals/retrieval/beir-http-exact.mts --database <copy.sqlite> --summary <fiqa.summary.json> --endpoint <local-qwen-v1> --sample 10 --out <paired.json>
+```
+
+中文迁移用上文三个中文参数替换英文根目录。22 组初筛使用 screen 中的配方以及 --sample 32 和 --http-k 100。BEIR 使用其 Python 环境和基准根目录下的 BGE 数据。每个 Qwen 数据集清单各传一次 --summary。
+
+### 行级复用与向量执行
+
+英文五库命令改用 --plan http-baseline,http-bounded,http-memo。K=20、4,096 字符，2,639 题逐题核对顺序、分数及渲染长度均相同。第三组在严格剪枝上增加归一化复用。1,355,466 行命中 1,288,805 行，未命中 66,661 行，没有淘汰。字节增量跨引擎累加，不能用作峰值 RSS。查找与映射每请求中位数 0.222 ms。匹配中位数从 0.448 降至 0.361 ms。HTTP P50/P95/P99 基线为 19.40/36.21/40.84 ms，严格剪枝为 18.08/33.98/38.43 ms，增加行缓存后为 18.18/34.08/38.76 ms。BEAM 的 P50 从 20.36 降至 19.23 ms，LongMemEval 零命中，从 20.92 升至 22.72 ms。并发本地工作和计时本身可能影响微小差异。
+
+对 FiQA 的 Qwen HTTP 库执行 `node evals/retrieval/vector-reuse.mts <database> <user>`。取 4,096 条 1,024 维向量，轮换四种路径，预热四次后用 32 条文档向量探测。下表给出中位数和相对逐行计算的最大余弦绝对误差。SQLite 计入读库和行返回，其余方案使用驻内存数据，均不含 HTTP 和记录归约。
+
+| Kernel | P50 ms | Max error |
+| --- | ---: | ---: |
+| NumKong row | 8.12 | 0 |
+| Row + norm | 4.28 | 0 |
+| Packed + norm | 2.29 | 2.22e-16 |
+| SQLite vec_distance_cosine | 32.68 | 1.99e-6 |
+
+### 包含记录归约的快照布局
+
+在四个 Qwen HTTP 库上执行 `node evals/retrieval/vector-reuse.mts <database> <user> --snapshot`。相同脚本分别使用 05d3fe1f 的 sqlite-vectors.ts 和分页实现，在独立进程中运行。A 先旧后新，B 先新后旧，箭头均从旧指向新。等距选 24 个文档向量，计时排除前四次。每对运行的 24 次有序分数合并摘要一致。RSS 包含参考扫描。只测向量评分和记录归约，包含主向量和分块。文件缓存会影响首次请求，FiQA 在 A 中为 1,020 → 932 ms，在 B 中为 879 → 922 ms，冷启动未见稳定收益。
+
+| Dataset | Rows | P50 A (ms) | P50 B (ms) | P95 B (ms) | Peak RSS B (MiB) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| SciFact | 5,954 | 9.85 → 5.80 | 6.77 → 5.13 | 8.95 → 6.67 | 155 → 140 |
+| NFCorpus | 4,153 | 4.61 → 3.44 | 3.96 → 3.14 | 6.77 → 5.22 | 127 → 115 |
+| SCIDOCS | 27,596 | 31.20 → 27.18 | 30.05 → 24.51 | 34.73 → 28.21 | 349 → 306 |
+| FiQA | 61,449 | 77.67 → 57.93 | 74.75 → 56.29 | 79.65 → 64.33 | 624 → 493 |
+
+### 按需装配 Converged 特征
+
+沿用英文五库 HTTP 命令，指定 `--plan http-baseline,http-bounded,http-columns`。K=20、4,096 字符，2,639 题逐题核对返回顺序、分数和渲染长度均一致，证据覆盖率 53.29%。两组有界执行都计入确定全局最低分的 3,936 行。全部候选继续参与响应统计，只有行装配和局部谓词按输出及最低分需求计算。装配行数下降 74.88%，MLP 调用数与已有剪枝一致。响应生成中位数从 3.94 降至 3.57 ms，读出纳入装配成本后从 0.46 升至 0.52 ms。机器上存在其他并发工作，仅比较同批数据，小幅差异可能来自噪声。
+
+| Plan | Feature rows | MLP rows | P50 ms | P95 ms | P99 ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| http-baseline | 1,355,466 | 1,355,466 | 23.67 | 37.39 | 44.40 |
+| http-bounded | 1,355,466 | 340,472 | 22.38 | 36.18 | 42.77 |
+| http-columns | 340,472 | 340,472 | 22.26 | 35.78 | 41.73 |
+
+BGE 命令指定 `--plan converged-retrieval-v1,converged-bounded-v1,converged-columns-v1`。623 题的 Top-20 顺序和分数均一致。相比稠密有界方案，SciFact 实际装配 56,357 / 1,554,900 行，重排 P50 从 69.34 变为 69.67 ms。NFCorpus 实际装配 119,103 / 1,173,459 行，P50 从 25.69 降到 24.04 ms。耗时不含公共 SQL、向量和校准。详见关联 JSON 的 columnReadout。列式方案保持可选。
+
+## 轮次寻址与平面张量代价
+
+在同机用五集 HTTP 命令加 `--plan http-columns --profile` 对照 edaf1b24，2,639 题的顺序和分数摘要均一致。共享排好序的连续区间并原地归一化 Offset 私有缓冲后，寻址 P50 从 0.1270 降至 0.1076 ms，响应 P50 从 2.8884 降至 2.7829 ms。HTTP P50/P95/P99 从 17.44/22.68/28.51 变为 17.26/22.86/28.56 ms。一对运行未显示尾延迟改善。另一项快照实验按记录排列行视图引用与范数，使用 Uint32 偏移。四个 Qwen 库的八对向量摘要都一致。FiQA 热查询 P50 从 47.46 升到 51.84 ms，反序测试从 45.99 升到 49.79 ms，故保留原分页和分组。
+
+将下列稠密线性示例保存后执行 `node evals/retrieval/tensor-geometry.mts problem.json`，或用 `-` 读取标准输入。
+
+```json
+{
+  "equation": "qd,nd,mn->qm",
+  "sizes": { "q": 1, "n": 128, "d": 1024, "m": 128 },
+  "sites": [
+    [0, 0],
+    [3, 0],
+    [0, 4],
+    [3, 4]
+  ],
+  "copies": [{ "label": "d", "at": [1, 0] }],
+  "orders": "all"
+}
+```
+
+每个字母代表收缩系数张量中的一个独立指标。依次给各输入和输出指定平面整数坐标，绝对值最多一百万，最多 12 个位置。维数取正安全整数。先处理私有轴归约与单个输入内的重复轴。根据[定理 1.1 和命题 5.2](https://github.com/openai/math/blob/main/preprints/Euclidean-geometry-in-the-asymptotic-spectrum-of-tensors-November-24-2026/paper.pdf)，每个指标的代价等于其位置凸包周长的一半乘以 log2(维数)，线段按长度计。各次复制独立地扩展原凸包。内部复制的几何增量为零，实际内存复制仍可能耗时。
+
+总价除以全体位置的平均宽度给出张量秩对数下界的浮点估计。全部重合时返回 null。精确十进制上下界分别来自最强矩阵展平切分和按指标取值的展开。对这些独立指标，投影范围可积分为穿越切分的贡献，平面界不会强于最佳切分。按示例维数计算 `qd,nd->qn`，两侧输入均可变时精确上下界同为 131,072。此结论不约束固定数据库或非线性评分器。
+
+默认按输入顺序收缩。可给出排列 `[[0,1,2],[1,2,0]]`，或枚举最多六个输入的左深顺序，合并前两个输入互换的情况。Pareto 目标为加乘总数和同时存活的临时元素峰值，不计输入输出。先打分需要 147,456 次乘法和 128 个临时元素，先传播稠密向量则为 16,908,288 次和 131,072 个。实际 Offset 有结构约束。模型不计稀疏性、布局、浮点重结合和后端成本，不据此剪枝或自动改写。
+
+### 调度器观测
+
+五集 HTTP 列式命令追加 `--sample 10 --profile`。引擎将根图调度诊断传给可选评测跟踪。50 次串行请求执行 300 个节点。按请求汇总节点时间，排队、内联、挂起的 P50 分别为 0.089、7.360、2.427 ms。本地压力探测对同一题同时发送四个相同 POST，全部完成后再换题。每组四份 data 一致，顺序和分数摘要与串行相同。50 组执行 1,200 个节点，按**每组**汇总的三个 P50 分别为 0.213、23.841、8.507 ms。两次均无 worker 节点，资源等待 P95 为零。测试使用预存嵌入。这些时间可能重叠，未计进入计算图之前的等待，不能单独判断事件循环延迟、连接获取或多用户竞争。
