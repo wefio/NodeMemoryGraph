@@ -230,10 +230,10 @@ test("search recommendation distinguishes advisory from hard guardrails", () => 
   } as unknown as MemoryContext;
   assert.equal(formatSearchRecommendation(context, "off"), "");
   assert.equal(formatSearchRecommendation(context, "guardrail"), "");
-  assert.match(formatSearchRecommendation(context, "advisory"), /may be incomplete/u);
+  assert.match(formatSearchRecommendation(context, "advisory"), /looks light/u);
   assert.doesNotMatch(formatSearchRecommendation(context, "advisory"), /below_threshold|0\.42/u);
   context.activeGraph!.qpp!.reason = "guardrail_empty";
-  assert.match(formatSearchRecommendation(context, "guardrail"), /may be incomplete/u);
+  assert.match(formatSearchRecommendation(context, "guardrail"), /looks light/u);
   assert.doesNotMatch(formatSearchRecommendation(context, "guardrail"), /guardrail_empty/u);
 });
 
@@ -394,7 +394,7 @@ test("Pi injects the advisory claim-outcome review only on the next user turn", 
     assert.match(nextTurn.message?.content ?? "", /action=claim_outcome/u);
     assert.match(nextTurn.message?.content ?? "", new RegExp(disclosedMemoryId));
     assert.match(nextTurn.message?.content ?? "", /successful tool result/u);
-    assert.match(nextTurn.message?.content ?? "", /failed tool output are not claim evidence/u);
+    assert.match(nextTurn.message?.content ?? "", /failed tool output aren't claim evidence/u);
 
     const sameTurnReentry = (await handlers.get("before_agent_start")!(
       { prompt: "I have a new observation about Atlas.", systemPrompt: "base" },
@@ -604,9 +604,9 @@ test("NMG prompt keeps a stable policy prefix; dynamic recall goes to the traili
   assert.equal(second, stablePrefix);
   assert.equal(SKILLOPT_POLICY_CHANNELS.agent.text, canonical);
   assert.equal(MEMORY_POLICY, `<nmg_policy>\n${canonical}\n</nmg_policy>`);
-  assert.match(MEMORY_POLICY, /does not decide answer truth or evidence completeness/);
-  assert.match(MEMORY_POLICY, /No useful memory is a valid result/);
-  assert.match(MEMORY_POLICY, /Semantic or topical relevance does not prove/);
+  assert.match(MEMORY_POLICY, /stay responsible for what is actually true and complete/);
+  assert.match(MEMORY_POLICY, /Finding no useful memory is a valid result/);
+  assert.match(MEMORY_POLICY, /don't treat candidate count or topic match as completeness/);
   assert.match(MEMORY_POLICY, /unconfirmed assistant proposals/);
 
   const dynamic = composeNmgContextMessage([{ purpose: "material", body: "first candidate" }]);
@@ -1296,7 +1296,7 @@ test("Pi adapter connects, recalls through, and closes its owned HTTP daemon", a
     assert.ok(materialBlock);
     assert.equal([...materialBlock[1].matchAll(/activeGraphId=/gu)].length, 1);
     assert.equal(searchCandidateKeys(materialBlock[1]).length, recalled.message!.details.count);
-    assert.match(feedbackBlock[1], /never invent labels/u);
+    assert.match(feedbackBlock[1], /Skip the call rather than guessing any label/u);
     const preparedState = (await tools
       .get("nmg_state")!
       .execute("prepared-ag", { operation: "read", space: "ag" }, undefined, undefined, {
@@ -1925,7 +1925,7 @@ test("formatters keep search headers compact and exact evidence separate", () =>
   assert.match(headers, /rel=0\.\.1 is batch-normalized retrieval strength/u);
   assert.match(headers, /More ranked records are folded/);
   assert.match(headers, /memory-2/);
-  assert.match(headers, /do not repeat nmg_search/);
+  assert.match(headers, /no need to repeat nmg_search/);
   assert.match(formatMemoryContext(context), /works offline/);
   assert.match(formatMemoryContext(context), /NMG selected evidence:/);
   assert.match(formatMemoryContext(context), /More ranked records are folded/);
@@ -2105,7 +2105,7 @@ test("revoked records show metadata but withhold the statement", () => {
   assert.match(headers, /\[preference\]/u);
   assert.match(headers, /\(content withdrawn\)/);
   assert.doesNotMatch(headers, /modern electronic music festivals/);
-  assert.match(headers, /\[forget\] means withdrawn content; do not rely on it/);
+  assert.match(headers, /\[forget\] marks withdrawn content — do not rely on it/);
   // Exact lookup preserves the revocation boundary instead of re-disclosing
   // content that the user asked the Agent to forget.
   const evidence = formatMemoryContext(context);

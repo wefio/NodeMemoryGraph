@@ -216,7 +216,9 @@ export class CodexHook {
     if (nudge) views.push(...contextNoticeRows(nudge));
     if (await this.store.nudge(binding, true))
       views.push(
-        ...contextNoticeRows("A completed code commit is available to review for durable memory."),
+        ...contextNoticeRows(
+          "A commit just landed — if it includes a durable decision or lesson worth keeping across sessions, save it with nmg_remember.",
+        ),
       );
     const output = prepareContextSurface(views);
     const current = await this.store.resolve(native);

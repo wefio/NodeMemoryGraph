@@ -1,32 +1,34 @@
-# NMG Agent bootstrap
+# NMG Agent Guide
 
-This entry owns the stable discovery protocol. Keep module inventories, commands,
-implementation status, and environment-specific setup at their current owners.
+This file sets the lightweight discovery rules for working in this repository.
+Module lists, commands, implementation status, and environment setup live in
+their owning docs rather than here.
 
-## Find the context for the next action
+## Finding the right context
 
-1. Start with the goal, responsible contract and affected callers. Search for
-   that responsibility or behavior as well as its symbols. Follow the
+1. Start from the goal, owning contract, and affected callers. Search for the
+   behavior or symbols you need, and follow the
    [development workflow](skills/repo-development/SKILL.md#choose-the-development-path)
-   to decide whether the evidence warrants architecture consolidation. Treat
-   the first affected file as an entry point and confirm its ownership.
-2. Read applicable instructions along the target path and the nearest relevant
-   README. Find repository Skills by their names and descriptions; follow the
-   development workflow before editing and the specialized workflow when its
-   stated condition applies.
-3. Read the relevant contract section and the exact code or test involved. Keep
-   its definitions, conditions, and exceptions together. Follow a reference when
-   it supplies a missing definition, an affected dependency, or an applicable
-   obligation; a background link alone is not a requirement to read another file.
-4. Stop when ownership, affected callers, the next action and its verification
-   are clear. Reopen discovery when new evidence changes any of those.
+   to see whether the task calls for local edits or broader consolidation.
+2. Read the instructions along the path you are touching and the nearest
+   relevant README. Look up repository Skills by name and description, and
+   follow the specialized workflow whenever its stated condition applies.
+3. Read the exact contract, code, and tests involved together so you don't miss
+   conditions or edge cases. Follow links only when you actually need a missing
+   definition, dependency, or obligation — background links aren't reading
+   assignments.
+4. Stop expanding your search once ownership, affected callers, your next step,
+   and how to verify it are clear. Reopen discovery if new findings overturn
+   any of those.
 
-## Maintain shared knowledge
+## Keeping shared knowledge accurate
 
-Use current code and owning documents to establish facts; experiments and past
-decisions supply evidence and rationale. Update the existing owner with a behavior
-change rather than adding another summary. Preserve unrelated working-tree edits.
+Establish facts from the current code and owning docs; use past experiments and
+decision records to understand *why* things were built that way. When a change
+alters behavior, update the existing owner doc instead of adding a duplicate
+summary, and leave unrelated working-tree changes untouched.
 
-Required knowledge must be recoverable from the shared repository or an explicit
-shared task reference. Keep required files outside cache and temporary
-directories. Local memory, indexes and prior Agent sessions can speed discovery.
+Any knowledge the team needs must stay recoverable from the shared repo or an
+explicit shared task reference — keep required files out of cache or temp
+directories. Local memory, indexes, and past agent sessions are helpful
+shortcuts, never the sole source of truth.
