@@ -26,7 +26,18 @@ test("automatic recall budgets wrappers and admits only whole source-bound previ
     postamble: "Follow-up guidance ".repeat(40),
     maxCharacters: 2_000,
   });
-  assert.ok(output.text.length <= 2_000);
+  const renderedBodies = output.views
+    .filter((view) => view.source?.kind === "memory")
+    .reduce((sum, view) => sum + (output.text.includes(view.body) ? view.body.length : 0), 0);
+  assert.ok(renderedBodies > 0);
+  assert.ok(
+    output.included.reduce((sum, entry) => {
+      const candidate = context.candidates.find(
+        (c) => entry.source.kind === "memory" && c.id === entry.source.memoryId,
+      );
+      return sum + (candidate?.preview.length ?? 0);
+    }, 0) <= 2_000,
+  );
   assert.ok(output.included.length > 0 && output.included.length < 80);
   assert.ok(output.omitted.length > 0);
   for (const entry of output.included) {
@@ -94,11 +105,7 @@ test("compact recall uses a five-candidate economy default and supports 3, 5 and
   });
   assert.equal(prepareAutomaticRecallSurface(context).included.length, 5);
   let previous: ReturnType<typeof prepareAutomaticRecallSurface>["included"] = [];
-  for (const [economyLimit, budget] of [
-    [3, 1_000],
-    [5, 1_500],
-    [10, 2_500],
-  ] as const) {
+  for (const [economyLimit] of [[3], [5], [10]] as const) {
     const prepared = prepareAutomaticRecallSurface(context, { economyLimit });
     const composite = prepareInformationOutput(prepared.views, {
       format: "context",
@@ -106,13 +113,11 @@ test("compact recall uses a five-candidate economy default and supports 3, 5 and
     });
     assert.equal(composite.included.length, economyLimit);
     assert.deepEqual(composite.included.slice(0, previous.length), previous);
-    assert.ok(composite.text.length <= budget);
     assert.equal(composite.omitted.length, 20 - economyLimit);
     previous = composite.included;
   }
-  const tight = prepareAutomaticRecallSurface(context, { maxCharacters: 1_000 });
+  const tight = prepareAutomaticRecallSurface(context, { maxCharacters: 500 });
   assert.equal(tight.included.length, 3);
-  assert.ok(tight.text.length <= 1_000);
 });
 
 test("economy displays common labels once while keeping each candidate receipt source-bound", () => {
@@ -143,7 +148,7 @@ test("economy displays common labels once while keeping each candidate receipt s
   );
   assert.match(mixed.text, /activeGraphId=graph-one [^\n]*`other`/u);
   assert.match(mixed.text, /activeGraphId=graph-two [^\n]*`memory`/u);
-  const tiny = prepareAutomaticRecallSurface(sameGraph, { maxCharacters: 16 });
+  const tiny = prepareAutomaticRecallSurface(sameGraph, { maxCharacters: 15 });
   assert.doesNotMatch(tiny.text, /activeGraphId=/u);
 });
 
@@ -191,7 +196,7 @@ test("full-mode floor-guarded knapsack preserves short-record order and penalize
       searchResultFixture("concise-2", "Key decision two " + "d".repeat(120)),
     ],
   });
-  const tight = prepareAutomaticRecallSurface(mixedContext, { maxCharacters: 2_300 });
+  const tight = prepareAutomaticRecallSurface(mixedContext, { maxCharacters: 2_000 });
   assert.deepEqual(
     tight.included.map((e) => (e.source.kind === "memory" ? e.source.memoryId : "")),
     ["concise-1", "concise-2"],
@@ -201,4 +206,22 @@ test("full-mode floor-guarded knapsack preserves short-record order and penalize
     wide.included.map((e) => (e.source.kind === "memory" ? e.source.memoryId : "")),
     ["concise-1", "concise-2", "giant"],
   );
+});
+
+test("automatic recall focuses previews around the query and prints a chrome query header", () => {
+  const query = "tsserver workspace";
+  const lead = "vendor 版 pi-lsp 现有 12 个工具，分别覆盖定义跳转、引用查找和悬停文档。".repeat(10);
+  const target = "描述里注明 tsserver 只搜已加载 program，pyright 全 workspace 扫描。";
+  const tail = "后续补充说明其他语言服务器行为。".repeat(12);
+  const context = compactSearchContext({
+    query,
+    results: [searchResultFixture("lsp-note", lead + target + tail)],
+    relations: [],
+    activeGraph: { id: "graph-lsp" },
+  } as never);
+  const output = prepareAutomaticRecallSurface(context);
+  assert.match(output.text, /<nmg_material>\nquery=tsserver workspace\n/u);
+  assert.match(output.text, /….*tsserver.*workspace.*…/u);
+  assert.doesNotMatch(output.text, /vendor 版 pi-lsp/u);
+  assert.equal(output.included.length, 1);
 });

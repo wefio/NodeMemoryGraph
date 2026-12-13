@@ -40,12 +40,7 @@ export function portableRecallGraph(
   const preview = context.searchPreviewCodePoints;
   const compact = new Set(context.searchPage?.compactMemoryIds);
   const estimate = (result: MemorySearchResult) =>
-    estimateSearchResult(
-      result,
-      preview,
-      compact.has(result.memory.id),
-      context.searchPage?.previewMatches?.[result.memory.id],
-    );
+    estimateSearchResult(result, preview, compact.has(result.memory.id), context.query);
   const originalBudget = activeGraphBudget({
     ...input,
     maxTier: input.maxTier ?? 3,
@@ -157,7 +152,7 @@ function estimateSearchResult(
   result: MemorySearchResult,
   preview?: number,
   compact = false,
-  match?: readonly [number, number],
+  query?: string,
 ): number {
   const { memory } = result;
   const codePoints = previewLimit(
@@ -166,7 +161,7 @@ function estimateSearchResult(
     isUserProfileRecord(memory),
   );
   if (codePoints === undefined) return estimateResultTokens(result);
-  return Math.ceil((searchPreview(memory, codePoints, match).length + 96) / 4);
+  return Math.ceil((searchPreview(memory, codePoints, query).length + 96) / 4);
 }
 
 function openRecallTiers(

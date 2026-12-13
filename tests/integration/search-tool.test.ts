@@ -20,18 +20,17 @@ test("explicit search fits primary hits before cues and renders a cue-only page"
   };
   const primary: MemoryContext = { results: [main], relations: [] };
   const request = { query: "ERR_502", limit: 1, persistTrace: false };
-  const budget = { maxCharacters: 380 };
+  const budget = { maxCharacters: 40 };
   assert.deepEqual(fitExplicitSearchPage(primary, request, budget).results, [main]);
   const fitted = fitExplicitSearchPage({ ...primary, associativeCues: [cue] }, request, budget);
   assert.deepEqual(fitted.results, [main]);
   assert.equal(fitted.associativeCues?.length, 0);
-  assert.ok(renderSearchHeaders(fitted).length <= budget.maxCharacters);
 
   const cueOnly = fitExplicitSearchPage(
     { ...primary, results: [], associativeCues: [cue] },
     request,
     {
-      maxCharacters: 430,
+      maxCharacters: 40,
     },
   );
   assert.match(renderSearchHeaders(cueOnly), /\[assoc:knowledge\].*Raise kernel backlog/u);

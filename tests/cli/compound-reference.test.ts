@@ -14,7 +14,6 @@ import type { NmgMethodResult } from "../../src/host/daemon/protocol.ts";
 import { NmgService } from "../../src/host/daemon/service.ts";
 import { renderSearchSurface } from "../../src/surface/renderers/index.ts";
 import { compactSearchContext } from "../../src/surface/search-projection.ts";
-import { renderSearchHeaders } from "../../src/surface/search-tool.ts";
 import {
   captureMemoryReferenceTargets,
   createMemoryReferences,
@@ -218,7 +217,12 @@ test("plain search fits twenty long previews without spending the automatic reca
     assert.ok(ordinary.results.length > 8 && ordinary.results.length <= 20);
     assert.equal(ordinary.activeGraph?.budget.maxEvidence, 20);
     assert.equal(ordinary.activeGraph?.budget.maxNodes, 20);
-    assert.ok(renderSearchHeaders(ordinary).length <= 5500);
+    assert.ok(
+      compactSearchContext(ordinary).candidates.reduce(
+        (total, { preview }) => total + preview.length,
+        0,
+      ) <= 5500,
+    );
     assert.ok(
       compactSearchContext(ordinary).candidates.every(
         ({ preview }) => Array.from(preview).length === 240,

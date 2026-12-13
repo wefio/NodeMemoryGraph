@@ -18,7 +18,7 @@ export const SEARCH_PREVIEW_CHARS = 320;
 export function searchPreview(
   memory: MemorySearchResult["memory"],
   codePoints?: number,
-  match?: readonly [number, number],
+  matchOrQuery?: readonly [number, number] | string,
 ): string {
   if ((memory.markers ?? []).some((marker) => marker.kind === "forget")) {
     return "[forget] (content withdrawn)";
@@ -26,10 +26,11 @@ export function searchPreview(
   const normalized = memory.statement.replace(/\s+/gu, " ").trim();
   if (codePoints === 0) return normalized;
   if (codePoints !== undefined) {
-    return focusedPreview(normalized, codePoints, match);
+    return focusedPreview(normalized, codePoints, matchOrQuery);
   }
-  return normalized.length <= SEARCH_PREVIEW_CHARS
-    ? normalized
+  if (normalized.length <= SEARCH_PREVIEW_CHARS) return normalized;
+  return matchOrQuery
+    ? focusedPreview(normalized, SEARCH_PREVIEW_CHARS, matchOrQuery)
     : `${normalized.slice(0, SEARCH_PREVIEW_CHARS - 1)}…`;
 }
 
@@ -61,6 +62,7 @@ export interface CompactAssociativeCue {
 }
 
 export interface CompactSearchContext {
+  query?: string;
   userProfile?: MemoryContext["userProfile"];
   neighborhoodAnchorId?: string;
   recallDisplayMode?: MemoryContext["recallDisplayMode"];
@@ -104,6 +106,7 @@ export function compactSearchContext(
     0,
   );
   return {
+    ...(context.query ? { query: context.query } : {}),
     ...(context.userProfile ? { userProfile: context.userProfile } : {}),
     ...(context.neighborhoodAnchorId ? { neighborhoodAnchorId: context.neighborhoodAnchorId } : {}),
     ...(context.recallDisplayMode ? { recallDisplayMode: context.recallDisplayMode } : {}),
@@ -184,7 +187,7 @@ function compactMemoryPreview(
   return searchPreview(
     memory,
     previewLimit(compact ? "compact" : "full", limit, userProfile),
-    context.searchPage?.previewMatches?.[memory.id],
+    context.query,
   );
 }
 

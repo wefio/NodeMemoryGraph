@@ -1,4 +1,3 @@
-import { previewMatches } from "../../surface/search-preview.ts";
 import { createHash } from "node:crypto";
 import type { ComputeGraphSpec } from "../../compute/compute-graph.ts";
 import { getRuntimeScheduler } from "../../compute/runtime/scheduler.ts";
@@ -303,7 +302,7 @@ export class HttpMemoryService {
       : "";
     const selectionRanks = new Map(candidates.map(({ memory }, index) => [memory.id, index]));
     const frame = composeSearchSurface(
-      { ...raw, results },
+      { ...raw, results, ...(options.focusPreview === false ? {} : { query }) },
       {
         emptyText: "No NMG match.",
         includeGetHint: false,
@@ -313,8 +312,7 @@ export class HttpMemoryService {
         ...layout,
         maxCharacters,
         maxMemoryRows: limit,
-        previewMatches: previewMatches(query, results, options.focusPreview),
-        searchBodyOnly: options.budgetAdmission === "body",
+        searchBodyOnly: options.budgetAdmission !== "rendered",
         ...(deferResultLimit
           ? {
               searchDensity: {

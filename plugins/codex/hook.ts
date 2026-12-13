@@ -6,7 +6,10 @@ import {
   type AdapterCapability,
 } from "../../src/adapters/adapter-capability-assembly.ts";
 import { contextNoticeRows } from "../../src/scheduler/orchestration/context-information.ts";
-import { prepareInformationOutput } from "../../src/surface/information-output.ts";
+import {
+  prepareContextSurface,
+  prepareInformationOutput,
+} from "../../src/surface/information-output.ts";
 import { compactSearchContext } from "../../src/surface/search-projection.ts";
 import { RecallBudget } from "../../src/scheduler/orchestration/recall-budget.ts";
 import { SessionTaskWindow } from "../../src/scheduler/orchestration/session-task-window.ts";
@@ -215,7 +218,7 @@ export class CodexHook {
       views.push(
         ...contextNoticeRows("A completed code commit is available to review for durable memory."),
       );
-    const output = prepareInformationOutput(views, { format: "context" });
+    const output = prepareContextSurface(views);
     const current = await this.store.resolve(native);
     if (current.sessionId !== binding.sessionId)
       throw new Error("Obsolete Codex context preparation");

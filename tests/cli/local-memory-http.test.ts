@@ -128,7 +128,7 @@ test(
         JSON.stringify(result.data),
         /"(?:content|raw_content|score|stored_at|event_time|created_at)":/u,
       );
-      assert.ok(result.rendered.length <= 630);
+      assert.ok(result.data.reduce((sum, { preview }) => sum + preview.length, 0) <= 630);
       assert.match(result.rendered, /omitted=\d+$/u);
       assert.deepEqual(
         [...result.rendered.matchAll(/`([^`]+)`/gu)].map((match) => match[1]),

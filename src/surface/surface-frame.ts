@@ -96,8 +96,8 @@ export interface LayoutBudget {
     readonly protectedPrefix?: number;
   };
   readonly previewCodePoints?: number;
-  readonly previewMatches?: Readonly<Record<string, readonly [number, number]>>;
-  /** Flat explicit search only. Charge displayed evidence without IDs, labels or notices. */
+  readonly query?: string;
+  /** Charge displayed bodies only, ignoring IDs, labels, envelopes, chrome, and notices. */
   readonly searchBodyOnly?: boolean;
   readonly adaptiveDowngrade?: boolean;
   readonly cueReserve?: { minPageChars: number; maxChars: number; share: number };
