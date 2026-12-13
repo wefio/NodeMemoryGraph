@@ -543,3 +543,55 @@ test(
     }
   },
 );
+
+test("body admission preserves a long literal hit even with a length exponent", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "nmg-body-"));
+  t.after(() => removeTempDirectory(directory));
+  const config = join(directory, "http.json");
+  const shared = join(directory, "nmg.json");
+  await writeFile(shared, "{}");
+  await writeFile(
+    config,
+    JSON.stringify({
+      port: 0,
+      databasePath: "memory.sqlite",
+      searchBudgetAdmission: "body",
+      searchLengthExponent: 1,
+      searchMaxCharacters: 256,
+      searchPreviewCodePoints: 120,
+      focusSearchPreview: true,
+    }),
+  );
+  const active = await startHttp(config, shared);
+  try {
+    const added = await post(active.endpoint, "/add", {
+      user_id: "body",
+      session_id: "dev",
+      request_id: "long",
+      messages: [0, 1, 2].map((i) => ({
+        role: "user",
+        content: "vendor ".repeat(90) + " tsserver " + i + " loaded project ".repeat(25),
+      })),
+    });
+    assert.equal(added.status, 200);
+    const response = await post(active.endpoint, "/search", {
+      user_id: "body",
+      query: "tsserver",
+      top_k: 3,
+    });
+    assert.equal(response.status, 200);
+    const { data, rendered } = (await response.json()) as {
+      data: { preview: string }[];
+      rendered: string;
+    };
+    assert.equal(data.length, 2);
+    assert.ok(data.reduce((sum, r) => sum + r.preview.length, 0) <= 256);
+    assert.ok(rendered.length > 256);
+    for (const row of data) {
+      assert.match(row.preview, /tsserver/);
+      assert.ok(rendered.includes(row.preview));
+    }
+  } finally {
+    await active.stop();
+  }
+});

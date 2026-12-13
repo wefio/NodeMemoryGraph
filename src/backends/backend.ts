@@ -358,12 +358,14 @@ export interface MemoryVectorCandidate {
 export type MemoryResponseChannels = "bm25" | "embedding" | "hybrid" | "match" | "match-dense";
 
 export interface SnapshotResponseExecution {
+  readonly retainPrimaryVectors?: boolean;
   readonly vectorRead?: "eligible-scan" | "cached-exact";
   readonly termPostings?: boolean;
   readonly trace?: import("../compute/evaluation-timing.ts").EvaluationTrace;
 }
 
 export interface MemoryHybridPage {
+  readonly primaryVectors?: ReadonlyMap<string, Float32Array>;
   readonly exhaustive?: true;
   readonly independentMatch?: true;
   candidates: Array<

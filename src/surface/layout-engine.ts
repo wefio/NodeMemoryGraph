@@ -1,3 +1,4 @@
+import { focusedPreview, previewLimit } from "./search-preview.ts";
 import { createHash } from "node:crypto";
 import {
   DEFAULT_CONTEXT_OUTPUT_CHARACTERS,
@@ -79,11 +80,18 @@ export function composeFrame(
   );
   const candidates = measureRows(ordered, budget);
   orderSearchDensity(candidates, budget.searchDensity);
-  const size = new OutputSize(format, budget.maxMemoryRows);
+  const size = new OutputSize(format, budget.maxMemoryRows, budget.searchBodyOnly);
   const reserve = reservedCueCharacters(candidates, maximum, budget.cueReserve);
   const regular = candidates.filter(({ row }) => !row.completePageOnly);
   const { rows, omitted, duplicates } = selectRows(regular, size, maximum, budget, reserve);
-  const omissionNotice = appendOmissionNotice(rows, omitted, size, maximum, format, reserve > 0);
+  const omissionNotice = appendOmissionNotice(
+    rows,
+    omitted,
+    size,
+    budget.searchBodyOnly ? Infinity : maximum,
+    format,
+    reserve > 0,
+  );
   appendCompletePageRows(candidates, rows, omitted, size, maximum);
   orderForEmission(rows, order, format);
   const selected = Object.freeze(
@@ -189,7 +197,7 @@ function measureRows(rows: readonly SurfaceRow[], budget: LayoutBudget) {
   for (const row of rows) {
     // Validate flat rows too. Context uses the same purpose vocabulary.
     contextEnvelope(row.purpose, false);
-    const measured = measureRow(row, "full", budget.previewCodePoints);
+    const measured = measureRow(row, "full", budget);
     if (!measured.renderedText) continue;
     const key = row.dedupKey === undefined ? fallbackDedupKey(measured) : undefined;
     if (key !== undefined && identities.has(key)) continue;
@@ -202,9 +210,9 @@ function measureRows(rows: readonly SurfaceRow[], budget: LayoutBudget) {
 function measureRow(
   original: SurfaceRow,
   density: SurfaceRowDensity,
-  previewCodePoints?: number,
+  budget: LayoutBudget = {},
 ): MeasuredRow {
-  const row = rowAtDensity(original, density, previewCodePoints);
+  const row = rowAtDensity(original, density, budget.previewCodePoints, budget.previewMatches);
   const body = formatRowText(row);
   const renderedText = [...(formatRowLabels(row) ?? []), body].filter(Boolean).join(" ");
   return { row, original, body, density, renderedText };
@@ -214,11 +222,16 @@ export function rowAtDensity(
   row: SurfaceRow,
   density: SurfaceRowDensity,
   previewCodePoints?: number,
+  matches?: LayoutBudget["previewMatches"],
 ): SurfaceRow {
-  const limit = previewLimit(density, previewCodePoints);
+  const limit = previewLimit(
+    density,
+    previewCodePoints,
+    row.kind === "search_candidate" && row.payload.userProfile,
+  );
   if (!limit) return row;
   if (row.kind === "search_candidate") {
-    const preview = sentenceAlignedPreview(row.payload.preview, limit);
+    const preview = focusedPreview(row.payload.preview, limit, matches?.[row.payload.id]);
     if (preview === row.payload.preview) return row;
     const payload = { ...row.payload, preview };
     delete payload.previewComplete;
@@ -229,10 +242,6 @@ export function rowAtDensity(
     return Object.freeze({ ...row, payload: Object.freeze({ ...row.payload, statement }) });
   }
   return row;
-}
-
-export function previewLimit(density: SurfaceRowDensity, codePoints?: number): number | undefined {
-  return density === "compact" ? Math.min(codePoints || 96, 96) : codePoints;
 }
 
 function fallbackDedupKey({ row, renderedText }: MeasuredRow): string | undefined {
@@ -310,7 +319,7 @@ function fitRow(
   if (tryAppend(full, size, ceiling)) return full;
   if (!budget.adaptiveDowngrade || !["search_candidate", "user_profile"].includes(full.row.kind))
     return undefined;
-  const compact = measureRow(full.original, "compact", budget.previewCodePoints);
+  const compact = measureRow(full.original, "compact", budget);
   return tryAppend(compact, size, ceiling) ? compact : undefined;
 }
 
@@ -510,6 +519,19 @@ function automaticRecallStages(
     }));
 }
 
+function searchBodyLength(row: SurfaceRow) {
+  switch (row.kind) {
+    case "search_candidate":
+      return row.payload.preview.length;
+    case "user_profile":
+      return row.payload.statement.length;
+    case "text_block":
+      return row.tier === "chrome" ? 0 : row.payload.text.length;
+    default:
+      return formatRowText(row).length;
+  }
+}
+
 /** Counts the same UTF-16 units as renderRows without rebuilding admitted text.
  * State wrappers can shrink when a non-AG item enters, so rejected additions
  * must restore both counts, not just subtract the candidate body length.
@@ -526,13 +548,18 @@ class OutputSize {
   private readonly maxMemoryRows: number;
   private readonly sections = new Map<string, number>();
 
-  constructor(format: "flat" | "context", maxMemoryRows = Infinity) {
+  private readonly bodyOnly: boolean;
+  constructor(format: "flat" | "context", maxMemoryRows = Infinity, bodyOnly = false) {
+    this.bodyOnly = bodyOnly;
+    if (bodyOnly && format !== "flat") throw new Error("Body budgets require flat search output");
     this.format = format;
     this.maxMemoryRows = maxMemoryRows;
   }
 
   update(row: MeasuredRow, direction: 1 | -1): void {
-    const characters = direction * row.renderedText.length + this.headingDelta(row.row, direction);
+    const characters = this.bodyOnly
+      ? direction * searchBodyLength(row.row)
+      : direction * row.renderedText.length + this.headingDelta(row.row, direction);
     this.count += direction;
     this.memories += direction * Number(row.row.source?.kind === "memory");
     this.characters += characters;
@@ -559,6 +586,7 @@ class OutputSize {
   }
 
   get length(): number {
+    if (this.bodyOnly) return this.characters;
     if (this.format === "flat") return this.characters + Math.max(0, this.count - 1);
     let total = 0;
     let groupCount = 0;

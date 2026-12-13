@@ -777,7 +777,8 @@ test("HTTP config overrides explicit preview budget and preprocesses forget_dire
       persistTrace: false,
     }),
   );
-  assert.equal(defaultRendered.includes("23000 yuan"), false);
+  assert.match(defaultRendered, /23000 yuan/u);
+  assert.doesNotMatch(defaultRendered, /Congratulations/u);
   const unclippedRendered = renderSearchSurface(
     fitExplicitSearchPage(
       prefSearch,
@@ -786,6 +787,7 @@ test("HTTP config overrides explicit preview budget and preprocesses forget_dire
     ),
   );
   assert.equal(unclippedRendered.includes("23000 yuan"), true);
+  assert.match(unclippedRendered, /Congratulations/u);
 
   const forgetSearch = await service.searchFeature("spicy ramen", 5);
   assert.equal(forgetSearch.results[0]!.memory.memoryType, "constraint");

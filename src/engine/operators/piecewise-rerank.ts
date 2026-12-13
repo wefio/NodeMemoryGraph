@@ -1,3 +1,4 @@
+import { feedbackOperators } from "./evidence-feedback.ts";
 import { isDeepStrictEqual } from "node:util";
 import type { RetrievalVocabulary } from "./retrieval-vocabulary.ts";
 import {
@@ -495,6 +496,7 @@ function buildRerankRegistry(): ComputeRegistry<RerankContext> {
   for (const [name, operator] of Object.entries({
     ...channelTopologyOperators,
     ...matchStudyOperators,
+    ...feedbackOperators,
     ...retrievalAlternativeOperators,
     retrieval_route: routeByStructure,
     converged_responses: convergedResponsesOperator,
@@ -827,6 +829,7 @@ function rankGraphResult(
   vocabulary?: RetrievalVocabulary,
   limit?: number,
   queryNeeds?: RerankContext["queryNeeds"],
+  feedbackVectors?: RerankContext["feedbackVectors"],
 ): string[] | ScoredRanking {
   return evaluateSyncComputeGraph<
     readonly ScoredCandidateId[],
@@ -838,6 +841,7 @@ function rankGraphResult(
     trace,
     vocabulary,
     queryNeeds,
+    feedbackVectors,
     terminalLimit: terminalDemand(graph, candidates, limit),
   });
 }
@@ -990,6 +994,7 @@ export async function rankCandidatesForSearch(
   vocabulary?: RetrievalVocabulary,
   limit?: number,
   queryNeeds?: RerankContext["queryNeeds"],
+  feedbackVectors?: RerankContext["feedbackVectors"],
 ): Promise<RerankCandidate[]> {
   const builtin =
     !queryNeeds &&
@@ -1018,6 +1023,7 @@ export async function rankCandidatesForSearch(
       vocabulary,
       limit,
       queryNeeds,
+      feedbackVectors,
     );
   }
   const profile = trace && traceGraphExecution(trace, "ranking.");
@@ -1045,6 +1051,7 @@ export function rerankCandidatesWithGraph<T extends RerankCandidate>(
   vocabulary?: RetrievalVocabulary,
   limit?: number,
   queryNeeds?: RerankContext["queryNeeds"],
+  feedbackVectors?: RerankContext["feedbackVectors"],
 ): T[] {
   if (candidates.length < 2) return candidates.slice(0, limit);
   const result = rankGraphResult(
@@ -1055,6 +1062,7 @@ export function rerankCandidatesWithGraph<T extends RerankCandidate>(
     vocabulary,
     limit,
     queryNeeds,
+    feedbackVectors,
   );
   const ordered = Array.isArray(result)
     ? applyRanks(candidates, result)

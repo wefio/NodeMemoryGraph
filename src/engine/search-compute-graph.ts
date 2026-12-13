@@ -180,6 +180,7 @@ async function selectStandardHybrid<T extends RankableMemory>(
   budget?: ResponseBudget,
   trace?: SnapshotResponseExecution["trace"],
   vocabulary?: MemorySnapshotPort["retrievalVocabulary"],
+  feedbackVectors?: ReadonlyMap<string, Float32Array>,
 ): Promise<T[]> {
   if (rerankGraph === false && !budget) return ranked.slice(0, limit);
   const byId = new Map(ranked.map((candidate) => [candidate.memory.id, candidate]));
@@ -220,6 +221,7 @@ async function selectStandardHybrid<T extends RankableMemory>(
           vocabulary,
           budget ? undefined : limit,
           shared,
+          feedbackVectors,
         );
   const aligned = alignNeeds(shared, candidates, ordered);
   if (aligned) trace?.count?.("reusedNeedRows", aligned.needs.length);
@@ -288,6 +290,7 @@ async function evaluateDeferredNodes(
   limit: number,
   budget?: ResponseBudget,
   vocabulary?: MemorySnapshotPort["retrievalVocabulary"],
+  feedbackVectors?: ReadonlyMap<string, Float32Array>,
 ): Promise<MemorySearchResult[]> {
   const eligible = page.candidates
     .map(({ entity }) => entity.value)
@@ -308,6 +311,7 @@ async function evaluateDeferredNodes(
     budget,
     options.evaluationTrace,
     vocabulary,
+    feedbackVectors,
   );
   const scores = new Map(selected.map(({ memory, combinedScore }) => [memory.id, combinedScore]));
   return hydrateCandidates(
@@ -325,6 +329,27 @@ async function evaluateDeferredNodes(
   );
 }
 
+function usesFeedback(options: MemoryQueryOptions) {
+  return (
+    options.rerankGraph && options.rerankGraph.nodes.some((n) => n.op === "feedback_direction")
+  );
+}
+
+function readFeedbackVectors(
+  port: MemorySnapshotPort,
+  page: MemoryHybridPage,
+  options: MemoryQueryOptions,
+  semantic: MemoryVectorQuery | undefined,
+  ids: Iterable<string>,
+) {
+  if (!semantic || !usesFeedback(options)) return;
+  const vectors =
+    page.primaryVectors ??
+    port.vectorEmbeddings?.([...ids], semantic.indexId, semantic.vector.length);
+  if (vectors) options.evaluationTrace?.count?.("feedbackVectorRows", vectors.size);
+  return vectors;
+}
+
 function evaluateHybridPage(
   port: MemorySnapshotPort,
   page: MemoryHybridPage,
@@ -332,6 +357,7 @@ function evaluateHybridPage(
   options: MemoryQueryOptions,
   limit: number,
   params: Readonly<Record<string, unknown>> = {},
+  semantic?: MemoryVectorQuery,
 ): Promise<MemorySearchResult[]> {
   const budget: ResponseBudget | undefined =
     typeof params.characterBudget === "number"
@@ -349,7 +375,18 @@ function evaluateHybridPage(
   const signals = new Map(page.candidates.map((row) => [row.entity.value.id, row]));
   const vocabulary = params.cacheVocabulary === true ? port.retrievalVocabulary : undefined;
   if (page.exhaustive && params.deferredNodes === true) {
-    return evaluateDeferredNodes(port, page, signals, text, options, limit, budget, vocabulary);
+    const feedbackVectors = readFeedbackVectors(port, page, options, semantic, signals.keys());
+    return evaluateDeferredNodes(
+      port,
+      page,
+      signals,
+      text,
+      options,
+      limit,
+      budget,
+      vocabulary,
+      feedbackVectors,
+    );
   }
   return hydrateCandidates(
     port,
@@ -430,7 +467,13 @@ function readHybridPage(
   }
   if (semantic?.mode !== "hybrid") return undefined;
   if (params.extent === "snapshot" && !options.evidenceShortlist && port.allHybridCandidates) {
-    return port.allHybridCandidates({ ...baseQuery, text }, semantic, undefined, execution);
+    const feedback = params.deferredNodes === true && usesFeedback(options);
+    return port.allHybridCandidates(
+      { ...baseQuery, text },
+      semantic,
+      undefined,
+      feedback ? { ...execution, retainPrimaryVectors: true } : execution,
+    );
   }
   const limit = typeof params.shortlistLimit === "number" ? params.shortlistLimit : 100;
   return port.hybridCandidates?.({ ...baseQuery, text, limit }, semantic);
@@ -1059,6 +1102,7 @@ function buildSearchRegistry(): ComputeRegistry<MemorySnapshotPort> {
             options,
             responseLimit(options, limit),
             selection,
+            analysis.semantic,
           )
         : await executeChannelRecall(
             port,
@@ -1108,6 +1152,7 @@ function buildSearchRegistry(): ComputeRegistry<MemorySnapshotPort> {
             options,
             responseLimit(options, analysis.limit),
             selection,
+            analysis.semantic,
           )
         : await executeChannelRecall(
             port,

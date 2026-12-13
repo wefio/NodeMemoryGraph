@@ -1,3 +1,4 @@
+import { feedbackResponse } from "../../src/engine/operators/evidence-feedback.ts";
 import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -937,4 +938,69 @@ test("shared turn runs preserve gaps, duplicates, missing turns and original can
     );
     assert.ok(column(k + 3).every((v, i) => Math.abs(v - expected[i]!) < 1e-12));
   }
+});
+
+test("feedback response uses normalized primary rows and the full population", () => {
+  const scores = Array.from({ length: 10 }, (_, i) => ({ id: String(i), score: 10 - i }));
+  const ranking = { scores };
+  const vectors = new Map(
+    scores.map(({ id }, i) => [id, Float32Array.of(i < 6 ? i + 1 : 0, i < 6 ? 0 : i + 1)]),
+  );
+  const original = structuredClone(vectors);
+  for (const centered of [true, false]) {
+    const values = feedbackResponse(ranking, vectors, centered).values!;
+    assert.equal(values.length, 10);
+    values.forEach((value, i) =>
+      assert.ok(Math.abs(value - (i < 6 ? Math.sqrt(2 / 3) : -Math.sqrt(3 / 2))) < 1e-5),
+    );
+  }
+  assert.deepEqual(vectors, original);
+  assert.equal(feedbackResponse({ scores: scores.slice(0, 7) }, vectors).values, undefined);
+  for (const row of [[0, 0], [1], [NaN, 0], [Infinity, 1]]) {
+    vectors.set("9", Float32Array.from(row));
+    assert.equal(feedbackResponse(ranking, vectors).values, undefined);
+  }
+  vectors.delete("9");
+  assert.equal(feedbackResponse(ranking, vectors).values, undefined);
+});
+
+test("feedback consumes the full ranking even under terminal demand and preserves fallback order", () => {
+  const rows = Array.from({ length: 48 }, (_, i) =>
+    makeCandidate(String(i), "river " + i, i / 48, { vectorScore: i / 48 }),
+  );
+  const vectors = new Map(rows.map(({ id }, i) => [id, Float32Array.of(1, i % 3, i % 5)]));
+  const base = rerankCandidatesWithGraph(rows, "river", CONVERGED_RERANK_GRAPH);
+  const results = ["evidence-feedback-v1", "evidence-raw-v1", "evidence-light-v1"].map((id) => {
+    const graph = resolveEffectiveNmgConfig({
+      environment: {},
+      l1: {
+        allowedAlgorithmicVariants: [id],
+        bindings: { "memory.candidate_rerank": { recipeId: id } },
+      },
+    }).resolveGraph("memory.candidate_rerank");
+    assert.equal(graph.id, id);
+    const run = (limit?: number) =>
+      rerankCandidatesWithGraph(
+        rows,
+        "river",
+        graph,
+        undefined,
+        undefined,
+        limit,
+        undefined,
+        vectors,
+      );
+    assert.deepEqual(rerankCandidatesWithGraph(rows, "river", graph), base);
+    const full = run();
+    assert.equal(full.length, rows.length);
+    assert.deepEqual(run(5), full.slice(0, 5));
+    for (const row of full) {
+      const delta = row.combinedScore - base.find((b) => b.id === row.id)!.combinedScore;
+      assert.ok(Math.abs(delta) <= (id === "evidence-light-v1" ? 0.75 : 1.5) + 1e-9);
+    }
+    return full;
+  });
+  assert.notDeepEqual(results[0], base);
+  assert.notDeepEqual(results[0], results[1]);
+  assert.notDeepEqual(results[0], results[2]);
 });

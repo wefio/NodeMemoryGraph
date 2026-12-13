@@ -28,11 +28,8 @@ import { MIN_WARM_DISCLOSURE_SIZE } from "../../engine/graph-policy.ts";
 import { hybridScore } from "../../engine/operators/search-ranking.ts";
 import type { MemorySearchResult } from "../../engine/types.ts";
 import { searchPreview } from "../../surface/search-projection.ts";
-import { previewLimit } from "../../surface/layout-engine.ts";
-import {
-  isUserProfileRecord,
-  USER_PROFILE_PREVIEW_CODE_POINTS,
-} from "../../engine/user-profile.ts";
+import { previewLimit } from "../../surface/search-preview.ts";
+import { isUserProfileRecord } from "../../engine/user-profile.ts";
 
 /** Apply the session graph budget to already-authorized engine results. */
 export function portableRecallGraph(
@@ -43,7 +40,12 @@ export function portableRecallGraph(
   const preview = context.searchPreviewCodePoints;
   const compact = new Set(context.searchPage?.compactMemoryIds);
   const estimate = (result: MemorySearchResult) =>
-    estimateSearchResult(result, preview, compact.has(result.memory.id));
+    estimateSearchResult(
+      result,
+      preview,
+      compact.has(result.memory.id),
+      context.searchPage?.previewMatches?.[result.memory.id],
+    );
   const originalBudget = activeGraphBudget({
     ...input,
     maxTier: input.maxTier ?? 3,
@@ -155,12 +157,16 @@ function estimateSearchResult(
   result: MemorySearchResult,
   preview?: number,
   compact = false,
+  match?: readonly [number, number],
 ): number {
   const { memory } = result;
-  const profileLimit = isUserProfileRecord(memory) ? USER_PROFILE_PREVIEW_CODE_POINTS : preview;
-  const codePoints = previewLimit(compact ? "compact" : "full", profileLimit);
+  const codePoints = previewLimit(
+    compact ? "compact" : "full",
+    preview,
+    isUserProfileRecord(memory),
+  );
   if (codePoints === undefined) return estimateResultTokens(result);
-  return Math.ceil((searchPreview(memory, codePoints).length + 96) / 4);
+  return Math.ceil((searchPreview(memory, codePoints, match).length + 96) / 4);
 }
 
 function openRecallTiers(

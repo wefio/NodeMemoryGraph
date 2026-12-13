@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 export type ContentPart =
   | { type: "text"; text: string }
   | { type: "image_url"; image_url: { url: string; detail?: "auto" | "low" | "high" } };
-export type AmlContent = string | ContentPart[];
+export type MemoryContent = string | ContentPart[];
 export type ImageDescriber = (dataUrl: string) => Promise<string>;
 
 export interface ContentLimits {
@@ -81,8 +81,8 @@ function contentPart(value: unknown, maxImageBytes: number): ContentPart {
   };
 }
 
-/** Validate the bounded AML Base64 image contract without fetching arbitrary URLs. */
-export function normalizeContent(value: unknown, limits: ContentLimits = {}): AmlContent {
+/** Validate the bounded Base64 image contract without fetching arbitrary URLs. */
+export function normalizeContent(value: unknown, limits: ContentLimits = {}): MemoryContent {
   const maxText = limits.maxTextChars ?? 128000;
   if (typeof value === "string") {
     if (!value.trim()) throw new ContentValidationError("Content must be nonempty");
@@ -103,7 +103,7 @@ export function normalizeContent(value: unknown, limits: ContentLimits = {}): Am
   return parts;
 }
 
-export function contentText(content: AmlContent): string {
+export function contentText(content: MemoryContent): string {
   return typeof content === "string"
     ? content
     : content
@@ -112,12 +112,12 @@ export function contentText(content: AmlContent): string {
         .join("\n");
 }
 
-export function contentHasImages(content: AmlContent): boolean {
+export function contentHasImages(content: MemoryContent): boolean {
   return typeof content !== "string" && content.some((part) => part.type === "image_url");
 }
 
 /** Total decoded byte length across all inline image parts. */
-export function decodedImageBytes(content: AmlContent): number {
+export function decodedImageBytes(content: MemoryContent): number {
   if (typeof content === "string") return 0;
   let total = 0;
   for (const part of content) {
@@ -135,7 +135,7 @@ export function decodedImageBytes(content: AmlContent): number {
  * Supplied captions need no model. Opaque image hashes identify source bytes;
  * an optional model can enrich the view, but never answers a query. */
 export async function describeContent(
-  content: AmlContent,
+  content: MemoryContent,
   describeImage?: ImageDescriber,
 ): Promise<string> {
   if (typeof content === "string") return content;

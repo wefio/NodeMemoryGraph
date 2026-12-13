@@ -12,7 +12,7 @@ import type {
   InformationView,
   PreparedInformationOutput,
 } from "../information-view.ts";
-import { composeFrame, rowAtDensity, textRow } from "../layout-engine.ts";
+import { composeFrame, textRow } from "../layout-engine.ts";
 import { shortActiveGraphId } from "../memory-reference.ts";
 import {
   type CompactAssociativeCue,
@@ -67,7 +67,7 @@ function searchRows(
   options: SearchSurfaceOptions,
   budget?: LayoutBudget,
   selectionRanks?: ReadonlyMap<string, number>,
-  compact = compactSearchContext(budget ? { ...context, searchPreviewCodePoints: 0 } : context),
+  compact = compactSearchContext(context, budget ? "defer" : "page"),
 ): SurfaceRow[] {
   const rows = compactSearchRows(
     compact,
@@ -78,21 +78,15 @@ function searchRows(
     Boolean(budget || context.searchPage),
     selectionRanks,
   );
-  const compactIds = new Set(context.searchPage?.compactMemoryIds);
-  const admitted = rows.map((row) =>
-    row.kind === "search_candidate" && compactIds.has(row.payload.id)
-      ? rowAtDensity(row, "compact", context.searchPreviewCodePoints)
-      : row,
-  );
   if (!budget && context.searchPage?.omissionNotice) {
-    admitted.push(textRow("diagnostic", context.searchPage.omissionNotice));
+    rows.push(textRow("diagnostic", context.searchPage.omissionNotice));
   }
-  return admitted;
+  return rows;
 }
 
 /** The CLI's compact envelope retains its field names and the frame's admitted previews. */
 export function compactSearchOutput(context: MemoryContext): CompactSearchContext {
-  const compact = compactSearchContext(context);
+  const compact = compactSearchContext(context, "page");
   const profile = compact.userProfile;
   if (profile) {
     const rows = emitJson(composeUserProfile(profile));

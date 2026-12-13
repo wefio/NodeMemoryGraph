@@ -76,7 +76,7 @@ Optional fields in `nmg-http.json`:
 | `searchMaxCharacters`     | `integer` (`5500`)       | Explicit search page character budget (`256..1000000`).                                 |
 | `preprocessMessages`      | `boolean` (`false`)      | Enable deterministic `forget_directive`, preference extraction, and user profile view.  |
 | `sortResultsByTime`       | `boolean` (`false`)      | Display admitted single-clause search results chronologically in `data` and `rendered`. |
-| `runtime`                 | `object` (inherited)     | Override scheduler settings for the HTTP service. See the example below.              |
+| `runtime`                 | `object` (inherited)     | Override scheduler settings for the HTTP service. See the example below.                |
 
 #### Trial configuration for sustained concurrent search
 
@@ -97,6 +97,23 @@ Keep the default latency objective for interactive use. For sustained concurrenc
 `maxWorkers` caps worker dispatch. `maxConcurrentReads` independently caps concurrent root snapshot reads per scheduler. If HTTP and the daemon are the only two scheduler processes on one host, set `hostPartitions: 2` in both to divide each governor's estimated host allowance statically. The HTTP file only affects HTTP. Set `runtime` in the daemon's `nmg.config.json` for plugins using that daemon.
 
 In the [concurrent ranking experiment](../docs/experiments/runtime/unified-runtime-convergence-2026-11-25.md#shared-admission-and-subgraph-placement), four workers shortened warm batches but increased cold start time and memory use. Compare throughput, P95 latency and peak memory on your workload. To roll back, restore the previous `runtime` settings or remove the field if previously absent, then restart.
+
+#### Focused explicit search
+
+Single-clause `/search` defaults to `focusSearchPreview: true`. Previews center on the longest matching query term among the first 32 terms by length. Without a literal match, the sentence-aligned prefix remains. Set this option to `false` to restore prefix previews. JSON and text share one selection.
+
+For agents that can fetch original evidence, try this fragment in the HTTP configuration.
+
+```json
+{
+  "focusSearchPreview": true,
+  "searchBudgetAdmission": "body",
+  "searchPreviewCodePoints": 240,
+  "searchMaxCharacters": 4096
+}
+```
+
+`body` preserves ranked admission and ignores `searchLengthExponent`. A long record can contribute a focused preview, with a compact fallback of up to 96 code points. The budget counts displayed candidate text in UTF-16 units. IDs, labels, separators and the omission notice are extra. Supplemental content also consumes budget. **The complete response can exceed 4096 characters.** For a hard rendered text ceiling, omit `searchBudgetAdmission` and leave `searchLengthExponent` at zero. With positive exponents (up to 2), `statement` weights by original length before hydration and `rendered` weights by formatted length during layout. Both keep the rendered ceiling. Restart the service after configuration changes.
 
 #### Recommended search budgets by scenario
 

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { projectAmlMultimodalMemory } from "../../src/surface/aml-projection.ts";
+import { projectHttpMultimodalMemory } from "../../src/surface/http-memory-projection.ts";
 import { searchResultFixture } from "../helpers/search-result.ts";
 import {
   ContentValidationError,
@@ -88,9 +88,9 @@ test("multimodal projection preserves ordered original parts and separate histor
   ]);
   assert.ok(Array.isArray(parts));
   const original = structuredClone({ memory, parts });
-  const ordinary = projectAmlMultimodalMemory(memory, "Which picture?", 0.5, parts);
+  const ordinary = projectHttpMultimodalMemory(memory, "Which picture?", 0.5, parts);
   assert.deepEqual(ordinary.content, parts);
-  const temporal = projectAmlMultimodalMemory(memory, "When was this shared?", 0.5, parts);
+  const temporal = projectHttpMultimodalMemory(memory, "When was this shared?", 0.5, parts);
   assert.deepEqual(temporal.content, [{ type: "text", text: "[Timestamp: 2023-01-20]" }, ...parts]);
   assert.equal(temporal.event_time, memory.eventTime);
   assert.equal(temporal.stored_at, memory.createdAt);
@@ -102,11 +102,11 @@ test("image projection keeps unknown time unknown and protects withdrawn image e
   memory.eventTime = null;
   const parts = normalizeContent([image]);
   assert.ok(Array.isArray(parts));
-  const row = projectAmlMultimodalMemory(memory, "When?", 1, parts);
+  const row = projectHttpMultimodalMemory(memory, "When?", 1, parts);
   assert.deepEqual(row.content, parts);
   assert.equal(row.created_at, undefined);
   memory.markers = [{ kind: "forget", attributes: {} }];
-  const withdrawn = projectAmlMultimodalMemory(memory, "When?", 1, parts);
+  const withdrawn = projectHttpMultimodalMemory(memory, "When?", 1, parts);
   assert.doesNotMatch(JSON.stringify(withdrawn), /private visual description|data:image/u);
 });
 
