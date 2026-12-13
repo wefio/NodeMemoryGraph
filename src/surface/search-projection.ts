@@ -95,6 +95,26 @@ function isPreviewComplete(
   return preview === memory.statement.replace(/\s+/gu, " ").trim();
 }
 
+function compactContextFields(context: MemoryContext) {
+  return {
+    ...(context.query ? { query: context.query } : {}),
+    ...(context.userProfile ? { userProfile: context.userProfile } : {}),
+    ...(context.neighborhoodAnchorId ? { neighborhoodAnchorId: context.neighborhoodAnchorId } : {}),
+    ...(context.recallDisplayMode ? { recallDisplayMode: context.recallDisplayMode } : {}),
+    ...(context.tesserae && context.tesserae.length > 0 ? { tesserae: context.tesserae } : {}),
+    // Degraded retrieval must survive projection — a silently healthy-looking
+    // lexical surface is how a dead provider went unnoticed for weeks.
+    ...(context.retrieval?.degraded
+      ? {
+          retrieval: {
+            ...context.retrieval,
+            reason: compactRetrievalReason(context.retrieval.reason),
+          },
+        }
+      : {}),
+  };
+}
+
 /** Agent-facing search projection. Exact records and evidence remain behind `nmg get`. */
 export function compactSearchContext(
   context: MemoryContext,
@@ -106,10 +126,7 @@ export function compactSearchContext(
     0,
   );
   return {
-    ...(context.query ? { query: context.query } : {}),
-    ...(context.userProfile ? { userProfile: context.userProfile } : {}),
-    ...(context.neighborhoodAnchorId ? { neighborhoodAnchorId: context.neighborhoodAnchorId } : {}),
-    ...(context.recallDisplayMode ? { recallDisplayMode: context.recallDisplayMode } : {}),
+    ...compactContextFields(context),
     candidates: context.results.map((result) => {
       const userProfile = isUserProfileRecord(result.memory);
       const preview =
@@ -156,17 +173,6 @@ export function compactSearchContext(
     logicalChainCount: logicalChainCount(context),
     activeGraphId: context.activeGraph?.id ?? null,
     deferredMemoryIds: context.progressiveDisclosure?.deferredMemoryIds ?? [],
-    ...(context.tesserae && context.tesserae.length > 0 ? { tesserae: context.tesserae } : {}),
-    // Degraded retrieval must survive projection — a silently healthy-looking
-    // lexical surface is how a dead provider went unnoticed for weeks.
-    ...(context.retrieval?.degraded
-      ? {
-          retrieval: {
-            ...context.retrieval,
-            reason: compactRetrievalReason(context.retrieval.reason),
-          },
-        }
-      : {}),
   };
 }
 

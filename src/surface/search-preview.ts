@@ -13,6 +13,28 @@ export interface FocusedPreviewSlice {
   readonly truncatedEnd: boolean;
 }
 
+interface RawHit {
+  readonly termIndex: number;
+  readonly utf16Start: number;
+  readonly utf16End: number;
+  readonly termCodePoints: number;
+}
+
+interface CodePointHit {
+  readonly termIndex: number;
+  readonly termCodePoints: number;
+  readonly start: number;
+  readonly end: number;
+}
+
+interface SpanScore {
+  readonly start: number;
+  readonly end: number;
+  readonly distinct: number;
+  readonly matchedPoints: number;
+  readonly span: number;
+}
+
 const DEFAULT_MATCH_WINDOW_CODE_POINTS = 240;
 const MAX_TERMS = 32;
 const MAX_HITS_PER_TERM = 8;
@@ -31,8 +53,9 @@ export function formatQueryHeader(query?: string, maxCodePoints = 120): string {
   return `query=${clipped}`;
 }
 
-function isAsciiWord(cp: string): boolean {
-  return ASCII_WORD_RE.test(cp);
+function splitsAsciiWord(points: readonly string[], index: number): boolean {
+  if (index <= 0 || index >= points.length) return false;
+  return ASCII_WORD_RE.test(points[index - 1]!) && ASCII_WORD_RE.test(points[index]!);
 }
 
 function mapUtf16ToCodePoints(
@@ -53,6 +76,89 @@ function mapUtf16ToCodePoints(
   return mapped;
 }
 
+function collectRawHits(lower: string, terms: readonly string[]): RawHit[] {
+  const rawHits: RawHit[] = [];
+  for (let termIndex = 0; termIndex < terms.length; termIndex++) {
+    const term = terms[termIndex]!;
+    const termCodePoints = Array.from(term).length;
+    let fromIndex = 0;
+    for (let count = 0; count < MAX_HITS_PER_TERM; count++) {
+      const idx = lower.indexOf(term, fromIndex);
+      if (idx < 0) break;
+      rawHits.push({ termIndex, utf16Start: idx, utf16End: idx + term.length, termCodePoints });
+      fromIndex = idx + term.length;
+    }
+  }
+  return rawHits;
+}
+
+function toCodePointHits(text: string, rawHits: readonly RawHit[]): CodePointHit[] {
+  const points = Array.from(text);
+  const offsets = mapUtf16ToCodePoints(
+    points,
+    rawHits.flatMap((hit) => [hit.utf16Start, hit.utf16End]),
+  );
+  return rawHits
+    .map((hit) => ({
+      termIndex: hit.termIndex,
+      termCodePoints: hit.termCodePoints,
+      start: offsets.get(hit.utf16Start)!,
+      end: offsets.get(hit.utf16End)!,
+    }))
+    .sort((a, b) => a.start - b.start || b.termCodePoints - a.termCodePoints);
+}
+
+function isBetterSpan(candidate: SpanScore, best: SpanScore | null): boolean {
+  if (!best) return true;
+  if (candidate.distinct !== best.distinct) return candidate.distinct > best.distinct;
+  if (candidate.matchedPoints !== best.matchedPoints) {
+    return candidate.matchedPoints > best.matchedPoints;
+  }
+  if (candidate.span !== best.span) return candidate.span < best.span;
+  return candidate.start < best.start;
+}
+
+function bestWindowFrom(
+  hits: readonly CodePointHit[],
+  startIdx: number,
+  maxSpan: number,
+): SpanScore | null {
+  const seen = new Map<number, number>();
+  const windowStart = hits[startIdx]!.start;
+  let maxEnd = hits[startIdx]!.end;
+  let matchedPoints = 0;
+  let best: SpanScore | null = null;
+
+  for (let j = startIdx; j < hits.length; j++) {
+    const hit = hits[j]!;
+    const nextEnd = Math.max(maxEnd, hit.end);
+    const span = nextEnd - windowStart;
+    if (span > maxSpan) break;
+    maxEnd = nextEnd;
+    if (!seen.has(hit.termIndex)) {
+      seen.set(hit.termIndex, hit.termCodePoints);
+      matchedPoints += hit.termCodePoints;
+    }
+    const candidate: SpanScore = {
+      start: windowStart,
+      end: maxEnd,
+      distinct: seen.size,
+      matchedPoints,
+      span,
+    };
+    if (isBetterSpan(candidate, best)) best = candidate;
+  }
+  return best;
+}
+
+function longestHitSpan(hits: readonly CodePointHit[]): readonly [number, number] {
+  let longest = hits[0]!;
+  for (const hit of hits) {
+    if (hit.termCodePoints > longest.termCodePoints) longest = hit;
+  }
+  return [longest.start, longest.end];
+}
+
 export function findBestMatchSpan(
   text: string,
   query: string,
@@ -65,87 +171,74 @@ export function findBestMatchSpan(
   const lower = text.toLowerCase();
   // Case expansion can invalidate offsets. Preserve the safe prefix in that case.
   if (lower.length !== text.length) return undefined;
-  const rawHits: Array<{
-    termIndex: number;
-    utf16Start: number;
-    utf16End: number;
-    termCodePoints: number;
-  }> = [];
-  for (let termIndex = 0; termIndex < terms.length; termIndex++) {
-    const term = terms[termIndex]!;
-    const termCodePoints = Array.from(term).length;
-    let fromIndex = 0;
-    let count = 0;
-    while (count < MAX_HITS_PER_TERM) {
-      const idx = lower.indexOf(term, fromIndex);
-      if (idx < 0) break;
-      rawHits.push({ termIndex, utf16Start: idx, utf16End: idx + term.length, termCodePoints });
-      fromIndex = idx + term.length;
-      count++;
-    }
-  }
+  const rawHits = collectRawHits(lower, terms);
   if (!rawHits.length) return undefined;
-  const points = Array.from(text);
-  const offsets = mapUtf16ToCodePoints(
-    points,
-    rawHits.flatMap((h) => [h.utf16Start, h.utf16End]),
-  );
-  const hits = rawHits
-    .map((h) => ({
-      termIndex: h.termIndex,
-      termCodePoints: h.termCodePoints,
-      start: offsets.get(h.utf16Start)!,
-      end: offsets.get(h.utf16End)!,
-    }))
-    .sort((a, b) => a.start - b.start || b.termCodePoints - a.termCodePoints);
 
+  const hits = toCodePointHits(text, rawHits);
   const maxSpan = Math.max(1, windowCodePoints - 2);
-  let best: {
-    start: number;
-    end: number;
-    distinct: number;
-    matchedPoints: number;
-    span: number;
-  } | null = null;
+  let best: SpanScore | null = null;
   for (let i = 0; i < hits.length; i++) {
-    const seen = new Map<number, number>();
-    let maxEnd = hits[i]!.end;
-    for (let j = i; j < hits.length; j++) {
-      const hit = hits[j]!;
-      const nextEnd = Math.max(maxEnd, hit.end);
-      const span = nextEnd - hits[i]!.start;
-      if (span > maxSpan) break;
-      maxEnd = nextEnd;
-      if (!seen.has(hit.termIndex)) seen.set(hit.termIndex, hit.termCodePoints);
-      let matchedPoints = 0;
-      for (const len of seen.values()) matchedPoints += len;
-      const candidate = {
-        start: hits[i]!.start,
-        end: maxEnd,
-        distinct: seen.size,
-        matchedPoints,
-        span,
-      };
-      if (
-        !best ||
-        candidate.distinct > best.distinct ||
-        (candidate.distinct === best.distinct &&
-          (candidate.matchedPoints > best.matchedPoints ||
-            (candidate.matchedPoints === best.matchedPoints &&
-              (candidate.span < best.span ||
-                (candidate.span === best.span && candidate.start < best.start)))))
-      ) {
-        best = candidate;
-      }
+    const candidate = bestWindowFrom(hits, i, maxSpan);
+    if (candidate && isBetterSpan(candidate, best)) best = candidate;
+  }
+  return best ? [best.start, best.end] : longestHitSpan(hits);
+}
+
+function makePrefixSlice(
+  text: string,
+  points: readonly string[],
+  limit: number,
+): { prefix: string; slice: FocusedPreviewSlice } {
+  const prefix = sentenceAlignedPreview(text, limit);
+  const endOffset = prefix === text ? points.length : Math.max(0, Array.from(prefix).length - 1);
+  return {
+    prefix,
+    slice: {
+      text: prefix,
+      bodyLength: prefix.length,
+      startOffset: 0,
+      endOffset,
+      totalCodePoints: points.length,
+      truncatedStart: false,
+      truncatedEnd: prefix !== text,
+    },
+  };
+}
+
+function alignEdge(points: readonly string[], edge: number, bound: number, step: 1 | -1): number {
+  if (!splitsAsciiWord(points, edge)) return edge;
+  let shifted = edge;
+  const withinMargin = () => Math.abs(shifted - edge) < MAX_BOUNDARY_SHIFT;
+  const withinBound = () => (step > 0 ? shifted < bound : shifted > bound);
+  while (withinBound() && withinMargin() && splitsAsciiWord(points, shifted)) {
+    shifted += step;
+  }
+  return splitsAsciiWord(points, shifted) ? edge : shifted;
+}
+
+function fitUtf16Budget(
+  points: readonly string[],
+  initialLeft: number,
+  initialRight: number,
+  from: number,
+  to: number,
+  maxCost: number,
+): readonly [number, number] | null {
+  let left = initialLeft;
+  let right = initialRight;
+  let cost =
+    points.slice(left, right).join("").length + Number(left > 0) + Number(right < points.length);
+  while (cost > maxCost) {
+    if (left < from) {
+      cost -= points[left++]!.length;
+    } else if (right > to) {
+      if (right === points.length) cost++; // The new trailing ellipsis occupies one unit.
+      cost -= points[--right]!.length;
+    } else {
+      return null;
     }
   }
-  if (best) return [best.start, best.end];
-  // Single longest hit fallback when even one term exceeds maxSpan.
-  let longest = hits[0]!;
-  for (const hit of hits) {
-    if (hit.termCodePoints > longest.termCodePoints) longest = hit;
-  }
-  return [longest.start, longest.end];
+  return [left, right];
 }
 
 export function sliceFocusedPreview(
@@ -166,74 +259,30 @@ export function sliceFocusedPreview(
       truncatedEnd: points.length > 1,
     };
   }
-  const prefix = sentenceAlignedPreview(text, limit);
-  const prefixEndOffset =
-    prefix === text ? points.length : Math.max(0, Array.from(prefix).length - 1);
-  const prefixSlice: FocusedPreviewSlice = {
-    text: prefix,
-    bodyLength: prefix.length,
-    startOffset: 0,
-    endOffset: prefixEndOffset,
-    totalCodePoints: points.length,
-    truncatedStart: false,
-    truncatedEnd: prefix !== text,
-  };
+  const { prefix, slice: prefixSlice } = makePrefixSlice(text, points, limit);
   if (prefix === text || limit < 3 || !matchOrQuery) return prefixSlice;
+
   const width = Array.from(prefix).length;
   const match =
     typeof matchOrQuery === "string" ? findBestMatchSpan(text, matchOrQuery, width) : matchOrQuery;
   if (!match) return prefixSlice;
+
   const [from, to] = match;
   if (to < width || to - from > width - 2) return prefixSlice;
+
   // Moving the window must not displace a different row. Keep both the original
   // code-point cap and the UTF-16 cost of the sentence-aligned prefix.
   const start = Math.min(
     points.length - width + 1,
     Math.max(0, Math.floor((from + to - width + 2) / 2)),
   );
-  let left = start;
-  let right = start + width - 2;
-  if (right >= points.length - 1) right = points.length;
+  const rawRight = start + width - 2 >= points.length - 1 ? points.length : start + width - 2;
+  const alignedLeft = alignEdge(points, start, from, 1);
+  const alignedRight = alignEdge(points, rawRight, to, -1);
+  const fitted = fitUtf16Budget(points, alignedLeft, alignedRight, from, to, prefix.length);
+  if (!fitted) return prefixSlice;
 
-  // Align left/right edges to avoid splitting ASCII words mid-token while keeping [from, to].
-  if (left > 0 && isAsciiWord(points[left - 1]!) && isAsciiWord(points[left]!)) {
-    let shifted = left;
-    while (
-      shifted < from &&
-      shifted - left < MAX_BOUNDARY_SHIFT &&
-      isAsciiWord(points[shifted - 1]!) &&
-      isAsciiWord(points[shifted]!)
-    ) {
-      shifted++;
-    }
-    if (!isAsciiWord(points[shifted - 1]!) || !isAsciiWord(points[shifted]!)) {
-      left = shifted;
-    }
-  }
-  if (right < points.length && isAsciiWord(points[right - 1]!) && isAsciiWord(points[right]!)) {
-    let shifted = right;
-    while (
-      shifted > to &&
-      right - shifted < MAX_BOUNDARY_SHIFT &&
-      isAsciiWord(points[shifted - 1]!) &&
-      isAsciiWord(points[shifted]!)
-    ) {
-      shifted--;
-    }
-    if (!isAsciiWord(points[shifted - 1]!) || !isAsciiWord(points[shifted]!)) {
-      right = shifted;
-    }
-  }
-
-  let cost = points.slice(left, right).join("").length + 1 + Number(right < points.length);
-  while (cost > prefix.length) {
-    if (left < from) cost -= points[left++]!.length;
-    else if (right > to) {
-      if (right === points.length) cost++; // The new trailing ellipsis occupies one unit.
-      right--;
-      cost -= points[right]!.length;
-    } else return prefixSlice;
-  }
+  const [left, right] = fitted;
   const body = points.slice(left, right).join("").trim();
   const rendered = (left > 0 ? "…" : "") + body + (right < points.length ? "…" : "");
   return {

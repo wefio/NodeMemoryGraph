@@ -72,6 +72,35 @@ function singleClauseAdmission(
   return { deferResultLimit: false, statementBudget: { characters, lengthExponent: exponent } };
 }
 
+function singleClauseLayoutBudget(
+  layout: ReturnType<typeof explicitSearchLayout>,
+  maxCharacters: number,
+  limit: number,
+  budgetAdmission: "statement" | "rendered" | "body" | undefined,
+  deferResultLimit: boolean,
+  exponent: number,
+  protectedPrefix: boolean,
+  candidates: readonly MemorySearchResult[],
+) {
+  return {
+    ...layout,
+    maxCharacters,
+    maxMemoryRows: limit,
+    searchBodyOnly: budgetAdmission !== "rendered",
+    ...(deferResultLimit
+      ? {
+          searchDensity: {
+            exponent,
+            ...(protectedPrefix ? { protectedPrefix: limit } : {}),
+            scores: new Map(
+              candidates.map(({ memory, combinedScore }) => [memory.id, combinedScore]),
+            ),
+          },
+        }
+      : {}),
+  };
+}
+
 /** HTTP evidence semantics over the caller's already-isolated memory engine. */
 export class HttpMemoryService {
   private readonly engine: MemoryEngine;
@@ -308,23 +337,16 @@ export class HttpMemoryService {
         includeGetHint: false,
         postamble: profile ? `\n${profile}` : "",
       },
-      {
-        ...layout,
+      singleClauseLayoutBudget(
+        layout,
         maxCharacters,
-        maxMemoryRows: limit,
-        searchBodyOnly: options.budgetAdmission !== "rendered",
-        ...(deferResultLimit
-          ? {
-              searchDensity: {
-                exponent,
-                ...(raw !== baseRaw ? { protectedPrefix: limit } : {}),
-                scores: new Map(
-                  candidates.map(({ memory, combinedScore }) => [memory.id, combinedScore]),
-                ),
-              },
-            }
-          : {}),
-      },
+        limit,
+        options.budgetAdmission,
+        deferResultLimit,
+        exponent,
+        raw !== baseRaw,
+        candidates,
+      ),
       selectionRanks,
     );
     return { raw, frame };
