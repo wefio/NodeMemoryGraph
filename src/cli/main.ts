@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { existsSync, rmSync } from "node:fs";
 import { resolve } from "node:path";
+import { localEmbeddingUsageDirectory } from "../host/ops/embedding-usage.ts";
 
 import {
   type NmgGetParams,
@@ -350,7 +351,7 @@ async function runDaemonCommand(
   process.once("SIGINT", stopOnSignal);
   process.once("SIGTERM", stopOnSignal);
   try {
-    await service.prepareMemory();
+    await service.prepareMemory(localEmbeddingUsageDirectory());
     await serveHttp(service, lease);
     return { stopped: true };
   } finally {

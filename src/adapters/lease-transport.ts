@@ -8,8 +8,10 @@
  * transport"). Hosts with long-lived processes (resident plugins) re-resolve a
  * failed or absent lease with `dropCompatibleLease` instead of caching it
  * forever; the per-directory cache only saves the one-time hello handshake. */
+import { execFile } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { promisify } from "node:util";
 
 import { assertDaemonProtocol, parseDaemonHello } from "../host/daemon/daemon-client.ts";
 import type { NmgHelloResult } from "../host/daemon/protocol.ts";
@@ -96,6 +98,9 @@ export async function rpcCall(
 }
 
 const verifiedLeaseByDirectory = new Map<string, Promise<HttpLease | null>>();
+const autoStartByDirectory = new Map<string, Promise<void>>();
+const autoStartCooldownUntil = new Map<string, number>();
+const AUTO_START_COOLDOWN_MS = 10_000;
 
 /** Lease verified against the daemon protocol (nmg.v9 + session-active-graph
  * capability). One hello per directory per process; a failed verification is
@@ -122,6 +127,42 @@ export async function compatibleLease(dir: string): Promise<HttpLease | null> {
  * returned no lease (the daemon may start later). */
 export function dropCompatibleLease(dir: string): void {
   verifiedLeaseByDirectory.delete(dir);
+}
+
+async function startLocalDaemon(dir: string, command: string, signal?: AbortSignal): Promise<void> {
+  if (Date.now() < (autoStartCooldownUntil.get(dir) ?? 0)) return;
+  let pending = autoStartByDirectory.get(dir);
+  if (!pending) {
+    pending = promisify(execFile)(command, ["daemon", "start", "--data-dir", dir, "--json"], {
+      shell: process.platform === "win32",
+      windowsHide: true,
+      timeout: 8_000,
+      signal,
+    })
+      .then(() => undefined)
+      .catch(() => {
+        autoStartCooldownUntil.set(dir, Date.now() + AUTO_START_COOLDOWN_MS);
+      })
+      .finally(() => {
+        autoStartByDirectory.delete(dir);
+      });
+    autoStartByDirectory.set(dir, pending);
+  }
+  await pending;
+}
+
+/** Connect to a compatible running daemon, or start one via `nmg` if none is running.
+ * Never stops/replaces a live incompatible daemon and never owns daemon shutdown. */
+export async function ensureCompatibleLease(
+  dir: string,
+  options?: { signal?: AbortSignal; command?: string },
+): Promise<HttpLease | null> {
+  const existing = await compatibleLease(dir);
+  if (existing) return existing;
+  if (liveLease(dir) || process.env.NMG_NO_AUTO_START === "1") return null;
+  await startLocalDaemon(dir, options?.command ?? "nmg", options?.signal);
+  dropCompatibleLease(dir);
+  return compatibleLease(dir);
 }
 
 export function probeAdapterEndpoint(dir: string): Promise<NmgHelloResult | undefined> | undefined {

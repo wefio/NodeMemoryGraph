@@ -3,6 +3,7 @@ import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { EmbeddingAttempt } from "../../providers/embedding-providers/types.ts";
 import type { EmbeddingProvider } from "../../providers/embedding-provider.ts";
+import { publishEmbeddingUsage, type DailyEmbeddingUsage } from "./embedding-usage.ts";
 
 export interface ManagedEmbedding {
   provider: string;
@@ -27,25 +28,18 @@ type Activity = {
   count: number;
 };
 
-type EmbeddingActivity = {
-  day: string;
-  provider: EmbeddingProvider;
-  model: string;
-  outcome: EmbeddingAttempt["outcome"];
-  count: number;
-  totalMs: number;
-  maxMs: number;
-};
-
 /** Service-owned configuration and bounded metadata. No memory bodies enter this database. */
 export class OperatorStore {
-  constructor(privatePath: string) {
+  constructor(privatePath: string, usageDirectory?: string) {
     this.path = privatePath;
+    this.usageDirectory = usageDirectory;
   }
   private readonly path: string;
+  private readonly usageDirectory?: string;
   private initialized = false;
+  private usageDirty = true;
   private readonly pending = new Map<string, Activity>();
-  private readonly pendingEmbeddings = new Map<string, EmbeddingActivity>();
+  private readonly pendingEmbeddings = new Map<string, DailyEmbeddingUsage>();
   private timer?: ReturnType<typeof setTimeout>;
 
   private open(): DatabaseSync {
@@ -85,6 +79,7 @@ export class OperatorStore {
       } as OperatorSettings;
     } finally {
       db.close();
+      this.publishUsage();
     }
   }
 
@@ -98,6 +93,7 @@ export class OperatorStore {
       return { ...state, revision: expectedRevision + 1 };
     } finally {
       db.close();
+      this.publishUsage();
     }
   }
 
@@ -143,9 +139,14 @@ export class OperatorStore {
   }
 
   private flush(): void {
-    if (!this.pending.size && !this.pendingEmbeddings.size) return;
+    if (this.pending.size || this.pendingEmbeddings.size) this.flushActivity();
+    this.publishUsage();
+  }
+
+  private flushActivity(): void {
     try {
       this.persistActivity();
+      if (this.pendingEmbeddings.size) this.usageDirty = true;
       this.pending.clear();
       this.pendingEmbeddings.clear();
     } catch {
@@ -154,6 +155,30 @@ export class OperatorStore {
       for (const rows of [this.pending, this.pendingEmbeddings]) {
         for (const [key, row] of rows) if (row.day < oldest) rows.delete(key);
       }
+    }
+  }
+
+  private publishUsage(): void {
+    if (!this.usageDirectory || !this.usageDirty || !existsSync(this.path)) return;
+    try {
+      const db = this.open();
+      try {
+        // Serialize publication of this database with any other local writer.
+        db.exec("BEGIN IMMEDIATE");
+        const rows = db
+          .prepare(
+            `SELECT day,provider,model,outcome,count,total_ms AS totalMs,max_ms AS maxMs
+             FROM embedding_activity WHERE day >= date('now','-29 days')`,
+          )
+          .all() as unknown as DailyEmbeddingUsage[];
+        publishEmbeddingUsage(this.usageDirectory, this.path, rows);
+        db.exec("COMMIT");
+        this.usageDirty = false;
+      } finally {
+        db.close();
+      }
+    } catch {
+      // The database remains authoritative. Retry on the next batch or close.
     }
   }
 
@@ -188,6 +213,7 @@ export class OperatorStore {
       db.exec("COMMIT");
     } finally {
       db.close();
+      this.publishUsage();
     }
   }
 
@@ -215,6 +241,7 @@ export class OperatorStore {
         .all();
     } finally {
       db.close();
+      this.publishUsage();
     }
   }
 
@@ -235,6 +262,7 @@ export class OperatorStore {
         }));
     } finally {
       db.close();
+      this.publishUsage();
     }
   }
 }

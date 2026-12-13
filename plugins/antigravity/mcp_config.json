@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "nmg": {
+      "command": "node",
+      "args": [
+        "-e",
+        "import('node:url').then(({pathToFileURL})=>import('node:path').then((path)=>import(pathToFileURL(path.join(process.env.PLUGIN_ROOT||process.cwd(),'scripts','nmg.mjs')).href)))"
+      ],
+      "env": {
+        "NMG_ANTIGRAVITY_MODE": "mcp"
+      }
+    }
+  }
+}

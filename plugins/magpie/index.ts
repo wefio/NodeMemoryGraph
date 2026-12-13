@@ -2,8 +2,8 @@ import { fileURLToPath } from "node:url";
 import { resolveNmgDataDir } from "../../src/cli/data-path.ts";
 import { ADAPTER_CAPABILITY_CATALOG } from "../../src/adapters/adapter-capability-catalog.ts";
 import {
-  compatibleLease,
   dropCompatibleLease,
+  ensureCompatibleLease,
   rpcCall,
 } from "../../src/adapters/lease-transport.ts";
 import { MagpieRuntime } from "./runtime.ts";
@@ -24,7 +24,7 @@ function runtime(value: unknown): MagpieRuntime {
   }
   const invoke: ConstructorParameters<typeof MagpieRuntime>[1] = async (method, params, signal) => {
     signal?.throwIfAborted();
-    const lease = await compatibleLease(directory);
+    const lease = await ensureCompatibleLease(directory, { signal });
     signal?.throwIfAborted();
     if (!lease) throw new Error("NMG daemon is unavailable or incompatible");
     try {
@@ -62,7 +62,7 @@ async function plugin(_input: unknown, options: MagpieOptions = {}) {
     await service.start();
     page = { directory, port, service };
   }
-  return { tool: connection.tools };
+  return { tool: options.exposeTools === false ? {} : connection.tools };
 }
 
 export default { id: "nmg", server: plugin };

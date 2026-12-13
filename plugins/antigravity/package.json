@@ -1,0 +1,22 @@
+{
+  "name": "@nmg/antigravity-plugin",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "description": "Self-contained Antigravity plugin client for the local NMG daemon",
+  "type": "module",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "files": [
+    "plugin.json",
+    "hooks.json",
+    "mcp_config.json",
+    "rules",
+    "scripts",
+    "skills",
+    "README.md",
+    "README.zh-CN.md",
+    "LICENSE"
+  ]
+}
