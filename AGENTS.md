@@ -34,3 +34,12 @@ Any knowledge the team needs must stay recoverable from the shared repo or an
 explicit shared task reference — keep required files out of cache or temp
 directories. Local memory, indexes, and past agent sessions are helpful
 shortcuts, never the sole source of truth.
+
+## Ownership and judgment
+
+Work from context, not step-by-step control: once the goal and owning contracts
+are clear, use your own judgment to carry the change through. If you spot an
+obvious local defect along your path — a broken link, stale path, dead script
+reference, or misleading comment — fix it on the spot instead of walking past
+it. When an issue is larger or carries real risk, fix it only if it fits the
+task; otherwise note it clearly or ask before widening scope.
