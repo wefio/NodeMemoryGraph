@@ -35,6 +35,12 @@ uses the same ESLint surface as `lint` with `--fix`; `npm run hotspot:modules`
 counts static call sites of store methods; `npm run perf:hotspots` prints
 segmented latency shares from a store's `perf_aggregates`.
 
+Repeated static checks use the tools' own state under `node_modules/.cache`.
+The two no-emit TypeScript projects keep separate incremental build information.
+ESLint and Prettier use file content for cache invalidation. Reinstalling dependencies
+with `npm ci` resets this state. Builds and tests still run, and the verifier always
+collects fresh exit statuses. An earlier verification receipt never skips a command.
+
 ### Interpret lint and formatting coverage
 
 `npm run lint` scans

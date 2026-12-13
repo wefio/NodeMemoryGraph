@@ -40,6 +40,23 @@ test("research and chaos suites remain explicit execution groups", () => {
   assert.match(packageJson.scripts["test:chaos"], /tests\/chaos/);
 });
 
+test("repeated static checks isolate compiler projects and key file results by content", () => {
+  const scripts = packageJson.scripts;
+  const files = ["check", "check:tests"].map((name) => {
+    assert.match(scripts[name]!, /--incremental\b/u);
+    const path = /--tsBuildInfoFile (node_modules\/\.cache\/[^ ]+\.tsbuildinfo)/u.exec(
+      scripts[name]!,
+    )?.[1];
+    assert.ok(path);
+    return path;
+  });
+  assert.notEqual(files[0], files[1]);
+  for (const name of ["lint", "format:check"]) {
+    assert.match(scripts[name]!, /--cache(?:\s|$)/u);
+    assert.match(scripts[name]!, /--cache-strategy=content(?:\s|$)/u);
+  }
+});
+
 test("format and format:check cover the same declared developer TypeScript surfaces", () => {
   const expected = ["src", ".pi", "plugins", "tests", "evals", "scripts"].sort();
   for (const name of ["format", "format:check"]) {
