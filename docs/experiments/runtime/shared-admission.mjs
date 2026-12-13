@@ -175,7 +175,7 @@ async function mixed() {
       v.sort((a, b) => a - b);
       times[k] = [0.5, 0.95, 0.99].map((p) => +v[Math.ceil(v.length * p) - 1].toFixed(2));
     }
-    console.log(
+    process.stdout.write(
       JSON.stringify({
         runtime,
         rounds: 16,
@@ -186,7 +186,7 @@ async function mixed() {
         reads,
         times,
         rss: process.resourceUsage().maxRSS,
-      }),
+      }) + "\n",
     );
   } finally {
     server.close();
@@ -246,7 +246,7 @@ async function batch() {
     times.push(performance.now() - t);
     for (const a of r) assert.deepEqual(a, expected);
   }
-  console.log(
+  process.stdout.write(
     JSON.stringify({
       runtime,
       n,
@@ -254,7 +254,7 @@ async function batch() {
       ms: times,
       peakKiB: process.resourceUsage().maxRSS,
       workerNodes: count["ranking.workerNodes"] ?? 0,
-    }),
+    }) + "\n",
   );
   await scheduler.close();
 }
