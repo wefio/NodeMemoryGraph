@@ -406,3 +406,34 @@ Repeat the five-suite HTTP command above with `--plan http-baseline,http-bounded
 | http-columns | 340,472 | 340,472 | 22.26 | 35.78 | 41.73 |
 
 For the BGE command use `--plan converged-retrieval-v1,converged-bounded-v1,converged-columns-v1`. All 623 ordered Top-20 lists and scores matched. Compared with dense bounded execution, SciFact assembled 56,357 of 1,554,900 rows and rerank P50 changed from 69.34 to 69.67 ms. NFCorpus assembled 119,103 of 1,173,459 rows and P50 fell from 25.69 to 24.04 ms. Shared SQL, vector and calibration costs are excluded. See columnReadout in the linked JSON. The column plan stays optional.
+
+## Turn addressing and planar tensor costs
+
+Compared with edaf1b24 on the same machine, the five-suite HTTP command with `--plan http-columns --profile` preserved both digests over 2,639 queries. Sharing sorted runs and normalizing private Offset buffers in place changed address P50 from 0.1270 to 0.1076 ms and response P50 from 2.8884 to 2.7829 ms. HTTP P50/P95/P99 changed from 17.44/22.68/28.51 to 17.26/22.86/28.56 ms. One pair supports no tail improvement claim. A separate rejected snapshot experiment packed row references and norms by record with Uint32 offsets. All eight paired vector digests across four Qwen stores matched. FiQA warm P50 regressed from 47.46 to 51.84 ms and from 45.99 to 49.79 ms in reverse order. Keep the original pages and groups.
+
+Save this dense linear example and run `node evals/retrieval/tensor-geometry.mts problem.json` or pass `-` for stdin.
+
+```json
+{
+  "equation": "qd,nd,mn->qm",
+  "sizes": { "q": 1, "n": 128, "d": 1024, "m": 128 },
+  "sites": [
+    [0, 0],
+    [3, 0],
+    [0, 4],
+    [3, 4]
+  ],
+  "copies": [{ "label": "d", "at": [1, 0] }],
+  "orders": "all"
+}
+```
+
+Each letter names an independent label in the contraction's coefficient tensor. Give each input and then the output a planar integer site (absolute coordinates up to one million, at most 12 sites). Use positive safe integer sizes. Remove private reductions and within-operand diagonals first. By [Theorem 1.1 and Proposition 5.2](https://github.com/openai/math/blob/main/preprints/Euclidean-geometry-in-the-asymptotic-spectrum-of-tensors-November-24-2026/paper.pdf), each label costs half its convex hull perimeter times log2(size), with a segment counted once. Each copy independently extends the original hull. An interior copy has zero geometric increment even if physical copying costs time.
+
+Dividing total price by all-site width estimates a lower bound on log2 tensor rank. A collapsed placement gives null. Exact decimal bounds use the strongest flattening cut and the expansion over label assignments. For these independent labels the planar bound cannot beat the best cut, since projection ranges integrate crossing cuts. For `qd,nd->qn` with these sizes both exact bounds equal 131,072 when both inputs vary. This does not bind a fixed database or a nonlinear scorer.
+
+Orders default to input order. Supply permutations such as `[[0,1,2],[1,2,0]]` or search all left-deep orders up to six inputs modulo the first swap. The Pareto objectives are additions plus multiplications and peak live temporary elements excluding inputs and output. Scoring first uses 147,456 multiplications and 128 temporary elements versus 16,908,288 and 131,072 for propagating dense vectors first. Actual Offset is structured. The model excludes sparsity, layout, floating-point reassociation and backend costs. It authorizes no pruning or automatic rewrite.
+
+### Scheduler observations
+
+Add `--sample 10 --profile` to the five-suite HTTP columns run. The engine forwards root graph diagnostics to the optional evaluation trace. In 50 serial requests, 300 nodes executed. Per-request node sums at P50 were 0.089 ms queued, 7.360 ms inline and 2.427 ms suspended. In a local stress probe each fixture sent four identical concurrent POSTs before advancing. All four data arrays matched and the ordered ID and score digests matched serial execution. Across 50 bursts, 1,200 nodes executed and **per-burst** P50 sums were 0.213, 23.841 and 8.507 ms respectively. Both runs had zero worker nodes and P95 resource wait of zero. The harness uses recorded embeddings. These sums may overlap and exclude admission before the compute graph. They cannot isolate event-loop delay, connection acquisition or mixed-user contention.
