@@ -2,7 +2,7 @@ import type { ComputeGraphSpec, ComputeOperator } from "../../compute/compute-gr
 import { appendAnchorReadout } from "./channel-topology.ts";
 import { CONVERGED_RERANK_GRAPH } from "./converged-rerank.ts";
 import { evaluationKernel, type Addressing } from "./qkv.ts";
-import { relationAddress } from "./match-response.ts";
+import { relationAddress, turnRows, type TurnRuns } from "./match-response.ts";
 import {
   compareScored,
   getRerankCandidateIndex,
@@ -115,13 +115,20 @@ export function filterCandidateMass(seed: Ranking, addresses: Address, filter: F
   return state;
 }
 
+function addressRows(address: Address | TurnRuns): Address {
+  return "runs" in address ? turnRows(address) : address;
+}
+
 const graphFilter: ComputeOperator<RerankContext> = (inputs, { candidates }, params) => {
   const { scores } = inputs.default as ScoredRanking;
   if (scores.length < 2) return { scores };
   const byId = new Map(scores.map(({ id, score }) => [id, score]));
   const aligned = Float64Array.from(candidates, ({ id }) => byId.get(id)!);
   if (params.direct)
-    return rank(candidates, filterCandidateMass(aligned, inputs.address as Address, "ppr"));
+    return rank(
+      candidates,
+      filterCandidateMass(aligned, addressRows(inputs.address as Address | TurnRuns), "ppr"),
+    );
   const z = standardizeResponse(aligned);
   if (!z.some((score) => score !== 0)) return { scores };
   const best = z.reduce((maximum, score) => Math.max(maximum, score), -Infinity);
@@ -131,7 +138,7 @@ const graphFilter: ComputeOperator<RerankContext> = (inputs, { candidates }, par
     candidates,
     filterCandidateMass(
       seed.map((value) => value / sum),
-      inputs.address as Address,
+      addressRows(inputs.address as Address | TurnRuns),
       params.filter as Filter,
     ),
   );
@@ -190,7 +197,8 @@ const joinResponses: ComputeOperator<RerankContext> = (inputs, _, params) => {
 // Keep the original response available to the readout. Identity addresses
 // provide no new evidence and must not duplicate a channel's vote.
 const expandDiffusion = evaluationKernel(
-  (context, columns: readonly Ranking[], address, params) => {
+  (context, columns: readonly Ranking[], input: Address | TurnRuns, params) => {
+    const address = addressRows(input);
     if (columns.some((column) => column.length !== address.length))
       throw new RangeError("Diffusion requires aligned response columns");
     const partition = params.relation === "session" || params.relation === "day";

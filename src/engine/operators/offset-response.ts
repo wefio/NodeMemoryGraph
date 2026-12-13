@@ -88,7 +88,8 @@ function exponentialKernel(past: Float64Array, future: Float64Array, scale: numb
   const decay = Math.exp(-1 / scale);
   accumulateExponential(past, sums, masses, decay, 1);
   accumulateExponential(future, sums, masses, decay, -1);
-  return sums.map((sum, i) => sum / masses[i]!);
+  for (let i = 0; i < sums.length; i++) sums[i] = sums[i]! / masses[i]!;
+  return sums;
 }
 
 function gaussianKernel(sigma: number) {
@@ -120,11 +121,12 @@ function symmetricConvolution(
       output[right] = output[right]! + weight * values[left]!;
     }
   }
-  return output.map(
-    (sum, i) =>
-      sum /
-      (masses[Math.min(i, radius) + 1]! + masses[Math.min(values.length - i - 1, radius) + 1]!),
-  );
+  for (let i = 0; i < output.length; i++) {
+    const mass =
+      masses[Math.min(i, radius) + 1]! + masses[Math.min(values.length - i - 1, radius) + 1]!;
+    output[i] = output[i]! / mass;
+  }
+  return output;
 }
 
 function evaluateRun(
@@ -156,11 +158,12 @@ export function offsetResponseColumns(
   candidates: readonly RerankCandidate[],
   rawLexical: ArrayLike<number> = candidates.map(({ bm25 }) => bm25 ?? 0),
   rawSemantic: ArrayLike<number> = candidates.map(({ vectorScore }) => vectorScore ?? 0),
+  runs = contiguousRuns(candidates),
 ): Float64Array[] {
   const columns = Array.from({ length: 8 }, () => new Float64Array(candidates.length));
   const lexical = standardizeResponse(rawLexical);
   const semantic = standardizeResponse(rawSemantic);
-  for (const run of contiguousRuns(candidates)) evaluateRun(run, columns, lexical, semantic);
+  for (const run of runs) evaluateRun(run, columns, lexical, semantic);
   return columns;
 }
 

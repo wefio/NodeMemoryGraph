@@ -124,7 +124,11 @@ export const {
   match: convergedMatchOperator,
   address: convergedAddressOperator,
   kernel: convergedResponsesOperator,
-} = qkvOperators<ConvergedMatchResponses, ConvergedInput>({
+} = qkvOperators<
+  ConvergedMatchResponses,
+  ConvergedInput,
+  ReturnType<typeof addressConvergedResponses>
+>({
   match: matchConvergedResponses,
   address: addressConvergedResponses,
   evaluate: (context, match, turns, params) =>

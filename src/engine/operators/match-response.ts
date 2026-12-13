@@ -63,9 +63,15 @@ export function propagateMatchColumn(column: MatchColumn, addresses: Addressing)
   return { ...column, values, observed };
 }
 
+export type TurnRuns = { length: number; runs: ReturnType<typeof contiguousRuns> };
+
 export function turnAddress(candidates: RerankContext["candidates"]): Addressing {
-  const rows = candidates.map((_, i) => [i]);
-  for (const run of contiguousRuns(candidates)) {
+  return turnRows({ length: candidates.length, runs: contiguousRuns(candidates) });
+}
+
+export function turnRows({ length, runs }: TurnRuns): Addressing {
+  const rows = Array.from({ length }, (_, i) => [i]);
+  for (const run of runs) {
     for (const [i, { index }] of run.entries()) {
       rows[index] = run.slice(Math.max(0, i - 1), i + 2).map((turn) => turn.index);
     }

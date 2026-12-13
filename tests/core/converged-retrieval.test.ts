@@ -27,6 +27,7 @@ import {
   CONVERGED_TOPOB_WEIGHT,
   scoreConvergedCandidates,
 } from "../../src/engine/operators/converged-scorer.ts";
+import { standardizeResponse } from "../../src/engine/operators/response-readout.ts";
 import { boundedPrefix } from "../../src/engine/operators/bounded-readout.ts";
 import {
   rerankCandidatesWithGraph,
@@ -807,11 +808,17 @@ test("converged default MemoryEngine search preserves version priority, provenan
   );
   for (const objective of ["coverage", "mmr"]) {
     const counts: Record<string, number> = {};
-    const evaluationTrace = Object.assign(() => {}, {
-      count: (key: string, value: number) => {
-        counts[key] = value;
+    const phases = new Map<string, number>();
+    const evaluationTrace = Object.assign(
+      (key: string, ms: number) => {
+        phases.set(key, ms);
       },
-    });
+      {
+        count: (key: string, value: number) => {
+          counts[key] = value;
+        },
+      },
+    );
     const result = await engine.search(
       "semantic budget",
       {
@@ -825,6 +832,9 @@ test("converged default MemoryEngine search preserves version priority, provenan
     );
     assert.ok(result.results.length > 0);
     assert.ok(counts.reusedNeedRows! > 2);
+    assert.ok(counts["scheduler.executedNodes"]! > 0);
+    for (const phase of ["queueMs", "inlineCpuMs", "resourceWaitMs", "workerQueueMs"])
+      assert.ok(phases.get("scheduler." + phase)! >= 0);
     assert.equal(counts.reusedNeedRows, counts.lateRows);
   }
 
@@ -902,4 +912,29 @@ test("row memo depends only on exact statement content and keeps global features
   compare(changed, "other", 11);
   compare(changed.slice(1), "signal", 11);
   compare(original, "signal", 12);
+});
+
+test("shared turn runs preserve gaps, duplicates, missing turns and original candidate order", () => {
+  const candidates = [3, 1, 2, 4, 4, 5, 7, null, 6].map((turnOrdinal, i) =>
+    makeCandidate(String(i), i % 2 ? "orchid" : "rose", 0, { turnOrdinal, sessionId: "s" }),
+  );
+  const context = { candidates, queryText: "orchid" };
+  const address = addressConvergedResponses(context);
+  assert.deepEqual(
+    address.runs.map((r) => r.map((t) => t.index)),
+    [
+      [1, 2, 0],
+      [5, 8, 6],
+    ],
+  );
+  const { data, numFeatures } = extractConvergedFeatureMatrix(context);
+  const column = (k: number) => Float64Array.from(candidates, (_, i) => data[i * numFeatures + k]!);
+  for (const k of [18, 19]) {
+    const x = column(k);
+    const rows = [[2, 0], [1, 2], [1, 2, 0], [3], [4], [5, 8], [8, 6], [7], [5, 8, 6]];
+    const expected = standardizeResponse(
+      Float64Array.from(rows, (r) => r.reduce((s, i) => s + x[i]!, 0) / r.length),
+    );
+    assert.ok(column(k + 3).every((v, i) => Math.abs(v - expected[i]!) < 1e-12));
+  }
 });

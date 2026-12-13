@@ -1,7 +1,7 @@
 import { normalize } from "../memory-normalization.ts";
 import { bm25TfFraction } from "./bm25-pool.ts";
-import { turnAddress } from "./match-response.ts";
-import { offsetResponseColumns } from "./offset-response.ts";
+import type { TurnRuns } from "./match-response.ts";
+import { contiguousRuns, offsetResponseColumns } from "./offset-response.ts";
 import { getRerankCandidateIndex, type RerankContext } from "./rerank-types.ts";
 import {
   fitTensorIdfColumn,
@@ -75,17 +75,18 @@ function countOccurrences(text: string, term: string): number {
   return count;
 }
 
-function propagateArray(
-  values: Float64Array,
-  addresses: readonly (readonly number[])[],
-): Float64Array {
-  const out = new Float64Array(values.length);
-  for (let i = 0; i < addresses.length; i++) {
-    const neighbors = addresses[i]!;
-    if (!neighbors.length) continue;
-    let sum = 0;
-    for (let k = 0; k < neighbors.length; k++) sum += values[neighbors[k]!]!;
-    out[i] = sum / neighbors.length;
+// Missing, duplicate and isolated turns retain their own response. Walk
+// the sorted runs in the same order as the explicit PPR neighborhood.
+function propagateArray(values: Float64Array, { runs }: TurnRuns): Float64Array {
+  const out = values.slice();
+  for (const run of runs) {
+    for (let i = 0; i < run.length; i++) {
+      const start = Math.max(0, i - 1);
+      const end = Math.min(run.length, i + 2);
+      let sum = 0;
+      for (let k = start; k < end; k++) sum += values[run[k]!.index]!;
+      out[run[i]!.index] = sum / (end - start);
+    }
   }
   return out;
 }
@@ -168,9 +169,10 @@ function buildTopologyColumns(
   candidates: RerankContext["candidates"],
   bm25: Float64Array,
   vec: Float64Array,
+  turns: TurnRuns,
   shareRanks: boolean,
 ) {
-  const offsetCols = offsetResponseColumns(candidates, bm25, vec);
+  const offsetCols = offsetResponseColumns(candidates, bm25, vec, turns.runs);
   const frame10 = [bm25, vec, ...offsetCols];
   let firstPair: Float64Array | undefined;
   const topoBRank = reciprocalRankResponse(
@@ -229,7 +231,7 @@ function buildLiteralColumns(
   queryText: string,
   candidates: RerankContext["candidates"],
   normalizedStatements: readonly string[],
-  turns: readonly (readonly number[])[],
+  turns: TurnRuns,
 ) {
   const n = candidates.length;
   const terms = searchTerms(normalize(queryText));
@@ -349,7 +351,7 @@ export function matchConvergedResponses({
 export type ConvergedMatchResponses = ReturnType<typeof matchConvergedResponses>;
 
 export function addressConvergedResponses({ candidates }: RerankContext) {
-  return turnAddress(candidates);
+  return { length: candidates.length, runs: contiguousRuns(candidates) };
 }
 
 export function extractConvergedFeatureMatrix(context: RerankContext): ConvergedFeatureMatrix {
@@ -402,7 +404,7 @@ export function evaluateConvergedColumns(
   const zBm25 = standardizeResponse(bm25);
   const zVec = standardizeResponse(vec);
   const zF0 = standardizeResponse(f0);
-  const topology = buildTopologyColumns(candidates, bm25, vec, shareRanks);
+  const topology = buildTopologyColumns(candidates, bm25, vec, turns, shareRanks);
   const literal = buildLiteralColumns(queryText, candidates, normalizedStatements, turns);
   const years = new Set(queryText.match(YEAR_RE) ?? []);
   const columns = {

@@ -6,6 +6,7 @@ import {
   type ComputeMemoCache,
   type PhysicalPlanOptions,
 } from "../compute/compute-graph.ts";
+import { traceGraphExecution } from "../compute/evaluation-timing.ts";
 import { calendarDay, eventWindowEnd, eventWindowStart, futureDueDays } from "./event-time.ts";
 import { normalize } from "./memory-normalization.ts";
 import { recallTriggersFromStoredMarkers } from "../scheduler/orchestration/recall-triggers.ts";
@@ -1376,7 +1377,9 @@ export function executeEngineSearchGraph(
   memo?: ComputeMemoCache,
   planOptions?: PhysicalPlanOptions,
 ): Promise<MemoryContext> {
-  return executeComputeGraph<EngineSearchInput, MemoryContext, MemorySnapshotPort>(
+  const trace = input.options.evaluationTrace;
+  const profile = trace && traceGraphExecution(trace);
+  const result = executeComputeGraph<EngineSearchInput, MemoryContext, MemorySnapshotPort>(
     spec,
     registry,
     input,
@@ -1386,5 +1389,7 @@ export function executeEngineSearchGraph(
       backendTarget: port.hasRelationalPushdown ? "sqlite" : "portable",
       ...planOptions,
     },
+    profile?.diagnostics,
   );
+  return profile ? result.finally(profile.report) : result;
 }
