@@ -14,9 +14,10 @@ export interface LocalMemoryHttpConfig {
   defaultTopK: number;
   maxRequestBytes: number;
   searchPreviewCodePoints?: number;
+  focusSearchPreview?: boolean;
   searchMaxCharacters?: number;
   searchLengthExponent?: number;
-  searchBudgetAdmission?: "statement" | "rendered";
+  searchBudgetAdmission?: "statement" | "rendered" | "body";
   preprocessMessages?: boolean;
   sortResultsByTime?: boolean;
   /** Optional Tier-3 cross-session tail inside single-shot HTTP search. */
@@ -67,8 +68,9 @@ export async function readLocalMemoryHttpConfig(path: string): Promise<LocalMemo
 
 function searchBudgetAdmission(config: JsonObject): LocalMemoryHttpConfig["searchBudgetAdmission"] {
   const value = config.searchBudgetAdmission;
-  if (value === undefined || value === "statement" || value === "rendered") return value;
-  throw new Error("searchBudgetAdmission must be statement or rendered");
+  if (value === undefined || value === "statement" || value === "rendered" || value === "body")
+    return value;
+  throw new Error("searchBudgetAdmission must be statement, rendered or body");
 }
 
 function parseHttpOptionalOptions(config: JsonObject): Partial<LocalMemoryHttpConfig> {
@@ -86,6 +88,7 @@ function parseHttpOptionalOptions(config: JsonObject): Partial<LocalMemoryHttpCo
     (typeof exponent !== "number" || !Number.isFinite(exponent) || exponent < 0 || exponent > 2)
   )
     throw new Error("searchLengthExponent must be a finite number between 0 and 2");
+  const focusSearchPreview = optionalBooleanOption(config, "focusSearchPreview");
   const preprocessMessages = optionalBooleanOption(config, "preprocessMessages");
   const sortResultsByTime = optionalBooleanOption(config, "sortResultsByTime");
   const associativeTail = optionalBooleanOption(config, "associativeTail");
@@ -94,6 +97,7 @@ function parseHttpOptionalOptions(config: JsonObject): Partial<LocalMemoryHttpCo
     ...(searchMaxCharacters !== undefined ? { searchMaxCharacters } : {}),
     ...(exponent !== undefined ? { searchLengthExponent: exponent } : {}),
     ...(admission !== undefined ? { searchBudgetAdmission: admission } : {}),
+    ...(focusSearchPreview !== undefined ? { focusSearchPreview } : {}),
     ...(preprocessMessages !== undefined ? { preprocessMessages } : {}),
     ...(sortResultsByTime !== undefined ? { sortResultsByTime } : {}),
     ...(associativeTail !== undefined ? { associativeTail } : {}),
@@ -113,6 +117,7 @@ export function parseLocalMemoryHttpConfig(
     "apiKeyEnv",
     "defaultTopK",
     "maxRequestBytes",
+    "focusSearchPreview",
     "searchPreviewCodePoints",
     "searchMaxCharacters",
     "searchLengthExponent",

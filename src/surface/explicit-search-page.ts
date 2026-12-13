@@ -1,3 +1,4 @@
+import { previewMatches } from "./search-preview.ts";
 import type { NmgSearchParams } from "../host/daemon/protocol.ts";
 import type { ActiveGraph, MemoryContext } from "../engine/types.ts";
 import { createMemoryReferences } from "./memory-reference.ts";
@@ -49,7 +50,11 @@ export function fitExplicitSearchPage(
   const sizing = { ...page, activeGraph: PREVIEW_GRAPH };
   const memoryReferences =
     input.persistTrace === false ? undefined : createMemoryReferences(sizing);
-  const frame = composeSearchHeaders({ ...sizing, memoryReferences }, layout);
+  const matches = previewMatches(input.query, page.results);
+  const frame = composeSearchHeaders(
+    { ...sizing, memoryReferences },
+    { ...layout, previewMatches: matches },
+  );
   const candidates = new Map<string, string>();
   const cues = new Set<string>();
   const tesserae = new Set<string>();
@@ -62,6 +67,9 @@ export function fitExplicitSearchPage(
     ...page,
     searchPreviewCodePoints: layout.previewCodePoints,
     searchPage: {
+      previewMatches: Object.fromEntries(
+        Object.entries(matches ?? {}).filter(([id]) => candidates.has(id)),
+      ),
       compactMemoryIds: [...candidates]
         .filter(([, density]) => density === "compact")
         .map(([id]) => id),

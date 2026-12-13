@@ -398,8 +398,20 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
     return this.filteredScores(this.reader(view), filter, semantic, candidateScorer(semantic));
   }
 
-  scoresFor(view: MemoryReadView, ids: readonly string[], semantic: MemoryVectorQuery) {
-    return this.scoresForIds(this.reader(view), ids, semantic, candidateScorer(semantic));
+  scoresFor(
+    view: MemoryReadView,
+    ids: readonly string[],
+    semantic: MemoryVectorQuery,
+    primary?: Map<string, Float32Array>,
+  ) {
+    return this.scoresForIds(
+      this.reader(view),
+      ids,
+      semantic,
+      candidateScorer(semantic),
+      undefined,
+      primary,
+    );
   }
 
   clearSnapshot() {
@@ -491,15 +503,16 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
     semantic: MemoryVectorQuery,
     cosine: VectorScorer,
     observe?: VectorObserver,
+    primary?: Map<string, Float32Array>,
   ): Map<string, number> {
     if (!ids.length) return new Map();
     const rows = db
       .prepare(
-        `SELECT v.id, v.vector FROM json_each(?) wanted
+        `SELECT v.id, v.vector${primary ? ", 1 AS main" : ""} FROM json_each(?) wanted
         CROSS JOIN nmg_memory_vectors v ON v.namespace=? AND v.model=?
           AND v.id=wanted.value AND v.dimensions=?
         UNION ALL
-        SELECT c.id, c.vector FROM json_each(?) wanted
+        SELECT c.id, c.vector${primary ? ", 0 AS main" : ""} FROM json_each(?) wanted
         CROSS JOIN nmg_memory_vector_chunks c ON c.namespace=? AND c.model=?
           AND c.id=wanted.value AND c.dimensions=?`,
       )
@@ -513,7 +526,7 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
         semantic.indexId,
         semantic.vector.length,
       ) as Iterable<StoreRow>;
-    return aggregateVectorRows(rows, cosine, observe);
+    return aggregateVectorRows(rows, cosine, observe, primary);
   }
 
   vectorsForIds(
@@ -615,11 +628,14 @@ function aggregateVectorRows(
   rows: Iterable<StoreRow>,
   cosine: VectorScorer,
   observe?: VectorObserver,
+  primary?: Map<string, Float32Array>,
 ): Map<string, number> {
   const aggregates = new Map<string, { max: number; sum: number; count: number }>();
   for (const row of rows) {
     const id = String(row.id);
     const vector = scoringVector(row);
+    // The cursor may lend a view. Own only primary rows requested by a later kernel.
+    if (primary && row.main === 1) primary.set(id, Float32Array.from(vector));
     const norm = observe ? snapshotNorm(id, vector, observe) : undefined;
     const score = finiteCosine(cosine(vector, norm));
     const current = aggregates.get(id);

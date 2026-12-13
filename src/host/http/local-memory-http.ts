@@ -286,6 +286,7 @@ async function searchMemory(
     const { raw, frame } = await service.searchSingleClause(query, limit, {
       now,
       sortResultsByTime: config.sortResultsByTime,
+      focusPreview: config.focusSearchPreview,
       lengthExponent: config.searchLengthExponent,
       budgetAdmission: config.searchBudgetAdmission,
       budget: {

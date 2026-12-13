@@ -1,10 +1,12 @@
+import { RERANK_COMPUTE_REGISTRY } from "../../src/engine/operators/piecewise-rerank.ts";
+import type { RerankCandidate, ScoredRanking } from "../../src/engine/operators/rerank-types.ts";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { createLocalMemoryHttpServer } from "../../src/host/http/local-memory-http.ts";
 import type { LocalMemoryHttpConfig } from "../../src/host/http/local-memory-http-config.ts";
 import { HttpMemoryService } from "../../src/host/http/memory-http-service.ts";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { appendFileSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { backup, DatabaseSync } from "node:sqlite";
@@ -75,6 +77,8 @@ const noRemote = async (): Promise<number[][]> => {
 type MatchParts = (row: MemorySearchResult) => readonly string[];
 
 interface CandidateAudit {
+  readonly denseRanks?: (number | null)[];
+  readonly lexicalRanks?: (number | null)[];
   readonly eligible: number;
   readonly hits: number;
   readonly pageReads: number;
@@ -117,8 +121,10 @@ function score(
   timings?: ReadonlyMap<string, number>,
   httpChars?: number,
   counts?: Record<string, number>,
+  engineRanks?: (number | null)[],
 ) {
   return {
+    engineRanks,
     counts,
     questionId: question.id,
     ...evaluateCoverage(question, direction, results, parts),
@@ -271,6 +277,7 @@ async function runDataset(
   sample: number | undefined,
   plans: readonly LivePlan[],
 ) {
+  exportDataset = dataset.name;
   const paths = join(root, "retrieval-stores");
   const manifest = JSON.parse(readFileSync(join(paths, dataset.name + ".ingest.json"), "utf8"));
   assert.equal(manifest.sha256, dataset.sha256);
@@ -328,6 +335,76 @@ const matchParts = (row: MemorySearchResult) => [
   displayExcerpt(row.evidence.content, SOURCE_EXCERPT_CHARS),
 ];
 
+// Optional English-only screening export. Attach an identity consumer to
+// the unpruned readout. Relevance labels enter only after HTTP has returned.
+let captured: RerankCandidate[] = [];
+let exportDataset: string;
+function captureRanking(plan: LivePlan): LivePlan {
+  const graph = plan.rerankGraph;
+  RERANK_COMPUTE_REGISTRY.register(
+    "capture_response",
+    (inputs, { candidates }) => {
+      const byId = new Map(candidates.map((c) => [c.id, c]));
+      captured = (inputs.default as ScoredRanking).scores.map(({ id, score }) => ({
+        ...byId.get(id)!,
+        combinedScore: score,
+      }));
+      return inputs.default;
+    },
+    { effect: "opaque" },
+  );
+  return {
+    ...plan,
+    rerankGraph: {
+      ...graph,
+      id: "capture-full",
+      nodes: [...graph.nodes, { id: "capture", op: "capture_response" }],
+      edges: [...graph.edges, { from: graph.output!, to: "capture" }],
+      output: "capture",
+    },
+  };
+}
+
+function exportResponses(
+  path: string,
+  eligible: MemorySearchResult[],
+  question: EvalQuestion,
+  direction: DatasetSpec["direction"],
+) {
+  const byId = new Map(eligible.map((r) => [r.memory.id, r]));
+  const g = scoreQuestion(
+    {
+      ...question,
+      candidates: captured.map((d) => {
+        const row = byId.get(d.id);
+        return row ? matchParts(row) : [d.statement];
+      }),
+    },
+    direction,
+  ).rankedGoldRanks;
+  const d = captured.map((r) => [
+    r.id,
+    r.combinedScore,
+    r.bm25 ?? 0,
+    r.vectorScore ?? 0,
+    r.sessionId,
+    r.turnOrdinal,
+    r.statement,
+  ]);
+  appendFileSync(
+    path,
+    JSON.stringify({
+      dataset: exportDataset,
+      id: question.id,
+      query: question.query,
+      user: question.userId,
+      g,
+      d,
+    }) + "\n",
+  );
+  captured = [];
+}
+
 async function candidateAudit(
   backend: AuditedBackend,
   pages: readonly MemoryHybridPage[],
@@ -345,11 +422,25 @@ async function candidateAudit(
     );
     const port = createSnapshotPort(backend, view, options?.now ?? EVAL_NOW);
     const eligible = await hydrateCandidates(port, [...unique.values()], options ?? {});
+    if (values["feedback-bank"])
+      exportResponses(values["feedback-bank"], eligible, question, direction);
     const ranks = scoreQuestion(
       { ...question, candidates: eligible.map(parts ?? matchParts) },
       direction,
     );
+    const response = new Map(
+      pages.flatMap((page) => page.candidates.map((c) => [c.entity.value.id, c] as const)),
+    );
+    const matched = (key: "recordScore" | "bm25") => {
+      const rows = eligible.filter((r) => (response.get(r.memory.id)?.[key] ?? 0) > 0);
+      rows.sort((a, b) => response.get(b.memory.id)![key] - response.get(a.memory.id)![key]);
+      return scoreQuestion({ ...question, candidates: rows.map(parts ?? matchParts) }, direction)
+        .rankedGoldRanks;
+    };
     return {
+      ...(values["feedback-audit"]
+        ? { denseRanks: matched("recordScore"), lexicalRanks: matched("bm25") }
+        : {}),
       eligible: eligible.length,
       hits: ranks.rankedGoldRanks.filter((rank) => rank !== null).length,
       pageReads: pages.length,
@@ -435,10 +526,14 @@ async function createHttpHarness(backend: AuditedBackend) {
       engine.fixtureOptions = options;
       config.searchLengthExponent = plan.lengthExponent ?? 0;
       config.searchBudgetAdmission = plan.budgetAdmission;
+      config.focusSearchPreview = !values["prefix-preview"] && plan.id !== "http-prefix";
       service = new HttpMemoryService(
         engine,
         {
           indexId,
+          model: indexId,
+          profile: "fixture",
+          embed: noRemote,
           embedQueries: async () => [vector],
           embedDocuments: noRemote,
         },
@@ -458,10 +553,16 @@ async function createHttpHarness(backend: AuditedBackend) {
       assert.equal(response.status, 200, response.ok ? undefined : await response.text());
       const payload = (await response.json()) as {
         rendered: string;
-        data: { kind: string; id: string }[];
+        data: { kind: string; id: string; preview: string }[];
       };
       const elapsed = performance.now() - started;
-      assert(payload.rendered.length <= studyBudget!);
+      const previews = new Map(
+        payload.data.filter((r) => r.kind === "search_candidate").map((r) => [r.id, r.preview]),
+      );
+      const bodyChars = [...previews.values()].reduce((n, t) => n + t.length, 0);
+      assert(
+        (plan.budgetAdmission === "body" ? bodyChars : payload.rendered.length) <= studyBudget!,
+      );
       const byId = new Map(engine.lastResults.map((row) => [row.memory.id, row]));
       const results = payload.data
         .filter(({ kind }) => kind === "search_candidate")
@@ -470,7 +571,7 @@ async function createHttpHarness(backend: AuditedBackend) {
           assert(candidate, id);
           return candidate;
         });
-      return { results, elapsed, chars: payload.rendered.length };
+      return { results, elapsed, chars: payload.rendered.length, previews, bodyChars };
     },
   };
 }
@@ -654,7 +755,7 @@ async function evaluateHttp({
         }
       : {}),
   };
-  const { results, elapsed, chars } = await harness.search(
+  const { results, elapsed, chars, previews, bodyChars } = await harness.search(
     engine,
     plan,
     question,
@@ -662,19 +763,27 @@ async function evaluateHttp({
     vector,
     fixtureOptions,
   );
-  const audit = values["candidate-audit"]
-    ? await candidateAudit(backend, backend.pages, question, direction, parts, options)
-    : undefined;
+  counts.previewCharacters = bodyChars;
+  const audit =
+    values["candidate-audit"] && (!values["feedback-audit"] || plan.id === "http-baseline")
+      ? await candidateAudit(backend, backend.pages, question, direction, parts, options)
+      : undefined;
   return score(
     question,
     direction,
     results,
     elapsed,
-    parts,
+    values["preview-audit"] ? (r) => [previews.get(r.memory.id)!] : parts,
     audit,
     timings,
     chars,
     timings ? counts : undefined,
+    values["feedback-audit"]
+      ? scoreQuestion(
+          { ...question, candidates: engine.lastResults.map(parts ?? matchParts) },
+          direction,
+        ).rankedGoldRanks
+      : undefined,
   );
 }
 
@@ -884,6 +993,10 @@ const { values } = parseArgs({
     "standalone-id": { type: "string" },
     "b-search-id": { type: "string" },
     "queries-out": { type: "string" },
+    "prefix-preview": { type: "boolean" },
+    "preview-audit": { type: "boolean" },
+    "feedback-audit": { type: "boolean" },
+    "feedback-bank": { type: "string" },
     geometry: { type: "boolean" },
     budget: { type: "string" },
     "chinese-release": { type: "string" },
@@ -1243,6 +1356,13 @@ const operatorPlans = [
 ];
 const httpPlans: LivePlan[] = [
   ["http-memo", "converged-bounded-v1", 0, "rendered", "unified-row-memo-v1"],
+  ["http-prefix", "converged-retrieval-v1", 0],
+  ["http-body", "converged-retrieval-v1", 0, "body"],
+  ["http-body-feedback", "evidence-feedback-v1", 0, "body"],
+  ["http-body-raw", "evidence-raw-v1", 0, "body"],
+  ["http-feedback", "evidence-feedback-v1", 0],
+  ["http-feedback-light", "evidence-light-v1", 0],
+  ["http-feedback-raw", "evidence-raw-v1", 0],
   ["http-columns", "converged-columns-v1", 0],
   ["http-bounded", "converged-bounded-v1", 0],
   ["http-floor", "converged-floor-v1", 0],
@@ -1295,7 +1415,8 @@ const httpPlans: LivePlan[] = [
   searchGraph: NMG_NAMED_RECIPES[String(searchGraph ?? "unified-search-converged-v1")]!,
   rerankGraph: NMG_NAMED_RECIPES[String(ranker)]!,
   lengthExponent: Number(exponent),
-  budgetAdmission: admission === "statement" ? "statement" : "rendered",
+  budgetAdmission:
+    admission === "body" ? "body" : admission === "statement" ? "statement" : "rendered",
 }));
 assert(
   !values["http-study"] || (values.operators && studyBudget !== undefined && !values.generations),
@@ -1328,6 +1449,18 @@ const plans = (
               : candidatePlans
 ).filter(({ id }) => !selectedIds || selectedIds.includes(id));
 assert(plans.length, "Unknown plan " + values.plan);
+if (values["feedback-bank"]) {
+  assert(
+    values["candidate-audit"] &&
+      values["http-study"] &&
+      !values["chinese-release"] &&
+      plans.length === 1 &&
+      plans[0]!.id === "http-baseline",
+    "Use --candidate-audit --http-study --plan http-baseline on the English suites",
+  );
+  writeFileSync(values["feedback-bank"], "", { flag: "wx" });
+  plans[0] = captureRanking(plans[0]!);
+}
 const sample = values.sample === undefined ? undefined : Number(values.sample);
 assert(sample === undefined || (Number.isInteger(sample) && sample > 0));
 assert(
@@ -1407,6 +1540,9 @@ function writeQueryResults(runs: readonly DatasetRun[], path: string): void {
             row.ranked.durationMs,
             row.returnedChars,
             row.timings ? Object.fromEntries(row.timings) : null,
+            ...(values["feedback-audit"]
+              ? [row.engineRanks, row.audit?.denseRanks, row.audit?.lexicalRanks]
+              : []),
           ]),
         ),
       ]),
@@ -1419,6 +1555,7 @@ function writeQueryResults(runs: readonly DatasetRun[], path: string): void {
       "latencyMs",
       "returnedChars",
       "phaseMs",
+      ...(values["feedback-audit"] ? ["engineRanks", "denseRanks", "lexicalRanks"] : []),
     ],
   });
 }
@@ -1778,6 +1915,8 @@ try {
                 : "extent-frontier",
     termPool: "snapshot exhausts the terms; shortlist preserves the historical cap",
     candidateAudit: values["candidate-audit"] ?? false,
+    prefixPreview: values["prefix-preview"] ?? false,
+    previewAudit: values["preview-audit"] ?? false,
     scope: values["http-study"]
       ? "Real loopback HTTP /search, response parsing and rendered character accounting, with supplied cached embeddings. Budget metrics report this run's configured budget."
       : "Complete MemoryEngine search with cached query embeddings supplied before timing.",

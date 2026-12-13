@@ -1,3 +1,4 @@
+import { previewMatches } from "../../surface/search-preview.ts";
 import { createHash } from "node:crypto";
 import type { ComputeGraphSpec } from "../../compute/compute-graph.ts";
 import { getRuntimeScheduler } from "../../compute/runtime/scheduler.ts";
@@ -10,7 +11,10 @@ import { normalize } from "../../engine/memory-normalization.ts";
 import { searchTerms } from "../../engine/operators/search-ranking.ts";
 import type { EmbeddingClient } from "../../providers/embedding-provider.ts";
 import type { MemoryContext, MemorySearchResult } from "../../engine/types.ts";
-import { projectAmlMemory, projectAmlMultimodalMemory } from "../../surface/aml-projection.ts";
+import {
+  projectHttpMemory,
+  projectHttpMultimodalMemory,
+} from "../../surface/http-memory-projection.ts";
 import {
   explicitSearchLayout,
   type ExplicitSearchPageBudget,
@@ -33,17 +37,17 @@ export const HTTP_MEMORY_SEARCH_PROFILE = Object.freeze({
   persistTrace: false,
 });
 
-function projectHttpMemory(result: MemorySearchResult, query: string) {
+function projectClauseResult(result: MemorySearchResult, query: string) {
   const markers = result.memory.markers ?? [];
   if (
     !markers.some((marker) => marker.kind === "aml_content") ||
     markers.some((marker) => marker.kind === "forget")
   ) {
-    return projectAmlMemory(result.memory, query, result.combinedScore);
+    return projectHttpMemory(result.memory, query, result.combinedScore);
   }
   const parts = normalizeContent(JSON.parse(result.evidence.content));
   if (!Array.isArray(parts)) throw new Error("Stored structured evidence is not a parts array");
-  return projectAmlMultimodalMemory(result.memory, query, result.combinedScore, parts);
+  return projectHttpMultimodalMemory(result.memory, query, result.combinedScore, parts);
 }
 
 export const DEFAULT_BACKFILL_LIMIT = 32;
@@ -61,10 +65,10 @@ function resolveBackfillLimit(explicit?: number): number {
 
 function singleClauseAdmission(
   exponent: number,
-  admission: "statement" | "rendered" | undefined,
+  admission: "statement" | "rendered" | "body" | undefined,
   characters: number,
 ): { deferResultLimit: boolean; statementBudget?: MemoryQueryOptions["statementBudget"] } {
-  if (exponent <= 0) return { deferResultLimit: false };
+  if (admission === "body" || exponent <= 0) return { deferResultLimit: false };
   if (admission === "rendered") return { deferResultLimit: true };
   return { deferResultLimit: false, statementBudget: { characters, lengthExponent: exponent } };
 }
@@ -266,8 +270,9 @@ export class HttpMemoryService {
     options: {
       readonly now?: string;
       readonly sortResultsByTime?: boolean;
+      readonly focusPreview?: boolean;
       readonly lengthExponent?: number;
-      readonly budgetAdmission?: "statement" | "rendered";
+      readonly budgetAdmission?: "statement" | "rendered" | "body";
       readonly budget?: ExplicitSearchPageBudget;
     } = {},
   ): Promise<{ raw: MemoryContext; frame: ComposedFrame }> {
@@ -308,6 +313,8 @@ export class HttpMemoryService {
         ...layout,
         maxCharacters,
         maxMemoryRows: limit,
+        previewMatches: previewMatches(query, results, options.focusPreview),
+        searchBodyOnly: options.budgetAdmission === "body",
         ...(deferResultLimit
           ? {
               searchDensity: {
@@ -428,9 +435,9 @@ export class HttpMemoryService {
     );
     return {
       retrievalMode: records ? "records" : "lexical",
-      memories: selected.map((entry) => projectHttpMemory(entry.result, queries[0] ?? "")),
+      memories: selected.map((entry) => projectClauseResult(entry.result, queries[0] ?? "")),
       clauses,
-      appended: appended.map((result) => projectHttpMemory(result, queries[0] ?? "")),
+      appended: appended.map((result) => projectClauseResult(result, queries[0] ?? "")),
     };
   }
 }

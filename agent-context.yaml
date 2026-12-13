@@ -289,7 +289,7 @@ routes:
       - src/surface/emitters/**
       - src/surface/layout-engine.ts
       - src/surface/surface-frame.ts
-      - src/surface/aml-projection.ts
+      - src/surface/http-memory-projection.ts
       - src/providers/multimodal-content.ts
       - src/surface/temporal-evidence.ts
       - src/surface/temporal-evidence-policy.json

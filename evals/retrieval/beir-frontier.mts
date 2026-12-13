@@ -15,9 +15,10 @@ import { openLocalBgeEmbedder } from "../associative-gnn/bge-embedder.ts";
 import { aggregate, type ScoredQuestion } from "./score.ts";
 
 const {
-  values: { root, out, cache, plan, runs },
+  values: { root, out, cache, plan, runs, dataset },
 } = parseArgs({
   options: {
+    dataset: { type: "string" },
     runs: { type: "string" },
     root: { type: "string" },
     out: { type: "string" },
@@ -35,7 +36,9 @@ for (const id of arms)
 const embedder = openLocalBgeEmbedder(cache, root);
 assert(embedder);
 
-function records(file: string): { _id: string; text: string; title?: string }[] {
+function records(
+  file: string,
+): { _id: string; text: string; excluded?: string[]; title?: string }[] {
   return readFileSync(file, "utf8")
     .trim()
     .split(/\r?\n/)
@@ -79,6 +82,7 @@ async function evaluate(path: string, model: NonNullable<typeof embedder>) {
       const batch = await model.embedDocuments(docs.slice(i, i + 256).map((d) => d.statement));
       vectors.push(...batch.map((v) => Float32Array.from(v)));
     }
+    const byId = new Map(docs.map((doc, i) => [doc.id, vectors[i]!]));
     const qv = await model.embedQueries(queries.map((q) => q.text));
     assert(qv.length === queries.length && vectors.length === docs.length);
     const results = arms.map(() => [] as ScoredQuestion[]);
@@ -94,8 +98,11 @@ async function evaluate(path: string, model: NonNullable<typeof embedder>) {
       const expr = ftsExpression(q.text);
       if (expr)
         for (const row of search.all(expr)) lexical[Number(row.rowid) - 1] = Number(row.score);
+      const excluded = new Set(q.excluded);
       const pool = rankLocalLogOdds(
-        docs.map((doc, j) => ({ ...doc, bm25: lexical[j]!, vectorScore: cosine(vectors[j]!) })),
+        docs
+          .map((doc, j) => ({ ...doc, bm25: lexical[j]!, vectorScore: cosine(vectors[j]!) }))
+          .filter((r) => !excluded.has(r.id)),
         (r) => r,
       ).map(({ candidate, score }) => ({ ...candidate, combinedScore: score }));
       common.push(performance.now() - t);
@@ -128,6 +135,8 @@ async function evaluate(path: string, model: NonNullable<typeof embedder>) {
                   trace,
                   undefined,
                   20,
+                  undefined,
+                  byId,
                 );
         const durationMs = performance.now() - start;
         assert(rows.length === 20 && rows.every((row) => Number.isFinite(row.combinedScore)));
@@ -172,7 +181,7 @@ async function evaluate(path: string, model: NonNullable<typeof embedder>) {
 }
 try {
   const datasets = [];
-  for (const name of ["scifact", "nfcorpus"]) {
+  for (const name of dataset ? [dataset] : ["scifact", "nfcorpus"]) {
     datasets.push(await evaluate(join(root, "beir", name), embedder));
     process.stderr.write(name + "\n");
   }

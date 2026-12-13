@@ -74,3 +74,17 @@ test("HTTP config refuses unknown fields, invalid limits and an unprotected publ
     assert.throws(() => parseLocalMemoryHttpConfig(value, path, {}), message);
   }
 });
+
+test("explicit search accepts body budgets with independent preview rollback", () => {
+  const config = parseLocalMemoryHttpConfig(
+    { ...base, focusSearchPreview: false, searchBudgetAdmission: "body" },
+    path,
+    {},
+  );
+  assert.equal(config.searchBudgetAdmission, "body");
+  assert.equal(config.focusSearchPreview, false);
+  assert.throws(
+    () => parseLocalMemoryHttpConfig({ ...base, focusSearchPreview: 1 }, path, {}),
+    /focusSearchPreview/,
+  );
+});

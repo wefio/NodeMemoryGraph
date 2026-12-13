@@ -160,6 +160,17 @@ test("exact snapshot cache preserves chunks, isolates filters and sees vector-on
   };
   const first = await backend.openRead();
   const original = read(first);
+  const primary = new Map<string, Float32Array>();
+  assert.deepEqual(vectors.scoresFor(first, [...ids, "absent"], semantic, primary), original);
+  assert.deepEqual(
+    primary,
+    new Map([
+      [a.id, Float32Array.of(1, 0)],
+      [b.id, Float32Array.of(-1, 0)],
+    ]),
+  );
+  primary.get(a.id)![0] = 0;
+  assert.deepEqual(vectors.scoresFor(first, ids, semantic), original);
   assert.equal(counts.readVectorRows, 3);
   await backend.closeRead(first);
   const pinned = await backend.openRead();

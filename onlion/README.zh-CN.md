@@ -52,7 +52,7 @@ curl http://127.0.0.1:8787/search -H 'Content-Type: application/json' \
 | `searchMaxCharacters`     | `integer`（`5500`）       | 显式检索页总字符预算（`256..1000000`）。                                     |
 | `preprocessMessages`      | `boolean`（`false`）      | 开启零 LLM 确定性写入预处理（`forget_directive` / 偏好提取与用户画像视图）。 |
 | `sortResultsByTime`       | `boolean`（`false`）      | 单子句搜索在 `data` 和 `rendered` 中按时间顺序展示已选结果。                 |
-| `runtime`                 | `object`（继承上层配置）  | 覆盖 HTTP 服务的调度设置，示例见下文。                                      |
+| `runtime`                 | `object`（继承上层配置）  | 覆盖 HTTP 服务的调度设置，示例见下文。                                       |
 
 #### 持续并发检索的试用配置
 
@@ -73,6 +73,23 @@ curl http://127.0.0.1:8787/search -H 'Content-Type: application/json' \
 `maxWorkers` 限制可派发的工作线程数，`maxConcurrentReads` 限制同一调度器并发执行的根快照读取数。两者独立。若 HTTP 和 daemon 是同机仅有的两个调度进程，可在两边都设 `hostPartitions: 2`，按各自估算的主机线程额度静态分摊。HTTP 配置只作用于 HTTP 进程，插件连接的 daemon 需在其 `nmg.config.json` 中配置 `runtime`。
 
 [并发重排实验](../docs/experiments/runtime/unified-runtime-convergence-2026-11-25.zh-CN.md#共享准入与子图放置)中，四个工作线程缩短了热批次耗时，但增加了冷启动时间和内存占用。请用实际负载对比吞吐量、P95 延迟和峰值内存。回滚时恢复原 `runtime` 设置并重启，原先没有该字段时删除它。
+
+#### 围绕命中词预览
+
+单子句 `/search` 默认开启 `focusSearchPreview`。在按长度排序的前 32 个查询词中，选正文命中的最长词作为预览中心。没有字面命中时保留按句界截取的开头。设为 `false` 可恢复开头预览。JSON 和文本共用同一次选择。
+
+支持继续读取原文的 Agent 可在 HTTP 配置中试用以下设置。
+
+```json
+{
+  "focusSearchPreview": true,
+  "searchBudgetAdmission": "body",
+  "searchPreviewCodePoints": 240,
+  "searchMaxCharacters": 4096
+}
+```
+
+`body` 按原始相关性顺序准入，忽略 `searchLengthExponent`。长记录可以只展示命中附近的正文，空间不足时尝试最多 96 个码点的紧凑预览。候选按实际展示正文的 UTF-16 长度计费，ID、标签、行间分隔和省略提示不占正文额度，补充内容仍消耗预算。**整页可能超过 4096 字符。** 如果需要限制完整渲染文本，移除 `searchBudgetAdmission` 并保持长度指数为零。指数为正时（最高 2），`statement` 在装配前按原文长度加权，`rendered` 在排版时按格式化长度加权，两者仍限制完整渲染长度。修改配置后重启服务。
 
 #### 按场景选择搜索预算
 

@@ -106,8 +106,18 @@ export {
 export type { WorkingStateInput } from "./scheduler/orchestration/working-state-input.ts";
 export type { AgentHistoryMessage, AgentHistorySnapshot } from "./surface/evidence.ts";
 export { renderTemporalEvidence } from "./surface/temporal-evidence.ts";
-export { projectAmlMemory, projectAmlMultimodalMemory } from "./surface/aml-projection.ts";
-export type { AmlMemoryRow, AmlMultimodalMemoryRow } from "./surface/aml-projection.ts";
+export {
+  projectHttpMemory,
+  projectHttpMultimodalMemory,
+  projectHttpMemory as projectAmlMemory,
+  projectHttpMultimodalMemory as projectAmlMultimodalMemory,
+} from "./surface/http-memory-projection.ts";
+export type {
+  HttpMemoryRow,
+  HttpMultimodalMemoryRow,
+  HttpMemoryRow as AmlMemoryRow,
+  HttpMultimodalMemoryRow as AmlMultimodalMemoryRow,
+} from "./surface/http-memory-projection.ts";
 export {
   normalizeContent,
   describeContent,
@@ -116,7 +126,8 @@ export {
   ContentValidationError,
 } from "./providers/multimodal-content.ts";
 export type {
-  AmlContent,
+  MemoryContent,
+  MemoryContent as AmlContent,
   ContentPart,
   ContentLimits,
   ImageDescriber,

@@ -1,3 +1,5 @@
+import { fitExplicitSearchPage } from "../../src/surface/explicit-search-page.ts";
+import { previewMatches, focusedPreview } from "../../src/surface/search-preview.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { MemoryContext, UserProfileEntry } from "../../src/engine/types.ts";
@@ -169,4 +171,98 @@ test("length admission preserves reserved neighbor rows before unreserved primar
     emitJson(frame).flatMap((row) => (row.kind === "search_candidate" ? [row.id] : [])),
     ["head", "reserved"],
   );
+});
+
+test("search body budget keeps long matches through compact admission without charging IDs or notices", () => {
+  const statement =
+    "unrelated lead ".repeat(50) + "TsServer loaded project " + "trailing details ".repeat(50);
+  const results = ["first", "second", "third"].map((id) => searchResultFixture(id, statement));
+  const frame = composeSearchSurface(
+    { results, relations: [] },
+    {},
+    {
+      maxCharacters: 216,
+      previewCodePoints: 120,
+      adaptiveDowngrade: true,
+      previewMatches: previewMatches("how does tsserver work", results),
+      searchBodyOnly: true,
+    },
+  );
+  const rows = emitJson(frame).filter((r) => r.kind === "search_candidate");
+  assert.deepEqual(
+    rows.map((r) => r.id),
+    ["first", "second"],
+  );
+  assert.deepEqual(
+    rows.map((r) => r.density),
+    ["full", "compact"],
+  );
+  assert.ok(rows.reduce((n, r) => n + r.preview.length, 0) <= 216);
+  for (const row of rows) {
+    assert.match(row.preview, /TsServer/);
+    assert.ok(emitText(frame).includes(row.preview));
+  }
+  assert.ok(emitText(frame).length > 216);
+  assert.equal(frame.omissionNotice, "omitted=1");
+});
+
+test("explicit daemon search preserves focused code-point windows and redactions through ref binding", () => {
+  const text = "\u{1F30D}".repeat(150) + "tsserver " + "end ".repeat(45);
+  const row = searchResultFixture("entry", text);
+  const query = "tsserver";
+  const page = fitExplicitSearchPage(
+    { results: [row], relations: [] },
+    { query, persistTrace: false },
+    { previewCodePoints: 48 },
+  );
+  assert.ok(!JSON.stringify(page.searchPage).includes(query));
+  const first = emitJson(composeSearchSurface(page)).find((r) => r.kind === "search_candidate");
+  assert.ok(first);
+  assert.match(first.preview, /tsserver/);
+  assert.equal(Buffer.from(first.preview).toString(), first.preview);
+  assert.ok(Array.from(first.preview).length <= 48);
+  const withdrawn = { ...row, memory: { ...row.memory, markers: [{ kind: "forget" }] } };
+  assert.doesNotMatch(
+    emitText(composeSearchSurface({ ...page, results: [withdrawn] })),
+    /tsserver/,
+  );
+});
+
+test("profile search focuses before applying the tighter 120 code point cap", () => {
+  const row = searchResultFixture(
+    "profile",
+    "noise ".repeat(60) + "tsserver " + "tail ".repeat(50),
+  );
+  Object.assign(row.memory, {
+    memoryType: "preference",
+    scope: { profile: "user" },
+    residence: "ltg",
+  });
+  const page = fitExplicitSearchPage(
+    { results: [row], relations: [] },
+    { query: "tsserver", persistTrace: false },
+  );
+  const first = emitJson(composeSearchSurface(page)).find((r) => r.kind === "search_candidate");
+  assert.ok(first?.userProfile);
+  assert.match(first.preview, /tsserver/);
+  assert.ok(Array.from(first.preview).length <= 120);
+});
+
+test("focus never increases the price of a prefix or crops an already visible term", () => {
+  for (const token of ["tsserver", "\u4e0a\u4e0b\u6587"]) {
+    const head = "short sentence. ".repeat(20);
+    for (const tail of ["", " " + "\u{1F30D}".repeat(80)]) {
+      const text = head + token + tail;
+      const range = [head.length, head.length + token.length] as const;
+      for (const limit of [48, 96, 120, 240]) {
+        const original = focusedPreview(text, limit);
+        const focused = focusedPreview(text, limit, range);
+        assert.ok(focused.includes(token));
+        assert.equal(Buffer.from(focused).toString(), focused);
+        assert.ok(Array.from(focused).length <= limit);
+        assert.ok(focused.length <= original.length);
+        assert.equal(focusedPreview(text, limit, [0, 5]), original);
+      }
+    }
+  }
 });

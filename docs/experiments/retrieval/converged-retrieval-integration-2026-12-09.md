@@ -437,3 +437,72 @@ Orders default to input order. Supply permutations such as `[[0,1,2],[1,2,0]]` o
 ### Scheduler observations
 
 Add `--sample 10 --profile` to the five-suite HTTP columns run. The engine forwards root graph diagnostics to the optional evaluation trace. In 50 serial requests, 300 nodes executed. Per-request node sums at P50 were 0.089 ms queued, 7.360 ms inline and 2.427 ms suspended. In a local stress probe each fixture sent four identical concurrent POSTs before advancing. All four data arrays matched and the ordered ID and score digests matched serial execution. Across 50 bursts, 1,200 nodes executed and **per-burst** P50 sums were 0.213, 23.841 and 8.507 ms respectively. Both runs had zero worker nodes and P95 resource wait of zero. The harness uses recorded embeddings. These sums may overlap and exclude admission before the compute graph. They cannot isolate event-loop delay, connection acquisition or mixed-user contention.
+
+## Evidence feedback
+
+The [operator decision](../../decisions/implemented/2026-12-09-converged-retrieval-architecture.md#opt-in-evidence-feedback) defines Base (current Converged), Raw (top-three direction) and Center (subtract the eligible mean). Feedback uses existing primaries as a new semantic address. It cannot discover records outside the eligible set. No extra online inference or training.
+
+### Selection and attribution
+
+The development screen sampled 48 English questions per suite. For 235/240, at least one first witness could be tracked in the exported ranking. This proxy follows that record before rendering, ignores other occurrences, and may only see the final pass of a multi-pass query. It overlaps the full evaluation. Top-20 witness counts were 311 for Base, 296 for BGE, 282/274/269/283 for direct/indirect/function/evidence instructions, 285 without prefix and 289 for the six-way mean. The best instruction residual reached 316. Each batch of 240 took 143–204 ms after warmup (peak CUDA allocation 307,416,064 bytes). Six views require five extra encodings per query.
+
+Rocchio query plus half the centroid yielded 301. Standalone RM3 yielded 257 using eight posterior-weighted document models, 16 terms, 30% interpolation and Dirichlet likelihood. With clipped standardized residual weight 0.5, RM3/Raw/Center/Center+RM3 yielded 317/318/322/322. Combined weight 1 reached 324, insufficient evidence to justify rebuilding document language models online. Light remains a lower-weight control. The two primary recipes were fixed before checking Chinese. No language switch or labels enter production.
+
+The first HTTP pass measures **retrievability via returned IDs**, including statement and source excerpt available on follow-up. It uses the historical prefix, K=20, 4096 rendered UTF-16 units, warmed cached query vectors and loopback requests through JSON parsing. Gains and losses are per gold. All counts complete multi-gold questions (EN 1243, ZH 421). English has 5365 golds across 2639 questions. Frozen Chinese has 1175 across 628 and is a repeated transfer check only.
+
+| Pool | Recipe | R@5 / 10 / 20 (%)     | nDCG@20 / MRR (%) | + / −     | All | P50 / 95 / 99 ms         | chars |
+| ---- | ------ | --------------------- | ----------------- | --------- | --- | ------------------------ | ----- |
+| EN   | Base   | 38.27 / 46.60 / 53.29 | 50.28 / 49.64     | —         | 327 | 17.97 / 25.93 / 31.12    | 3958  |
+| EN   | Raw    | 38.73 / 46.78 / 54.02 | 50.48 / 49.53     | 154 / 115 | 333 | 19.29 / 27.19 / 32.30    | 3948  |
+| EN   | Center | 38.68 / 46.58 / 53.46 | 50.08 / 49.32     | 152 / 143 | 330 | 19.53 / 27.39 / 34.21    | 3960  |
+| ZH   | Base   | 19.40 / 25.53 / 28.68 | 21.01 / 21.51     | —         | 70  | 154.24 / 203.07 / 216.17 | 3769  |
+| ZH   | Raw    | 19.49 / 25.28 / 28.17 | 20.86 / 21.33     | 13 / 19   | 70  | 167.80 / 218.17 / 231.60 | 3752  |
+| ZH   | Center | 20.00 / 26.30 / 29.79 | 21.47 / 21.67     | 17 / 4    | 76  | 169.54 / 217.80 / 244.41 | 3779  |
+
+Raw moved 443 retained hits up and 427 down, completed 33 multi-gold questions and broke 27. Of 1868 golds observed outside both top-20 positive dense and lexical responses, Raw gained 49 and lost 38, Center gained 52 and lost 54. Another 237 lacked an observable match in either channel. This measures weak initial ranks, not reasoning ability. The original same-user messages lack 138 matches under the benchmark text rule. Base misses 2368 source-observable golds. Of its engine hits, 340 disappear at HTTP selection vs 304 for Raw. These differences include admission and ordering. They cannot all be attributed to length weighting, which was off.
+
+Both feedback runs evaluated 1,355,466 rows across 2663 direction calls, the same MLP row count as Base. Copying 384 floats per primary amounts to 2.08 GB cumulative payload per run, plus transient maps and scalars. Sampled process RSS peaked around 2.25 GiB across interleaved arms, without per-arm isolation. All three write probes (40 × 4 messages) produced 19,607,112 WAL bytes and 3,256,320 database growth bytes each. Batch P50 was 4.16/3.62/3.78 ms for Base/Raw/Center. No write speedup inferred.
+
+### Document transfer
+
+Full eligible pools, binary relevance, no invented session graph or rendering. R@20 / nDCG@10 / rerank P50 ms exclude shared matching and encoding from latency. SciFact (300) Base 0.8879/0.7270/73.4, Raw 0.9086/0.7286/78.7, Center 0.8997/0.7286/81.9. NFCorpus (323) Base 0.0990/0.3510/25.4, Raw 0.1045/0.3564/29.7, Center 0.1059/0.3565/31.1. BRIGHT Pony (112, 7894 documents, per-query exclusions applied before calibration) Base 0.0901/0.0904/101.0 and Center 0.1086/0.1021/117.7. No STaRK, full BRIGHT, live model serving or statistical significance test.
+
+### Feedback reproduction
+
+Use the existing pinned stores, BGE environment with sentence-transformers, NumPy and PyTorch, and pyarrow for the [Pony documents and examples](https://huggingface.co/datasets/xlangai/BRIGHT/tree/8c3fa985016abc6b0e914d82dd01950e0669c0b7) (`pony-00000-of-00001.parquet` under each split). Set the three ZH paths to the release dataset, frozen stores and query vector JSON. The private bank contains raw text and requires a fresh path. Timings vary with prep, profiling and concurrency.
+
+```powershell
+$root = 'D:/Github/.benchmarks'
+$runner = 'evals/retrieval/unified-graph-frontier.mts'
+$common = @('--operators','--http-study','--profile','--budget','4096','--http-k','20')
+$plans = 'http-baseline,http-feedback,http-feedback-raw'
+node $runner @common --root $root --sample 48 --candidate-audit --prefix-preview --feedback-bank .nmg/feedback-bank.jsonl --plan http-baseline --out .nmg/screen-base.json
+python evals/retrieval/feedback-screen.py --root $root --bank .nmg/feedback-bank.jsonl --out .nmg/f-screen.json
+foreach ($ds in @('locomo','longmemeval','beam','personamem','halumem')) {
+  node $runner @common --root $root --dataset $ds --plan $plans --prefix-preview --feedback-audit --candidate-audit --out .nmg/feedback-en-$ds.json --queries-out .nmg/pairs-$ds.json
+  node $runner @common --root $root --dataset $ds --plan http-prefix,http-baseline,http-feedback,http-feedback-raw,http-body-feedback,http-body,http-body-raw --preview-audit --out .nmg/visible-en-$ds.json --queries-out .nmg/visible-$ds.json
+}
+node $runner @common --plan $plans --prefix-preview --chinese-release $env:ZH_RELEASE --chinese-stores $env:ZH_STORES --chinese-vectors $env:ZH_VECTORS --out .nmg/feedback-zh.json --queries-out .nmg/pairs-zh.json
+node evals/retrieval/feedback-report.mts .nmg $root --zh --visible
+node evals/retrieval/unified-graph-writes.mts .nmg/feedback-writes.json --feedback
+$base = 'converged-retrieval-v1,evidence-feedback-v1'
+node evals/retrieval/beir-frontier.mts --root $root --cache .nmg/beir-bge.sqlite --plan "$base,evidence-light-v1,evidence-raw-v1" --out .nmg/f-beir.json --runs .nmg/f-beir-runs.json
+python evals/retrieval/prepare-bright.py .nmg/pony-documents.parquet .nmg/pony-examples.parquet "$root/beir/bright-pony"
+node evals/retrieval/beir-frontier.mts --root $root --cache .nmg/bright-bge.sqlite --dataset bright-pony --plan $base --out .nmg/f-bright.json --runs .nmg/f-bright-runs.json
+```
+
+### Visible evidence after issue 232
+
+The second English pass scores only `data[].preview` on admitted candidates, with K=20, per-row cap 240 code points and compact fallback 96. Body/page are mean UTF-16 units. Gains and losses compare against Prefix. Two independent dataset processes ran concurrently, so compare latency within this pass. Unconditional recentering initially dropped visible R@20 to 36.40% by expanding sentence-aligned prefixes. Focus only moves a clipped literal match within the original cost. This refinement used English results and needs independent replication.
+
+| Plan           | R@5 / 10 / 20 (%)     | nDCG@20 / MRR (%) | + / −    | All | Body / page | P50 / 95 / 99 ms      |
+| -------------- | --------------------- | ----------------- | -------- | --- | ----------- | --------------------- |
+| Prefix         | 27.57 / 32.94 / 37.04 | 37.49 / 37.48     | —        | 221 | 2734 / 3958 | 18.34 / 24.39 / 29.19 |
+| Focus          | 27.57 / 32.94 / 37.05 | 37.49 / 37.48     | 1 / 0    | 221 | 2734 / 3958 | 18.56 / 24.26 / 28.78 |
+| Focus + Raw    | 27.92 / 32.86 / 37.45 | 37.63 / 37.50     | 89 / 67  | 227 | 2717 / 3948 | 19.75 / 26.20 / 30.17 |
+| Focus + Center | 27.75 / 32.77 / 37.05 | 37.28 / 37.29     | 78 / 77  | 226 | 2747 / 3959 | 20.13 / 26.23 / 31.02 |
+| Body           | 29.30 / 35.84 / 41.21 | 39.79 / 39.05     | 224 / 0  | 239 | 3124 / 4521 | 18.56 / 24.15 / 28.00 |
+| Body + Raw     | 29.51 / 35.21 / 41.25 | 39.62 / 38.87     | 272 / 46 | 245 | 3096 / 4492 | 19.73 / 26.11 / 30.81 |
+| Body + Center  | 29.75 / 35.41 / 41.27 | 39.70 / 38.96     | 276 / 49 | 243 | 3158 / 4555 | 20.03 / 26.00 / 30.26 |
+
+Under a 4096-unit whole-page ceiling, Focus keeps all measured hits and Raw buys 22 net hits over Prefix at higher latency. Body instead caps visible content at 4096, preserves score order and spends an extra 563 page units on average relative to Prefix. Its large coverage gain cannot be credited to ranking. Body alone favors ranking quality, Body + Raw maximizes multi-gold completion, and Body + Center maximizes recall. These small differences do not establish a universal winner. Keep Converged with focused previews and strict page limits by default. Use [body admission](../../../onlion/README.md#focused-explicit-search) when the caller allows metadata overhead. No guarantee of lossless preview or selection on other queries.

@@ -1,3 +1,4 @@
+import { focusedPreview, previewLimit } from "./search-preview.ts";
 import { createHash } from "node:crypto";
 
 import type {
@@ -10,19 +11,22 @@ import type { SessionDisclosureLevel } from "../engine/session-active-graph.ts";
 import { logicalChainCount, logicalChainNames } from "./chain-projection.ts";
 import { projectEvidenceRecord } from "./evidence-projection.ts";
 import { formatEvidenceParts } from "./emitters/text/evidence.ts";
-import { sentenceAlignedPreview } from "../providers/text-chunking.ts";
-import { isUserProfileRecord, USER_PROFILE_PREVIEW_CODE_POINTS } from "../engine/user-profile.ts";
+import { isUserProfileRecord } from "../engine/user-profile.ts";
 
 export const SEARCH_PREVIEW_CHARS = 320;
 
-export function searchPreview(memory: MemorySearchResult["memory"], codePoints?: number): string {
+export function searchPreview(
+  memory: MemorySearchResult["memory"],
+  codePoints?: number,
+  match?: readonly [number, number],
+): string {
   if ((memory.markers ?? []).some((marker) => marker.kind === "forget")) {
     return "[forget] (content withdrawn)";
   }
   const normalized = memory.statement.replace(/\s+/gu, " ").trim();
   if (codePoints === 0) return normalized;
   if (codePoints !== undefined) {
-    return sentenceAlignedPreview(normalized, codePoints);
+    return focusedPreview(normalized, codePoints, match);
   }
   return normalized.length <= SEARCH_PREVIEW_CHARS
     ? normalized
@@ -90,7 +94,10 @@ function isPreviewComplete(
 }
 
 /** Agent-facing search projection. Exact records and evidence remain behind `nmg get`. */
-export function compactSearchContext(context: MemoryContext): CompactSearchContext {
+export function compactSearchContext(
+  context: MemoryContext,
+  mode: "projection" | "page" | "defer" = "projection",
+): CompactSearchContext {
   const maxScore = context.results.reduce(
     (maximum, { combinedScore }) =>
       Number.isFinite(combinedScore) ? Math.max(maximum, combinedScore) : maximum,
@@ -102,7 +109,10 @@ export function compactSearchContext(context: MemoryContext): CompactSearchConte
     ...(context.recallDisplayMode ? { recallDisplayMode: context.recallDisplayMode } : {}),
     candidates: context.results.map((result) => {
       const userProfile = isUserProfileRecord(result.memory);
-      const preview = compactMemoryPreview(context, result.memory, userProfile);
+      const preview =
+        mode === "defer"
+          ? searchPreview(result.memory, 0)
+          : compactMemoryPreview(context, result.memory, userProfile, mode === "page");
       const chains = logicalChainNames(result);
       const associative = isAssociativeCandidate(result);
       const previewComplete = associative && isPreviewComplete(result.memory, preview, chains);
@@ -161,11 +171,21 @@ function compactMemoryPreview(
   context: MemoryContext,
   memory: MemorySearchResult["memory"],
   userProfile: boolean,
+  applyDensity: boolean,
 ): string {
-  if (userProfile) return searchPreview(memory, USER_PROFILE_PREVIEW_CODE_POINTS);
-  if (context.recallDisplayMode === "full" && !memory.markers.some(({ kind }) => kind === "forget"))
+  if (
+    !userProfile &&
+    context.recallDisplayMode === "full" &&
+    !memory.markers.some(({ kind }) => kind === "forget")
+  )
     return memory.statement.replace(/\s+/gu, " ").trim();
-  return searchPreview(memory, context.searchPreviewCodePoints);
+  const limit = context.searchPreviewCodePoints;
+  const compact = applyDensity && context.searchPage?.compactMemoryIds.includes(memory.id);
+  return searchPreview(
+    memory,
+    previewLimit(compact ? "compact" : "full", limit, userProfile),
+    context.searchPage?.previewMatches?.[memory.id],
+  );
 }
 
 /** Admit cause codes, not arbitrary provider bodies, into model-facing metadata.

@@ -1048,7 +1048,11 @@ export interface MemoryContext {
   neighborhoodAnchorId?: string;
   searchPreviewCodePoints?: number;
   /** Presentation choices made before the daemon binds graph-scoped references. */
-  searchPage?: { compactMemoryIds: readonly string[]; omissionNotice?: string };
+  searchPage?: {
+    previewMatches?: Readonly<Record<string, readonly [number, number]>>;
+    compactMemoryIds: readonly string[];
+    omissionNotice?: string;
+  };
   /** Automatic presentation policy only; never changes candidate selection. */
   recallDisplayMode?: "compact" | "full";
   /** Selection of the ranked source-evidence page when an evidence ranker was supplied. */

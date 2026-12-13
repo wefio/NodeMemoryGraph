@@ -5,14 +5,14 @@ import {
   decodedImageBytes,
   describeContent,
   normalizeContent,
-  type AmlContent,
+  type MemoryContent,
 } from "../../providers/multimodal-content.ts";
 
 export type JsonObject = Record<string, unknown>;
 
 export type HttpMemoryMessage = {
   role: "user" | "assistant";
-  content: AmlContent;
+  content: MemoryContent;
   chat_time?: string;
   source_message_id: string;
   indexText?: string;
@@ -57,7 +57,7 @@ export const MAX_ORDERED_CONTENT_BYTES = 48 * 1024 * 1024;
 const HTTP_NOW_ISO =
   /^(\d{4})-(\d{2})-(\d{2})T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/u;
 
-/** Optional reference clock for Search (not part of AML; AML clients may omit it). */
+/** Optional reference clock for search. */
 export function readHttpNow(input: JsonObject): string | undefined {
   const value = input.now ?? input.current_time ?? input.timestamp;
   if (value === undefined || value === null) return undefined;

@@ -428,7 +428,7 @@ export class SqliteMemoryBackend implements MemoryBackend {
     query: MemoryEntityQuery & { text: string },
     semantic?: MemoryVectorQuery,
     channels: MemoryResponseChannels = "hybrid",
-    { vectorRead, termPostings, trace }: SnapshotResponseExecution = {},
+    { vectorRead, termPostings, trace, retainPrimaryVectors }: SnapshotResponseExecution = {},
   ): MemoryHybridPage {
     const db = this.reader(view);
     const filter = buildMemoryQueryFilter(this.namespace, query, "m");
@@ -441,6 +441,8 @@ export class SqliteMemoryBackend implements MemoryBackend {
             readSnapshotTermMatches(db, this.namespace, query.text, ids),
           )
         : undefined;
+    const primaryVectors =
+      retainPrimaryVectors && !vectorRead ? new Map<string, Float32Array>() : undefined;
     const vector =
       semantic && channels !== "bm25" && channels !== "match"
         ? measureEvaluation(trace, "sqliteVectorResponses", () =>
@@ -448,7 +450,7 @@ export class SqliteMemoryBackend implements MemoryBackend {
               ? this.vectorIndex.scoreEligibleSnapshot(view, filter, semantic)
               : vectorRead === "cached-exact"
                 ? this.vectorIndex.cachedSnapshotScores(view, ids, semantic, trace?.count)
-                : this.vectorIndex.scoresFor(view, ids, semantic),
+                : this.vectorIndex.scoresFor(view, ids, semantic, primaryVectors),
           )
         : undefined;
     const lexical =
@@ -465,6 +467,7 @@ export class SqliteMemoryBackend implements MemoryBackend {
           );
     return {
       exhaustive: true,
+      ...(primaryVectors ? { primaryVectors } : {}),
       ...(matchOnly ? { independentMatch: true as const } : {}),
       vectorIds: [],
       lexicalIds: [],

@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 
 import { renderTemporalEvidence } from "../../src/surface/temporal-evidence.ts";
-import { projectAmlMemory } from "../../src/surface/aml-projection.ts";
+import { projectHttpMemory } from "../../src/surface/http-memory-projection.ts";
 import { renderEvidenceSurface, renderSearchSurface } from "../../src/surface/renderers/index.ts";
 import { compactSearchContext } from "../../src/surface/search-projection.ts";
 import { searchResultFixture } from "../helpers/search-result.ts";
@@ -26,35 +26,35 @@ test("temporal rendering is idempotent and does not rewrite source text", () => 
   assert.equal(renderTemporalEvidence(content, "2023-01-20", "When?"), content);
 });
 
-test("AML projection preserves historical time separately from storage creation", () => {
+test("HTTP projection preserves historical time separately from storage creation", () => {
   const memory = searchResultFixture("historical", "I visited yesterday.").memory;
   memory.eventTime = "2023-01-20T16:04:00Z";
   memory.createdAt = "2026-10-22T00:00:00Z";
   const original = structuredClone(memory);
-  const row = projectAmlMemory(memory, "Which museum?", 0.8);
+  const row = projectHttpMemory(memory, "Which museum?", 0.8);
   assert.equal(row.id, memory.id);
   assert.equal(row.score, 0.8);
   assert.equal(row.content, "[Timestamp: 2023-01-20T16:04:00Z] I visited yesterday.");
   assert.equal(row.event_time, memory.eventTime);
-  assert.equal(row.created_at, memory.eventTime, "legacy AML alias remains historical");
+  assert.equal(row.created_at, memory.eventTime, "legacy HTTP alias remains historical");
   assert.equal(row.stored_at, memory.createdAt);
   assert.equal(row.raw_content, memory.statement);
   assert.deepEqual(memory, original);
 });
 
-test("AML never fabricates historical time from a new write's creation time", () => {
+test("HTTP never fabricates historical time from a new write's creation time", () => {
   const memory = searchResultFixture("unknown-time", "I visited yesterday.").memory;
   memory.eventTime = null;
-  const row = projectAmlMemory(memory, "When?", 1);
+  const row = projectHttpMemory(memory, "When?", 1);
   assert.equal(row.content, memory.statement);
   assert.equal(row.event_time, null);
   assert.equal(row.created_at, undefined);
 });
 
-test("AML exact text uses the shared withdrawal protection", () => {
+test("HTTP exact text uses the shared withdrawal protection", () => {
   const memory = searchResultFixture("withdrawn", "private withdrawn statement").memory;
   memory.markers = [{ kind: "forget", attributes: {} }];
-  const row = projectAmlMemory(memory, "When?", 1);
+  const row = projectHttpMemory(memory, "When?", 1);
   assert.doesNotMatch(JSON.stringify(row), /private withdrawn statement/u);
 });
 

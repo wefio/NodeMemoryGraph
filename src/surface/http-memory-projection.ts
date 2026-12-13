@@ -3,24 +3,28 @@ import { searchPreview } from "./search-projection.ts";
 import { renderTemporalEvidence } from "./temporal-evidence.ts";
 import { contentText, type ContentPart } from "../providers/multimodal-content.ts";
 
-export interface AmlMemoryRow {
+export interface HttpMemoryRow {
   id: string;
   content: string;
   score: number;
   event_time: string | null;
-  /** Historical-time alias used by the existing NMG AML service, NOT write time. */
+  /** The HTTP API uses this alias for historical time. Storage time is separate. */
   created_at?: string;
   /** Actual storage creation; never used to invent historical context. */
   stored_at: string;
   raw_content: string;
 }
 
-export type AmlMultimodalMemoryRow = Omit<AmlMemoryRow, "content"> & {
+export type HttpMultimodalMemoryRow = Omit<HttpMemoryRow, "content"> & {
   content: string | ContentPart[];
 };
 
 /** Map a retrieved record only: no ranking, embedding or persistence changes. */
-export function projectAmlMemory(memory: MemoryRecord, query: string, score: number): AmlMemoryRow {
+export function projectHttpMemory(
+  memory: MemoryRecord,
+  query: string,
+  score: number,
+): HttpMemoryRow {
   const withdrawn = (memory.markers ?? []).some((marker) => marker.kind === "forget");
   const content = withdrawn ? searchPreview(memory) : memory.statement;
   return {
@@ -35,13 +39,13 @@ export function projectAmlMemory(memory: MemoryRecord, query: string, score: num
 }
 
 /** Return original media evidence, not the model-derived text used for retrieval. */
-export function projectAmlMultimodalMemory(
+export function projectHttpMultimodalMemory(
   memory: MemoryRecord,
   query: string,
   score: number,
   parts: ContentPart[],
-): AmlMultimodalMemoryRow {
-  const base = projectAmlMemory(memory, query, score);
+): HttpMultimodalMemoryRow {
+  const base = projectHttpMemory(memory, query, score);
   if ((memory.markers ?? []).some((marker) => marker.kind === "forget")) return base;
   const text = contentText(parts);
   const rendered = renderTemporalEvidence(text, memory.eventTime, query);

@@ -56,3 +56,13 @@ Converged 图将匹配、轮次寻址、特征核和有界评分拆为独立节�
 - 可选的 `memory.candidate_rerank` 配方 `converged-columns-v1` 在独立的末端 Top-K 中保留 QKV 响应列，直接用 zF0 和已标准化的拓扑 TensorIDF 计算原有残差界。按全局最低分及 Top-K 见证所需装配特征，所有 MLP 调用复用一行缓冲区。日期、数字和出边按行读取，关系目标索引仍覆盖所有合资格候选。先读出前两列竞争排名的归约结果，再追加其余八列，不原地标准化部分和，复用两次排序。总体统计、排名及传播不使用输出掩码。存在融合、预算选择、小池或边界不适用时可恢复完整矩阵。回滚到 `converged-bounded-v1` 使用稠密输入，或用 `converged-retrieval-v1` 全量评分。
 
 - QKV 寻址类型保留候选轴长度，可携带排好序的连续轮次区间。Converged 的 Offset 和两个字面匹配通道共享这些区间。断点与重复序号切断区间，未寻址行保留自身字面响应。图滤波按需展开邻域。高斯与指数核在发布结果前原地归一化私有累加器。
+
+### 可选证据反馈
+
+默认延迟装配的全量混合检索中，`feedback_direction` 读取完整 Converged 排序与同一快照中的单位化主向量。取前三条均值作为第二个查询方向，可减去全体均值。对全体点积响应做标准化，`feedback_readout` 将其截断至 ±3 后乘 0.5 加回原分。中心化为 `evidence-feedback-v1`，不中心化为 `evidence-raw-v1`，中心化且权重 0.25 为 `evidence-light-v1`。同分保持输入顺序。完整排序依赖阻止终端剪枝。候选少于八条或主向量缺失、维度不一致、零范数、非有限时沿用原序。SQLite 可在评分时复制主向量，分块仍只参与原排序。无新增编码、持久索引或跨请求缓存。
+
+将配方 ID 加入 `allowedAlgorithmicVariants`，并将 `bindings["memory.candidate_rerank"].recipeId` 设为同一 ID。移除覆盖即恢复 `converged-retrieval-v1`。[配对评测](../../experiments/retrieval/converged-retrieval-integration-2026-12-09.zh-CN.md#证据反馈)中迁移表现不一致且延迟上升，保留默认。
+
+### 显式搜索的证据准入
+
+按 [#232](https://github.com/wefio/NodeMemoryGraph/issues/232) 处理显式搜索预览截掉命中词的问题。页面只传递规范化文本中命中词的码点区间。准入和展示使用同一窗口，命中词已可见时保持原样，移动窗口也不超原预览成本。展示前执行撤回保护。HTTP 的 `body` 模式保留排序，按候选可见正文计费，元数据不占正文预算。既有客户端默认继续限制完整渲染长度。详见 [HTTP 配置](../../../onlion/README.zh-CN.md#围绕命中词预览)。多子句响应投影改用 HTTP 命名，包入口保留原 AML 别名，持久化标识保持不变。
