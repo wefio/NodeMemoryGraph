@@ -72,8 +72,10 @@ Optional fields in `nmg-http.json`:
 | `apiKeyEnv`               | `string` (unset)         | Env var holding the Bearer token required by `/add` and `/search`.                      |
 | `defaultTopK`             | `integer` (`20`)         | Default `top_k` when omitted on `/search` (`1..100`).                                   |
 | `maxRequestBytes`         | `integer` (`50331648`)   | Maximum HTTP JSON body size in bytes (`48 MiB`).                                        |
-| `searchPreviewCodePoints` | `integer` (`240`)        | Per-record preview cap (`0..100000`; `0` disables clipping).                            |
-| `searchMaxCharacters`     | `integer` (`5500`)       | Explicit search page character budget (`256..1000000`).                                 |
+| `searchPreviewCodePoints` | `integer` (`240`)        | Per-record focused preview cap (`0..100000`; `0` disables clipping).                    |
+| `searchMaxCharacters`     | `integer` (`5500`)       | Explicit search page body character budget (`256..1000000`).                            |
+| `focusSearchPreview`      | `boolean` (`true`)       | Center previews on matched query terms and emit the `query=...` header line.            |
+| `searchBudgetAdmission`   | `string` (body-only)     | Budget mode: `"body"`, `"statement"`, or `"rendered"` (hard total-text ceiling).        |
 | `preprocessMessages`      | `boolean` (`false`)      | Enable deterministic `forget_directive`, preference extraction, and user profile view.  |
 | `sortResultsByTime`       | `boolean` (`false`)      | Display admitted single-clause search results chronologically in `data` and `rendered`. |
 | `runtime`                 | `object` (inherited)     | Override scheduler settings for the HTTP service. See the example below.                |
@@ -100,9 +102,9 @@ In the [concurrent ranking experiment](../docs/experiments/runtime/unified-runti
 
 #### Focused explicit search
 
-Single-clause `/search` defaults to `focusSearchPreview: true`. Previews center on the longest matching query term among the first 32 terms by length. Without a literal match, the sentence-aligned prefix remains. Set this option to `false` to restore prefix previews. JSON and text share one selection.
+Single-clause `/search` defaults to `focusSearchPreview: true`. Previews focus on the densest multi-term match cluster among the first 32 query terms by length, align ASCII word boundaries, and mark clipped edges with `…`; rendered text also includes a single-line `query=...` chrome header (up to 120 code points). Without a literal match, the sentence-aligned prefix remains. Set `focusSearchPreview: false` to restore prefix previews and omit the `query=...` header. JSON and text share one selection.
 
-For agents that can fetch original evidence, try this fragment in the HTTP configuration.
+Layout admission defaults to **body-only** character budgeting (counting displayed candidate bodies in UTF-16 units; IDs, labels, `query=...`, chrome lines, separators, and `omitted=N` are excluded, so **the complete response can exceed `searchMaxCharacters`**).
 
 ```json
 {
@@ -113,7 +115,13 @@ For agents that can fetch original evidence, try this fragment in the HTTP confi
 }
 ```
 
-`body` preserves ranked admission and ignores `searchLengthExponent`. A long record can contribute a focused preview, with a compact fallback of up to 96 code points. The budget counts displayed candidate text in UTF-16 units. IDs, labels, separators and the omission notice are extra. Supplemental content also consumes budget. **The complete response can exceed 4096 characters.** For a hard rendered text ceiling, omit `searchBudgetAdmission` and leave `searchLengthExponent` at zero. With positive exponents (up to 2), `statement` weights by original length before hydration and `rendered` weights by formatted length during layout. Both keep the rendered ceiling. Restart the service after configuration changes.
+A long record contributes a focused preview, with a compact fallback of up to 96 code points when tight on budget. With `searchBudgetAdmission`:
+
+- `"body"` (or omitted when `searchLengthExponent` is zero): preserves ranked admission, ignores `searchLengthExponent`, and counts displayed candidate bodies only.
+- `"statement"`: keeps body-only layout budgeting while weighting candidates by original statement length before hydration when `searchLengthExponent` (up to `2`) is positive.
+- `"rendered"`: enforces a hard total rendered-text ceiling (`searchMaxCharacters`) including IDs, labels, headers, and notices, and weights by formatted length during layout when `searchLengthExponent` is positive.
+
+Restart the service after configuration changes.
 
 #### Recommended search budgets by scenario
 

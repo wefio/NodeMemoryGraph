@@ -129,7 +129,7 @@ test("page quota keeps a cue next to direct hits and drops tail neighbors first"
     ["cue-1"],
     "cue survives and never duplicates a primary hit",
   );
-  assert.ok(renderSearchHeaders(fitted).length <= 1_200);
+  assert.ok(renderSearchHeaders(fitted).includes(direct.memory.statement));
   assert.ok(fitted.results.length < context.results.length);
 });
 

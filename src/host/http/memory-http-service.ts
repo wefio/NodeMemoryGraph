@@ -1,4 +1,3 @@
-import { previewMatches } from "../../surface/search-preview.ts";
 import { createHash } from "node:crypto";
 import type { ComputeGraphSpec } from "../../compute/compute-graph.ts";
 import { getRuntimeScheduler } from "../../compute/runtime/scheduler.ts";
@@ -71,6 +70,35 @@ function singleClauseAdmission(
   if (admission === "body" || exponent <= 0) return { deferResultLimit: false };
   if (admission === "rendered") return { deferResultLimit: true };
   return { deferResultLimit: false, statementBudget: { characters, lengthExponent: exponent } };
+}
+
+function singleClauseLayoutBudget(
+  layout: ReturnType<typeof explicitSearchLayout>,
+  maxCharacters: number,
+  limit: number,
+  budgetAdmission: "statement" | "rendered" | "body" | undefined,
+  deferResultLimit: boolean,
+  exponent: number,
+  protectedPrefix: boolean,
+  candidates: readonly MemorySearchResult[],
+) {
+  return {
+    ...layout,
+    maxCharacters,
+    maxMemoryRows: limit,
+    searchBodyOnly: budgetAdmission !== "rendered",
+    ...(deferResultLimit
+      ? {
+          searchDensity: {
+            exponent,
+            ...(protectedPrefix ? { protectedPrefix: limit } : {}),
+            scores: new Map(
+              candidates.map(({ memory, combinedScore }) => [memory.id, combinedScore]),
+            ),
+          },
+        }
+      : {}),
+  };
 }
 
 /** HTTP evidence semantics over the caller's already-isolated memory engine. */
@@ -303,30 +331,22 @@ export class HttpMemoryService {
       : "";
     const selectionRanks = new Map(candidates.map(({ memory }, index) => [memory.id, index]));
     const frame = composeSearchSurface(
-      { ...raw, results },
+      { ...raw, results, ...(options.focusPreview === false ? {} : { query }) },
       {
         emptyText: "No NMG match.",
         includeGetHint: false,
         postamble: profile ? `\n${profile}` : "",
       },
-      {
-        ...layout,
+      singleClauseLayoutBudget(
+        layout,
         maxCharacters,
-        maxMemoryRows: limit,
-        previewMatches: previewMatches(query, results, options.focusPreview),
-        searchBodyOnly: options.budgetAdmission === "body",
-        ...(deferResultLimit
-          ? {
-              searchDensity: {
-                exponent,
-                ...(raw !== baseRaw ? { protectedPrefix: limit } : {}),
-                scores: new Map(
-                  candidates.map(({ memory, combinedScore }) => [memory.id, combinedScore]),
-                ),
-              },
-            }
-          : {}),
-      },
+        limit,
+        options.budgetAdmission,
+        deferResultLimit,
+        exponent,
+        raw !== baseRaw,
+        candidates,
+      ),
       selectionRanks,
     );
     return { raw, frame };

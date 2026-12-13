@@ -604,6 +604,7 @@ export class NmgService {
       memory.automaticUserProfile(params),
     ]);
     signal?.throwIfAborted();
+    context.query = retrieval.query;
     if (!memory.local) return context;
     const directMs = performance.now() - started;
     if (!params.autoRecall)

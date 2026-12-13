@@ -48,8 +48,10 @@ curl http://127.0.0.1:8787/search -H 'Content-Type: application/json' \
 | `apiKeyEnv`               | `string`（未设置）        | 存放 Bearer 密钥的环境变量名，用于保护 `/add` 与 `/search`。                 |
 | `defaultTopK`             | `integer`（`20`）         | `/search` 省略 `top_k` 时的默认条数（`1..100`）。                            |
 | `maxRequestBytes`         | `integer`（`50331648`）   | 单次 HTTP JSON 请求体字节上限（默认 `48 MiB`）。                             |
-| `searchPreviewCodePoints` | `integer`（`240`）        | 单条预览字符上限（`0..100000`，`0` 表示不截断，按句界对齐裁剪）。            |
-| `searchMaxCharacters`     | `integer`（`5500`）       | 显式检索页总字符预算（`256..1000000`）。                                     |
+| `searchPreviewCodePoints` | `integer`（`240`）        | 单条聚焦预览字符上限（`0..100000`，`0` 表示不截断）。                        |
+| `searchMaxCharacters`     | `integer`（`5500`）       | 显式检索页正文字符预算（`256..1000000`）。                                   |
+| `focusSearchPreview`      | `boolean`（`true`）       | 围绕命中词裁剪预览，并在渲染文本顶部输出 `query=...` 行。                    |
+| `searchBudgetAdmission`   | `string`（默认仅计正文）  | 预算口径：`"body"`、`"statement"` 或 `"rendered"`（硬性限制完整渲染文本）。  |
 | `preprocessMessages`      | `boolean`（`false`）      | 开启零 LLM 确定性写入预处理（`forget_directive` / 偏好提取与用户画像视图）。 |
 | `sortResultsByTime`       | `boolean`（`false`）      | 单子句搜索在 `data` 和 `rendered` 中按时间顺序展示已选结果。                 |
 | `runtime`                 | `object`（继承上层配置）  | 覆盖 HTTP 服务的调度设置，示例见下文。                                       |
@@ -74,11 +76,11 @@ curl http://127.0.0.1:8787/search -H 'Content-Type: application/json' \
 
 [并发重排实验](../docs/experiments/runtime/unified-runtime-convergence-2026-11-25.zh-CN.md#共享准入与子图放置)中，四个工作线程缩短了热批次耗时，但增加了冷启动时间和内存占用。请用实际负载对比吞吐量、P95 延迟和峰值内存。回滚时恢复原 `runtime` 设置并重启，原先没有该字段时删除它。
 
-#### 围绕命中词预览
+#### 围绕命中词预览与正文预算
 
-单子句 `/search` 默认开启 `focusSearchPreview`。在按长度排序的前 32 个查询词中，选正文命中的最长词作为预览中心。没有字面命中时保留按句界截取的开头。设为 `false` 可恢复开头预览。JSON 和文本共用同一次选择。
+单子句 `/search` 默认开启 `focusSearchPreview: true`。在按长度排序的前 32 个查询词中，优先定位命中最多不同查询词的密集区间，按 ASCII 词边界对齐并在截断处使用 `…` 标记；渲染文本同时会在顶部附带单行 `query=...`（最多 120 码点）。没有字面命中时保留按句界截取的开头。设为 `false` 可恢复开头预览并省略 `query=...` 行。JSON 和文本共用同一次选择。
 
-支持继续读取原文的 Agent 可在 HTTP 配置中试用以下设置。
+排版默认采用**仅计正文**的字符预算（按实际展示候选正文的 UTF-16 长度计费；ID、标签、`query=...`、提示行、行间分隔和 `omitted=N` 不占正文额度，因此**整页渲染结果可能超过 `searchMaxCharacters`**）。
 
 ```json
 {
@@ -89,7 +91,13 @@ curl http://127.0.0.1:8787/search -H 'Content-Type: application/json' \
 }
 ```
 
-`body` 按原始相关性顺序准入，忽略 `searchLengthExponent`。长记录可以只展示命中附近的正文，空间不足时尝试最多 96 个码点的紧凑预览。候选按实际展示正文的 UTF-16 长度计费，ID、标签、行间分隔和省略提示不占正文额度，补充内容仍消耗预算。**整页可能超过 4096 字符。** 如果需要限制完整渲染文本，移除 `searchBudgetAdmission` 并保持长度指数为零。指数为正时（最高 2），`statement` 在装配前按原文长度加权，`rendered` 在排版时按格式化长度加权，两者仍限制完整渲染长度。修改配置后重启服务。
+空间不足时，长记录会尝试退回最多 96 个码点的紧凑聚焦预览。`searchBudgetAdmission` 各取值含义如下：
+
+- `"body"`（或未设置且 `searchLengthExponent` 为 `0` 时）：按原始相关性顺序准入，忽略 `searchLengthExponent`，仅计候选正文长度。
+- `"statement"`：保持正文预算排版，当 `searchLengthExponent`（最高 `2`）为正时，在装配前按原文长度加权排序。
+- `"rendered"`：恢复对完整渲染文本（含 ID、标签、提示与省略行）的硬性字符上限，并在长度指数为正时按格式化总长度加权。
+
+修改配置后重启服务生效。
 
 #### 按场景选择搜索预算
 

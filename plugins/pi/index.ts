@@ -115,7 +115,7 @@ import type {
   PreparedInformationOutput,
 } from "../../src/surface/information-view.ts";
 import type { SurfaceRow } from "../../src/surface/surface-frame.ts";
-import { prepareInformationOutput } from "../../src/surface/information-output.ts";
+import { prepareContextSurface } from "../../src/surface/information-output.ts";
 import {
   checkpointInformationRows,
   contextNoticeRows,
@@ -485,15 +485,12 @@ export default function nmgExtension(pi: ExtensionAPI): void {
         (signal) => invoke(method, params, { signal }),
       );
     const currentOutput = (diagnostic = "") =>
-      prepareInformationOutput(
-        [
-          ...partial.base,
-          ...partial.candidates,
-          ...partial.hints,
-          ...contextNoticeRows(diagnostic, "diagnostic"),
-        ],
-        { format: "context" },
-      );
+      prepareContextSurface([
+        ...partial.base,
+        ...partial.candidates,
+        ...partial.hints,
+        ...contextNoticeRows(diagnostic, "diagnostic"),
+      ]);
     const includedMemoryIds = (output: PreparedInformationOutput) =>
       output.included.flatMap((entry) =>
         entry.source.kind === "memory" ? [entry.source.memoryId] : [],
@@ -1624,7 +1621,7 @@ export function composeNmgSystemPrompt(baseSystemPrompt: string): string {
  * transmission, cache retention or billing.
  */
 export function composeNmgContextMessage(views: readonly InformationView[] = []): string {
-  return prepareInformationOutput(views, { format: "context" }).text;
+  return prepareContextSurface(views).text;
 }
 
 function persistedContextResult(output: PreparedInformationOutput, systemPrompt: string) {

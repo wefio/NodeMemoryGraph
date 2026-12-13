@@ -29,6 +29,7 @@ import type {
 interface MeasuredRow extends SelectedSurfaceRow {
   readonly original: SurfaceRow;
   readonly body: string;
+  readonly bodyLength: number;
   readonly fingerprintText?: string;
   readonly recallHeader?: boolean;
 }
@@ -79,7 +80,7 @@ export function composeFrame(
       compareCandidateRank(a, b),
   );
   const candidates = measureRows(ordered, budget);
-  orderSearchDensity(candidates, budget.searchDensity);
+  orderSearchDensity(candidates, budget.searchDensity, budget.searchBodyOnly);
   const size = new OutputSize(format, budget.maxMemoryRows, budget.searchBodyOnly);
   const reserve = reservedCueCharacters(candidates, maximum, budget.cueReserve);
   const regular = candidates.filter(({ row }) => !row.completePageOnly);
@@ -92,7 +93,13 @@ export function composeFrame(
     format,
     reserve > 0,
   );
-  appendCompletePageRows(candidates, rows, omitted, size, maximum);
+  appendCompletePageRows(
+    candidates,
+    rows,
+    omitted,
+    size,
+    budget.searchBodyOnly ? Infinity : maximum,
+  );
   orderForEmission(rows, order, format);
   const selected = Object.freeze(
     rows.map(({ row, density, renderedText }) => Object.freeze({ row, density, renderedText })),
@@ -109,7 +116,11 @@ export function composeFrame(
   });
 }
 
-function orderSearchDensity(rows: MeasuredRow[], density: LayoutBudget["searchDensity"]) {
+function orderSearchDensity(
+  rows: MeasuredRow[],
+  density: LayoutBudget["searchDensity"],
+  bodyOnly = false,
+) {
   if (density === undefined || density.exponent <= 0) return;
   const primary = rows.filter(
     ({ row }) =>
@@ -122,7 +133,7 @@ function orderSearchDensity(rows: MeasuredRow[], density: LayoutBudget["searchDe
   });
   const priorities = lengthAwarePriorities(
     values,
-    primary.map(({ renderedText }) => renderedText.length),
+    primary.map(({ bodyLength, renderedText }) => (bodyOnly ? bodyLength : renderedText.length)),
     density.exponent,
   );
   const priorityByRow = new Map(primary.map((row, index) => [row, priorities[index]!]));
@@ -212,17 +223,18 @@ function measureRow(
   density: SurfaceRowDensity,
   budget: LayoutBudget = {},
 ): MeasuredRow {
-  const row = rowAtDensity(original, density, budget.previewCodePoints, budget.previewMatches);
+  const row = rowAtDensity(original, density, budget.previewCodePoints, budget.query);
   const body = formatRowText(row);
+  const bodyLength = searchBodyLength(row);
   const renderedText = [...(formatRowLabels(row) ?? []), body].filter(Boolean).join(" ");
-  return { row, original, body, density, renderedText };
+  return { row, original, body, bodyLength, density, renderedText };
 }
 
 export function rowAtDensity(
   row: SurfaceRow,
   density: SurfaceRowDensity,
   previewCodePoints?: number,
-  matches?: LayoutBudget["previewMatches"],
+  query?: string,
 ): SurfaceRow {
   const limit = previewLimit(
     density,
@@ -231,7 +243,7 @@ export function rowAtDensity(
   );
   if (!limit) return row;
   if (row.kind === "search_candidate") {
-    const preview = focusedPreview(row.payload.preview, limit, matches?.[row.payload.id]);
+    const preview = focusedPreview(row.payload.preview, limit, query);
     if (preview === row.payload.preview) return row;
     const payload = { ...row.payload, preview };
     delete payload.previewComplete;
@@ -273,7 +285,13 @@ function selectRows(
   const selectedKeys = new Set<string>();
   for (const candidate of candidates) {
     if (candidate === recall[0]) {
-      const admitted = packAutomaticRecall(recall, size, maximum, candidates.length);
+      const admitted = packAutomaticRecall(
+        recall,
+        size,
+        maximum,
+        candidates.length,
+        Boolean(budget.searchBodyOnly),
+      );
       rows.push(...admitted);
       const selected = new Set(admitted.map(({ original }) => original));
       omitted.push(
@@ -397,16 +415,13 @@ const MAX_RECALL_SLOTS = 48;
 const RECALL_RANK_DAMPING = 40;
 const RECALL_LENGTH_FLOOR = 400;
 const RECALL_LENGTH_EXPONENT = 0.5;
-const ECONOMY_RECALL_BUDGETS = new Map<AutomaticRecallEconomyLimit, number>([
-  [3, 1_000],
-  [5, 1_500],
-  [10, 2_500],
-]);
+const ECONOMY_RECALL_LIMITS = new Set<AutomaticRecallEconomyLimit>([3, 5, 10]);
 
 function isAutomaticRecall(row: MeasuredRow): boolean {
   const { row: surface } = row;
   return (
-    (surface.automaticRecall === "full" || ECONOMY_RECALL_BUDGETS.has(surface.automaticRecall!)) &&
+    (surface.automaticRecall === "full" ||
+      ECONOMY_RECALL_LIMITS.has(surface.automaticRecall as AutomaticRecallEconomyLimit)) &&
     surface.purpose === "material" &&
     surface.source?.kind === "memory" &&
     surface.preview === true
@@ -425,16 +440,17 @@ function packAutomaticRecall(
   size: OutputSize,
   maximum: number,
   rowCount: number,
+  bodyOnly = false,
 ): MeasuredRow[] {
   const used = size.length;
   const stages = automaticRecallStages(recall, maximum - used);
   const group = compactRecallGroup(recall);
   const fullMode = !recall.some(({ row }) => typeof row.automaticRecall === "number");
   const selected: MeasuredRow[] = [];
-  const remaining = new Set(orderRecallCandidates(group.rows, fullMode));
+  const remaining = new Set(orderRecallCandidates(group.rows, fullMode, bodyOnly));
   if (group.header) size.update(group.header, 1);
   // The notice can always fit after a successful admission without removing its source row.
-  const noticeRoom = `\n\nomitted=${rowCount}`.length;
+  const noticeRoom = bodyOnly ? 0 : `\n\nomitted=${rowCount}`.length;
   for (const { characters, slots } of stages) {
     for (const row of remaining) {
       if (selected.length >= slots) break;
@@ -452,7 +468,11 @@ function packAutomaticRecall(
 
 /** Guard short records (<=400 UTF-16 units) from length distortion while letting
  * concise high-rank records outcompete oversized full statements under budget. */
-function orderRecallCandidates(rows: readonly MeasuredRow[], fullMode: boolean): MeasuredRow[] {
+function orderRecallCandidates(
+  rows: readonly MeasuredRow[],
+  fullMode: boolean,
+  bodyOnly = false,
+): MeasuredRow[] {
   if (!fullMode) return [...rows];
   return rows
     .map((row, rank) => ({
@@ -461,7 +481,10 @@ function orderRecallCandidates(rows: readonly MeasuredRow[], fullMode: boolean):
       score:
         RECALL_RANK_DAMPING /
         (RECALL_RANK_DAMPING + rank) /
-        Math.pow(Math.max(row.renderedText.length, RECALL_LENGTH_FLOOR), RECALL_LENGTH_EXPONENT),
+        Math.pow(
+          Math.max(bodyOnly ? row.bodyLength : row.renderedText.length, RECALL_LENGTH_FLOOR),
+          RECALL_LENGTH_EXPONENT,
+        ),
     }))
     .sort((a, b) => b.score - a.score || a.rank - b.rank)
     .map(({ row }) => row);
@@ -499,14 +522,7 @@ function automaticRecallStages(
     .map(({ row }) => row.automaticRecall)
     .filter((limit): limit is AutomaticRecallEconomyLimit => typeof limit === "number");
   if (economy.length) {
-    const stages: ReturnType<typeof automaticRecallStages> = [];
-    const limit = Math.min(...economy);
-    for (const [slots, budget] of ECONOMY_RECALL_BUDGETS) {
-      const characters = Math.min(budget, available);
-      stages.push({ characters, slots });
-      if (budget >= available || slots === limit) break;
-    }
-    return stages;
+    return [{ characters: available, slots: Math.min(...economy) }];
   }
   return RECALL_CHARACTER_STAGES.filter((stage) => stage < available)
     .concat(available)
@@ -523,6 +539,8 @@ function searchBodyLength(row: SurfaceRow) {
   switch (row.kind) {
     case "search_candidate":
       return row.payload.preview.length;
+    case "associative_cue":
+      return row.payload.cue.length;
     case "user_profile":
       return row.payload.statement.length;
     case "text_block":
@@ -551,14 +569,13 @@ class OutputSize {
   private readonly bodyOnly: boolean;
   constructor(format: "flat" | "context", maxMemoryRows = Infinity, bodyOnly = false) {
     this.bodyOnly = bodyOnly;
-    if (bodyOnly && format !== "flat") throw new Error("Body budgets require flat search output");
     this.format = format;
     this.maxMemoryRows = maxMemoryRows;
   }
 
   update(row: MeasuredRow, direction: 1 | -1): void {
     const characters = this.bodyOnly
-      ? direction * searchBodyLength(row.row)
+      ? direction * row.bodyLength
       : direction * row.renderedText.length + this.headingDelta(row.row, direction);
     this.count += direction;
     this.memories += direction * Number(row.row.source?.kind === "memory");

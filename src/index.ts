@@ -37,7 +37,6 @@ export {
   composeUserProfile,
   prepareSearchSurface,
   prepareAutomaticRecallSurface,
-  compactSearchInformationViews,
   prepareCompactSearchSurface,
   prepareEvidenceSurface,
   projectEvidenceRows,

@@ -50,7 +50,10 @@ import { compactSearchContext } from "../../src/surface/search-projection.ts";
 import { SessionRecallFlow } from "../../src/scheduler/orchestration/session-recall-flow.ts";
 import { RecallBudget } from "../../src/scheduler/orchestration/recall-budget.ts";
 import { textRow } from "../../src/surface/layout-engine.ts";
-import { prepareInformationOutput } from "../../src/surface/information-output.ts";
+import {
+  prepareContextSurface,
+  prepareInformationOutput,
+} from "../../src/surface/information-output.ts";
 import type { PreparedInformationOutput } from "../../src/surface/information-view.ts";
 import { SessionTaskWindow } from "../../src/scheduler/orchestration/session-task-window.ts";
 import { probeAdapterEndpoint } from "../../src/adapters/lease-transport.ts";
@@ -379,7 +382,7 @@ export default {
           })
         : [textRow("guidance", nudge)];
       return {
-        output: prepareInformationOutput([...base, ...rows], { format: "context" }),
+        output: prepareContextSurface([...base, ...rows]),
         context,
       };
     };

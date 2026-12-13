@@ -1,5 +1,10 @@
 import { fitExplicitSearchPage } from "../../src/surface/explicit-search-page.ts";
-import { previewMatches, focusedPreview } from "../../src/surface/search-preview.ts";
+import {
+  findBestMatchSpan,
+  focusedPreview,
+  formatQueryHeader,
+  sliceFocusedPreview,
+} from "../../src/surface/search-preview.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { MemoryContext, UserProfileEntry } from "../../src/engine/types.ts";
@@ -184,7 +189,7 @@ test("search body budget keeps long matches through compact admission without ch
       maxCharacters: 216,
       previewCodePoints: 120,
       adaptiveDowngrade: true,
-      previewMatches: previewMatches("how does tsserver work", results),
+      query: "how does tsserver work",
       searchBodyOnly: true,
     },
   );
@@ -222,10 +227,11 @@ test("explicit daemon search preserves focused code-point windows and redactions
   assert.equal(Buffer.from(first.preview).toString(), first.preview);
   assert.ok(Array.from(first.preview).length <= 48);
   const withdrawn = { ...row, memory: { ...row.memory, markers: [{ kind: "forget" }] } };
-  assert.doesNotMatch(
-    emitText(composeSearchSurface({ ...page, results: [withdrawn] })),
-    /tsserver/,
-  );
+  const redactedFrame = composeSearchSurface({ ...page, results: [withdrawn] });
+  const redactedJson = emitJson(redactedFrame).find((r) => r.kind === "search_candidate");
+  assert.ok(redactedJson);
+  assert.doesNotMatch(redactedJson.preview, /tsserver/);
+  assert.match(emitText(redactedFrame), /^query=tsserver\n- `entry` \(rel=1\.00\) \[forget\]/u);
 });
 
 test("profile search focuses before applying the tighter 120 code point cap", () => {
@@ -265,4 +271,146 @@ test("focus never increases the price of a prefix or crops an already visible te
       }
     }
   }
+});
+
+test("sliceFocusedPreview prefers dense multi-term spans, aligns ASCII word edges, and reports offsets", () => {
+  const text =
+    "Initial workspace overview at the start of this long technical specification document. " +
+    "Filler padding segment without relevant details. ".repeat(5) +
+    "The lsp note states tsserver handles loaded files and pyright scans workspace roots. " +
+    "Additional closing notes about configuration caching.";
+  const span = findBestMatchSpan(text, "tsserver workspace", 90);
+  assert.ok(span);
+  const slice = sliceFocusedPreview(text, 90, "tsserver workspace");
+  assert.match(slice.text, /^….*tsserver.*workspace.*…$/u);
+  const points = Array.from(text);
+  assert.ok(
+    !(
+      /[A-Za-z0-9_]/u.test(points[slice.startOffset - 1] ?? "") &&
+      /[A-Za-z0-9_]/u.test(points[slice.startOffset] ?? "")
+    ),
+  );
+  assert.ok(
+    !(
+      /[A-Za-z0-9_]/u.test(points[slice.endOffset - 1] ?? "") &&
+      /[A-Za-z0-9_]/u.test(points[slice.endOffset] ?? "")
+    ),
+  );
+  assert.ok(slice.truncatedStart);
+  assert.ok(slice.truncatedEnd);
+  assert.equal(slice.bodyLength, slice.text.length);
+  assert.ok(slice.startOffset > 200 && slice.endOffset > slice.startOffset);
+
+  assert.equal(formatQueryHeader("  multi\n  line   query  "), "query=multi line query");
+  assert.equal(formatQueryHeader("a".repeat(150)).length, "query=".length + 120);
+  assert.equal(formatQueryHeader("   "), "");
+});
+
+test("context mode searchBodyOnly ignores envelopes, chrome, labels, and omitted notices", () => {
+  const frame = composeFrame(
+    [
+      textRow("material", "query=tsserver", "chrome"),
+      textRow("guidance", "header instructions", "chrome"),
+      {
+        kind: "search_candidate",
+        purpose: "material",
+        tier: "primary",
+        source: { kind: "memory", memoryId: "m1" },
+        requiredLabels: ["[candidate preview; not exact evidence]"],
+        preview: true,
+        payload: {
+          id: "m1",
+          node: "N",
+          type: "fact",
+          open: false,
+          external: false,
+          forgotten: false,
+          preview: "a".repeat(50),
+          eventTime: null,
+          expiresAt: null,
+          chains: [],
+        },
+      },
+      {
+        kind: "search_candidate",
+        purpose: "material",
+        tier: "primary",
+        source: { kind: "memory", memoryId: "m2" },
+        requiredLabels: ["[candidate preview; not exact evidence]"],
+        preview: true,
+        payload: {
+          id: "m2",
+          node: "N",
+          type: "fact",
+          open: false,
+          external: false,
+          forgotten: false,
+          preview: "b".repeat(50),
+          eventTime: null,
+          expiresAt: null,
+          chains: [],
+        },
+      },
+      {
+        kind: "search_candidate",
+        purpose: "material",
+        tier: "primary",
+        source: { kind: "memory", memoryId: "m3" },
+        requiredLabels: ["[candidate preview; not exact evidence]"],
+        preview: true,
+        payload: {
+          id: "m3",
+          node: "N",
+          type: "fact",
+          open: false,
+          external: false,
+          forgotten: false,
+          preview: "c".repeat(50),
+          eventTime: null,
+          expiresAt: null,
+          chains: [],
+        },
+      },
+    ],
+    { format: "context", maxCharacters: 100, searchBodyOnly: true },
+  );
+  const candidates = emitJson(frame).filter((r) => r.kind === "search_candidate");
+  assert.deepEqual(
+    candidates.map((c) => c.id),
+    ["m1", "m2"],
+  );
+  assert.equal(frame.omissionNotice, "omitted=1");
+  const text = emitText(frame);
+  assert.match(text, /<nmg_material>\nquery=tsserver\n/u);
+  assert.match(text, /omitted=1$/u);
+});
+
+test("orderSearchDensity charges bodyLength rather than ID/wrapper length under searchBodyOnly", () => {
+  const longId = "long-id-" + "x".repeat(120);
+  const shortId = "short-id";
+  const r1 = searchResultFixture(longId, "x".repeat(20));
+  const r2 = searchResultFixture(shortId, "y".repeat(20));
+  const scores = new Map([
+    [longId, 1.0],
+    [shortId, 0.99],
+  ]);
+  // Without searchBodyOnly, longId's 128-char ID inflates renderedText.length and drops it below shortId.
+  const withWrappers = composeSearchSurface(
+    { results: [r1, r2], relations: [] },
+    {},
+    { maxCharacters: 200, maxMemoryRows: 1, searchDensity: { exponent: 2, scores } },
+  );
+  assert.equal(emitJson(withWrappers).find((r) => r.kind === "search_candidate")?.id, shortId);
+  // With searchBodyOnly, both bodies are 20 chars, so higher-scoring longId wins.
+  const bodyOnly = composeSearchSurface(
+    { results: [r1, r2], relations: [] },
+    {},
+    {
+      maxCharacters: 20,
+      maxMemoryRows: 1,
+      searchBodyOnly: true,
+      searchDensity: { exponent: 2, scores },
+    },
+  );
+  assert.equal(emitJson(bodyOnly).find((r) => r.kind === "search_candidate")?.id, longId);
 });

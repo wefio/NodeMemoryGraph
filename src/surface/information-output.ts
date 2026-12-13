@@ -13,7 +13,10 @@ export interface PreparedSurfaceOutput extends PreparedInformationOutput {
   readonly projectedRows: readonly SurfaceRow[];
 }
 
-export type InformationOutputOptions = Pick<LayoutBudget, "format" | "maxCharacters">;
+export type InformationOutputOptions = Pick<
+  LayoutBudget,
+  "format" | "maxCharacters" | "searchBodyOnly" | "query" | "previewCodePoints"
+>;
 
 function legacyRow(view: InformationView): SurfaceRow {
   return {
@@ -69,6 +72,17 @@ export function prepareInformationOutput(
   // the projected rows directly instead of materializing compatibility bodies.
   Object.defineProperty(output, "projectedRows", { enumerable: false });
   return Object.freeze(output);
+}
+
+export function prepareContextSurface(
+  views: readonly (InformationView | SurfaceRow)[],
+  options: Omit<InformationOutputOptions, "format"> = {},
+): PreparedSurfaceOutput {
+  return prepareInformationOutput(views, {
+    searchBodyOnly: true,
+    ...options,
+    format: "context",
+  });
 }
 
 /** A host reports the exact prepared fragment, not arbitrary surrounding text.

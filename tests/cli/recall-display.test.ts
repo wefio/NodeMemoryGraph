@@ -217,10 +217,10 @@ test("the local user profile admits only current personal records and spends at 
   assert.match(rendered.text, /\[profile\]/u);
   assert.ok(rendered.text.length <= 600);
   const smaller = prepareAutomaticRecallSurface(compactSearchContext(match), {
-    maxCharacters: 300,
+    maxCharacters: 80,
   });
   assert.doesNotMatch(smaller.text, /\[profile\]/u);
-  assert.ok(smaller.text.length <= 300);
+  assert.equal(smaller.included.length, 0);
 
   const { memory: updated } = await service.invoke("remember", {
     ...common,

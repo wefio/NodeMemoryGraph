@@ -63,6 +63,8 @@ Converged 图将匹配、轮次寻址、特征核和有界评分拆为独立节�
 
 将配方 ID 加入 `allowedAlgorithmicVariants`，并将 `bindings["memory.candidate_rerank"].recipeId` 设为同一 ID。移除覆盖即恢复 `converged-retrieval-v1`。[配对评测](../../experiments/retrieval/converged-retrieval-integration-2026-12-09.zh-CN.md#证据反馈)中迁移表现不一致且延迟上升，保留默认。
 
-### 显式搜索的证据准入
+### 显式搜索与自动召回的证据准入
 
-按 [#232](https://github.com/wefio/NodeMemoryGraph/issues/232) 处理显式搜索预览截掉命中词的问题。页面只传递规范化文本中命中词的码点区间。准入和展示使用同一窗口，命中词已可见时保持原样，移动窗口也不超原预览成本。展示前执行撤回保护。HTTP 的 `body` 模式保留排序，按候选可见正文计费，元数据不占正文预算。既有客户端默认继续限制完整渲染长度。详见 [HTTP 配置](../../../onlion/README.zh-CN.md#围绕命中词预览)。多子句响应投影改用 HTTP 命名，包入口保留原 AML 别名，持久化标识保持不变。
+按 [#232](https://github.com/wefio/NodeMemoryGraph/issues/232) 在显式搜索与自动召回中统一围绕查询词裁剪预览。`MemoryContext` 与 `CompactSearchContext` 直接将 `query` 传入 Surface 渲染器（取代原先的码点偏移旁路表），在有查询词时于 `flat` 搜索及 `context` 自动召回内容区顶部输出单行 `query=...`（最多 120 码点）。`sliceFocusedPreview` 在当前窗口宽度内优先定位命中最多不同查询词的密集区间，按 ASCII 词边界对齐并以 `…` 标记截断处；命中词已处于开头前缀时保持原样，移动窗口不超出原句界前缀的 UTF-16 成本，且展示前先执行 `[forget]` 撤回保护。
+
+显式搜索、自动召回、共享宿主合帧入口（`prepareContextSurface`）及 HTTP `/search` 默认统一按候选正文计费（`searchBodyOnly`，仅统计展示正文的 UTF-16 长度，ID、标签、`query=...`、chrome 提示、信封及 `omitted=N` 不占正文预算；HTTP 可传 `"rendered"` 恢复完整渲染总字符硬上限）。自动召回经济模式改为按条数预算（`3 | 5 | 10`）配合 160 码点聚焦预览准入，长度感知重排直接基于纯正文长度（`bodyLength`）。详见 [HTTP 配置](../../../onlion/README.zh-CN.md#围绕命中词预览与正文预算)。多子句响应投影使用 HTTP 命名，包入口保留原 AML 别名，持久化标识保持不变。

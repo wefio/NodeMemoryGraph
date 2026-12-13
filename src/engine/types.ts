@@ -1043,13 +1043,13 @@ export interface UserProfileEntry {
 }
 
 export interface MemoryContext {
+  query?: string;
   /** Complete catalog on an explicit user profile inspection. */
   userProfile?: UserProfileEntry[];
   neighborhoodAnchorId?: string;
   searchPreviewCodePoints?: number;
   /** Presentation choices made before the daemon binds graph-scoped references. */
   searchPage?: {
-    previewMatches?: Readonly<Record<string, readonly [number, number]>>;
     compactMemoryIds: readonly string[];
     omissionNotice?: string;
   };

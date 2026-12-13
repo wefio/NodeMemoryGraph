@@ -4,6 +4,7 @@ import { emitText } from "../emitters/text/index.ts";
 import { emitJson } from "../emitters/json.ts";
 import {
   informationView,
+  prepareContextSurface,
   prepareInformationOutput,
   type PreparedSurfaceOutput,
 } from "../information-output.ts";
@@ -14,6 +15,7 @@ import type {
 } from "../information-view.ts";
 import { composeFrame, textRow } from "../layout-engine.ts";
 import { shortActiveGraphId } from "../memory-reference.ts";
+import { focusedPreview, formatQueryHeader } from "../search-preview.ts";
 import {
   type CompactAssociativeCue,
   compactRetrievalReason,
@@ -27,6 +29,8 @@ import type {
   SearchCandidateRow,
   SurfaceRow,
 } from "../surface-frame.ts";
+
+export const AUTOMATIC_RECALL_PREVIEW_CODE_POINTS = 160;
 
 export interface SearchSurfaceOptions {
   preamble?: string;
@@ -51,7 +55,7 @@ export function composeSearchSurface(
 ): ComposedFrame {
   return composeFrame(
     searchRows(context, options, budget, selectionRanks),
-    budget ?? { maxCharacters: null },
+    budget ? { query: context.query, ...budget } : { maxCharacters: null, query: context.query },
   );
 }
 
@@ -195,13 +199,16 @@ function compactSearchRows(
     return emptySearchRows(context, options, retrievalNote);
   }
   const timeline = inlineEvent ? undefined : projectTemporalChain(context.candidates);
+  const queryHeader = context.neighborhoodAnchorId ? "" : formatQueryHeader(context.query);
   return [
-    textRow("guidance", options.preamble ?? ""),
+    textRow("guidance", options.preamble ?? "", "chrome"),
+    textRow("diagnostic", queryHeader, "chrome"),
     textRow(
       "diagnostic",
       context.neighborhoodAnchorId ? `Neighborhood of ${context.neighborhoodAnchorId}` : "",
+      "chrome",
     ),
-    textRow("diagnostic", retrievalNote),
+    textRow("diagnostic", retrievalNote, "chrome"),
     ...context.candidates.map((candidate) => ({
       ...candidateRow(candidate, context.activeGraphId, options.memoryReferences, {
         timeLabel: timeline?.labels.get(candidate.id),
@@ -212,12 +219,17 @@ function compactSearchRows(
     textRow("material", timeline?.text ?? ""),
     ...bookmarks,
     ...cues,
-    textRow("guidance", searchChainHint(context.logicalChainCount, options.includeGetHint)),
+    textRow(
+      "guidance",
+      searchChainHint(context.logicalChainCount, options.includeGetHint),
+      "chrome",
+    ),
     textRow(
       "diagnostic",
       context.activeGraphId ? `activeGraphId=${shortActiveGraphId(context.activeGraphId)}` : "",
+      "chrome",
     ),
-    textRow("guidance", options.postamble ?? ""),
+    textRow("guidance", options.postamble ?? "", "chrome"),
   ];
 }
 
@@ -311,15 +323,10 @@ export function searchInformationViews(context: MemoryContext): InformationView[
 }
 
 export function projectAutomaticSearchRows(context: MemoryContext): SurfaceRow[] {
-  return automaticSearchRows(compactSearchContext(context), context.memoryReferences);
-}
-
-export function compactSearchInformationViews(
-  compact: CompactSearchContext,
-  references?: SearchSurfaceOptions["memoryReferences"],
-  economyLimit: AutomaticRecallEconomyLimit = 5,
-): InformationView[] {
-  return automaticSearchRows(compact, references, economyLimit).map((row) => informationView(row));
+  return automaticSearchRows(
+    compactSearchContext(context, context.recallDisplayMode === "full" ? "projection" : "defer"),
+    context.memoryReferences,
+  );
 }
 
 function automaticSearchRows(
@@ -335,7 +342,16 @@ function automaticSearchRows(
   const automaticRecall = economy ? economyLimit : "full";
   const rows: SurfaceRow[] = compact.candidates.map((candidate) => ({
     ...candidateRow(
-      economy ? { ...candidate, preview: shortenRecallPreview(candidate.preview) } : candidate,
+      economy
+        ? {
+            ...candidate,
+            preview: focusedPreview(
+              candidate.preview,
+              AUTOMATIC_RECALL_PREVIEW_CODE_POINTS,
+              compact.query,
+            ),
+          }
+        : candidate,
       compact.activeGraphId,
       references,
       { inlineEvent: true },
@@ -363,15 +379,14 @@ function automaticSearchRows(
       automaticRecall,
     });
   }
+  const queryHeader = formatQueryHeader(compact.query);
+  if (rows.length && queryHeader) {
+    rows.unshift(textRow("material", queryHeader, "chrome"));
+  }
   if (!rows.length) rows.push(textRow("diagnostic", "No matching NMG memory found."));
   const retrievalNote = degradedRetrievalNote(compact.retrieval);
-  if (retrievalNote) rows.unshift(textRow("diagnostic", retrievalNote));
+  if (retrievalNote) rows.unshift(textRow("diagnostic", retrievalNote, "chrome"));
   return rows;
-}
-
-function shortenRecallPreview(text: string): string {
-  const characters = Array.from(text);
-  return characters.length <= 160 ? text : characters.slice(0, 159).join("") + "…";
 }
 
 interface AutomaticRecallSurfaceOptions {
@@ -386,15 +401,16 @@ export function projectAutomaticRecallRows(
   options: AutomaticRecallSurfaceOptions = {},
 ): SurfaceRow[] {
   return [
-    textRow("diagnostic", options.preamble ?? ""),
+    textRow("diagnostic", options.preamble ?? "", "chrome"),
     ...automaticSearchRows(context, undefined, options.economyLimit),
     textRow(
       "guidance",
       context.logicalChainCount > 0
         ? `logical_chains=${context.logicalChainCount}; use nmg_get for exact evidence.`
         : "",
+      "chrome",
     ),
-    textRow("guidance", options.postamble ?? ""),
+    textRow("guidance", options.postamble ?? "", "chrome"),
   ];
 }
 
@@ -402,9 +418,11 @@ export function prepareAutomaticRecallSurface(
   context: CompactSearchContext,
   options: AutomaticRecallSurfaceOptions = {},
 ): PreparedSurfaceOutput {
-  return prepareInformationOutput(projectAutomaticRecallRows(context, options), {
-    format: "context",
+  return prepareContextSurface(projectAutomaticRecallRows(context, options), {
     maxCharacters: options.maxCharacters,
+    query: context.query,
+    previewCodePoints:
+      context.recallDisplayMode === "full" ? undefined : AUTOMATIC_RECALL_PREVIEW_CODE_POINTS,
   });
 }
 
