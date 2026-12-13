@@ -52,6 +52,27 @@ curl http://127.0.0.1:8787/search -H 'Content-Type: application/json' \
 | `searchMaxCharacters`     | `integer`（`5500`）       | 显式检索页总字符预算（`256..1000000`）。                                     |
 | `preprocessMessages`      | `boolean`（`false`）      | 开启零 LLM 确定性写入预处理（`forget_directive` / 偏好提取与用户画像视图）。 |
 | `sortResultsByTime`       | `boolean`（`false`）      | 单子句搜索在 `data` 和 `rendered` 中按时间顺序展示已选结果。                 |
+| `runtime`                 | `object`（继承上层配置）  | 覆盖 HTTP 服务的调度设置，示例见下文。                                      |
+
+#### 持续并发检索的试用配置
+
+交互式请求建议保留默认的延迟优先策略。持续并发且内存充足时，可将下面的顶层 `runtime` 合并到现有 `nmg-http.json`，保留原数据库路径、监听和鉴权设置，重启 HTTP 服务后生效。
+
+```json
+{
+  "databasePath": "./http-test.sqlite",
+  "runtime": {
+    "objective": "throughput",
+    "maxWorkers": 4,
+    "maxConcurrentReads": 4,
+    "hostPartitions": 1
+  }
+}
+```
+
+`maxWorkers` 限制可派发的工作线程数，`maxConcurrentReads` 限制同一调度器并发执行的根快照读取数。两者独立。若 HTTP 和 daemon 是同机仅有的两个调度进程，可在两边都设 `hostPartitions: 2`，按各自估算的主机线程额度静态分摊。HTTP 配置只作用于 HTTP 进程，插件连接的 daemon 需在其 `nmg.config.json` 中配置 `runtime`。
+
+[并发重排实验](../docs/experiments/runtime/unified-runtime-convergence-2026-11-25.zh-CN.md#共享准入与子图放置)中，四个工作线程缩短了热批次耗时，但增加了冷启动时间和内存占用。请用实际负载对比吞吐量、P95 延迟和峰值内存。回滚时恢复原 `runtime` 设置并重启，原先没有该字段时删除它。
 
 #### 按场景选择搜索预算
 
