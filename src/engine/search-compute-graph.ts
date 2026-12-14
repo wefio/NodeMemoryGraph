@@ -337,7 +337,13 @@ function isSemanticHypergraphNode(node: ComputeGraphSpec["nodes"][number]): bool
   const raw = node.params?.smoothHypergraph;
   if (!raw || typeof raw !== "object") return false;
   const mode = (raw as { mode?: unknown }).mode;
-  return mode === "semantic" || mode === "semantic_entity";
+  return (
+    mode === "semantic" ||
+    mode === "semantic_entity" ||
+    mode === "kda_2step" ||
+    mode === "kda_ortho_2step" ||
+    mode === "kda_tree"
+  );
 }
 
 function usesFeedback(options: MemoryQueryOptions) {

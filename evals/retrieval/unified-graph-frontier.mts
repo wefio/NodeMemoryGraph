@@ -1626,6 +1626,41 @@ for (const [id, options] of [
       execution: "bounded",
     },
   ],
+  [
+    "http-kda-2step-l15",
+    {
+      smoothHypergraph: { lambda: 1.5, onsetK: 4, tau: 2.0, mode: "kda_2step" },
+      execution: "bounded",
+    },
+  ],
+  [
+    "http-kda-ortho-l15",
+    {
+      smoothHypergraph: { lambda: 1.5, onsetK: 4, tau: 2.0, mode: "kda_ortho_2step" },
+      execution: "bounded",
+    },
+  ],
+  [
+    "http-kda-ortho-l20",
+    {
+      smoothHypergraph: { lambda: 2.0, onsetK: 4, tau: 2.0, mode: "kda_ortho_2step" },
+      execution: "bounded",
+    },
+  ],
+  [
+    "http-kda-tree-l12",
+    {
+      smoothHypergraph: { lambda: 1.2, onsetK: 5, tau: 2.0, mode: "kda_tree" },
+      execution: "bounded",
+    },
+  ],
+  [
+    "http-kda-tree-l15",
+    {
+      smoothHypergraph: { lambda: 1.5, onsetK: 5, tau: 2.0, mode: "kda_tree" },
+      execution: "bounded",
+    },
+  ],
 ] as const) {
   httpPlans.push({
     id,

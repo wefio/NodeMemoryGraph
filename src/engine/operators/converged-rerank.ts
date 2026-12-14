@@ -137,11 +137,20 @@ function resolveSetHypergraph(raw: unknown): SetHypergraphOptions | undefined {
   return undefined;
 }
 
+const VALID_SMOOTH_MODES = new Set<string>([
+  "sparse",
+  "semantic",
+  "semantic_entity",
+  "kda_2step",
+  "kda_ortho_2step",
+  "kda_tree",
+]);
+
 function resolveSmoothHypergraph(raw: unknown): SmoothHypergraphOptions | undefined {
   if (!raw || typeof raw !== "object") return undefined;
   const { lambda, onsetK, tau, mode } = raw as Record<string, unknown>;
   const validMode =
-    mode === "sparse" || mode === "semantic" || mode === "semantic_entity"
+    typeof mode === "string" && VALID_SMOOTH_MODES.has(mode)
       ? (mode as SmoothHypergraphMode)
       : undefined;
   if (

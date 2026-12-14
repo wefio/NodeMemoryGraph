@@ -15,6 +15,8 @@ import {
 import {
   computeBipartiteBridgeResponse,
   computeGapIdfResponse,
+  computeKdaMultiStepResponse,
+  computeKdaTreeResponse,
   computeSemanticHyperedgeResponse,
   computeSparseBridgeResponse,
   extractEntityPhrases,
@@ -455,5 +457,255 @@ test("extractEntityPhrases captures mid-sentence proper nouns and semantic_entit
     { ...ctx, terminalLimit: 20 },
   ).scores;
   assert.ok(boundedScores.some((s) => s.id === "hop2Entity"));
+  assert.deepEqual(boundedScores, fullScores.slice(0, 20));
+});
+
+test("computeKdaMultiStepResponse chains q -> A -> B -> C across orthogonal second hop", () => {
+  const candidates: RerankCandidate[] = [
+    makeCand("anchorA", "Elena visited San Francisco", 6.0, {
+      sessionId: "sA",
+      bm25: 7.0,
+      vectorScore: 0.9,
+    }),
+    makeCand("bridgeB", "San Francisco conference with Dr Lin", 3.0, {
+      sessionId: "sB",
+      bm25: 1.0,
+      vectorScore: 0.2,
+    }),
+    makeCand("targetC", "Dr Lin recommended oolong tea", 0.5, {
+      sessionId: "sC",
+      bm25: 0.05,
+      vectorScore: 0.01,
+    }),
+    ...Array.from({ length: 12 }, (_, i) =>
+      makeCand(`dist${i}`, `routine note ${i}`, 0.2, { sessionId: `sd${i}` }),
+    ),
+  ];
+  const vectors = new Map<string, Float32Array>([
+    ["anchorA", Float32Array.of(Math.SQRT1_2, Math.SQRT1_2, 0, 0)],
+    ["bridgeB", Float32Array.of(0, Math.SQRT1_2, Math.SQRT1_2, 0)],
+    ["targetC", Float32Array.of(0, 0, 1, 0)],
+    ...candidates.slice(3).map((c) => [c.id, Float32Array.of(0, 0, 0, 1)] as const),
+  ]);
+  const zF0 = new Float64Array(candidates.length);
+  zF0[0] = 3.2;
+  const topo = new Float64Array(candidates.length);
+  const ctx: RerankContext = {
+    candidates,
+    queryText: "Where did Elena go?",
+    feedbackVectors: vectors,
+    queryVector: Float32Array.of(1, 0, 0, 0),
+  };
+
+  for (const orthogonal of [false, true]) {
+    const out = computeKdaMultiStepResponse(ctx, zF0, topo, orthogonal);
+    assert.equal(out[0], 0); // anchor excluded
+    assert.ok(out[1]! > out[3]!); // bridge B above distractors
+    assert.ok(out[2]! > out[3]!); // target C above distractors via step-2 state
+    assert.ok(out[2]! > 0.3);
+  }
+});
+
+test("smoothHypergraph kda_ortho_2step preserves exact bounded vs full Top-K parity", () => {
+  const highFillers = Array.from({ length: 80 }, (_, i) =>
+    makeCand(`hf${i}`, `ordinary weekly errand log ${i}`, 2.5 - i * 0.005, {
+      sessionId: `sh${i}`,
+      bm25: 2.0,
+      vectorScore: 0.5,
+    }),
+  );
+  const lowFillers = Array.from({ length: 80 }, (_, i) =>
+    makeCand(`lf${i}`, `distant background log ${i}`, 0.1, {
+      sessionId: `sl${i}`,
+      bm25: 0.05,
+      vectorScore: 0.05,
+    }),
+  );
+  const candidates: RerankCandidate[] = [
+    makeCand("anchorA", "Elena visited San Francisco", 6.0, {
+      sessionId: "sA",
+      bm25: 8.0,
+      vectorScore: 0.9,
+    }),
+    ...highFillers,
+    makeCand("bridgeB", "San Francisco conference with Dr Lin", 1.8, {
+      sessionId: "sB",
+      bm25: 0.3,
+      vectorScore: 0.2,
+    }),
+    makeCand("targetC", "Dr Lin recommended oolong tea", 1.2, {
+      sessionId: "sC",
+      bm25: 0.05,
+      vectorScore: 0.05,
+    }),
+    ...lowFillers,
+  ];
+  const feedbackVectors = new Map<string, Float32Array>(
+    candidates.map((c) => {
+      if (c.id === "anchorA") return [c.id, Float32Array.of(Math.SQRT1_2, Math.SQRT1_2, 0, 0)];
+      if (c.id === "bridgeB") return [c.id, Float32Array.of(0, Math.SQRT1_2, Math.SQRT1_2, 0)];
+      if (c.id === "targetC") return [c.id, Float32Array.of(0, 0, 1, 0)];
+      return [c.id, Float32Array.of(0, 0, 0, 1)];
+    }),
+  );
+  const ctx: RerankContext = {
+    queryText: "Where did Elena go?",
+    candidates,
+    feedbackVectors,
+    queryVector: Float32Array.of(1, 0, 0, 0),
+  };
+  const smoothOpts = {
+    lambda: 2.5,
+    onsetK: 4,
+    tau: 2.0,
+    mode: "kda_ortho_2step" as const,
+  };
+  const fullScores = evaluateSyncComputeGraph<unknown[], ScoredRanking, RerankContext>(
+    createConvergedRerankGraph({ id: "kda-ortho-full", smoothHypergraph: smoothOpts }),
+    RERANK_COMPUTE_REGISTRY,
+    [],
+    ctx,
+  ).scores;
+  const boundedScores = evaluateSyncComputeGraph<unknown[], ScoredRanking, RerankContext>(
+    createConvergedRerankGraph({
+      id: "kda-ortho-bounded",
+      execution: "bounded",
+      smoothHypergraph: smoothOpts,
+    }),
+    RERANK_COMPUTE_REGISTRY,
+    [],
+    { ...ctx, terminalLimit: 20 },
+  ).scores;
+  assert.ok(boundedScores.some((s) => s.id === "targetC"));
+  assert.deepEqual(boundedScores, fullScores.slice(0, 20));
+});
+
+test("computeKdaTreeResponse suppresses clear single-hop queries to zero", () => {
+  const candidates: RerankCandidate[] = [
+    makeCand("anchorA", "Elena visited San Francisco and drank oolong tea", 6.0, {
+      sessionId: "sA",
+      bm25: 8.0,
+      vectorScore: 0.95,
+    }),
+    ...Array.from({ length: 12 }, (_, i) =>
+      makeCand(`dist${i}`, `routine note ${i}`, 0.2, { sessionId: `sd${i}` }),
+    ),
+  ];
+  const vectors = new Map<string, Float32Array>([
+    ["anchorA", Float32Array.of(Math.SQRT1_2, Math.SQRT1_2, 0, 0)],
+    ...candidates.slice(1).map((c) => [c.id, Float32Array.of(0, 0, 0, 1)] as const),
+  ]);
+  const zF0 = new Float64Array(candidates.length);
+  zF0[0] = 3.2;
+  const topo = new Float64Array(candidates.length);
+  const normStatements = candidates.map((c) => c.statement.toLowerCase());
+  const out = computeKdaTreeResponse(
+    {
+      candidates,
+      queryText: "Elena San Francisco tea",
+      feedbackVectors: vectors,
+      queryVector: Float32Array.of(1, 0, 0, 0),
+    },
+    normStatements,
+    "Elena San Francisco tea",
+    zF0,
+    topo,
+  );
+  for (const val of out) assert.equal(val, 0);
+});
+
+test("computeKdaTreeResponse backpropagates closure to bridge + leaf and preserves bounded parity", () => {
+  const highFillers = Array.from({ length: 80 }, (_, i) =>
+    makeCand(`hf${i}`, `ordinary weekly errand log ${i}`, 2.5 - i * 0.005, {
+      sessionId: `sh${i}`,
+      bm25: 2.0,
+      vectorScore: 0.5,
+    }),
+  );
+  const lowFillers = Array.from({ length: 80 }, (_, i) =>
+    makeCand(`lf${i}`, `distant background log ${i}`, 0.1, {
+      sessionId: `sl${i}`,
+      bm25: 0.05,
+      vectorScore: 0.05,
+    }),
+  );
+  const candidates: RerankCandidate[] = [
+    makeCand("anchorA", "Elena visited San Francisco", 6.0, {
+      sessionId: "sA",
+      bm25: 8.0,
+      vectorScore: 0.9,
+    }),
+    ...highFillers,
+    makeCand("bridgeB", "San Francisco conference with Dr Lin", 1.8, {
+      sessionId: "sB",
+      bm25: 0.3,
+      vectorScore: 0.2,
+    }),
+    makeCand("targetC", "Dr Lin recommended oolong tea", 1.2, {
+      sessionId: "sC",
+      bm25: 0.05,
+      vectorScore: 0.05,
+    }),
+    ...lowFillers,
+  ];
+  const feedbackVectors = new Map<string, Float32Array>(
+    candidates.map((c) => {
+      if (c.id === "anchorA") return [c.id, Float32Array.of(Math.SQRT1_2, Math.SQRT1_2, 0, 0)];
+      if (c.id === "bridgeB") return [c.id, Float32Array.of(0, Math.SQRT1_2, Math.SQRT1_2, 0)];
+      if (c.id === "targetC") return [c.id, Float32Array.of(0, 0, 1, 0)];
+      return [c.id, Float32Array.of(0, 0, 0, 1)];
+    }),
+  );
+  const zF0 = new Float64Array(candidates.length);
+  zF0[0] = 3.5;
+  const topo = new Float64Array(candidates.length);
+  const normStatements = candidates.map((c) => c.statement.toLowerCase());
+  const treeOut = computeKdaTreeResponse(
+    {
+      candidates,
+      queryText: "Elena tea",
+      feedbackVectors,
+      queryVector: Float32Array.of(1, 0, 0, 0),
+    },
+    normStatements,
+    "Elena tea",
+    zF0,
+    topo,
+  );
+  const bridgeIdx = candidates.findIndex((c) => c.id === "bridgeB");
+  const targetIdx = candidates.findIndex((c) => c.id === "targetC");
+  assert.ok(treeOut[targetIdx]! > 0.3);
+  assert.ok(treeOut[bridgeIdx]! > 0.2);
+  assert.equal(treeOut[1], 0); // unclosed distractor pruned
+
+  const ctx: RerankContext = {
+    queryText: "Elena tea",
+    candidates,
+    feedbackVectors,
+    queryVector: Float32Array.of(1, 0, 0, 0),
+  };
+  const smoothOpts = {
+    lambda: 2.5,
+    onsetK: 5,
+    tau: 2.0,
+    mode: "kda_tree" as const,
+  };
+  const fullScores = evaluateSyncComputeGraph<unknown[], ScoredRanking, RerankContext>(
+    createConvergedRerankGraph({ id: "kda-tree-full", smoothHypergraph: smoothOpts }),
+    RERANK_COMPUTE_REGISTRY,
+    [],
+    ctx,
+  ).scores;
+  const boundedScores = evaluateSyncComputeGraph<unknown[], ScoredRanking, RerankContext>(
+    createConvergedRerankGraph({
+      id: "kda-tree-bounded",
+      execution: "bounded",
+      smoothHypergraph: smoothOpts,
+    }),
+    RERANK_COMPUTE_REGISTRY,
+    [],
+    { ...ctx, terminalLimit: 20 },
+  ).scores;
+  assert.ok(boundedScores.some((s) => s.id === "targetC"));
   assert.deepEqual(boundedScores, fullScores.slice(0, 20));
 });

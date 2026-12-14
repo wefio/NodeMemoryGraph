@@ -6,7 +6,8 @@ import { standardizeResponse } from "./response-readout.ts";
 
 export type HypergraphMode = "gap_idf" | "bipartite_bridge" | "gap_bridge" | "sparse_bridge";
 export type JointEdgeRelation = "turn" | "session" | "day" | "mixed";
-export type SmoothHypergraphMode = "sparse" | "semantic" | "semantic_entity";
+export type SmoothHypergraphMode =
+  "sparse" | "semantic" | "semantic_entity" | "kda_2step" | "kda_ortho_2step" | "kda_tree";
 
 export interface SetHypergraphOptions {
   readonly qWeight?: number;
@@ -704,6 +705,482 @@ export function computeSemanticHyperedgeResponse(
   return scoreSemanticHyperedges(pool, edges, new Set(anchors.map((a) => a.index)));
 }
 
+const KDA_DECAY_A = 0.65;
+const KDA_RETENTION_BETA = 0.75;
+const KDA_HOP2_SCALE = 0.75;
+const KDA_ANCHOR_LIMIT = 3;
+
+function kdaSigmoid(x: number): number {
+  return x >= 0 ? 1 / (1 + Math.exp(-x)) : Math.exp(x) / (1 + Math.exp(x));
+}
+
+function buildCenteredUnitVector(
+  row: Float32Array,
+  invNormVal: number,
+  mean: Float64Array,
+  orthoRefs?: readonly Float64Array[],
+): Float64Array | undefined {
+  const dims = mean.length;
+  const v = new Float64Array(dims);
+  for (let d = 0; d < dims; d++) v[d] = row[d]! * invNormVal - mean[d]!;
+  if (orthoRefs) {
+    for (const ref of orthoRefs) {
+      let proj = 0;
+      for (let d = 0; d < dims; d++) proj += v[d]! * ref[d]!;
+      for (let d = 0; d < dims; d++) v[d] = v[d]! - proj * ref[d]!;
+    }
+  }
+  let normSq = 0;
+  for (let d = 0; d < dims; d++) normSq += v[d]! * v[d]!;
+  const norm = Math.sqrt(normSq);
+  if (!Number.isFinite(norm) || norm <= 1e-8) return undefined;
+  for (let d = 0; d < dims; d++) v[d] = v[d]! / norm;
+  return v;
+}
+
+interface KdaState {
+  readonly q: Float64Array;
+  readonly q32: Float32Array;
+  readonly muDot: number;
+}
+
+function kdaAdvanceState(
+  qPrev: Float64Array,
+  q0: Float64Array,
+  u: Float64Array,
+  gate: number,
+  mean: Float64Array,
+): KdaState | undefined {
+  const dims = mean.length;
+  const qNext = new Float64Array(dims);
+  const oneMinusBeta = 1 - KDA_RETENTION_BETA;
+  let normSq = 0;
+  for (let d = 0; d < dims; d++) {
+    const qTmp = KDA_DECAY_A * qPrev[d]! + gate * u[d]!;
+    const val = KDA_RETENTION_BETA * qTmp + oneMinusBeta * q0[d]!;
+    qNext[d] = val;
+    normSq += val * val;
+  }
+  const norm = Math.sqrt(normSq);
+  if (!Number.isFinite(norm) || norm <= 1e-8) return undefined;
+  let muDot = 0;
+  const q32 = new Float32Array(dims);
+  for (let d = 0; d < dims; d++) {
+    const unit = qNext[d]! / norm;
+    qNext[d] = unit;
+    q32[d] = unit;
+    muDot += mean[d]! * unit;
+  }
+  return { q: qNext, q32, muDot };
+}
+
+function scorePoolWithState(pool: NormalizedVectorPool, state: KdaState): Float64Array {
+  const n = pool.rows.length;
+  const raw = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    raw[i] = dotF32(pool.rows[i]!, state.q32) * pool.invNorm[i]! - state.muDot;
+  }
+  return standardizeResponse(raw);
+}
+
+function pickKdaBridgeNode(
+  candidates: readonly RerankCandidate[],
+  z1: Float64Array,
+  anchorSet: ReadonlySet<number>,
+  anchorSessionId: string | null | undefined,
+): number {
+  let crossIdx = -1;
+  let crossBest = -Infinity;
+  let anyIdx = -1;
+  let anyBest = -Infinity;
+  for (let i = 0; i < z1.length; i++) {
+    if (anchorSet.has(i)) continue;
+    const score = z1[i]!;
+    if (score > anyBest) {
+      anyBest = score;
+      anyIdx = i;
+    }
+    const sess = candidates[i]!.sessionId;
+    if (sess && sess !== anchorSessionId && score > crossBest) {
+      crossBest = score;
+      crossIdx = i;
+    }
+  }
+  if (crossIdx >= 0 && crossBest >= 1.5) return crossIdx;
+  return anyBest > 0.5 ? anyIdx : -1;
+}
+
+function runKdaAnchorBranch(
+  pool: NormalizedVectorPool,
+  candidates: readonly RerankCandidate[],
+  q0: Float64Array,
+  anchor: AnchorInfo,
+  anchorSet: ReadonlySet<number>,
+  zF0: Float64Array,
+  orthogonal: boolean,
+): { readonly z1: Float64Array; readonly z2?: Float64Array } | undefined {
+  const u1 = buildCenteredUnitVector(
+    pool.rows[anchor.index]!,
+    pool.invNorm[anchor.index]!,
+    pool.mean,
+    orthogonal ? [q0] : undefined,
+  );
+  if (!u1) return undefined;
+  const g1 = kdaSigmoid(zF0[anchor.index]! - 1.0);
+  const s1 = kdaAdvanceState(q0, q0, u1, g1, pool.mean);
+  if (!s1) return undefined;
+  const z1 = scorePoolWithState(pool, s1);
+  const bridgeIdx = pickKdaBridgeNode(
+    candidates,
+    z1,
+    anchorSet,
+    candidates[anchor.index]!.sessionId,
+  );
+  if (bridgeIdx < 0) return { z1 };
+  const u2 = buildCenteredUnitVector(
+    pool.rows[bridgeIdx]!,
+    pool.invNorm[bridgeIdx]!,
+    pool.mean,
+    orthogonal ? [q0, s1.q] : undefined,
+  );
+  if (!u2) return { z1 };
+  const g2 = kdaSigmoid(z1[bridgeIdx]! - 1.0);
+  const s2 = kdaAdvanceState(s1.q, q0, u2, g2, pool.mean);
+  return s2 ? { z1, z2: scorePoolWithState(pool, s2) } : { z1 };
+}
+
+function initKdaQueryState(
+  queryVector: Float32Array | undefined,
+  pool: NormalizedVectorPool,
+  firstAnchorIdx: number,
+): Float64Array | undefined {
+  if (queryVector && queryVector.length === pool.dimensions) {
+    const qNorm = Math.sqrt(squaredL2Norm(queryVector));
+    if (Number.isFinite(qNorm) && qNorm > 0) {
+      const centered = buildCenteredUnitVector(queryVector, 1 / qNorm, pool.mean);
+      if (centered) return centered;
+    }
+  }
+  return buildCenteredUnitVector(
+    pool.rows[firstAnchorIdx]!,
+    pool.invNorm[firstAnchorIdx]!,
+    pool.mean,
+  );
+}
+
+function mergeKdaBranchScores(
+  best: Float64Array,
+  branch: { readonly z1: Float64Array; readonly z2?: Float64Array },
+): void {
+  for (let i = 0; i < best.length; i++) {
+    const h1 = branch.z1[i]!;
+    const h2 = branch.z2 ? KDA_HOP2_SCALE * branch.z2[i]! : -Infinity;
+    const candidate = h1 > h2 ? h1 : h2;
+    if (candidate > best[i]!) best[i] = candidate;
+  }
+}
+
+function normalizeKdaOutput(best: Float64Array, anchorSet: ReadonlySet<number>): Float64Array {
+  const out = new Float64Array(best.length);
+  for (let i = 0; i < best.length; i++) {
+    if (!anchorSet.has(i) && Number.isFinite(best[i]!)) {
+      out[i] = Math.max(0, Math.min(3, best[i]!)) / 3;
+    }
+  }
+  return out;
+}
+
+const TREE_BEAM_WIDTH = 3;
+const TREE_ANCHOR_LIMIT = 3;
+const TREE_BRIDGE_MIN_Z = 1.5;
+const TREE_CONVERGE_MIN_Z = 1.8;
+
+interface QueryGapTerms {
+  readonly allTerms: readonly { readonly term: string; readonly isAscii: boolean }[];
+  readonly unmetTerms: readonly { readonly term: string; readonly isAscii: boolean }[];
+}
+
+function collectQueryGapTerms(queryText: string, anchorStatement: string): QueryGapTerms {
+  const rawTerms = extractTerms(normalize(queryText), 3).filter((t) => !BRIDGE_STOP_WORDS.has(t));
+  const allTerms = rawTerms.map((term) => ({ term, isAscii: ASCII_WORD_RE.test(term) }));
+  const unmetTerms = allTerms.filter(
+    ({ term, isAscii }) => !containsTermFast(anchorStatement, term, isAscii),
+  );
+  return { allTerms, unmetTerms };
+}
+
+function isClearSingleHop(
+  anchors: readonly AnchorInfo[],
+  zF0: Float64Array,
+  allTerms: QueryGapTerms["allTerms"],
+  unmetTerms: QueryGapTerms["unmetTerms"],
+): boolean {
+  if (anchors.length === 0 || allTerms.length === 0 || unmetTerms.length > 0) return false;
+  if (anchors.length === 1) return true;
+  return zF0[anchors[0]!.index]! - zF0[anchors[1]!.index]! >= 1.2;
+}
+
+function pickTopKdaBridges(
+  candidates: readonly RerankCandidate[],
+  z1: Float64Array,
+  anchorSet: ReadonlySet<number>,
+  anchorSessionId: string | null | undefined,
+  beamWidth: number,
+): number[] {
+  const eligible: number[] = [];
+  for (let i = 0; i < z1.length; i++) {
+    if (!anchorSet.has(i) && z1[i]! >= TREE_BRIDGE_MIN_Z) eligible.push(i);
+  }
+  eligible.sort((a, b) => z1[b]! - z1[a]!);
+  const picked: number[] = [];
+  const usedSessions = new Set<string>();
+  if (anchorSessionId) usedSessions.add(anchorSessionId);
+  for (const idx of eligible) {
+    if (picked.length >= beamWidth) return picked;
+    const sess = candidates[idx]!.sessionId;
+    if (sess && !usedSessions.has(sess)) {
+      usedSessions.add(sess);
+      picked.push(idx);
+    }
+  }
+  const pickedSet = new Set(picked);
+  for (const idx of eligible) {
+    if (picked.length >= beamWidth) break;
+    if (!pickedSet.has(idx)) picked.push(idx);
+  }
+  return picked;
+}
+
+function scoreClosurePath(
+  statement: string,
+  unmetTerms: QueryGapTerms["unmetTerms"],
+  zStep: number,
+): number {
+  if (unmetTerms.length === 0) return 0;
+  let hits = 0;
+  for (const { term, isAscii } of unmetTerms) {
+    if (containsTermFast(statement, term, isAscii)) hits++;
+  }
+  if (hits === 0) return 0;
+  const gapFrac = hits / unmetTerms.length;
+  return gapFrac * Math.min(1, Math.max(0, zStep) / 3);
+}
+
+function recordStep1Signals(
+  z1: Float64Array,
+  normalizedStatements: readonly string[],
+  anchorSet: ReadonlySet<number>,
+  unmetTerms: QueryGapTerms["unmetTerms"],
+  branchHits: Uint8Array,
+  convergeBest: Float64Array,
+  treeBonus: Float64Array,
+): void {
+  for (let i = 0; i < z1.length; i++) {
+    if (anchorSet.has(i)) continue;
+    const score = z1[i]!;
+    if (score >= TREE_CONVERGE_MIN_Z) {
+      branchHits[i] = branchHits[i]! + 1;
+      if (score > convergeBest[i]!) convergeBest[i] = score;
+    }
+    if (score >= TREE_BRIDGE_MIN_Z) {
+      const closure = scoreClosurePath(normalizedStatements[i]!, unmetTerms, score);
+      if (closure > 0) {
+        const val = 0.7 * closure;
+        if (val > treeBonus[i]!) treeBonus[i] = val;
+      }
+    }
+  }
+}
+
+function findBestLeafForBridge(
+  candidates: readonly RerankCandidate[],
+  normalizedStatements: readonly string[],
+  z2: Float64Array,
+  anchorSet: ReadonlySet<number>,
+  bridgeIdx: number,
+  anchorSessionId: string | null | undefined,
+  unmetTerms: QueryGapTerms["unmetTerms"],
+): { readonly leafIdx: number; readonly closure: number } {
+  let bestIdx = -1;
+  let bestClosure = 0;
+  const bridgeSess = candidates[bridgeIdx]!.sessionId;
+  for (let c = 0; c < z2.length; c++) {
+    if (anchorSet.has(c) || c === bridgeIdx) continue;
+    const zVal = z2[c]!;
+    if (zVal < TREE_BRIDGE_MIN_Z) continue;
+    let closure = scoreClosurePath(normalizedStatements[c]!, unmetTerms, zVal);
+    if (unmetTerms.length === 0 && zVal >= 2.2) {
+      const cSess = candidates[c]!.sessionId;
+      if (cSess && cSess !== anchorSessionId && cSess !== bridgeSess) closure = 0.35;
+    }
+    if (closure > bestClosure) {
+      bestClosure = closure;
+      bestIdx = c;
+    }
+  }
+  return { leafIdx: bestIdx, closure: bestClosure };
+}
+
+function expandKdaTreeBranch(
+  pool: NormalizedVectorPool,
+  candidates: readonly RerankCandidate[],
+  normalizedStatements: readonly string[],
+  q0: Float64Array,
+  anchor: AnchorInfo,
+  anchorSet: ReadonlySet<number>,
+  zF0: Float64Array,
+  unmetTerms: QueryGapTerms["unmetTerms"],
+  branchHits: Uint8Array,
+  convergeBest: Float64Array,
+  treeBonus: Float64Array,
+): void {
+  const aIdx = anchor.index;
+  const u1 = buildCenteredUnitVector(pool.rows[aIdx]!, pool.invNorm[aIdx]!, pool.mean, [q0]);
+  if (!u1) return;
+  const s1 = kdaAdvanceState(q0, q0, u1, kdaSigmoid(zF0[aIdx]! - 1.0), pool.mean);
+  if (!s1) return;
+  const z1 = scorePoolWithState(pool, s1);
+  recordStep1Signals(
+    z1,
+    normalizedStatements,
+    anchorSet,
+    unmetTerms,
+    branchHits,
+    convergeBest,
+    treeBonus,
+  );
+  const anchorSess = candidates[aIdx]!.sessionId;
+  const bridges = pickTopKdaBridges(candidates, z1, anchorSet, anchorSess, TREE_BEAM_WIDTH);
+  for (const bIdx of bridges) {
+    const u2 = buildCenteredUnitVector(pool.rows[bIdx]!, pool.invNorm[bIdx]!, pool.mean);
+    if (!u2) continue;
+    const s2 = kdaAdvanceState(s1.q, q0, u2, kdaSigmoid(z1[bIdx]! - 1.0), pool.mean);
+    if (!s2) continue;
+    const z2 = scorePoolWithState(pool, s2);
+    const { leafIdx, closure } = findBestLeafForBridge(
+      candidates,
+      normalizedStatements,
+      z2,
+      anchorSet,
+      bIdx,
+      anchorSess,
+      unmetTerms,
+    );
+    if (leafIdx < 0 || closure <= 0) continue;
+    if (closure > treeBonus[leafIdx]!) treeBonus[leafIdx] = closure;
+    const bridgeShare = 0.65 * closure;
+    if (bridgeShare > treeBonus[bIdx]!) treeBonus[bIdx] = bridgeShare;
+  }
+}
+
+function finalizeTreeBonus(
+  treeBonus: Float64Array,
+  branchHits: Uint8Array,
+  convergeBest: Float64Array,
+  anchorSet: ReadonlySet<number>,
+): Float64Array {
+  for (let i = 0; i < treeBonus.length; i++) {
+    if (anchorSet.has(i)) {
+      treeBonus[i] = 0;
+      continue;
+    }
+    if (branchHits[i]! >= 2) {
+      const meet = Math.min(1, 0.45 * (convergeBest[i]! / 3));
+      if (meet > treeBonus[i]!) treeBonus[i] = meet;
+    }
+    treeBonus[i] = Math.max(0, Math.min(1, treeBonus[i]!));
+  }
+  return treeBonus;
+}
+
+/**
+ * Conservative, closure-gated shallow Beam Search Tree over KDA 2-step state transitions.
+ * Suppresses clear single-hop queries and prunes unclosed paths so bonus flows only to verified multi-hop bridges/leaves.
+ */
+export function computeKdaTreeResponse(
+  context: RerankContext,
+  normalizedStatements: readonly string[],
+  queryText: string,
+  zF0: Float64Array,
+  topoBTidf: Float64Array,
+): Float64Array {
+  const n = context.candidates.length;
+  if (!context.feedbackVectors || n < 8 || context.feedbackVectors.size < n) {
+    return new Float64Array(n);
+  }
+  const anchors = selectTopAnchors(context.candidates, zF0, topoBTidf).slice(0, TREE_ANCHOR_LIMIT);
+  if (anchors.length === 0) return new Float64Array(n);
+  const { allTerms, unmetTerms } = collectQueryGapTerms(
+    queryText,
+    normalizedStatements[anchors[0]!.index] ?? "",
+  );
+  if (isClearSingleHop(anchors, zF0, allTerms, unmetTerms)) return new Float64Array(n);
+
+  const pool = loadNormalizedVectors(context.candidates, context.feedbackVectors);
+  if (!pool) return new Float64Array(n);
+  const q0 = initKdaQueryState(context.queryVector, pool, anchors[0]!.index);
+  if (!q0) return new Float64Array(n);
+
+  const anchorSet = new Set(anchors.map((a) => a.index));
+  const branchHits = new Uint8Array(n);
+  const convergeBest = new Float64Array(n).fill(-Infinity);
+  const treeBonus = new Float64Array(n);
+  for (const anchor of anchors) {
+    expandKdaTreeBranch(
+      pool,
+      context.candidates,
+      normalizedStatements,
+      q0,
+      anchor,
+      anchorSet,
+      zF0,
+      unmetTerms,
+      branchHits,
+      convergeBest,
+      treeBonus,
+    );
+  }
+  return finalizeTreeBonus(treeBonus, branchHits, convergeBest, anchorSet);
+}
+
+/**
+ * Zero-training 2-step KDA state-transition hypergraph response (derived from MemoryGraphReasoner).
+ * Advances a damped state vector through top anchors and a step-1 cross-session bridge node.
+ */
+export function computeKdaMultiStepResponse(
+  context: RerankContext,
+  zF0: Float64Array,
+  topoBTidf: Float64Array,
+  orthogonal: boolean,
+): Float64Array {
+  const n = context.candidates.length;
+  if (!context.feedbackVectors || n < 8 || context.feedbackVectors.size < n) {
+    return new Float64Array(n);
+  }
+  const anchors = selectTopAnchors(context.candidates, zF0, topoBTidf).slice(0, KDA_ANCHOR_LIMIT);
+  if (anchors.length === 0) return new Float64Array(n);
+  const pool = loadNormalizedVectors(context.candidates, context.feedbackVectors);
+  if (!pool) return new Float64Array(n);
+  const q0 = initKdaQueryState(context.queryVector, pool, anchors[0]!.index);
+  if (!q0) return new Float64Array(n);
+
+  const anchorSet = new Set(anchors.map((a) => a.index));
+  const best = new Float64Array(n).fill(-Infinity);
+  for (const anchor of anchors) {
+    const branch = runKdaAnchorBranch(
+      pool,
+      context.candidates,
+      q0,
+      anchor,
+      anchorSet,
+      zF0,
+      orthogonal,
+    );
+    if (branch) mergeKdaBranchScores(best, branch);
+  }
+  return normalizeKdaOutput(best, anchorSet);
+}
+
 export function computeSmoothBridgeSignal(
   mode: SmoothHypergraphMode,
   context: RerankContext,
@@ -723,6 +1200,12 @@ export function computeSmoothBridgeSignal(
       topoBTidf,
       false,
     );
+  }
+  if (mode === "kda_tree") {
+    return computeKdaTreeResponse(context, normalizedStatements, queryText, zF0, topoBTidf);
+  }
+  if (mode === "kda_2step" || mode === "kda_ortho_2step") {
+    return computeKdaMultiStepResponse(context, zF0, topoBTidf, mode === "kda_ortho_2step");
   }
   const sem = computeSemanticHyperedgeResponse(context, zF0, topoBTidf);
   if (mode === "semantic") return sem;
