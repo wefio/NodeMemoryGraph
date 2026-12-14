@@ -1,3 +1,5 @@
+import { computeSmoothBridgeSignal, type SmoothHypergraphMode } from "./hypergraph-joint.ts";
+import { boostJoint, computeJointResponse, type JointMatch } from "./joint-match.ts";
 import { normalize } from "../memory-normalization.ts";
 import { bm25TfFraction } from "./bm25-pool.ts";
 import type { TurnRuns } from "./match-response.ts";
@@ -62,6 +64,8 @@ export interface ConvergedFeatureMatrix {
   readonly featureNames: readonly string[];
   /** Row-major flat Float64Array of shape [numCandidates, numFeatures]. */
   readonly data: Float64Array;
+  readonly jointBonus?: Float64Array;
+  readonly sparseBridge?: Float64Array;
 }
 
 function countOccurrences(text: string, term: string): number {
@@ -201,12 +205,17 @@ function accumulateTermColumns(
   binCol: Float64Array,
   satCol: Float64Array,
   litFracRaw: Float64Array,
+  supports?: number[][],
+  axis = 0,
 ): boolean {
   let anyHit = false;
   for (let i = 0; i < normalizedStatements.length; i++) {
     const text = normalizedStatements[i]!;
     const hit = text.includes(term);
-    if (hit) litFracRaw[i] = litFracRaw[i]! + 1;
+    if (hit) {
+      litFracRaw[i] = litFracRaw[i]! + 1;
+      if (supports) (supports[i] ??= []).push(axis);
+    }
     anyHit ||= hit;
     binCol[i] = hit ? 1 : 0;
     satCol[i] = hit ? bm25TfFraction(countOccurrences(text, term), 1.5 * dlNorm[i]!) : 0;
@@ -232,6 +241,7 @@ function buildLiteralColumns(
   candidates: RerankContext["candidates"],
   normalizedStatements: readonly string[],
   turns: TurnRuns,
+  supports?: number[][],
 ) {
   const n = candidates.length;
   const terms = searchTerms(normalize(queryText));
@@ -251,8 +261,20 @@ function buildLiteralColumns(
     const satCol = new Float64Array(n);
     let binNormSq = 0;
     let satNormSq = 0;
-    for (const term of terms) {
-      if (!accumulateTermColumns(term, normalizedStatements, dlNorm, binCol, satCol, litFracRaw))
+    for (let axis = 0; axis < terms.length; axis++) {
+      const term = terms[axis]!;
+      if (
+        !accumulateTermColumns(
+          term,
+          normalizedStatements,
+          dlNorm,
+          binCol,
+          satCol,
+          litFracRaw,
+          supports,
+          axis,
+        )
+      )
         continue;
       binNormSq = accumulateIdf(binCol, litIdfRaw, binNormSq);
       satNormSq = accumulateIdf(satCol, litSatRaw, satNormSq);
@@ -389,23 +411,61 @@ export function materializeConverged(input: ConvergedInput): ConvergedFeatureMat
     numFeatures: CONVERGED_FEATURE_DIM,
     featureNames: CONVERGED_FEATURE_NAMES,
     data,
+    ...(input.jointBonus ? { jointBonus: input.jointBonus } : {}),
+    ...(input.sparseBridge ? { sparseBridge: input.sparseBridge } : {}),
   };
 }
 
 /** Keep population statistics and propagation on all rows. Only the
  * terminal readout knows which local coordinates need materialization. */
 export function evaluateConvergedColumns(
-  { candidates }: RerankContext,
+  context: RerankContext,
   { channels: base, normalizedStatements, queryText }: ConvergedMatchResponses,
   turns: ReturnType<typeof addressConvergedResponses>,
   shareRanks = true,
+  joint?: JointMatch,
+  smoothMode?: SmoothHypergraphMode,
 ) {
+  const { candidates } = context;
   const { bm25, vec, f0 } = base;
   const zBm25 = standardizeResponse(bm25);
   const zVec = standardizeResponse(vec);
   const zF0 = standardizeResponse(f0);
   const topology = buildTopologyColumns(candidates, bm25, vec, turns, shareRanks);
-  const literal = buildLiteralColumns(queryText, candidates, normalizedStatements, turns);
+  const supports = joint ? new Array<number[]>(candidates.length) : undefined;
+  const literal = buildLiteralColumns(queryText, candidates, normalizedStatements, turns, supports);
+  let jointBonus: Float64Array | undefined;
+  if (joint && supports) {
+    if (joint.placement === "readout") {
+      jointBonus = computeJointResponse(
+        context,
+        turns,
+        joint,
+        supports,
+        literal.terms.length,
+        zVec,
+        {
+          normalizedStatements,
+          queryText,
+          zF0,
+          topoBTidf: topology.topoBTidf,
+        },
+      );
+    } else {
+      boostJoint(context, turns, joint, supports, literal.terms.length, zVec, zF0);
+    }
+  }
+  const sparseBridge = smoothMode
+    ? computeSmoothBridgeSignal(
+        smoothMode,
+        context,
+        normalizedStatements,
+        queryText,
+        zF0,
+        zVec,
+        topology.topoBTidf,
+      )
+    : undefined;
   const years = new Set(queryText.match(YEAR_RE) ?? []);
   const columns = {
     ...base,
@@ -431,7 +491,34 @@ export function evaluateConvergedColumns(
     numFeatures: CONVERGED_FEATURE_DIM,
     zF0,
     topoBTidf: topology.topoBTidf,
+    ...(jointBonus ? { jointBonus } : {}),
+    ...(sparseBridge ? { sparseBridge } : {}),
     write: (index: number, data: Float64Array, base: number) =>
       writeFeatureRow(data, base, index, candidates, columns),
   };
+}
+
+// A readout without learned features can skip rank columns, saturated term
+// frequencies, feature packing and the learned residual altogether.
+export function matchAnchor(
+  context: RerankContext,
+  match: ConvergedMatchResponses,
+  turns: TurnRuns,
+  joint: JointMatch | undefined,
+  structure: boolean,
+) {
+  const { bm25, vec, f0 } = match.channels;
+  const z = standardizeResponse(f0);
+  if (joint) {
+    const terms = searchTerms(normalize(match.queryText));
+    const supports = new Array<number[]>(z.length);
+    for (let b = 0; b < terms.length; b++) {
+      for (let i = 0; i < z.length; i++)
+        if (match.normalizedStatements[i]!.includes(terms[b]!)) (supports[i] ??= []).push(b);
+    }
+    boostJoint(context, turns, joint, supports, terms.length, standardizeResponse(vec), z);
+  }
+  if (!structure) return { z };
+  const offsets = offsetResponseColumns(context.candidates, bm25, vec, turns.runs);
+  return { z, topology: standardizeResponse(tensorIdfResponse([bm25, vec, ...offsets])) };
 }

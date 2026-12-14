@@ -1,0 +1,459 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { direct } from "../../evals/retrieval/joint-cost.mts";
+import { evaluateSyncComputeGraph } from "../../src/compute/compute-graph.ts";
+import {
+  addressConvergedResponses,
+  evaluateConvergedColumns,
+  matchConvergedResponses,
+  materializeConverged,
+} from "../../src/engine/operators/converged-features.ts";
+import {
+  CONVERGED_RERANK_GRAPH,
+  createConvergedRerankGraph,
+} from "../../src/engine/operators/converged-rerank.ts";
+import {
+  computeBipartiteBridgeResponse,
+  computeGapIdfResponse,
+  computeSemanticHyperedgeResponse,
+  computeSparseBridgeResponse,
+  extractEntityPhrases,
+  rerankSetHypergraph,
+} from "../../src/engine/operators/hypergraph-joint.ts";
+import { contractEdges, jointEdges } from "../../src/engine/operators/joint-match.ts";
+import { RERANK_COMPUTE_REGISTRY } from "../../src/engine/operators/piecewise-rerank.ts";
+import type {
+  RerankCandidate,
+  RerankContext,
+  ScoredRanking,
+} from "../../src/engine/operators/rerank-types.ts";
+
+function makeCand(
+  id: string,
+  statement: string,
+  combinedScore: number,
+  extra: Partial<RerankCandidate> = {},
+): RerankCandidate {
+  return {
+    id,
+    statement,
+    combinedScore,
+    markers: [],
+    createdAt: "2025-10-01T12:00:00.000Z",
+    nodeId: `node-${id}`,
+    eventTime: extra.eventTime ?? null,
+    sessionId: extra.sessionId ?? null,
+    ...extra,
+  };
+}
+
+test("sparse joint matches agree with distinct donor enumeration including overlap and null roles", () => {
+  let state = 249;
+  const draw = () => (state = (Math.imul(state, 1664525) + 1013904223) >>> 0) >>> 16;
+  for (let round = 0; round < 100; round++) {
+    const n = 3 + (draw() % 10);
+    const width = 1 + (draw() % 14);
+    const rows = Array.from({ length: n }, () =>
+      draw() % 5 === 0
+        ? undefined
+        : Array.from({ length: width }, (_, i) => i).filter(() => draw() % 3 === 0),
+    );
+    const all = rows.map((_, i) => i);
+    const edges = [all, all.slice(2), all.slice(0, 2), all.slice(0, 3), all.slice(0, 1)];
+    const z = Float64Array.from(rows, () => draw() % 3);
+    for (const mode of ["pair", "triple", "bridge"] as const) {
+      assert.deepEqual(contractEdges(rows, width, edges, mode, z), direct(rows, edges, mode, z));
+    }
+  }
+});
+
+test("a third independent role is necessary for a three-memory match", () => {
+  const z = Float64Array.of(0, 1, 0);
+  const edges = [[0, 1, 2]];
+  const response = (rows: number[][]) => contractEdges(rows, 3, edges, "triple", z)[0];
+  assert.equal(response([[0], [1, 2], []]), 0);
+  assert.equal(response([[0], [1], [1]]), 0);
+  assert.equal(response([[0], [1], [2]]), 0.5);
+  assert.equal(contractEdges([[0], [1], []], 2, edges, "bridge", z)[0], 0);
+  assert.ok(contractEdges([[0], [], [1]], 2, edges, "bridge", z)[0]! > 0);
+});
+
+test("mixed edges resolve references only inside the eligible set and ignore control markers", () => {
+  const candidates = ["a", "b", "c"].map((id) => ({
+    id,
+    statement: "",
+    nodeId: "same",
+    combinedScore: 0,
+    sessionId: null,
+    eventTime: null,
+    markers: [{ kind: "forget" }],
+    relatedMemoryIds: id === "a" ? ["a", "b", "c", "b", "outside"] : [],
+  }));
+  assert.deepEqual(
+    [...jointEdges({ candidates, queryText: "" }, { length: 3, runs: [] }, "mixed")],
+    [[0, 1, 2]],
+  );
+});
+
+test("gap_idf gates out single-row full coverage and high-df chatter while lifting split evidence", () => {
+  const edges = [[0, 1]];
+  // 1. Single row covers all scarce terms -> returns all zeros
+  const fullCovRows = [[0, 1], [1], [], [], [], [], [], [], [], []];
+  assert.deepEqual(computeGapIdfResponse(edges, fullCovRows, 2), new Float64Array(10));
+
+  // 2. High-df term (axis 0 in 5/10 = 0.5 > 0.35) is filtered -> only 1 active scarce axis -> zeros
+  const highDfRows = [[0, 1], [0], [0], [0], [0], [], [], [], [], []];
+  assert.deepEqual(computeGapIdfResponse(edges, highDfRows, 2), new Float64Array(10));
+
+  // 3. Split scarce terms across edge -> lifts both complementary members
+  const splitRows = [[0], [1], [], [], [], [], [], [], [], []];
+  const out = computeGapIdfResponse(edges, splitRows, 2);
+  assert.ok(out[0]! > 0 && out[1]! > 0);
+  assert.equal(out[2], 0);
+});
+
+test("bipartite_bridge links cross-session second hop with zero MLP feature shift and exact bounded Top-K", () => {
+  const filler = Array.from({ length: 136 }, (_, i) =>
+    makeCand(`f${i}`, `filler note number ${i} about ordinary errands`, 0.1, {
+      sessionId: `sf${Math.floor(i / 4)}`,
+      turnOrdinal: i % 4,
+      bm25: 0.1,
+      vectorScore: 0.1,
+    }),
+  );
+  const candidates: RerankCandidate[] = [
+    makeCand("hop1", "Elena traveled to Osaka last autumn for conference", 5.0, {
+      sessionId: "sA",
+      turnOrdinal: 0,
+      bm25: 8.0,
+      vectorScore: 0.9,
+    }),
+    makeCand("hop2", "Osaka is famous for takoyaki street stalls", 0.1, {
+      sessionId: "sB",
+      turnOrdinal: 0,
+      bm25: 0.1,
+      vectorScore: 0.1,
+    }),
+    makeCand("distractor", "Osaka train pass guide for Osaka visitors", 0.1, {
+      sessionId: "sC",
+      turnOrdinal: 0,
+      bm25: 0.1,
+      vectorScore: 0.1,
+    }),
+    ...filler,
+  ];
+  const context: RerankContext = { queryText: "Where did Elena travel in autumn?", candidates };
+  const match = matchConvergedResponses(context);
+  const turns = addressConvergedResponses(context);
+
+  const zF0 = new Float64Array(candidates.length);
+  zF0[0] = 3.0;
+  const topo = new Float64Array(candidates.length);
+  const bridge = computeBipartiteBridgeResponse(
+    context,
+    match.normalizedStatements,
+    context.queryText,
+    zF0,
+    topo,
+  );
+  assert.equal(bridge[0], 0); // anchor itself is excluded
+  assert.ok(bridge[1]! > 0); // cross-session hop2 bridged via "osaka"
+
+  // Feature invariance & bounded parity
+  const baseMatrix = materializeConverged(evaluateConvergedColumns(context, match, turns, false));
+  const readoutMatrix = materializeConverged(
+    evaluateConvergedColumns(context, match, turns, false, {
+      relation: "session",
+      mode: "bipartite_bridge",
+      placement: "readout",
+      weight: 0.4,
+    }),
+  );
+  assert.deepEqual(readoutMatrix.data, baseMatrix.data);
+  assert.ok(readoutMatrix.jointBonus![1]! > 0);
+
+  const fullGraph = createConvergedRerankGraph({
+    id: "bridge-full",
+    joint: { relation: "session", mode: "bipartite_bridge", placement: "readout", weight: 0.4 },
+  });
+  const boundedGraph = createConvergedRerankGraph({
+    id: "bridge-bounded",
+    execution: "bounded",
+    joint: { relation: "session", mode: "bipartite_bridge", placement: "readout", weight: 0.4 },
+  });
+  const evalGraph = (g: ReturnType<typeof createConvergedRerankGraph>, terminalLimit?: number) =>
+    evaluateSyncComputeGraph<unknown[], ScoredRanking, RerankContext>(
+      g,
+      RERANK_COMPUTE_REGISTRY,
+      [],
+      { ...context, ...(terminalLimit !== undefined ? { terminalLimit } : {}) },
+    ).scores;
+  assert.deepEqual(evalGraph(boundedGraph, 20), evalGraph(fullGraph).slice(0, 20));
+});
+
+test("rerankSetHypergraph locks rank 0, downweights session duplicates, and promotes gap-filling evidence", () => {
+  const candidates: RerankCandidate[] = [
+    makeCand("anchor", "Elena traveled to Osaka in October", 3.0, { sessionId: "s1" }),
+    makeCand("dup1", "Elena enjoyed October snacks in s1", 1.0, { sessionId: "s1" }),
+    makeCand("dup2", "Elena packed October luggage in s1", 0.99, { sessionId: "s1" }),
+    makeCand("dup3", "Elena booked October hotel in s1", 0.98, { sessionId: "s1" }),
+    makeCand("bridge2", "Osaka specialty takoyaki culinary guide", 0.96, { sessionId: "s2" }),
+    makeCand("noise", "Unrelated weather forecast", 0.5, { sessionId: "s3" }),
+  ];
+  const ranking: ScoredRanking = {
+    scores: candidates.map((c) => ({ id: c.id, score: c.combinedScore })),
+  };
+  const reranked = rerankSetHypergraph(
+    { candidates, queryText: "Elena Osaka specialty" },
+    ranking,
+    3,
+  );
+  assert.equal(reranked.scores.length, 3);
+  assert.equal(reranked.scores[0]!.id, "anchor"); // rank 0 locked
+  assert.ok(reranked.scores.some((s) => s.id === "bridge2")); // promoted into Top-3
+
+  // Also check createConvergedRerankGraph supports setHypergraph option
+  const setGraph = createConvergedRerankGraph({ id: "set-hg", setHypergraph: true });
+  assert.notEqual(setGraph.id, CONVERGED_RERANK_GRAPH.id);
+});
+
+test("computeSparseBridgeResponse requires >=2 scarce bridges or zVec > 0.5 and filters stopwords", () => {
+  const filler = Array.from({ length: 140 }, (_, i) =>
+    makeCand(`f${i}`, `filler about other things before number ${i}`, 0.1, {
+      sessionId: `sf${Math.floor(i / 4)}`,
+      bm25: 0.1,
+      vectorScore: 0.1,
+    }),
+  );
+  const candidates: RerankCandidate[] = [
+    makeCand("anchor", "Elena traveled to Osaka for Shinkansen festival about other things", 5.0, {
+      sessionId: "sA",
+      bm25: 8.0,
+      vectorScore: 0.9,
+    }),
+    makeCand("oneBridgeLowVec", "Osaka ordinary weather report", 0.1, {
+      sessionId: "sB",
+      bm25: 0.1,
+      vectorScore: 0.1,
+    }),
+    makeCand("twoBridgesLowVec", "Osaka Shinkansen pass details", 0.1, {
+      sessionId: "sC",
+      bm25: 0.1,
+      vectorScore: 0.1,
+    }),
+    makeCand("oneBridgeHighVec", "Shinkansen snack guide", 0.1, {
+      sessionId: "sD",
+      bm25: 0.1,
+      vectorScore: 0.9,
+    }),
+    makeCand("stopWordOnly", "about other things before", 0.1, {
+      sessionId: "sE",
+      bm25: 0.1,
+      vectorScore: 0.9,
+    }),
+    ...filler,
+  ];
+  const ctx: RerankContext = { queryText: "Where did Elena travel?", candidates };
+  const match = matchConvergedResponses(ctx);
+  const zF0 = new Float64Array(candidates.length);
+  zF0[0] = 3.0;
+  const zVec = new Float64Array(candidates.length);
+  zVec[3] = 1.2;
+  zVec[4] = 1.2;
+  const topo = new Float64Array(candidates.length);
+  const out = computeSparseBridgeResponse(
+    ctx,
+    match.normalizedStatements,
+    ctx.queryText,
+    zF0,
+    zVec,
+    topo,
+  );
+  assert.equal(out[0], 0); // anchor excluded
+  assert.equal(out[1], 0); // 1 scarce bridge + low zVec -> filtered
+  assert.ok(out[2]! > 0); // >=2 scarce bridges -> admitted
+  assert.ok(out[3]! > 0); // 1 scarce bridge + zVec > 0.5 -> admitted
+  assert.equal(out[4], 0); // stopwords only -> filtered
+});
+
+test("smoothHypergraph lifts deep rank >80 sparse second hop into Top-20 with exact bounded parity", () => {
+  const highFillers = Array.from({ length: 80 }, (_, i) =>
+    makeCand(`hf${i}`, `ordinary weekly errand log ${i}`, 2.5 - i * 0.005, {
+      sessionId: `sh${i}`,
+      bm25: 2.0,
+      vectorScore: 0.5,
+    }),
+  );
+  const lowFillers = Array.from({ length: 80 }, (_, i) =>
+    makeCand(`lf${i}`, `distant background log ${i}`, 0.1, {
+      sessionId: `sl${i}`,
+      bm25: 0.05,
+      vectorScore: 0.05,
+    }),
+  );
+  const candidates: RerankCandidate[] = [
+    makeCand("anchor1", "Elena traveled to Osaka for Shinkansen festival", 6.0, {
+      sessionId: "sA",
+      bm25: 8.0,
+      vectorScore: 0.9,
+    }),
+    ...highFillers,
+    makeCand("hop2Deep", "Osaka Shinkansen museum pass guide", 1.0, {
+      sessionId: "sZ",
+      bm25: 0.1,
+      vectorScore: 0.1,
+    }),
+    ...lowFillers,
+  ];
+  const ctx: RerankContext = { queryText: "Where did Elena travel?", candidates };
+  const baseEval = evaluateSyncComputeGraph<unknown[], ScoredRanking, RerankContext>(
+    CONVERGED_RERANK_GRAPH,
+    RERANK_COMPUTE_REGISTRY,
+    [],
+    { ...ctx, terminalLimit: 20 },
+  ).scores.slice(0, 20);
+  assert.equal(baseEval[0]!.id, "anchor1");
+  assert.ok(!baseEval.some((s) => s.id === "hop2Deep")); // buried past rank 80 in baseline
+
+  const smoothOpts = { lambda: 3.0, onsetK: 4, tau: 2.0 };
+  const fullGraph = createConvergedRerankGraph({
+    id: "smooth-hg-full",
+    smoothHypergraph: smoothOpts,
+  });
+  const boundedGraph = createConvergedRerankGraph({
+    id: "smooth-hg-bounded",
+    execution: "bounded",
+    smoothHypergraph: smoothOpts,
+  });
+  const fullScores = evaluateSyncComputeGraph<unknown[], ScoredRanking, RerankContext>(
+    fullGraph,
+    RERANK_COMPUTE_REGISTRY,
+    [],
+    ctx,
+  ).scores;
+  const boundedScores = evaluateSyncComputeGraph<unknown[], ScoredRanking, RerankContext>(
+    boundedGraph,
+    RERANK_COMPUTE_REGISTRY,
+    [],
+    { ...ctx, terminalLimit: 20 },
+  ).scores;
+
+  assert.equal(boundedScores[0]!.id, "anchor1"); // rank 1 preserved
+  assert.ok(boundedScores.some((s) => s.id === "hop2Deep")); // deep rank >80 lifted into Top-20
+  assert.deepEqual(boundedScores, fullScores.slice(0, 20)); // exact bounded/full parity
+});
+
+test("computeSemanticHyperedgeResponse projects out query direction to rank orthogonal second hop", () => {
+  const fillers = Array.from({ length: 12 }, (_, i) =>
+    makeCand(`f${i}`, `filler note ${i}`, 0.1, { sessionId: `sf${i}` }),
+  );
+  const candidates: RerankCandidate[] = [
+    makeCand("anchor", "Elena drinks oat latte", 5.0, { sessionId: "s1" }),
+    makeCand("hop2Ortho", "Lactose intolerance dietary note", 0.2, { sessionId: "s2" }),
+    makeCand("queryDup", "Elena coffee shop receipt", 0.2, { sessionId: "s3" }),
+    ...fillers,
+  ];
+  const vectors = new Map<string, Float32Array>();
+  // Query direction e0 = [1, 0, 0, 0]
+  // Anchor = [cos, sin, 0, 0] = [1, 1, 0, 0] (normalized inside)
+  // hop2Ortho = [0, 1, 0, 0] (pure orthogonal bridge e1)
+  // queryDup = [1, 0, 0, 0] (pure query direction e0)
+  // fillers = [0, 0, 1, 0] and [0, 0, 0, 1]
+  vectors.set("anchor", Float32Array.of(Math.SQRT1_2, Math.SQRT1_2, 0, 0));
+  vectors.set("hop2Ortho", Float32Array.of(0, 1, 0, 0));
+  vectors.set("queryDup", Float32Array.of(1, 0, 0, 0));
+  for (let i = 0; i < fillers.length; i++) {
+    vectors.set(
+      fillers[i]!.id,
+      i % 2 === 0 ? Float32Array.of(0, 0, 1, 0) : Float32Array.of(0, 0, 0, 1),
+    );
+  }
+  const zF0 = new Float64Array(candidates.length);
+  zF0[0] = 3.0;
+  const topo = new Float64Array(candidates.length);
+  const out = computeSemanticHyperedgeResponse(
+    {
+      candidates,
+      queryText: "Elena drinks",
+      feedbackVectors: vectors,
+      queryVector: Float32Array.of(1, 0, 0, 0),
+    },
+    zF0,
+    topo,
+  );
+  assert.equal(out[0], 0); // anchor excluded
+  assert.ok(out[1]! > out[2]!); // orthogonal hop2 strictly outscores queryDup
+  assert.ok(out[1]! > 0);
+});
+
+test("extractEntityPhrases captures mid-sentence proper nouns and semantic_entity preserves bounded parity", () => {
+  assert.deepEqual(
+    extractEntityPhrases("Elena visited San Francisco and met Dr Smith on Tuesday"),
+    ["san francisco", "smith", "tuesday"],
+  );
+  const highFillers = Array.from({ length: 80 }, (_, i) =>
+    makeCand(`hf${i}`, `ordinary weekly errand log ${i}`, 2.5 - i * 0.005, {
+      sessionId: `sh${i}`,
+      bm25: 2.0,
+      vectorScore: 0.5,
+    }),
+  );
+  const lowFillers = Array.from({ length: 80 }, (_, i) =>
+    makeCand(`lf${i}`, `distant background log ${i}`, 0.1, {
+      sessionId: `sl${i}`,
+      bm25: 0.05,
+      vectorScore: 0.05,
+    }),
+  );
+  const candidates: RerankCandidate[] = [
+    makeCand("anchor1", "Elena visited San Francisco with Kyoto guide", 6.0, {
+      sessionId: "sA",
+      bm25: 8.0,
+      vectorScore: 0.9,
+    }),
+    ...highFillers,
+    makeCand("hop2Entity", "Best ramen in San Francisco and Kyoto", 1.0, {
+      sessionId: "sZ",
+      bm25: 0.1,
+      vectorScore: 0.1,
+    }),
+    ...lowFillers,
+  ];
+  const feedbackVectors = new Map<string, Float32Array>(
+    candidates.map((c) => {
+      if (c.id === "anchor1") return [c.id, Float32Array.of(Math.SQRT1_2, Math.SQRT1_2, 0, 0)];
+      if (c.id === "hop2Entity") return [c.id, Float32Array.of(0, 1, 0, 0)];
+      return [c.id, Float32Array.of(0, 0, 1, 0)];
+    }),
+  );
+  const ctx: RerankContext = {
+    queryText: "Where did Elena go?",
+    candidates,
+    feedbackVectors,
+    queryVector: Float32Array.of(1, 0, 0, 0),
+  };
+  const smoothOpts = {
+    lambda: 2.5,
+    onsetK: 4,
+    tau: 2.0,
+    mode: "semantic_entity" as const,
+  };
+  const fullScores = evaluateSyncComputeGraph<unknown[], ScoredRanking, RerankContext>(
+    createConvergedRerankGraph({ id: "sem-ent-full", smoothHypergraph: smoothOpts }),
+    RERANK_COMPUTE_REGISTRY,
+    [],
+    ctx,
+  ).scores;
+  const boundedScores = evaluateSyncComputeGraph<unknown[], ScoredRanking, RerankContext>(
+    createConvergedRerankGraph({
+      id: "sem-ent-bounded",
+      execution: "bounded",
+      smoothHypergraph: smoothOpts,
+    }),
+    RERANK_COMPUTE_REGISTRY,
+    [],
+    { ...ctx, terminalLimit: 20 },
+  ).scores;
+  assert.ok(boundedScores.some((s) => s.id === "hop2Entity"));
+  assert.deepEqual(boundedScores, fullScores.slice(0, 20));
+});

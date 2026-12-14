@@ -1,0 +1,1039 @@
+import { dotF32, squaredL2Norm } from "../../compute/vector-kernels.ts";
+import { normalize } from "../memory-normalization.ts";
+import type { TurnRuns } from "./match-response.ts";
+import type { RerankCandidate, RerankContext, ScoredRanking } from "./rerank-types.ts";
+import { standardizeResponse } from "./response-readout.ts";
+
+export type HypergraphMode = "gap_idf" | "bipartite_bridge" | "gap_bridge" | "sparse_bridge";
+export type JointEdgeRelation = "turn" | "session" | "day" | "mixed";
+export type SmoothHypergraphMode = "sparse" | "semantic" | "semantic_entity";
+
+export interface SetHypergraphOptions {
+  readonly qWeight?: number;
+  readonly bWeight?: number;
+  readonly sessPenalty?: number;
+  readonly lockTop?: number;
+}
+
+export interface SmoothHypergraphOptions {
+  readonly lambda: number;
+  readonly onsetK: number;
+  readonly tau: number;
+  readonly mode?: SmoothHypergraphMode;
+}
+
+type Edge = readonly number[];
+
+const wordSegmenter = new Intl.Segmenter(undefined, { granularity: "word" });
+const ASCII_WORD_RE = /^[\x20-\x7f]+$/;
+const DIGITS_RE = /^\d+$/;
+const MAX_BRIDGE_CANDIDATES = 64;
+const MAX_SPARSE_BRIDGE_CANDIDATES = 24;
+const TOP_ANCHORS = 5;
+const TOP_BRIDGE_EDGES = 12;
+
+const BRIDGE_STOP_WORDS = new Set([
+  "about",
+  "after",
+  "again",
+  "against",
+  "almost",
+  "also",
+  "although",
+  "always",
+  "another",
+  "around",
+  "asked",
+  "away",
+  "back",
+  "because",
+  "been",
+  "before",
+  "being",
+  "below",
+  "between",
+  "both",
+  "came",
+  "cant",
+  "come",
+  "could",
+  "days",
+  "does",
+  "done",
+  "dont",
+  "down",
+  "during",
+  "each",
+  "else",
+  "even",
+  "ever",
+  "every",
+  "find",
+  "first",
+  "from",
+  "gave",
+  "give",
+  "goes",
+  "going",
+  "gone",
+  "good",
+  "great",
+  "have",
+  "having",
+  "here",
+  "hers",
+  "herself",
+  "himself",
+  "home",
+  "into",
+  "itself",
+  "just",
+  "keep",
+  "knew",
+  "know",
+  "last",
+  "later",
+  "less",
+  "like",
+  "little",
+  "long",
+  "look",
+  "looking",
+  "made",
+  "make",
+  "many",
+  "maybe",
+  "might",
+  "more",
+  "most",
+  "much",
+  "must",
+  "myself",
+  "near",
+  "need",
+  "never",
+  "next",
+  "nothing",
+  "often",
+  "once",
+  "only",
+  "other",
+  "others",
+  "ours",
+  "over",
+  "part",
+  "people",
+  "place",
+  "please",
+  "quite",
+  "rather",
+  "really",
+  "right",
+  "said",
+  "same",
+  "says",
+  "seen",
+  "should",
+  "since",
+  "some",
+  "someone",
+  "something",
+  "soon",
+  "still",
+  "such",
+  "sure",
+  "take",
+  "taken",
+  "tell",
+  "than",
+  "that",
+  "their",
+  "them",
+  "then",
+  "there",
+  "these",
+  "they",
+  "thing",
+  "things",
+  "think",
+  "this",
+  "those",
+  "though",
+  "thought",
+  "three",
+  "through",
+  "time",
+  "today",
+  "together",
+  "told",
+  "tomorrow",
+  "took",
+  "toward",
+  "under",
+  "until",
+  "upon",
+  "used",
+  "usually",
+  "very",
+  "want",
+  "wanted",
+  "week",
+  "well",
+  "went",
+  "were",
+  "what",
+  "when",
+  "where",
+  "which",
+  "while",
+  "whom",
+  "whose",
+  "will",
+  "with",
+  "within",
+  "without",
+  "wont",
+  "work",
+  "would",
+  "year",
+  "years",
+  "yesterday",
+  "your",
+  "yours",
+]);
+
+function isWordBoundaryChar(ch: string | undefined): boolean {
+  if (!ch) return true;
+  const code = ch.charCodeAt(0);
+  const isAlnum =
+    (code >= 48 && code <= 57) || (code >= 65 && code <= 90) || (code >= 97 && code <= 122);
+  return !isAlnum && code !== 95;
+}
+
+function containsTermFast(normalizedText: string, term: string, isAscii: boolean): boolean {
+  let pos = normalizedText.indexOf(term);
+  if (pos === -1) return false;
+  if (!isAscii) return true;
+  while (pos !== -1) {
+    const before = pos > 0 ? normalizedText[pos - 1] : undefined;
+    const after = normalizedText[pos + term.length];
+    if (isWordBoundaryChar(before) && isWordBoundaryChar(after)) return true;
+    pos = normalizedText.indexOf(term, pos + term.length);
+  }
+  return false;
+}
+
+function containsTerm(normalizedText: string, term: string): boolean {
+  return containsTermFast(normalizedText, term, ASCII_WORD_RE.test(term));
+}
+
+function extractTerms(normalizedText: string, asciiMinLen: number): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const part of wordSegmenter.segment(normalizedText)) {
+    if (!part.isWordLike) continue;
+    const term = part.segment;
+    if (DIGITS_RE.test(term)) continue;
+    const minLen = ASCII_WORD_RE.test(term) ? asciiMinLen : 2;
+    if (Array.from(term).length < minLen || seen.has(term)) continue;
+    seen.add(term);
+    out.push(term);
+  }
+  return out;
+}
+
+function computeQueryIdf(
+  rows: readonly (readonly number[] | undefined)[],
+  width: number,
+): { idf: Float64Array; zQ: number; activeAxes: number } {
+  const n = rows.length;
+  const df = new Float64Array(width);
+  for (let i = 0; i < n; i++) {
+    for (const t of rows[i] ?? []) {
+      if (t >= 0 && t < width) df[t] = df[t]! + 1;
+    }
+  }
+  const idf = new Float64Array(width);
+  let zQ = 0;
+  let activeAxes = 0;
+  for (let t = 0; t < width; t++) {
+    const freq = df[t]!;
+    if (freq <= 0 || freq / n > 0.35) continue;
+    const weight = Math.log(1 + (n - freq + 0.5) / (freq + 0.5));
+    idf[t] = weight;
+    zQ += weight;
+    activeAxes++;
+  }
+  return { idf, zQ, activeAxes };
+}
+
+function computeRowIdfCoverage(
+  rows: readonly (readonly number[] | undefined)[],
+  width: number,
+  idf: Float64Array,
+  zQ: number,
+): { rowIdf: Float64Array; gapGate: number } {
+  const n = rows.length;
+  const rowIdf = new Float64Array(n);
+  let maxCov = 0;
+  for (let i = 0; i < n; i++) {
+    let sum = 0;
+    for (const t of rows[i] ?? []) {
+      if (t >= 0 && t < width) sum += idf[t]!;
+    }
+    rowIdf[i] = sum;
+    if (sum > maxCov) maxCov = sum;
+  }
+  return { rowIdf, gapGate: Math.max(0, 1 - maxCov / zQ) };
+}
+
+function accumulateGapEdge(
+  edge: Edge,
+  rows: readonly (readonly number[] | undefined)[],
+  width: number,
+  idf: Float64Array,
+  rowIdf: Float64Array,
+  gapGate: number,
+  zQ2: number,
+  edgeSeen: Uint8Array,
+  touched: number[],
+  out: Float64Array,
+): void {
+  if (edge.length < 2) return;
+  let edgeTotalIdf = 0;
+  for (const i of edge) {
+    for (const t of rows[i] ?? []) {
+      if (t < 0 || t >= width || idf[t]! <= 0 || edgeSeen[t]) continue;
+      edgeSeen[t] = 1;
+      touched.push(t);
+      edgeTotalIdf += idf[t]!;
+    }
+  }
+  if (touched.length >= 2) {
+    for (const i of edge) {
+      const own = rowIdf[i]!;
+      const comp = Math.max(0, edgeTotalIdf - own);
+      if (own <= 0 || comp <= 0) continue;
+      const raw = (gapGate * own * comp) / zQ2;
+      const score = (4 * raw) / (1 + 4 * raw);
+      if (score > out[i]!) out[i] = score;
+    }
+  }
+  for (const t of touched) edgeSeen[t] = 0;
+  touched.length = 0;
+}
+
+/**
+ * Direction A: query-gap-gated IDF hyperedge response.
+ * Gates hyperedge contribution by (1 - max single-row coverage) and filters high-df terms.
+ */
+export function computeGapIdfResponse(
+  edges: Iterable<Edge>,
+  rows: readonly (readonly number[] | undefined)[],
+  width: number,
+): Float64Array {
+  const n = rows.length;
+  const out = new Float64Array(n);
+  if (n < 2 || width < 2) return out;
+  const { idf, zQ, activeAxes } = computeQueryIdf(rows, width);
+  if (activeAxes < 2 || zQ <= 0) return out;
+  const { rowIdf, gapGate } = computeRowIdfCoverage(rows, width, idf, zQ);
+  if (gapGate <= 1e-6) return out;
+
+  const edgeSeen = new Uint8Array(width);
+  const touched: number[] = [];
+  const zQ2 = zQ * zQ;
+  for (const edge of edges) {
+    accumulateGapEdge(edge, rows, width, idf, rowIdf, gapGate, zQ2, edgeSeen, touched, out);
+  }
+  return out;
+}
+
+interface AnchorInfo {
+  readonly index: number;
+  readonly strength: number;
+  readonly sessionId: string | null;
+}
+
+function selectTopAnchors(
+  candidates: readonly RerankCandidate[],
+  zF0: Float64Array,
+  topoBTidf: Float64Array,
+): AnchorInfo[] {
+  const top: Array<{ index: number; score: number }> = [];
+  for (let i = 0; i < candidates.length; i++) {
+    const z = Number.isFinite(zF0[i]!) ? zF0[i]! : 0;
+    const t = Math.max(-4, Math.min(4, Number.isFinite(topoBTidf[i]!) ? topoBTidf[i]! : 0));
+    const score = z + 0.15 * t;
+    if (z <= 0.5 || score <= 1.0) continue;
+    if (top.length < TOP_ANCHORS || score > top.at(-1)!.score) {
+      top.push({ index: i, score });
+      top.sort((a, b) => b.score - a.score);
+      if (top.length > TOP_ANCHORS) top.pop();
+    }
+  }
+  return top.map(({ index, score }) => ({
+    index,
+    strength: 1 / (1 + Math.exp(-score)),
+    sessionId: candidates[index]!.sessionId ?? null,
+  }));
+}
+
+interface BridgeTermMeta {
+  readonly term: string;
+  maxStrength: number;
+  multiplier: number;
+  readonly anchorSessions: Set<string>;
+}
+
+const ENTITY_PHRASE_RE = /(?<=[a-z0-9,;:\s])[A-Z][a-z]{2,}(?:\s+[A-Z][a-z]{2,})*/g;
+
+export function extractEntityPhrases(rawStatement: string): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const match of rawStatement.match(ENTITY_PHRASE_RE) ?? []) {
+    const norm = match.toLowerCase();
+    if (BRIDGE_STOP_WORDS.has(norm) || seen.has(norm)) continue;
+    seen.add(norm);
+    out.push(norm);
+  }
+  return out;
+}
+
+function addBridgeTerm(
+  byTerm: Map<string, BridgeTermMeta>,
+  term: string,
+  anchor: AnchorInfo,
+  cap: number,
+  multiplier: number,
+): void {
+  let meta = byTerm.get(term);
+  if (!meta) {
+    if (byTerm.size >= cap) return;
+    meta = { term, maxStrength: anchor.strength, multiplier, anchorSessions: new Set() };
+    byTerm.set(term, meta);
+  } else {
+    if (anchor.strength > meta.maxStrength) meta.maxStrength = anchor.strength;
+    if (multiplier > meta.multiplier) meta.multiplier = multiplier;
+  }
+  if (anchor.sessionId) meta.anchorSessions.add(anchor.sessionId);
+}
+
+function collectCandidateBridgeTerms(
+  anchors: readonly AnchorInfo[],
+  normalizedStatements: readonly string[],
+  queryTerms: ReadonlySet<string>,
+  filterStopWords = false,
+  cap = MAX_BRIDGE_CANDIDATES,
+  candidates?: readonly RerankCandidate[],
+  includeEntities = false,
+): BridgeTermMeta[] {
+  const byTerm = new Map<string, BridgeTermMeta>();
+  for (const anchor of anchors) {
+    if (includeEntities && candidates) {
+      for (const phrase of extractEntityPhrases(candidates[anchor.index]!.statement)) {
+        if (!queryTerms.has(phrase)) addBridgeTerm(byTerm, phrase, anchor, cap, 1.35);
+      }
+    }
+    const terms = extractTerms(normalizedStatements[anchor.index]!, 4);
+    if (filterStopWords) terms.sort((a, b) => b.length - a.length);
+    for (const term of terms) {
+      if (queryTerms.has(term) || (filterStopWords && BRIDGE_STOP_WORDS.has(term))) continue;
+      addBridgeTerm(byTerm, term, anchor, cap, 1);
+    }
+  }
+  return [...byTerm.values()];
+}
+
+interface WeightedBridgeEdge {
+  readonly weight: number;
+  readonly hits: readonly number[];
+  readonly anchorSessions: ReadonlySet<string>;
+}
+
+function buildScarceBridgeEdges(
+  termMetas: readonly BridgeTermMeta[],
+  normalizedStatements: readonly string[],
+): WeightedBridgeEdge[] {
+  const n = normalizedStatements.length;
+  const maxDf = Math.max(12, Math.floor(0.03 * n));
+  const scored: WeightedBridgeEdge[] = [];
+  for (const meta of termMetas) {
+    const isAscii = ASCII_WORD_RE.test(meta.term);
+    const hits: number[] = [];
+    for (let i = 0; i < n; i++) {
+      if (!containsTermFast(normalizedStatements[i]!, meta.term, isAscii)) continue;
+      hits.push(i);
+      if (hits.length > maxDf) break;
+    }
+    if (hits.length < 2 || hits.length > maxDf) continue;
+    const idf = Math.log(1 + (n - hits.length + 0.5) / (hits.length + 0.5));
+    scored.push({
+      weight: idf * meta.maxStrength * meta.multiplier,
+      hits,
+      anchorSessions: meta.anchorSessions,
+    });
+  }
+  scored.sort((a, b) => b.weight - a.weight);
+  return scored.slice(0, TOP_BRIDGE_EDGES);
+}
+
+/**
+ * Direction B: bidirectional query-anchor-bridge-memory hypergraph response.
+ * Expands the query using scarce non-query terms from first-hop anchors to bridge to second-hop evidence.
+ */
+export function computeBipartiteBridgeResponse(
+  context: RerankContext,
+  normalizedStatements: readonly string[],
+  queryText: string,
+  zF0: Float64Array,
+  topoBTidf: Float64Array,
+): Float64Array {
+  const n = context.candidates.length;
+  const out = new Float64Array(n);
+  if (n < 3) return out;
+  const anchors = selectTopAnchors(context.candidates, zF0, topoBTidf);
+  if (anchors.length === 0) return out;
+  const queryTerms = new Set(extractTerms(normalize(queryText), 2));
+  const termMetas = collectCandidateBridgeTerms(anchors, normalizedStatements, queryTerms);
+  if (termMetas.length === 0) return out;
+  const edges = buildScarceBridgeEdges(termMetas, normalizedStatements);
+  if (edges.length === 0) return out;
+
+  const anchorSet = new Set(anchors.map((a) => a.index));
+  let zB = 0;
+  for (const edge of edges) zB += edge.weight;
+  if (zB <= 0) return out;
+
+  for (const edge of edges) {
+    for (const i of edge.hits) {
+      if (anchorSet.has(i)) continue;
+      const sess = context.candidates[i]!.sessionId;
+      const damp = sess && edge.anchorSessions.has(sess) ? 0.5 : 1;
+      out[i] = out[i]! + (edge.weight * damp) / zB;
+    }
+  }
+  for (let i = 0; i < n; i++) {
+    if (out[i]! > 1) out[i] = 1;
+  }
+  return out;
+}
+
+function accumulateSparseHits(
+  edges: readonly WeightedBridgeEdge[],
+  candidates: readonly RerankCandidate[],
+  anchorSet: ReadonlySet<number>,
+  zB: number,
+  zVec: Float64Array,
+): Float64Array {
+  const n = candidates.length;
+  const hitCount = new Uint16Array(n);
+  const mass = new Float64Array(n);
+  for (const edge of edges) {
+    for (const i of edge.hits) {
+      if (anchorSet.has(i)) continue;
+      const sess = candidates[i]!.sessionId;
+      const damp = sess && edge.anchorSessions.has(sess) ? 0.5 : 1;
+      hitCount[i] = hitCount[i]! + 1;
+      mass[i] = mass[i]! + (edge.weight * damp) / zB;
+    }
+  }
+  const out = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    const hits = hitCount[i]!;
+    if (hits >= 2 || (hits === 1 && zVec[i]! > 0.5)) {
+      out[i] = Math.min(1, mass[i]!);
+    }
+  }
+  return out;
+}
+
+/**
+ * Full-corpus sparse collaborative bridge response.
+ * Filters stopwords, caps candidate terms, and admits only >=2 scarce bridges or bridge + zVec > 0.5.
+ */
+export function computeSparseBridgeResponse(
+  context: RerankContext,
+  normalizedStatements: readonly string[],
+  queryText: string,
+  zF0: Float64Array,
+  zVec: Float64Array,
+  topoBTidf: Float64Array,
+  includeEntities = false,
+): Float64Array {
+  const n = context.candidates.length;
+  if (n < 3) return new Float64Array(n);
+  const anchors = selectTopAnchors(context.candidates, zF0, topoBTidf);
+  if (anchors.length === 0) return new Float64Array(n);
+  const queryTerms = new Set(extractTerms(normalize(queryText), 2));
+  const termMetas = collectCandidateBridgeTerms(
+    anchors,
+    normalizedStatements,
+    queryTerms,
+    true,
+    MAX_SPARSE_BRIDGE_CANDIDATES,
+    context.candidates,
+    includeEntities,
+  );
+  if (termMetas.length === 0) return new Float64Array(n);
+  const edges = buildScarceBridgeEdges(termMetas, normalizedStatements);
+  if (edges.length === 0) return new Float64Array(n);
+
+  let zB = 0;
+  for (const edge of edges) zB += edge.weight;
+  if (zB <= 0) return new Float64Array(n);
+  const anchorSet = new Set(anchors.map((a) => a.index));
+  return accumulateSparseHits(edges, context.candidates, anchorSet, zB, zVec);
+}
+
+interface NormalizedVectorPool {
+  readonly rows: readonly Float32Array[];
+  readonly invNorm: Float64Array;
+  readonly mean: Float64Array;
+  readonly dimensions: number;
+}
+
+function loadNormalizedVectors(
+  candidates: readonly RerankCandidate[],
+  vectors: ReadonlyMap<string, Float32Array>,
+): NormalizedVectorPool | undefined {
+  const n = candidates.length;
+  const dimensions = vectors.get(candidates[0]!.id)?.length;
+  if (!dimensions) return undefined;
+  const rows: Float32Array[] = [];
+  const invNorm = new Float64Array(n);
+  const mean = new Float64Array(dimensions);
+  for (let i = 0; i < n; i++) {
+    const row = vectors.get(candidates[i]!.id);
+    if (row?.length !== dimensions) return undefined;
+    const norm = Math.sqrt(squaredL2Norm(row));
+    if (!Number.isFinite(norm) || norm === 0) return undefined;
+    const inv = 1 / norm;
+    rows.push(row);
+    invNorm[i] = inv;
+    for (let d = 0; d < dimensions; d++) mean[d] = mean[d]! + row[d]! * inv;
+  }
+  for (let d = 0; d < dimensions; d++) mean[d] = mean[d]! / n;
+  return { rows, invNorm, mean, dimensions };
+}
+
+function normalizeQueryDirection(
+  queryVector: Float32Array | undefined,
+  dimensions: number,
+): Float64Array | undefined {
+  if (!queryVector || queryVector.length !== dimensions) return undefined;
+  const norm = Math.sqrt(squaredL2Norm(queryVector));
+  if (!Number.isFinite(norm) || norm <= 0) return undefined;
+  return Float64Array.from(queryVector, (x) => x / norm);
+}
+
+function buildOrthogonalHyperedges(
+  anchors: readonly AnchorInfo[],
+  pool: NormalizedVectorPool,
+  qHat: Float64Array | undefined,
+): Array<{ readonly u: Float32Array; readonly muDot: number }> {
+  const { rows, invNorm, mean, dimensions } = pool;
+  const edges: Array<{ readonly u: Float32Array; readonly muDot: number }> = [];
+  const v = new Float64Array(dimensions);
+  for (const anchor of anchors) {
+    const row = rows[anchor.index]!;
+    const inv = invNorm[anchor.index]!;
+    for (let d = 0; d < dimensions; d++) v[d] = row[d]! * inv - mean[d]!;
+    if (qHat) {
+      let proj = 0;
+      for (let d = 0; d < dimensions; d++) proj += v[d]! * qHat[d]!;
+      for (let d = 0; d < dimensions; d++) v[d] = v[d]! - proj * qHat[d]!;
+    }
+    let normSq = 0;
+    for (let d = 0; d < dimensions; d++) normSq += v[d]! * v[d]!;
+    const uNorm = Math.sqrt(normSq);
+    if (!Number.isFinite(uNorm) || uNorm <= 1e-8) continue;
+    const u = Float32Array.from(v, (x) => x / uNorm);
+    let muDot = 0;
+    for (let d = 0; d < dimensions; d++) muDot += mean[d]! * u[d]!;
+    edges.push({ u, muDot });
+  }
+  return edges;
+}
+
+function scoreSemanticHyperedges(
+  pool: NormalizedVectorPool,
+  edges: ReadonlyArray<{ readonly u: Float32Array; readonly muDot: number }>,
+  anchorSet: ReadonlySet<number>,
+): Float64Array {
+  const n = pool.rows.length;
+  const raw = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    let best = -Infinity;
+    const row = pool.rows[i]!;
+    const inv = pool.invNorm[i]!;
+    for (const { u, muDot } of edges) {
+      const sim = dotF32(row, u) * inv - muDot;
+      if (sim > best) best = sim;
+    }
+    raw[i] = best;
+  }
+  const zSem = standardizeResponse(raw);
+  const out = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    if (!anchorSet.has(i)) out[i] = Math.max(0, Math.min(3, zSem[i]!)) / 3;
+  }
+  return out;
+}
+
+/**
+ * Orthogonal residual multi-semantic hyperedges from top-3 anchors.
+ * Subtracts corpus centroid and projects out query direction to capture second-hop semantic bridges.
+ */
+export function computeSemanticHyperedgeResponse(
+  context: RerankContext,
+  zF0: Float64Array,
+  topoBTidf: Float64Array,
+): Float64Array {
+  const n = context.candidates.length;
+  if (!context.feedbackVectors || n < 8 || context.feedbackVectors.size < n) {
+    return new Float64Array(n);
+  }
+  const anchors = selectTopAnchors(context.candidates, zF0, topoBTidf).slice(0, 3);
+  if (anchors.length === 0) return new Float64Array(n);
+  const pool = loadNormalizedVectors(context.candidates, context.feedbackVectors);
+  if (!pool) return new Float64Array(n);
+  const qHat = normalizeQueryDirection(context.queryVector, pool.dimensions);
+  const edges = buildOrthogonalHyperedges(anchors, pool, qHat);
+  if (edges.length === 0) return new Float64Array(n);
+  return scoreSemanticHyperedges(pool, edges, new Set(anchors.map((a) => a.index)));
+}
+
+export function computeSmoothBridgeSignal(
+  mode: SmoothHypergraphMode,
+  context: RerankContext,
+  normalizedStatements: readonly string[],
+  queryText: string,
+  zF0: Float64Array,
+  zVec: Float64Array,
+  topoBTidf: Float64Array,
+): Float64Array {
+  if (mode === "sparse") {
+    return computeSparseBridgeResponse(
+      context,
+      normalizedStatements,
+      queryText,
+      zF0,
+      zVec,
+      topoBTidf,
+      false,
+    );
+  }
+  const sem = computeSemanticHyperedgeResponse(context, zF0, topoBTidf);
+  if (mode === "semantic") return sem;
+  const ent = computeSparseBridgeResponse(
+    context,
+    normalizedStatements,
+    queryText,
+    zF0,
+    zVec,
+    topoBTidf,
+    true,
+  );
+  const out = new Float64Array(context.candidates.length);
+  for (let i = 0; i < out.length; i++) out[i] = Math.min(1, 0.7 * sem[i]! + 0.5 * ent[i]!);
+  return out;
+}
+
+export function computeHypergraphBonus(
+  mode: HypergraphMode,
+  context: RerankContext,
+  edges: Iterable<Edge>,
+  rows: readonly (readonly number[] | undefined)[],
+  width: number,
+  normalizedStatements: readonly string[],
+  queryText: string,
+  zF0: Float64Array,
+  zVec: Float64Array,
+  topoBTidf: Float64Array,
+  weight: number,
+): Float64Array {
+  const n = context.candidates.length;
+  let raw: Float64Array;
+  if (mode === "gap_idf") {
+    raw = computeGapIdfResponse(edges, rows, width);
+  } else if (mode === "bipartite_bridge") {
+    raw = computeBipartiteBridgeResponse(context, normalizedStatements, queryText, zF0, topoBTidf);
+  } else if (mode === "sparse_bridge") {
+    raw = computeSparseBridgeResponse(
+      context,
+      normalizedStatements,
+      queryText,
+      zF0,
+      zVec,
+      topoBTidf,
+    );
+  } else {
+    const gap = computeGapIdfResponse(edges, rows, width);
+    const bridge = computeBipartiteBridgeResponse(
+      context,
+      normalizedStatements,
+      queryText,
+      zF0,
+      topoBTidf,
+    );
+    raw = new Float64Array(n);
+    for (let i = 0; i < n; i++) raw[i] = 0.5 * gap[i]! + 0.5 * bridge[i]!;
+  }
+  let lifted = 0;
+  for (let i = 0; i < n; i++) {
+    const val = raw[i]! * weight;
+    raw[i] = val;
+    if (val > 0) lifted++;
+  }
+  context.trace?.count?.("jointLifted", lifted);
+  return raw;
+}
+
+interface WindowItem {
+  readonly id: string;
+  readonly baseScore: number;
+  readonly sessionId: string | null;
+  readonly qHits: readonly number[];
+  readonly bHits: readonly number[];
+}
+
+function buildWindowNeeds(
+  queryText: string,
+  normWindow: readonly string[],
+): { qTerms: string[]; unmet: Float64Array } {
+  const qTerms = extractTerms(normalize(queryText), 2);
+  const w = normWindow.length;
+  const unmet = new Float64Array(qTerms.length);
+  let total = 0;
+  for (let t = 0; t < qTerms.length; t++) {
+    const isAscii = ASCII_WORD_RE.test(qTerms[t]!);
+    let df = 0;
+    for (let i = 0; i < w; i++) if (containsTermFast(normWindow[i]!, qTerms[t]!, isAscii)) df++;
+    if (df <= 0 || df / w > 0.6) continue;
+    const idf = Math.log(1 + (w - df + 0.5) / (df + 0.5));
+    unmet[t] = idf;
+    total += idf;
+  }
+  if (total > 0) for (let t = 0; t < qTerms.length; t++) unmet[t] = unmet[t]! / total;
+  return { qTerms, unmet };
+}
+
+function buildAnchorBridges(
+  anchorNorms: readonly string[],
+  normWindow: readonly string[],
+  qSet: ReadonlySet<string>,
+): { bTerms: string[]; bridgeUnmet: Float64Array } {
+  const bTerms: string[] = [];
+  const seen = new Set<string>();
+  const w = normWindow.length;
+  const maxDf = Math.max(6, Math.floor(0.2 * w));
+  for (const anchorNorm of anchorNorms) {
+    for (const term of extractTerms(anchorNorm, 4)) {
+      if (qSet.has(term) || seen.has(term) || bTerms.length >= 24) continue;
+      seen.add(term);
+      const isAscii = ASCII_WORD_RE.test(term);
+      let df = 0;
+      for (let i = 0; i < w; i++) if (containsTermFast(normWindow[i]!, term, isAscii)) df++;
+      if (df >= 2 && df <= maxDf) bTerms.push(term);
+    }
+  }
+  const bridgeUnmet = new Float64Array(bTerms.length);
+  if (bTerms.length > 0) bridgeUnmet.fill(1 / bTerms.length);
+  return { bTerms, bridgeUnmet };
+}
+
+function matchIndices(norm: string, terms: readonly string[]): number[] {
+  const hits: number[] = [];
+  for (let i = 0; i < terms.length; i++) if (containsTerm(norm, terms[i]!)) hits.push(i);
+  return hits;
+}
+
+function decayUnmet(unmet: Float64Array, hits: readonly number[], factor: number): void {
+  for (const idx of hits) unmet[idx] = unmet[idx]! * factor;
+}
+
+function candidateGain(
+  item: WindowItem,
+  unmet: Float64Array,
+  bridgeUnmet: Float64Array,
+  sessionCounts: ReadonlyMap<string, number>,
+  qWeight: number,
+  bWeight: number,
+  sessPenalty: number,
+): number {
+  let qSum = 0;
+  for (const t of item.qHits) qSum += unmet[t]!;
+  let bSum = 0;
+  for (const b of item.bHits) bSum += bridgeUnmet[b]!;
+  const sessDup = item.sessionId ? Math.max(0, (sessionCounts.get(item.sessionId) ?? 0) - 1) : 0;
+  return qWeight * qSum + bWeight * bSum - sessPenalty * sessDup;
+}
+
+function seedLockedItems(
+  items: readonly WindowItem[],
+  initialCount: number,
+  used: Uint8Array,
+  unmet: Float64Array,
+  bridgeUnmet: Float64Array,
+  sessionCounts: Map<string, number>,
+): string[] {
+  const selectedIds: string[] = [];
+  for (let k = 0; k < initialCount; k++) {
+    used[k] = 1;
+    selectedIds.push(items[k]!.id);
+    decayUnmet(unmet, items[k]!.qHits, 0.25);
+    if (k > 0) decayUnmet(bridgeUnmet, items[k]!.bHits, 0.25);
+    const sess = items[k]!.sessionId;
+    if (sess) sessionCounts.set(sess, (sessionCounts.get(sess) ?? 0) + 1);
+  }
+  return selectedIds;
+}
+
+function selectNextWindowItem(
+  items: readonly WindowItem[],
+  lockTop: number,
+  windowSize: number,
+  used: Uint8Array,
+  unmet: Float64Array,
+  bridgeUnmet: Float64Array,
+  sessionCounts: ReadonlyMap<string, number>,
+  qWeight: number,
+  bWeight: number,
+  sessPenalty: number,
+): number {
+  let bestIdx = -1;
+  let bestVal = -Infinity;
+  for (let i = lockTop; i < windowSize; i++) {
+    if (used[i]) continue;
+    const val =
+      items[i]!.baseScore +
+      candidateGain(items[i]!, unmet, bridgeUnmet, sessionCounts, qWeight, bWeight, sessPenalty);
+    if (val > bestVal) {
+      bestVal = val;
+      bestIdx = i;
+    }
+  }
+  return bestIdx;
+}
+
+function prepareWindowItems(
+  context: RerankContext,
+  scores: readonly { readonly id: string; readonly score: number }[],
+  windowSize: number,
+  lockTop: number,
+): { items: WindowItem[]; unmet: Float64Array; bridgeUnmet: Float64Array } {
+  const byId = new Map(context.candidates.map((c) => [c.id, c]));
+  const normWindow = scores
+    .slice(0, windowSize)
+    .map(({ id }) => normalize(byId.get(id)?.statement ?? ""));
+  const { qTerms, unmet } = buildWindowNeeds(context.queryText, normWindow);
+  const { bTerms, bridgeUnmet } = buildAnchorBridges(
+    normWindow.slice(0, lockTop),
+    normWindow,
+    new Set(qTerms),
+  );
+  const items: WindowItem[] = scores.slice(0, windowSize).map(({ id, score }, idx) => ({
+    id,
+    baseScore: score,
+    sessionId: byId.get(id)?.sessionId ?? null,
+    qHits: matchIndices(normWindow[idx]!, qTerms),
+    bHits: matchIndices(normWindow[idx]!, bTerms),
+  }));
+  return { items, unmet, bridgeUnmet };
+}
+
+function fillSetSlots(
+  items: readonly WindowItem[],
+  lockTop: number,
+  windowSize: number,
+  pickCount: number,
+  used: Uint8Array,
+  selectedIds: string[],
+  unmet: Float64Array,
+  bridgeUnmet: Float64Array,
+  sessionCounts: Map<string, number>,
+  options: SetHypergraphOptions | undefined,
+): void {
+  const qWeight = options?.qWeight ?? 0.2;
+  const bWeight = options?.bWeight ?? 0.15;
+  const sessPenalty = options?.sessPenalty ?? 0.04;
+  while (selectedIds.length < pickCount) {
+    const bestIdx = selectNextWindowItem(
+      items,
+      lockTop,
+      windowSize,
+      used,
+      unmet,
+      bridgeUnmet,
+      sessionCounts,
+      qWeight,
+      bWeight,
+      sessPenalty,
+    );
+    if (bestIdx === -1) break;
+    used[bestIdx] = 1;
+    const chosen = items[bestIdx]!;
+    selectedIds.push(chosen.id);
+    decayUnmet(unmet, chosen.qHits, 0.25);
+    decayUnmet(bridgeUnmet, chosen.bHits, 0.25);
+    if (chosen.sessionId) {
+      sessionCounts.set(chosen.sessionId, (sessionCounts.get(chosen.sessionId) ?? 0) + 1);
+    }
+  }
+}
+
+/**
+ * Direction C: greedy set-level hypergraph gap-filling selector over top candidates.
+ * Locks top-`lockTop` rows, tracks unmet query/bridge needs, and promotes complementary evidence.
+ */
+export function rerankSetHypergraph(
+  context: RerankContext,
+  ranking: ScoredRanking,
+  limit?: number,
+  options?: SetHypergraphOptions,
+): ScoredRanking {
+  const { scores } = ranking;
+  const targetK = limit !== undefined ? Math.min(scores.length, limit) : scores.length;
+  if (scores.length <= 2 || targetK <= 1) {
+    return limit !== undefined ? { scores: scores.slice(0, targetK) } : ranking;
+  }
+  const windowSize = Math.min(scores.length, Math.max(targetK * 2, 40));
+  const lockTop = Math.min(windowSize, Math.max(1, options?.lockTop ?? 1));
+  const { items, unmet, bridgeUnmet } = prepareWindowItems(context, scores, windowSize, lockTop);
+
+  const used = new Uint8Array(windowSize);
+  const sessionCounts = new Map<string, number>();
+  const selectedIds = seedLockedItems(
+    items,
+    Math.min(lockTop, targetK),
+    used,
+    unmet,
+    bridgeUnmet,
+    sessionCounts,
+  );
+  fillSetSlots(
+    items,
+    lockTop,
+    windowSize,
+    Math.min(windowSize, targetK),
+    used,
+    selectedIds,
+    unmet,
+    bridgeUnmet,
+    sessionCounts,
+    options,
+  );
+
+  const outScores = selectedIds.map((id, slot) => ({ id, score: scores[slot]!.score }));
+  for (let i = windowSize; i < targetK; i++) outScores.push(scores[i]!);
+  return { scores: outScores };
+}
+
+export function smoothSlotWeight(slot1Based: number, opt: SmoothHypergraphOptions): number {
+  const x = (slot1Based - opt.onsetK) / Math.max(1e-6, opt.tau);
+  const sig = x >= 0 ? 1 / (1 + Math.exp(-x)) : Math.exp(x) / (1 + Math.exp(x));
+  return opt.lambda * sig;
+}
+
+export type { TurnRuns };

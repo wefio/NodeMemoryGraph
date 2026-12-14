@@ -181,6 +181,7 @@ async function selectStandardHybrid<T extends RankableMemory>(
   trace?: SnapshotResponseExecution["trace"],
   vocabulary?: MemorySnapshotPort["retrievalVocabulary"],
   feedbackVectors?: ReadonlyMap<string, Float32Array>,
+  queryVector?: Float32Array,
 ): Promise<T[]> {
   if (rerankGraph === false && !budget) return ranked.slice(0, limit);
   const byId = new Map(ranked.map((candidate) => [candidate.memory.id, candidate]));
@@ -222,6 +223,7 @@ async function selectStandardHybrid<T extends RankableMemory>(
           budget ? undefined : limit,
           shared,
           feedbackVectors,
+          queryVector,
         );
   const aligned = alignNeeds(shared, candidates, ordered);
   if (aligned) trace?.count?.("reusedNeedRows", aligned.needs.length);
@@ -291,6 +293,7 @@ async function evaluateDeferredNodes(
   budget?: ResponseBudget,
   vocabulary?: MemorySnapshotPort["retrievalVocabulary"],
   feedbackVectors?: ReadonlyMap<string, Float32Array>,
+  queryVector?: Float32Array,
 ): Promise<MemorySearchResult[]> {
   const eligible = page.candidates
     .map(({ entity }) => entity.value)
@@ -312,6 +315,7 @@ async function evaluateDeferredNodes(
     options.evaluationTrace,
     vocabulary,
     feedbackVectors,
+    queryVector,
   );
   const scores = new Map(selected.map(({ memory, combinedScore }) => [memory.id, combinedScore]));
   return hydrateCandidates(
@@ -329,13 +333,22 @@ async function evaluateDeferredNodes(
   );
 }
 
+function isSemanticHypergraphNode(node: ComputeGraphSpec["nodes"][number]): boolean {
+  const raw = node.params?.smoothHypergraph;
+  if (!raw || typeof raw !== "object") return false;
+  const mode = (raw as { mode?: unknown }).mode;
+  return mode === "semantic" || mode === "semantic_entity";
+}
+
 function usesFeedback(options: MemoryQueryOptions) {
   return (
     options.rerankGraph &&
     options.rerankGraph.nodes.some(
       (n) =>
         n.op === "feedback_direction" ||
-        (n.op === "converged_rerank" && n.params?.feedback === true),
+        (n.op === "converged_rerank" && n.params?.feedback === true) ||
+        ((n.op === "converged_rerank" || n.op === "converged_responses") &&
+          isSemanticHypergraphNode(n)),
     )
   );
 }
@@ -379,6 +392,7 @@ function evaluateHybridPage(
       : undefined;
   const signals = new Map(page.candidates.map((row) => [row.entity.value.id, row]));
   const vocabulary = params.cacheVocabulary === true ? port.retrievalVocabulary : undefined;
+  const queryVector = semantic?.vector ? Float32Array.from(semantic.vector) : undefined;
   if (page.exhaustive && params.deferredNodes === true) {
     const feedbackVectors = readFeedbackVectors(port, page, options, semantic, signals.keys());
     return evaluateDeferredNodes(
@@ -391,6 +405,7 @@ function evaluateHybridPage(
       budget,
       vocabulary,
       feedbackVectors,
+      queryVector,
     );
   }
   return hydrateCandidates(
@@ -412,6 +427,8 @@ function evaluateHybridPage(
               budget,
               options.evaluationTrace,
               vocabulary,
+              undefined,
+              queryVector,
             );
       return attachHybridScores(selected, signals, text);
     },

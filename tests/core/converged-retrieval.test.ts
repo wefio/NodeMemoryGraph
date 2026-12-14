@@ -234,6 +234,134 @@ test("scoreConvergedCandidates matches exported Python MLP parity within 1e-6 an
   }
 });
 
+test("anchor-only projection equals zero residual and skips feature rows for normal pools", () => {
+  const rows = Array.from({ length: 250 }, (_, i) =>
+    makeCandidate(String(i), ["oak", "pine", "elm"][i % 3]!, Math.sin(i), {
+      sessionId: "group",
+      turnOrdinal: i,
+      bm25: i % 7,
+      vectorScore: Math.cos(i),
+    }),
+  );
+  for (const joint of [undefined, { relation: "session", mode: "triple" }] as const) {
+    const graph = createConvergedRerankGraph({ id: "matrix", joint });
+    const zero = {
+      ...graph,
+      nodes: graph.nodes.map((node) =>
+        node.op === "converged_rerank" ? { ...node, params: { residualScale: 0 } } : node,
+      ),
+    };
+    const fast = NMG_NAMED_RECIPES[joint ? "joint-anchor-v1" : "converged-anchor-v1"]!;
+    for (const n of [3, 5, 250]) {
+      const counts = new Map<string, number>();
+      const trace = Object.assign(() => {}, { count: (k: string, v: number) => counts.set(k, v) });
+      const pool = rows.slice(0, n);
+      const expected = rerankCandidatesWithGraph(pool, "oak pine elm", zero);
+      const actual = rerankCandidatesWithGraph(pool, "oak pine elm", fast, trace);
+      assert.deepEqual(actual, expected);
+      assert.equal(counts.get("mlp"), 0);
+      if (n >= 5) assert.equal(counts.get("featureRows"), 0);
+    }
+  }
+});
+
+test("joint QKV kernels keep non-terminal evidence and exact terminal scores", () => {
+  const candidates = Array.from({ length: 256 }, (_, i) =>
+    makeCandidate(String(i), ["oak", "pine", "elm", "sand"][i % 4]!, i % 17 === 0 ? 3 : 0, {
+      sessionId: "s" + Math.floor(i / 4),
+      turnOrdinal: i % 4,
+      vectorScore: i % 4 === 3 ? 1 : 0,
+    }),
+  );
+  const run = (graph: ReturnType<typeof createConvergedRerankGraph>, limit?: number) =>
+    rerankCandidatesWithGraph(candidates, "oak pine elm", graph, undefined, undefined, limit);
+  const baseline = run(CONVERGED_RERANK_GRAPH);
+  for (const mode of ["pair", "triple", "bridge"] as const) {
+    const graph = createConvergedRerankGraph({
+      id: "joint-" + mode,
+      execution: "bounded",
+      joint: { mode, relation: "session" },
+    });
+    const full = run(graph);
+    assert.equal(full.length, candidates.length);
+    assert.notDeepEqual(full, baseline);
+    assert.deepEqual(run(graph, 20), full.slice(0, 20));
+    const absent = createConvergedRerankGraph({
+      id: "missing-" + mode,
+      joint: { mode, relation: "day" },
+    });
+    assert.deepEqual(run(absent), baseline);
+  }
+});
+
+test("readout joint placement preserves 32-feature distribution and exact bounded Top-K", () => {
+  const candidates = Array.from({ length: 256 }, (_, i) => {
+    const session = Math.floor(i / 4);
+    const term = session % 2 === 0 ? ["oak", "pine", "elm", "sand"][i % 4]! : "oak";
+    return makeCandidate(String(i), term, i % 17 === 0 ? 3 : 0, {
+      sessionId: "s" + session,
+      turnOrdinal: i % 4,
+      vectorScore: i % 4 === 3 ? 1 : 0,
+    });
+  });
+  const scoreGraph = (
+    graph: ReturnType<typeof createConvergedRerankGraph>,
+    pool = candidates,
+    terminalLimit?: number,
+  ) =>
+    evaluateSyncComputeGraph<unknown[], ScoredRanking, RerankContext>(
+      graph,
+      RERANK_COMPUTE_REGISTRY,
+      [],
+      {
+        candidates: pool,
+        queryText: "oak pine elm",
+        ...(terminalLimit !== undefined ? { terminalLimit } : {}),
+      },
+    ).scores;
+
+  // 1. weight: 0 matches baseline exactly (normal and tiny pools)
+  const zeroGraph = createConvergedRerankGraph({
+    id: "joint-readout-zero",
+    joint: { relation: "session", mode: "triple", placement: "readout", weight: 0 },
+  });
+  assert.deepEqual(scoreGraph(zeroGraph), scoreGraph(CONVERGED_RERANK_GRAPH));
+  assert.deepEqual(
+    scoreGraph(zeroGraph, candidates.slice(0, 3)),
+    scoreGraph(CONVERGED_RERANK_GRAPH, candidates.slice(0, 3)),
+  );
+
+  // 2. 32-dim feature matrix (including zF0, qGap20, qHeadStd) has zero distribution shift
+  const context: RerankContext = { queryText: "oak pine elm", candidates };
+  const match = matchConvergedResponses(context);
+  const turns = addressConvergedResponses(context);
+  const baseMatrix = materializeConverged(evaluateConvergedColumns(context, match, turns, false));
+  const readoutCols = evaluateConvergedColumns(context, match, turns, false, {
+    relation: "session",
+    mode: "triple",
+    placement: "readout",
+    weight: 0.25,
+  });
+  const readoutMatrix = materializeConverged(readoutCols);
+  assert.deepEqual(readoutMatrix.data, baseMatrix.data);
+  assert.ok(readoutMatrix.jointBonus?.some((v) => v > 0));
+
+  // 3. bounded Top-20 matches full evaluation Top-20 bit-for-bit (both IDs and scores)
+  const fullGraph = createConvergedRerankGraph({
+    id: "joint-readout-full",
+    joint: { relation: "session", mode: "triple", placement: "readout", weight: 0.25 },
+  });
+  const boundedGraph = createConvergedRerankGraph({
+    id: "joint-readout-bounded",
+    execution: "bounded",
+    joint: { relation: "session", mode: "triple", placement: "readout", weight: 0.25 },
+  });
+  const baseline = scoreGraph(CONVERGED_RERANK_GRAPH);
+  const full = scoreGraph(fullGraph);
+  assert.notDeepEqual(full, baseline);
+  assert.deepEqual(scoreGraph(boundedGraph, candidates, 20), full.slice(0, 20));
+});
+
 test("extractConvergedFeatureMatrix and scorer are deterministic, finite, and embedder-scale invariant", () => {
   const baseCandidates: RerankCandidate[] = [
     makeCandidate("a", "Elena booked an autumn bullet train to Osaka in 2025.", 3.5, {

@@ -36,6 +36,7 @@ export interface ScoredRanking {
 
 export interface RerankContext {
   readonly feedbackVectors?: ReadonlyMap<string, Float32Array>;
+  readonly queryVector?: Float32Array;
   readonly terminalLimit?: number;
   readonly queryNeeds?: import("./query-coverage.ts").QueryNeeds;
   readonly queryText: string;

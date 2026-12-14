@@ -10,6 +10,7 @@
  */
 
 import { positiveReadout } from "./bounded-readout.ts";
+import { smoothSlotWeight, type SmoothHypergraphOptions } from "./hypergraph-joint.ts";
 import {
   CONVERGED_FEATURE_DIM,
   CONVERGED_FEATURE_NAMES,
@@ -478,14 +479,20 @@ function anchor(data: Float64Array, base: number) {
   );
 }
 
+export function anchorColumn(z: Float64Array, t: Float64Array) {
+  return z.map((_, i) => anchorValue(finiteFeature(z, i), finiteFeature(t, i)));
+}
+
 function anchorValue(z: number, t: number) {
   return z + CONVERGED_TOPOB_WEIGHT * Math.max(-4, Math.min(4, t));
 }
 
 function prefixAnchor(input: ConvergedInput, i: number) {
-  return "data" in input
-    ? anchor(input.data, i * CONVERGED_FEATURE_DIM)
-    : anchorValue(finiteFeature(input.zF0, i), finiteFeature(input.topoBTidf, i));
+  const base =
+    "data" in input
+      ? anchor(input.data, i * CONVERGED_FEATURE_DIM)
+      : anchorValue(finiteFeature(input.zF0, i), finiteFeature(input.topoBTidf, i));
+  return base + (input.jointBonus ? finiteFeature(input.jointBonus, i) : 0);
 }
 
 function localResidual(input: ConvergedInput) {
@@ -546,6 +553,116 @@ export function scoreConvergedPrefix(
   if (local) return positiveReadout(local, matrix.numCandidates, k, preserveMinimum);
 }
 
+interface SmoothSurvivors {
+  readonly origIdx: number[];
+  readonly baseScores: number[];
+  readonly h2Vals: number[];
+  readonly shift: number;
+}
+
+function evaluateSmoothSurvivors(
+  matrix: ConvergedInput,
+  h2: Float64Array,
+  k: number | undefined,
+  scale: number,
+  maxW: number,
+): SmoothSurvivors {
+  const n = matrix.numCandidates;
+  const baseAnchors = new Float64Array(n);
+  let baseMin = Infinity;
+  for (let i = 0; i < n; i++) {
+    const a = prefixAnchor(matrix, i);
+    baseAnchors[i] = a;
+    if (a < baseMin) baseMin = a;
+  }
+  const radius = Math.abs(scale) * CONVERGED_RESIDUAL_ALPHA;
+  let cutoff = -Infinity;
+  if (k !== undefined && k < n && k >= 1) {
+    const sorted = Array.from(baseAnchors).sort((a, b) => b - a);
+    cutoff = sorted[k - 1]! - radius;
+  }
+  const evalResidual = localResidual(matrix);
+  const origIdx: number[] = [];
+  const baseScores: number[] = [];
+  const h2Vals: number[] = [];
+  for (let i = 0; i < n; i++) {
+    const bonus = Number.isFinite(h2[i]!) ? Math.max(0, h2[i]!) : 0;
+    if (baseAnchors[i]! + maxW * bonus + radius < cutoff) continue;
+    origIdx.push(i);
+    baseScores.push(baseAnchors[i]! + scale * evalResidual(i));
+    h2Vals.push(bonus);
+  }
+  const lbMin = baseMin - radius;
+  return { origIdx, baseScores, h2Vals, shift: lbMin < 1 ? 1 - lbMin : 0 };
+}
+
+function pickSmoothSlot(surv: SmoothSurvivors, used: Uint8Array, w: number): number {
+  let best = -1;
+  let bestSlotScore = -Infinity;
+  for (let j = 0; j < surv.origIdx.length; j++) {
+    if (used[j]) continue;
+    const base = surv.baseScores[j]!;
+    const val = base + w * surv.h2Vals[j]!;
+    if (
+      val > bestSlotScore ||
+      (val === bestSlotScore &&
+        (base > surv.baseScores[best]! ||
+          (base === surv.baseScores[best]! && surv.origIdx[j]! < surv.origIdx[best]!)))
+    ) {
+      bestSlotScore = val;
+      best = j;
+    }
+  }
+  return best;
+}
+
+/**
+ * Full-corpus smooth k-sensitive readout with exact bounded pruning against worst-case upper bound.
+ */
+export function scoreSmoothHypergraphPrefix(
+  matrix: ConvergedInput,
+  h2: Float64Array,
+  candidates: readonly { readonly id: string }[],
+  limit: number | undefined,
+  scale: number,
+  opt: SmoothHypergraphOptions,
+  count?: (key: string, n: number) => void,
+): { readonly scores: readonly { readonly id: string; readonly score: number }[] } {
+  const n = matrix.numCandidates;
+  const k = limit !== undefined ? Math.min(n, Math.max(1, limit)) : undefined;
+  const slotLimit = k ?? Math.min(n, 40);
+  const maxW = smoothSlotWeight(slotLimit, opt);
+  const surv = evaluateSmoothSurvivors(matrix, h2, k, scale, maxW);
+  count?.("featureRows", "data" in matrix ? n : surv.origIdx.length);
+  count?.("mlp", surv.origIdx.length);
+
+  const used = new Uint8Array(surv.origIdx.length);
+  const outScores: Array<{ readonly id: string; readonly score: number }> = [];
+  let prevScore = Infinity;
+  const picks = Math.min(slotLimit, surv.origIdx.length);
+  for (let s = 1; s <= picks; s++) {
+    const w = smoothSlotWeight(s, opt);
+    const best = pickSmoothSlot(surv, used, w);
+    if (best === -1) break;
+    used[best] = 1;
+    const raw = surv.baseScores[best]! + w * surv.h2Vals[best]! + surv.shift;
+    prevScore = Math.min(prevScore, raw);
+    outScores.push({ id: candidates[surv.origIdx[best]!]!.id, score: prevScore });
+  }
+  if (k === undefined && picks < surv.origIdx.length) {
+    const rest = Array.from({ length: surv.origIdx.length }, (_, j) => j)
+      .filter((j) => !used[j])
+      .sort(
+        (a, b) => surv.baseScores[b]! - surv.baseScores[a]! || surv.origIdx[a]! - surv.origIdx[b]!,
+      );
+    for (const j of rest) {
+      prevScore = Math.min(prevScore, surv.baseScores[j]! + surv.shift);
+      outScores.push({ id: candidates[surv.origIdx[j]!]!.id, score: prevScore });
+    }
+  }
+  return { scores: outScores };
+}
+
 /** Score a converged feature matrix using the trained Topology-B-anchored bounded residual MLP. */
 export function scoreConvergedCandidates(
   matrix: ConvergedFeatureMatrix,
@@ -559,12 +676,13 @@ export function scoreConvergedCandidates(
     );
   }
   const scale = Number.isFinite(residualScale) ? residualScale : 1;
-  const { data } = matrix;
+  const { data, jointBonus } = matrix;
   const output = new Float64Array(n);
   const normalized = new Float64Array(CONVERGED_FEATURE_DIM);
   for (let candidate = 0; candidate < n; candidate++) {
     const base = candidate * CONVERGED_FEATURE_DIM;
-    output[candidate] = anchor(data, base) + scale * residual(data, base, normalized);
+    const bonus = jointBonus ? finiteFeature(jointBonus, candidate) : 0;
+    output[candidate] = anchor(data, base) + bonus + scale * residual(data, base, normalized);
   }
   return output;
 }

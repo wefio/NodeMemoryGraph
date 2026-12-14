@@ -76,3 +76,19 @@ Converged 图将匹配、轮次寻址、特征核和有界评分拆为独立节�
 终端仅需前 K 名且 ID 唯一时，先用已有边界算出初始前三名和全局最低分，请求内复用已算的 MLP。设锚点为 A、残差半径为 R、正分平移量为 S、已知反馈修正为 B，最终区间按 `((A ± R) + S) + B` 的顺序逐步舍入。已算行改用精确分。只有上界严格低于第 K 大下界时才排除输出资格。同分依次按平移后的初始读出分、输入下标决定。统计域保留全部合资格行。主向量缺失或异常时关闭反馈。完整排序需求、依赖全体的选择器、小池及不支持的边界保留完整执行。见[配对测量](../../experiments/retrieval/converged-retrieval-integration-2026-12-09.zh-CN.md#第二条证据与两阶段读出)。
 
 使用 `unified-cached-exact-v1` 时，SQL 先应用显式事件时间上下限，再加载向量 BLOB。固定读快照只需为新 ID 读取主向量和分块向量。同一后端在读连接、数据版本、记忆修订号、模型和维数均相同时，允许重叠窗口共享不可变向量页。每次只对本次 ID 评分，需要主向量时交付独立副本。版本变化或填充失败时放弃复用，写连接绕过复用。256 MiB 限制针对向量和范数载荷，未计对象开销。
+
+### 查询内超边联合匹配
+
+`createConvergedRerankGraph` 可通过 `joint` 选择关系和联合响应。QKV 评价核在已有词项匹配时记录稀疏下标，先对合资格行计算组合响应，再执行 MLP 和 Top-K。去重词项是需求的词法近似。双行与三行模式把向量 Z 分数至少为 1 作为额外二值轴，桥接模式将其分配给独立的第三条记忆。没有新增持久化索引、写入或编码调用。
+
+超边可来自非空会话、有效 UTC 事件日或会话内连续三轮窗口（仅两轮的连续段也可用于双行模式）。混合模式在轮次、日期、共享主证据 ID 和显式引用星形邻域间取最大值。未知端点、重复链接和自引用不能增加角色。缺失键不成组。会话或日期相同仅提示相关，成员资格与角色互异只约束该项贡献。控制标记和节点身份不能证明语义相同，不假设存在实体或 requires 类型的边。
+
+设接收行 i 支持轴集 A，边大小 d。边内所有支持 A 以外轴的关联项 (j,b) 共 m 项，按轴和提供行分别计数为 f、h。双行用 m，三行要求两项来自不同记忆且补足不同轴，有序计数为 `m² − Σ f² − Σ h² + m`。桥接模式对每项统计 i、j 以外的强向量匹配行。乘以 |A| 后，双行除以 d−1，三角色除以 (d−1)(d−2)。将非负值 x 映射为 x/(1+x)，跨边取最大，在计算分差和评分前加入标准化基础通道。这会改变评分。读出时已知修正后的锚点，全部合资格行仍参与统计。联合通道本身的界不能约束 MLP 的变化。
+
+三行模式直接跳过有效行或轴少于三个的边。其余按轴共现消去提供行，若有效轴数大于边大小或超过 128，则逐行统计缺失度，限制共现表内存。在安全整数范围内两者计数等价。见[实测](../../experiments/retrieval/converged-retrieval-integration-2026-12-09.zh-CN.md#联合证据实验)。
+
+会话三元响应配无学习残差的结构读出使用 `joint-anchor-v1`，关闭联合匹配的同读出对照使用 `converged-anchor-v1`。将配方 ID 加入 `allowedAlgorithmicVariants` 并绑定到 `memory.candidate_rerank`。移除覆盖即可回到 `converged-retrieval-v1`。两种结构配方在少于五行时保留原回退路径，正常池跳过 MLP 及其特征矩阵。结构对照与原图残差系数为零时一致。
+
+当 `joint` 设置 `placement: "readout"`（可选 `weight` 钳位到 `[0, 2]`，默认 `1`）时，缩放后的联合响应不再写入 `zF0`，而是在特征构建后直接加到读出锚点上（`prefixAnchor`、`scoreConvergedCandidates` 及小池回退路径）。全部 32 维 MLP 特征与无联合基线完全一致，从而消除学习残差的分布偏移，且保持既有 `±0.85` 半径下的有界 Top-K 精确剪枝。可选配方 `joint-readout-v1` 绑定了 `weight: 0.35` 与 `execution: "bounded"` 的会话三元读出路径。
+
+`createConvergedRerankGraph` 上新增的实验性选项 `smoothHypergraph`（`"sparse"`、`"semantic"`、`"semantic_entity"`）与 `setHypergraph`（实现位于 `src/engine/operators/hypergraph-joint.ts` 与 `src/engine/operators/converged-scorer.ts` 的 `scoreSmoothHypergraphPrefix`）同样不改动任何 32 维 MLP 特征。`smoothHypergraph` 在全量合资格候选上计算稀疏协同桥或 Gram-Schmidt 正交残差语义超边信号（`h2`），并在平滑槽位权重曲线 `lambda * sigmoid((slot - onsetK) / tau)` 上保持精确有界 Top-K 剪枝（`baseAnchor + maxW * h2 + R >= cutoff`）。默认生产配方仍保持 `converged-retrieval-v1`。

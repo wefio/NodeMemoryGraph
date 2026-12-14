@@ -126,6 +126,20 @@ export const NMG_NAMED_RECIPES: Readonly<Record<string, ComputeGraphSpec>> = {
     lengthExponent: CONVERGED_DEFAULT_LENGTH_EXPONENT,
   }),
   "converged-retrieval-v1": CONVERGED_RERANK_GRAPH,
+  "converged-anchor-v1": createConvergedRerankGraph({
+    id: "converged-anchor-v1",
+    linear: "anchor",
+  }),
+  "joint-anchor-v1": createConvergedRerankGraph({
+    id: "joint-anchor-v1",
+    linear: "anchor",
+    joint: { relation: "session", mode: "triple" },
+  }),
+  "joint-readout-v1": createConvergedRerankGraph({
+    id: "joint-readout-v1",
+    execution: "bounded",
+    joint: { relation: "session", mode: "triple", placement: "readout", weight: 0.35 },
+  }),
   "evidence-bounded-v1": createConvergedRerankGraph({
     id: "evidence-bounded-v1",
     feedback: true,
