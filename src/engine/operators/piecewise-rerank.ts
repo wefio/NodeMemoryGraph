@@ -37,6 +37,7 @@ import { createChannelTopologyGraph, channelTopologyOperators } from "./channel-
 import { incrementalBm25ScoreOperator } from "./incremental-bm25.ts";
 import { queryCoverageScoreOperator } from "./query-coverage.ts";
 import {
+  CONVERGED_BIDIR_CROSS_RERANK_GRAPH,
   CONVERGED_RERANK_GRAPH,
   convergedRerankOperator,
   convergedResponsesOperator,
@@ -514,7 +515,12 @@ function buildRerankRegistry(): ComputeRegistry<RerankContext> {
   return registry;
 }
 
-export { CONVERGED_RERANK_GRAPH, createConvergedRerankGraph, type ConvergedRerankGraphOptions };
+export {
+  CONVERGED_BIDIR_CROSS_RERANK_GRAPH,
+  CONVERGED_RERANK_GRAPH,
+  createConvergedRerankGraph,
+  type ConvergedRerankGraphOptions,
+};
 
 export {
   CONSERVATIVE_SMOOTH_KSENSITIVE_OPTIONS,

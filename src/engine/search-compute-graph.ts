@@ -49,7 +49,7 @@ import {
   toRerankCandidateFromRecord,
 } from "./operators/page-stitch-operators.ts";
 import { CONVERGED_DEFAULT_LENGTH_EXPONENT } from "./operators/converged-scorer.ts";
-import { CONVERGED_RERANK_GRAPH } from "./operators/converged-rerank.ts";
+import { CONVERGED_BIDIR_CROSS_RERANK_GRAPH } from "./operators/converged-rerank.ts";
 import { rankCandidatesForSearch } from "./operators/piecewise-rerank.ts";
 import { expandTierThreeAssociativeCues } from "./operators/tiered-associative-cues.ts";
 import {
@@ -234,7 +234,7 @@ async function selectStandardHybrid<T extends RankableMemory>(
 }
 
 function fullCandidateRerankGraph(
-  graph: ComputeGraphSpec | false = CONVERGED_RERANK_GRAPH,
+  graph: ComputeGraphSpec | false = CONVERGED_BIDIR_CROSS_RERANK_GRAPH,
 ): ComputeGraphSpec | false {
   if (graph === false) return false;
   return {

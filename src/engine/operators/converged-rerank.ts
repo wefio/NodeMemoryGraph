@@ -413,3 +413,9 @@ export function createConvergedRerankGraph(
 export const CONVERGED_RERANK_GRAPH: ComputeGraphSpec = createConvergedRerankGraph({
   id: "converged-retrieval-v1",
 });
+
+export const CONVERGED_BIDIR_CROSS_RERANK_GRAPH: ComputeGraphSpec = createConvergedRerankGraph({
+  id: "converged-bidir-cross-v1",
+  execution: "bounded",
+  smoothHypergraph: { lambda: 1.5, onsetK: 6, tau: 2.0, mode: "bidir_cross" },
+});

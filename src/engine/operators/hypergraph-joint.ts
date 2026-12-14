@@ -604,6 +604,35 @@ interface NormalizedVectorPool {
   readonly dimensions: number;
 }
 
+function dot1Js(row: Float32Array, u: Float32Array): number {
+  const len = row.length;
+  let s0 = 0;
+  let s1 = 0;
+  let s2 = 0;
+  let s3 = 0;
+  let d = 0;
+  for (; d + 3 < len; d += 4) {
+    s0 += row[d]! * u[d]!;
+    s1 += row[d + 1]! * u[d + 1]!;
+    s2 += row[d + 2]! * u[d + 2]!;
+    s3 += row[d + 3]! * u[d + 3]!;
+  }
+  for (; d < len; d++) s0 += row[d]! * u[d]!;
+  return s0 + s1 + (s2 + s3);
+}
+
+function accumulateScaledRow(row: Float32Array, inv: number, mean: Float64Array): void {
+  const len = row.length;
+  let d = 0;
+  for (; d + 3 < len; d += 4) {
+    mean[d] = mean[d]! + row[d]! * inv;
+    mean[d + 1] = mean[d + 1]! + row[d + 1]! * inv;
+    mean[d + 2] = mean[d + 2]! + row[d + 2]! * inv;
+    mean[d + 3] = mean[d + 3]! + row[d + 3]! * inv;
+  }
+  for (; d < len; d++) mean[d] = mean[d]! + row[d]! * inv;
+}
+
 function loadNormalizedVectors(
   candidates: readonly RerankCandidate[],
   vectors: ReadonlyMap<string, Float32Array>,
@@ -617,12 +646,12 @@ function loadNormalizedVectors(
   for (let i = 0; i < n; i++) {
     const row = vectors.get(candidates[i]!.id);
     if (row?.length !== dimensions) return undefined;
-    const norm = Math.sqrt(squaredL2Norm(row));
+    const norm = Math.sqrt(dot1Js(row, row));
     if (!Number.isFinite(norm) || norm === 0) return undefined;
     const inv = 1 / norm;
     rows.push(row);
     invNorm[i] = inv;
-    for (let d = 0; d < dimensions; d++) mean[d] = mean[d]! + row[d]! * inv;
+    accumulateScaledRow(row, inv, mean);
   }
   for (let d = 0; d < dimensions; d++) mean[d] = mean[d]! / n;
   return { rows, invNorm, mean, dimensions };
@@ -667,18 +696,100 @@ function buildOrthogonalHyperedges(
   return edges;
 }
 
+interface UnitEdge {
+  readonly u: Float32Array;
+  readonly muDot: number;
+}
+
+function maxDot3Fused(
+  row: Float32Array,
+  inv: number,
+  e0: UnitEdge,
+  e1: UnitEdge,
+  e2: UnitEdge,
+): number {
+  const len = row.length;
+  const u0 = e0.u;
+  const u1 = e1.u;
+  const u2 = e2.u;
+  let a0 = 0;
+  let a1 = 0;
+  let a2 = 0;
+  let d = 0;
+  for (; d + 3 < len; d += 4) {
+    const r0 = row[d]!;
+    const r1 = row[d + 1]!;
+    const r2 = row[d + 2]!;
+    const r3 = row[d + 3]!;
+    a0 += r0 * u0[d]! + r1 * u0[d + 1]! + r2 * u0[d + 2]! + r3 * u0[d + 3]!;
+    a1 += r0 * u1[d]! + r1 * u1[d + 1]! + r2 * u1[d + 2]! + r3 * u1[d + 3]!;
+    a2 += r0 * u2[d]! + r1 * u2[d + 1]! + r2 * u2[d + 2]! + r3 * u2[d + 3]!;
+  }
+  for (; d < len; d++) {
+    const r = row[d]!;
+    a0 += r * u0[d]!;
+    a1 += r * u1[d]!;
+    a2 += r * u2[d]!;
+  }
+  const s0 = a0 * inv - e0.muDot;
+  const s1 = a1 * inv - e1.muDot;
+  const s2 = a2 * inv - e2.muDot;
+  const m = s0 > s1 ? s0 : s1;
+  return s2 > m ? s2 : m;
+}
+
+function maxDot2Fused(row: Float32Array, inv: number, e0: UnitEdge, e1: UnitEdge): number {
+  const len = row.length;
+  const u0 = e0.u;
+  const u1 = e1.u;
+  let a0 = 0;
+  let a1 = 0;
+  let d = 0;
+  for (; d + 3 < len; d += 4) {
+    const r0 = row[d]!;
+    const r1 = row[d + 1]!;
+    const r2 = row[d + 2]!;
+    const r3 = row[d + 3]!;
+    a0 += r0 * u0[d]! + r1 * u0[d + 1]! + r2 * u0[d + 2]! + r3 * u0[d + 3]!;
+    a1 += r0 * u1[d]! + r1 * u1[d + 1]! + r2 * u1[d + 2]! + r3 * u1[d + 3]!;
+  }
+  for (; d < len; d++) {
+    const r = row[d]!;
+    a0 += r * u0[d]!;
+    a1 += r * u1[d]!;
+  }
+  const s0 = a0 * inv - e0.muDot;
+  const s1 = a1 * inv - e1.muDot;
+  return s0 > s1 ? s0 : s1;
+}
+
 function computeRawEdgeSimilarity(
   pool: NormalizedVectorPool,
-  edges: ReadonlyArray<{ readonly u: Float32Array; readonly muDot: number }>,
+  edges: readonly UnitEdge[],
 ): Float64Array {
   const n = pool.rows.length;
   const raw = new Float64Array(n);
+  if (edges.length === 3) {
+    const [e0, e1, e2] = edges as [UnitEdge, UnitEdge, UnitEdge];
+    for (let i = 0; i < n; i++) raw[i] = maxDot3Fused(pool.rows[i]!, pool.invNorm[i]!, e0, e1, e2);
+    return raw;
+  }
+  if (edges.length === 2) {
+    const [e0, e1] = edges as [UnitEdge, UnitEdge];
+    for (let i = 0; i < n; i++) raw[i] = maxDot2Fused(pool.rows[i]!, pool.invNorm[i]!, e0, e1);
+    return raw;
+  }
+  if (edges.length === 1) {
+    const { u, muDot } = edges[0]!;
+    for (let i = 0; i < n; i++) raw[i] = dot1Js(pool.rows[i]!, u) * pool.invNorm[i]! - muDot;
+    return raw;
+  }
   for (let i = 0; i < n; i++) {
     let best = -Infinity;
     const row = pool.rows[i]!;
     const inv = pool.invNorm[i]!;
     for (const { u, muDot } of edges) {
-      const sim = dotF32(row, u) * inv - muDot;
+      const sim = dot1Js(row, u) * inv - muDot;
       if (sim > best) best = sim;
     }
     raw[i] = best;
@@ -952,6 +1063,46 @@ function buildCrossSessionBridgeEdges(
   return edges;
 }
 
+function fillCrossMissingMean(crossRaw: Float64Array, hasCross: Uint8Array): void {
+  let sum = 0;
+  let count = 0;
+  for (let i = 0; i < crossRaw.length; i++) {
+    if (hasCross[i]) {
+      sum += crossRaw[i]!;
+      count++;
+    }
+  }
+  const fill = count > 0 ? sum / count : 0;
+  for (let i = 0; i < crossRaw.length; i++) {
+    if (!hasCross[i]) crossRaw[i] = fill;
+  }
+}
+
+function crossEdgeBestScalar(
+  row: Float32Array,
+  inv: number,
+  candSess: string | null,
+  crossEdges: readonly CrossBridgeEdge[],
+): number {
+  let best = -Infinity;
+  for (const edge of crossEdges) {
+    if (edge.sessionId && candSess && edge.sessionId === candSess) continue;
+    const sim = dot1Js(row, edge.u) * inv - edge.muDot;
+    if (sim > best) best = sim;
+  }
+  return best;
+}
+
+function canFuseAll3Cross(
+  candSess: string | null,
+  e0: CrossBridgeEdge,
+  e1: CrossBridgeEdge,
+  e2: CrossBridgeEdge,
+): boolean {
+  if (!candSess) return true;
+  return candSess !== e0.sessionId && candSess !== e1.sessionId && candSess !== e2.sessionId;
+}
+
 function computeCrossSessionRaw(
   pool: NormalizedVectorPool,
   candidates: readonly RerankCandidate[],
@@ -960,27 +1111,24 @@ function computeCrossSessionRaw(
   const n = pool.rows.length;
   const crossRaw = new Float64Array(n);
   const hasCross = new Uint8Array(n);
-  let sum = 0;
-  let count = 0;
+  const has3 = crossEdges.length === 3;
+  const [e0, e1, e2] = has3
+    ? (crossEdges as [CrossBridgeEdge, CrossBridgeEdge, CrossBridgeEdge])
+    : [undefined, undefined, undefined];
   for (let i = 0; i < n; i++) {
+    const row = pool.rows[i]!;
+    const inv = pool.invNorm[i]!;
     const candSess = candidates[i]!.sessionId ?? null;
-    let best = -Infinity;
-    for (const edge of crossEdges) {
-      if (edge.sessionId && candSess && edge.sessionId === candSess) continue;
-      const sim = dotF32(pool.rows[i]!, edge.u) * pool.invNorm[i]! - edge.muDot;
-      if (sim > best) best = sim;
-    }
+    const best =
+      has3 && canFuseAll3Cross(candSess, e0!, e1!, e2!)
+        ? maxDot3Fused(row, inv, e0!, e1!, e2!)
+        : crossEdgeBestScalar(row, inv, candSess, crossEdges);
     if (Number.isFinite(best)) {
       crossRaw[i] = best;
       hasCross[i] = 1;
-      sum += best;
-      count++;
     }
   }
-  const fill = count > 0 ? sum / count : 0;
-  for (let i = 0; i < n; i++) {
-    if (!hasCross[i]) crossRaw[i] = fill;
-  }
+  fillCrossMissingMean(crossRaw, hasCross);
   return { crossRaw, hasCross };
 }
 

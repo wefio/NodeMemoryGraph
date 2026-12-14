@@ -839,7 +839,7 @@ test("retrieval alternatives preserve membership and graph walks conserve mass",
 
 test("converged default MemoryEngine search preserves version priority, provenance, neighbors, and 4K budget", async (t) => {
   const resolved = resolveEffectiveNmgConfig({ environment: {} });
-  assert.equal(resolved.resolveGraph("memory.candidate_rerank").id, "converged-retrieval-v1");
+  assert.equal(resolved.resolveGraph("memory.candidate_rerank").id, "converged-bidir-cross-v1");
   assert.equal(
     resolved.resolveGraph("memory.search").id,
     NMG_NAMED_RECIPES["unified-search-converged-v1"]!.id,
