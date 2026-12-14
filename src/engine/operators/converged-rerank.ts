@@ -144,6 +144,8 @@ const VALID_SMOOTH_MODES = new Set<string>([
   "kda_2step",
   "kda_ortho_2step",
   "kda_tree",
+  "bidir_tail",
+  "bidir_tail_gated",
 ]);
 
 function resolveSmoothHypergraph(raw: unknown): SmoothHypergraphOptions | undefined {

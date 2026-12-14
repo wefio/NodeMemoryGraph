@@ -604,6 +604,19 @@ To test full-corpus multi-hop signals without disturbing early precision or MLP 
 
 Both smooth bounded variants beat `http-body` on English and zero-tuned frozen Chinese (`http-sparse-k-l15-k4` `+14/-12` EN, `+1/-0` ZH; `http-sem-ortho-l15` `+70/-67` EN tying `http-body-bounded` at 2214 hits with highest `≥2/All` `373/243`, and `+3/-0` ZH reaching R@20 31.183%). `http-hg-set` lifted EN Indirect hits to 187 (`+5/-1`) via session deduplication within Top 40, while trading 9 net total EN hits.
 
+Follow-up paired evaluations under the same Top-20 4096-unit HTTP protocol compared zero-training 2-step KDA (`http-kda-2step-l15`), closure-gated tree search (`http-kda-tree-l15`), and bidirectional 1-step tail-to-tail meeting (`http-bidir-tail-l15`) against `http-body` and `http-sem-ortho-l15`:
+
+| Corpus / Plan            | Hits | +/- vs `http-body` | R@5 / 10 / 20 %          | MRR / nDCG@20 % | ≥2 / All  | Indirect | P50 ms |
+| ------------------------ | ---- | ------------------ | ------------------------ | --------------- | --------- | -------- | ------ |
+| EN `http-kda-2step-l15`  | 2212 | +64/-63            | 29.189 / 35.303 / 41.230 | 38.825 / 39.562 | 372 / 243 | 183      | 27.23  |
+| ZH `http-kda-2step-l15`  | 27   | +1/-0              | 20.430 / 25.806 / 29.032 | 23.722 / 21.398 | 8 / 6     | —        | 246.26 |
+| EN `http-kda-tree-l15`   | 2211 | +36/-36            | 29.581 / 35.601 / 41.212 | 38.995 / 39.764 | 367 / 246 | 184      | 23.68  |
+| ZH `http-kda-tree-l15`   | 29   | +3/-0              | 22.581 / 27.957 / 31.183 | 24.449 / 23.064 | 8 / 7     | —        | 280.24 |
+| EN `http-bidir-tail-l15` | 2221 | +78/-68            | 29.413 / 35.881 / 41.398 | 39.068 / 39.778 | 374 / 243 | 183      | 22.59  |
+| ZH `http-bidir-tail-l15` | 28   | +2/-0              | 23.656 / 26.882 / 30.108 | 23.786 / 21.947 | 8 / 7     | —        | 218.55 |
+
+Per-corpus EN hit totals vs `http-body` (`locomo 1291, longmemeval 159, beam 127, personamem 206, halumem 428`): `http-kda-2step-l15` reached `1293, 163, 130, 204, 422`; `http-kda-tree-l15` cut churn nearly in half to `+36/-36` with top `All` coverage (`246`) and swept all ranking metrics on frozen ZH; `http-bidir-tail-l15` set a high of 2221 EN hits (`1290, 161, 132, 214, 424`, `secondGains/Losses 21/12`) at +0.77 ms P50 over `http-body` (`21.82 ms` in that run) and `28` hits (`+2/-0`, R@5 `23.656%`) on frozen ZH.
+
 ### Joint study reproduction
 
 ```sh

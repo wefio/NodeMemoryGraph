@@ -13,6 +13,7 @@ import {
   createConvergedRerankGraph,
 } from "../../src/engine/operators/converged-rerank.ts";
 import {
+  computeBidirTailResponse,
   computeBipartiteBridgeResponse,
   computeGapIdfResponse,
   computeKdaMultiStepResponse,
@@ -699,6 +700,136 @@ test("computeKdaTreeResponse backpropagates closure to bridge + leaf and preserv
   const boundedScores = evaluateSyncComputeGraph<unknown[], ScoredRanking, RerankContext>(
     createConvergedRerankGraph({
       id: "kda-tree-bounded",
+      execution: "bounded",
+      smoothHypergraph: smoothOpts,
+    }),
+    RERANK_COMPUTE_REGISTRY,
+    [],
+    { ...ctx, terminalLimit: 20 },
+  ).scores;
+  assert.ok(boundedScores.some((s) => s.id === "targetC"));
+  assert.deepEqual(boundedScores, fullScores.slice(0, 20));
+});
+
+test("computeBidirTailResponse lifts orthogonal target via neighbor memory tail where sem-ortho misses", () => {
+  const candidates: RerankCandidate[] = [
+    makeCand("anchorA", "Elena childhood friend is Chen", 6.0, {
+      sessionId: "sA",
+      turnOrdinal: 0,
+      bm25: 8.0,
+      vectorScore: 0.9,
+    }),
+    makeCand("neighborB", "Chen visited yesterday", 2.0, {
+      sessionId: "sB",
+      turnOrdinal: 1,
+      bm25: 0.5,
+      vectorScore: 0.2,
+    }),
+    makeCand("targetC", "He loved the mechanical keyboard", 0.5, {
+      sessionId: "sB",
+      turnOrdinal: 2,
+      bm25: 0.05,
+      vectorScore: 0.02,
+    }),
+    ...Array.from({ length: 12 }, (_, i) =>
+      makeCand(`dist${i}`, `routine note ${i}`, 0.2, {
+        sessionId: `sd${i}`,
+        turnOrdinal: 0,
+      }),
+    ),
+  ];
+  const vectors = new Map<string, Float32Array>([
+    ["anchorA", Float32Array.of(Math.SQRT1_2, Math.SQRT1_2, 0, 0)],
+    ["neighborB", Float32Array.of(0, 1, 0, 0)],
+    ["targetC", Float32Array.of(0, 0, 1, 0)],
+    ...candidates.slice(3).map((c) => [c.id, Float32Array.of(0, 0, 0, 1)] as const),
+  ]);
+  const zF0 = new Float64Array(candidates.length);
+  zF0[0] = 3.2;
+  const topo = new Float64Array(candidates.length);
+  const normStatements = candidates.map((c) => c.statement.toLowerCase());
+  const ctx: RerankContext = {
+    candidates,
+    queryText: "Elena gift",
+    feedbackVectors: vectors,
+    queryVector: Float32Array.of(1, 0, 0, 0),
+  };
+
+  const semOut = computeSemanticHyperedgeResponse(ctx, zF0, topo);
+  const tailOut = computeBidirTailResponse(ctx, normStatements, "Elena gift", zF0, topo, false);
+  assert.ok(tailOut[2]! > semOut[2]! + 0.2); // targetC lifted by neighborB memory tail
+  assert.ok(tailOut[2]! > 0.5);
+  assert.equal(tailOut[3], 0);
+});
+
+test("smoothHypergraph bidir_tail_gated preserves exact bounded vs full Top-K parity", () => {
+  const highFillers = Array.from({ length: 80 }, (_, i) =>
+    makeCand(`hf${i}`, `ordinary weekly errand log ${i}`, 2.5 - i * 0.005, {
+      sessionId: `sh${i}`,
+      turnOrdinal: 0,
+      bm25: 2.0,
+      vectorScore: 0.5,
+    }),
+  );
+  const lowFillers = Array.from({ length: 80 }, (_, i) =>
+    makeCand(`lf${i}`, `distant background log ${i}`, 0.1, {
+      sessionId: `sl${i}`,
+      turnOrdinal: 0,
+      bm25: 0.05,
+      vectorScore: 0.05,
+    }),
+  );
+  const candidates: RerankCandidate[] = [
+    makeCand("anchorA", "Elena childhood friend is Chen", 6.0, {
+      sessionId: "sA",
+      turnOrdinal: 0,
+      bm25: 8.0,
+      vectorScore: 0.9,
+    }),
+    ...highFillers,
+    makeCand("neighborB", "Chen visited yesterday", 2.0, {
+      sessionId: "sB",
+      turnOrdinal: 1,
+      bm25: 0.3,
+      vectorScore: 0.2,
+    }),
+    makeCand("targetC", "He loved the mechanical keyboard", 1.2, {
+      sessionId: "sB",
+      turnOrdinal: 2,
+      bm25: 0.05,
+      vectorScore: 0.05,
+    }),
+    ...lowFillers,
+  ];
+  const feedbackVectors = new Map<string, Float32Array>(
+    candidates.map((c) => {
+      if (c.id === "anchorA") return [c.id, Float32Array.of(Math.SQRT1_2, Math.SQRT1_2, 0, 0)];
+      if (c.id === "neighborB") return [c.id, Float32Array.of(0, 1, 0, 0)];
+      if (c.id === "targetC") return [c.id, Float32Array.of(0, 0, 1, 0)];
+      return [c.id, Float32Array.of(0, 0, 0, 1)];
+    }),
+  );
+  const ctx: RerankContext = {
+    queryText: "Elena gift",
+    candidates,
+    feedbackVectors,
+    queryVector: Float32Array.of(1, 0, 0, 0),
+  };
+  const smoothOpts = {
+    lambda: 2.5,
+    onsetK: 4,
+    tau: 2.0,
+    mode: "bidir_tail_gated" as const,
+  };
+  const fullScores = evaluateSyncComputeGraph<unknown[], ScoredRanking, RerankContext>(
+    createConvergedRerankGraph({ id: "bidir-full", smoothHypergraph: smoothOpts }),
+    RERANK_COMPUTE_REGISTRY,
+    [],
+    ctx,
+  ).scores;
+  const boundedScores = evaluateSyncComputeGraph<unknown[], ScoredRanking, RerankContext>(
+    createConvergedRerankGraph({
+      id: "bidir-bounded",
       execution: "bounded",
       smoothHypergraph: smoothOpts,
     }),

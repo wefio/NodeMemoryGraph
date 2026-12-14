@@ -7,7 +7,14 @@ import { standardizeResponse } from "./response-readout.ts";
 export type HypergraphMode = "gap_idf" | "bipartite_bridge" | "gap_bridge" | "sparse_bridge";
 export type JointEdgeRelation = "turn" | "session" | "day" | "mixed";
 export type SmoothHypergraphMode =
-  "sparse" | "semantic" | "semantic_entity" | "kda_2step" | "kda_ortho_2step" | "kda_tree";
+  | "sparse"
+  | "semantic"
+  | "semantic_entity"
+  | "kda_2step"
+  | "kda_ortho_2step"
+  | "kda_tree"
+  | "bidir_tail"
+  | "bidir_tail_gated";
 
 export interface SetHypergraphOptions {
   readonly qWeight?: number;
@@ -657,10 +664,9 @@ function buildOrthogonalHyperedges(
   return edges;
 }
 
-function scoreSemanticHyperedges(
+function computeRawEdgeSimilarity(
   pool: NormalizedVectorPool,
   edges: ReadonlyArray<{ readonly u: Float32Array; readonly muDot: number }>,
-  anchorSet: ReadonlySet<number>,
 ): Float64Array {
   const n = pool.rows.length;
   const raw = new Float64Array(n);
@@ -674,12 +680,108 @@ function scoreSemanticHyperedges(
     }
     raw[i] = best;
   }
+  return raw;
+}
+
+function finalizeSemanticScores(raw: Float64Array, anchorSet: ReadonlySet<number>): Float64Array {
   const zSem = standardizeResponse(raw);
-  const out = new Float64Array(n);
-  for (let i = 0; i < n; i++) {
+  const out = new Float64Array(raw.length);
+  for (let i = 0; i < raw.length; i++) {
     if (!anchorSet.has(i)) out[i] = Math.max(0, Math.min(3, zSem[i]!)) / 3;
   }
   return out;
+}
+
+function scoreSemanticHyperedges(
+  pool: NormalizedVectorPool,
+  edges: ReadonlyArray<{ readonly u: Float32Array; readonly muDot: number }>,
+  anchorSet: ReadonlySet<number>,
+): Float64Array {
+  return finalizeSemanticScores(computeRawEdgeSimilarity(pool, edges), anchorSet);
+}
+
+const TAIL_MEET_DECAY = 0.85;
+
+function buildSessionNeighbors(candidates: readonly RerankCandidate[]): {
+  readonly prevIdx: Int32Array;
+  readonly nextIdx: Int32Array;
+} {
+  const n = candidates.length;
+  const prevIdx = new Int32Array(n).fill(-1);
+  const nextIdx = new Int32Array(n).fill(-1);
+  const bySession = new Map<string, number[]>();
+  for (let i = 0; i < n; i++) {
+    const sess = candidates[i]!.sessionId;
+    if (!sess) continue;
+    let list = bySession.get(sess);
+    if (!list) {
+      list = [];
+      bySession.set(sess, list);
+    }
+    list.push(i);
+  }
+  for (const list of bySession.values()) {
+    if (list.length < 2) continue;
+    list.sort((a, b) => (candidates[a]!.turnOrdinal ?? a) - (candidates[b]!.turnOrdinal ?? b));
+    for (let k = 0; k < list.length; k++) {
+      if (k > 0) prevIdx[list[k]!] = list[k - 1]!;
+      if (k + 1 < list.length) nextIdx[list[k]!] = list[k + 1]!;
+    }
+  }
+  return { prevIdx, nextIdx };
+}
+
+function applyMemoryTailMeeting(
+  raw: Float64Array,
+  prevIdx: Int32Array,
+  nextIdx: Int32Array,
+): Float64Array {
+  const out = new Float64Array(raw.length);
+  for (let i = 0; i < raw.length; i++) {
+    let best = raw[i]!;
+    const prev = prevIdx[i]!;
+    if (prev >= 0 && TAIL_MEET_DECAY * raw[prev]! > best) best = TAIL_MEET_DECAY * raw[prev]!;
+    const next = nextIdx[i]!;
+    if (next >= 0 && TAIL_MEET_DECAY * raw[next]! > best) best = TAIL_MEET_DECAY * raw[next]!;
+    out[i] = best;
+  }
+  return out;
+}
+
+/**
+ * Bidirectional 1-step tail-to-tail semantic meeting:
+ * Query tails are orthogonalized anchor residuals; memory tails propagate through immediate ±1 same-session neighbors.
+ */
+export function computeBidirTailResponse(
+  context: RerankContext,
+  normalizedStatements: readonly string[],
+  queryText: string,
+  zF0: Float64Array,
+  topoBTidf: Float64Array,
+  gated: boolean,
+): Float64Array {
+  const n = context.candidates.length;
+  if (!context.feedbackVectors || n < 8 || context.feedbackVectors.size < n) {
+    return new Float64Array(n);
+  }
+  const anchors = selectTopAnchors(context.candidates, zF0, topoBTidf).slice(0, 3);
+  if (anchors.length === 0) return new Float64Array(n);
+  if (gated) {
+    const { allTerms, unmetTerms } = collectQueryGapTerms(
+      queryText,
+      normalizedStatements[anchors[0]!.index] ?? "",
+    );
+    if (isClearSingleHop(anchors, zF0, allTerms, unmetTerms)) return new Float64Array(n);
+  }
+  const pool = loadNormalizedVectors(context.candidates, context.feedbackVectors);
+  if (!pool) return new Float64Array(n);
+  const qHat = normalizeQueryDirection(context.queryVector, pool.dimensions);
+  const edges = buildOrthogonalHyperedges(anchors, pool, qHat);
+  if (edges.length === 0) return new Float64Array(n);
+  const raw = computeRawEdgeSimilarity(pool, edges);
+  const { prevIdx, nextIdx } = buildSessionNeighbors(context.candidates);
+  const tailRaw = applyMemoryTailMeeting(raw, prevIdx, nextIdx);
+  return finalizeSemanticScores(tailRaw, new Set(anchors.map((a) => a.index)));
 }
 
 /**
@@ -1203,6 +1305,16 @@ export function computeSmoothBridgeSignal(
   }
   if (mode === "kda_tree") {
     return computeKdaTreeResponse(context, normalizedStatements, queryText, zF0, topoBTidf);
+  }
+  if (mode === "bidir_tail" || mode === "bidir_tail_gated") {
+    return computeBidirTailResponse(
+      context,
+      normalizedStatements,
+      queryText,
+      zF0,
+      topoBTidf,
+      mode === "bidir_tail_gated",
+    );
   }
   if (mode === "kda_2step" || mode === "kda_ortho_2step") {
     return computeKdaMultiStepResponse(context, zF0, topoBTidf, mode === "kda_ortho_2step");

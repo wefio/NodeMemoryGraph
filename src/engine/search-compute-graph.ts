@@ -342,7 +342,9 @@ function isSemanticHypergraphNode(node: ComputeGraphSpec["nodes"][number]): bool
     mode === "semantic_entity" ||
     mode === "kda_2step" ||
     mode === "kda_ortho_2step" ||
-    mode === "kda_tree"
+    mode === "kda_tree" ||
+    mode === "bidir_tail" ||
+    mode === "bidir_tail_gated"
   );
 }
 

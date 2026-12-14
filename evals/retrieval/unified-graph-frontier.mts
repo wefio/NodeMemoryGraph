@@ -1661,6 +1661,20 @@ for (const [id, options] of [
       execution: "bounded",
     },
   ],
+  [
+    "http-bidir-tail-l15",
+    {
+      smoothHypergraph: { lambda: 1.5, onsetK: 4, tau: 2.0, mode: "bidir_tail" },
+      execution: "bounded",
+    },
+  ],
+  [
+    "http-bidir-tail-gated-l15",
+    {
+      smoothHypergraph: { lambda: 1.5, onsetK: 4, tau: 2.0, mode: "bidir_tail_gated" },
+      execution: "bounded",
+    },
+  ],
 ] as const) {
   httpPlans.push({
     id,
