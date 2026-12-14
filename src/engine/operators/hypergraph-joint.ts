@@ -14,7 +14,10 @@ export type SmoothHypergraphMode =
   | "kda_ortho_2step"
   | "kda_tree"
   | "bidir_tail"
-  | "bidir_tail_gated";
+  | "bidir_tail_gated"
+  | "bidir_tail_constrained"
+  | "bidir_cross"
+  | "bidir_cross_margin";
 
 export interface SetHypergraphOptions {
   readonly qWeight?: number;
@@ -784,6 +787,296 @@ export function computeBidirTailResponse(
   return finalizeSemanticScores(tailRaw, new Set(anchors.map((a) => a.index)));
 }
 
+const CONSTRAINED_TAIL_DECAY = 0.75;
+const MARGIN_TAIL_DECAY = 0.8;
+const COHERENCE_COS_MIN = 0.25;
+const STRONG_TAIL_Z = 1.8;
+const CROSS_BRIDGE_LIMIT = 3;
+const CROSS_TAIL_DECAY = 0.65;
+
+function shouldPropagateTail(
+  pool: NormalizedVectorPool,
+  idx: number,
+  nbrIdx: number,
+  zNbr: number,
+  statement: string,
+  unmetTerms: QueryGapTerms["unmetTerms"],
+): boolean {
+  if (zNbr >= STRONG_TAIL_Z) return true;
+  if (scoreClosurePath(statement, unmetTerms, zNbr) > 0) return true;
+  const cos =
+    dotF32(pool.rows[idx]!, pool.rows[nbrIdx]!) * pool.invNorm[idx]! * pool.invNorm[nbrIdx]!;
+  return cos >= COHERENCE_COS_MIN;
+}
+
+function pickNeighborTail(
+  pool: NormalizedVectorPool,
+  raw: Float64Array,
+  zRaw: Float64Array,
+  idx: number,
+  nbrIdx: number,
+  normalizedStatements: readonly string[],
+  unmetTerms: QueryGapTerms["unmetTerms"],
+  tailDecay: number,
+  currentBest: number,
+): number {
+  if (nbrIdx < 0) return currentBest;
+  const candidate = tailDecay * raw[nbrIdx]!;
+  if (candidate <= currentBest) return currentBest;
+  const ok = shouldPropagateTail(
+    pool,
+    idx,
+    nbrIdx,
+    zRaw[nbrIdx]!,
+    normalizedStatements[idx]!,
+    unmetTerms,
+  );
+  return ok ? candidate : currentBest;
+}
+
+function applyConstrainedMemoryTail(
+  pool: NormalizedVectorPool,
+  raw: Float64Array,
+  zRaw: Float64Array,
+  prevIdx: Int32Array,
+  nextIdx: Int32Array,
+  normalizedStatements: readonly string[],
+  unmetTerms: QueryGapTerms["unmetTerms"],
+  tailDecay: number,
+): Float64Array {
+  const out = new Float64Array(raw.length);
+  for (let i = 0; i < raw.length; i++) {
+    let best = pickNeighborTail(
+      pool,
+      raw,
+      zRaw,
+      i,
+      prevIdx[i]!,
+      normalizedStatements,
+      unmetTerms,
+      tailDecay,
+      raw[i]!,
+    );
+    best = pickNeighborTail(
+      pool,
+      raw,
+      zRaw,
+      i,
+      nextIdx[i]!,
+      normalizedStatements,
+      unmetTerms,
+      tailDecay,
+      best,
+    );
+    out[i] = best;
+  }
+  return out;
+}
+
+function computeSoftSingleHopScale(
+  anchors: readonly AnchorInfo[],
+  zF0: Float64Array,
+  allTerms: QueryGapTerms["allTerms"],
+  unmetTerms: QueryGapTerms["unmetTerms"],
+  marginDampened: boolean,
+): number {
+  if (marginDampened) {
+    const margin = anchors.length >= 2 ? zF0[anchors[0]!.index]! - zF0[anchors[1]!.index]! : 2.0;
+    return 1 / (1 + Math.max(0, margin - 1.5) * 0.5);
+  }
+  if (anchors.length === 0 || allTerms.length === 0 || unmetTerms.length > 0) return 1.0;
+  if (anchors.length === 1 || zF0[anchors[0]!.index]! - zF0[anchors[1]!.index]! >= 1.5) return 0.5;
+  return 1.0;
+}
+
+interface CrossBridgeEdge {
+  readonly u: Float32Array;
+  readonly muDot: number;
+  readonly sessionId: string | null;
+}
+
+function pickCrossBridgeIndices(
+  candidates: readonly RerankCandidate[],
+  zRaw: Float64Array,
+  anchorSet: ReadonlySet<number>,
+): number[] {
+  const anchorSessions = new Set<string>();
+  for (const idx of anchorSet) {
+    const sess = candidates[idx]?.sessionId;
+    if (sess) anchorSessions.add(sess);
+  }
+  const eligible: number[] = [];
+  for (let i = 0; i < zRaw.length; i++) {
+    if (!anchorSet.has(i) && zRaw[i]! >= 1.5) eligible.push(i);
+  }
+  eligible.sort((a, b) => zRaw[b]! - zRaw[a]!);
+  const picked: number[] = [];
+  const usedSess = new Set<string>(anchorSessions);
+  for (const idx of eligible) {
+    if (picked.length >= CROSS_BRIDGE_LIMIT) return picked;
+    const sess = candidates[idx]!.sessionId;
+    if (sess && !usedSess.has(sess)) {
+      usedSess.add(sess);
+      picked.push(idx);
+    }
+  }
+  const pickedSet = new Set(picked);
+  for (const idx of eligible) {
+    if (picked.length >= CROSS_BRIDGE_LIMIT) break;
+    if (!pickedSet.has(idx)) picked.push(idx);
+  }
+  return picked;
+}
+
+function buildCrossSessionBridgeEdges(
+  pool: NormalizedVectorPool,
+  candidates: readonly RerankCandidate[],
+  zRaw: Float64Array,
+  anchorSet: ReadonlySet<number>,
+  qHat: Float64Array | undefined,
+): CrossBridgeEdge[] {
+  const indices = pickCrossBridgeIndices(candidates, zRaw, anchorSet);
+  const orthoRefs = qHat ? [qHat] : undefined;
+  const edges: CrossBridgeEdge[] = [];
+  for (const idx of indices) {
+    const u64 = buildCenteredUnitVector(pool.rows[idx]!, pool.invNorm[idx]!, pool.mean, orthoRefs);
+    if (!u64) continue;
+    let muDot = 0;
+    const u = new Float32Array(pool.dimensions);
+    for (let d = 0; d < pool.dimensions; d++) {
+      u[d] = u64[d]!;
+      muDot += pool.mean[d]! * u[d]!;
+    }
+    edges.push({ u, muDot, sessionId: candidates[idx]!.sessionId ?? null });
+  }
+  return edges;
+}
+
+function computeCrossSessionRaw(
+  pool: NormalizedVectorPool,
+  candidates: readonly RerankCandidate[],
+  crossEdges: readonly CrossBridgeEdge[],
+): { readonly crossRaw: Float64Array; readonly hasCross: Uint8Array } {
+  const n = pool.rows.length;
+  const crossRaw = new Float64Array(n);
+  const hasCross = new Uint8Array(n);
+  let sum = 0;
+  let count = 0;
+  for (let i = 0; i < n; i++) {
+    const candSess = candidates[i]!.sessionId ?? null;
+    let best = -Infinity;
+    for (const edge of crossEdges) {
+      if (edge.sessionId && candSess && edge.sessionId === candSess) continue;
+      const sim = dotF32(pool.rows[i]!, edge.u) * pool.invNorm[i]! - edge.muDot;
+      if (sim > best) best = sim;
+    }
+    if (Number.isFinite(best)) {
+      crossRaw[i] = best;
+      hasCross[i] = 1;
+      sum += best;
+      count++;
+    }
+  }
+  const fill = count > 0 ? sum / count : 0;
+  for (let i = 0; i < n; i++) {
+    if (!hasCross[i]) crossRaw[i] = fill;
+  }
+  return { crossRaw, hasCross };
+}
+
+function applyCrossSessionTailMeeting(
+  pool: NormalizedVectorPool,
+  candidates: readonly RerankCandidate[],
+  baseTailRaw: Float64Array,
+  crossEdges: readonly CrossBridgeEdge[],
+  anchorSet: ReadonlySet<number>,
+  softScale: number,
+): Float64Array {
+  const zBase = standardizeResponse(baseTailRaw);
+  const { crossRaw, hasCross } = computeCrossSessionRaw(pool, candidates, crossEdges);
+  const zCross = standardizeResponse(crossRaw);
+  const out = new Float64Array(candidates.length);
+  for (let i = 0; i < out.length; i++) {
+    if (anchorSet.has(i)) continue;
+    const crossContrib = hasCross[i] ? CROSS_TAIL_DECAY * zCross[i]! : -Infinity;
+    const zVal = Math.max(zBase[i]!, crossContrib);
+    out[i] = (softScale * Math.max(0, Math.min(3, zVal))) / 3;
+  }
+  return out;
+}
+
+/**
+ * Constrained bidirectional tail-to-tail meeting with semantic/lexical propagation checks
+ * and optional cross-session second-stage tail bridging (`crossSession = true`).
+ */
+export function computeConstrainedBidirTailResponse(
+  context: RerankContext,
+  normalizedStatements: readonly string[],
+  queryText: string,
+  zF0: Float64Array,
+  topoBTidf: Float64Array,
+  crossSession: boolean,
+  marginDampened = false,
+): Float64Array {
+  const n = context.candidates.length;
+  if (!context.feedbackVectors || n < 8 || context.feedbackVectors.size < n) {
+    return new Float64Array(n);
+  }
+  const anchors = selectTopAnchors(context.candidates, zF0, topoBTidf).slice(0, 3);
+  if (anchors.length === 0) return new Float64Array(n);
+  const pool = loadNormalizedVectors(context.candidates, context.feedbackVectors);
+  if (!pool) return new Float64Array(n);
+  const qHat = normalizeQueryDirection(context.queryVector, pool.dimensions);
+  const edges = buildOrthogonalHyperedges(anchors, pool, qHat);
+  if (edges.length === 0) return new Float64Array(n);
+
+  const { allTerms, unmetTerms } = collectQueryGapTerms(
+    queryText,
+    normalizedStatements[anchors[0]!.index] ?? "",
+  );
+  const softScale = computeSoftSingleHopScale(anchors, zF0, allTerms, unmetTerms, marginDampened);
+  const tailDecay = marginDampened ? MARGIN_TAIL_DECAY : CONSTRAINED_TAIL_DECAY;
+  const raw = computeRawEdgeSimilarity(pool, edges);
+  const zRaw = standardizeResponse(raw);
+  const { prevIdx, nextIdx } = buildSessionNeighbors(context.candidates);
+  const tailRaw = applyConstrainedMemoryTail(
+    pool,
+    raw,
+    zRaw,
+    prevIdx,
+    nextIdx,
+    normalizedStatements,
+    unmetTerms,
+    tailDecay,
+  );
+  const anchorSet = new Set(anchors.map((a) => a.index));
+
+  if (crossSession) {
+    const crossEdges = buildCrossSessionBridgeEdges(
+      pool,
+      context.candidates,
+      zRaw,
+      anchorSet,
+      qHat,
+    );
+    if (crossEdges.length > 0) {
+      return applyCrossSessionTailMeeting(
+        pool,
+        context.candidates,
+        tailRaw,
+        crossEdges,
+        anchorSet,
+        softScale,
+      );
+    }
+  }
+  const out = finalizeSemanticScores(tailRaw, anchorSet);
+  if (softScale < 1) {
+    for (let i = 0; i < out.length; i++) out[i] = out[i]! * softScale;
+  }
+  return out;
+}
+
 /**
  * Orthogonal residual multi-semantic hyperedges from top-3 anchors.
  * Subtracts corpus centroid and projects out query direction to capture second-hop semantic bridges.
@@ -1314,6 +1607,21 @@ export function computeSmoothBridgeSignal(
       zF0,
       topoBTidf,
       mode === "bidir_tail_gated",
+    );
+  }
+  if (
+    mode === "bidir_tail_constrained" ||
+    mode === "bidir_cross" ||
+    mode === "bidir_cross_margin"
+  ) {
+    return computeConstrainedBidirTailResponse(
+      context,
+      normalizedStatements,
+      queryText,
+      zF0,
+      topoBTidf,
+      mode !== "bidir_tail_constrained",
+      mode === "bidir_cross_margin",
     );
   }
   if (mode === "kda_2step" || mode === "kda_ortho_2step") {

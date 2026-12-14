@@ -1675,6 +1675,48 @@ for (const [id, options] of [
       execution: "bounded",
     },
   ],
+  [
+    "http-bidir-constrained-l15",
+    {
+      smoothHypergraph: { lambda: 1.5, onsetK: 4, tau: 2.0, mode: "bidir_tail_constrained" },
+      execution: "bounded",
+    },
+  ],
+  [
+    "http-bidir-cross-l15",
+    {
+      smoothHypergraph: { lambda: 1.5, onsetK: 4, tau: 2.0, mode: "bidir_cross" },
+      execution: "bounded",
+    },
+  ],
+  [
+    "http-bidir-cross-l12-k5",
+    {
+      smoothHypergraph: { lambda: 1.2, onsetK: 5, tau: 2.0, mode: "bidir_cross" },
+      execution: "bounded",
+    },
+  ],
+  [
+    "http-bidir-cross-l15-k6",
+    {
+      smoothHypergraph: { lambda: 1.5, onsetK: 6, tau: 2.0, mode: "bidir_cross" },
+      execution: "bounded",
+    },
+  ],
+  [
+    "http-bidir-cross-l18-k6",
+    {
+      smoothHypergraph: { lambda: 1.8, onsetK: 6, tau: 2.0, mode: "bidir_cross" },
+      execution: "bounded",
+    },
+  ],
+  [
+    "http-bidir-cross-margin-l15",
+    {
+      smoothHypergraph: { lambda: 1.5, onsetK: 5, tau: 2.0, mode: "bidir_cross_margin" },
+      execution: "bounded",
+    },
+  ],
 ] as const) {
   httpPlans.push({
     id,

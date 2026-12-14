@@ -344,7 +344,10 @@ function isSemanticHypergraphNode(node: ComputeGraphSpec["nodes"][number]): bool
     mode === "kda_ortho_2step" ||
     mode === "kda_tree" ||
     mode === "bidir_tail" ||
-    mode === "bidir_tail_gated"
+    mode === "bidir_tail_gated" ||
+    mode === "bidir_tail_constrained" ||
+    mode === "bidir_cross" ||
+    mode === "bidir_cross_margin"
   );
 }
 

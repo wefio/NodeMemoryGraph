@@ -617,6 +617,23 @@ Follow-up paired evaluations under the same Top-20 4096-unit HTTP protocol compa
 
 Per-corpus EN hit totals vs `http-body` (`locomo 1291, longmemeval 159, beam 127, personamem 206, halumem 428`): `http-kda-2step-l15` reached `1293, 163, 130, 204, 422`; `http-kda-tree-l15` cut churn nearly in half to `+36/-36` with top `All` coverage (`246`) and swept all ranking metrics on frozen ZH; `http-bidir-tail-l15` set a high of 2221 EN hits (`1290, 161, 132, 214, 424`, `secondGains/Losses 21/12`) at +0.77 ms P50 over `http-body` (`21.82 ms` in that run) and `28` hits (`+2/-0`, R@5 `23.656%`) on frozen ZH.
 
+Adding coherence/lexical propagation constraints (`http-bidir-constrained-l15`) and cross-session bridge tail meeting (`http-bidir-cross-l15` and its slot/margin sweep) further cut losses while raising both EN and frozen ZH scores:
+
+| Corpus / Plan                    | Hits | +/- vs `http-body` | R@5 / 10 / 20 %          | MRR / nDCG@20 % | ≥2 / All  | Indirect | P50 ms |
+| -------------------------------- | ---- | ------------------ | ------------------------ | --------------- | --------- | -------- | ------ |
+| EN `http-bidir-constrained-l15`  | 2222 | +77/-66            | 29.432 / 35.825 / 41.417 | 39.062 / 39.775 | 375 / 245 | 184      | 23.05  |
+| ZH `http-bidir-constrained-l15`  | 29   | +3/-0              | 22.581 / 26.882 / 31.183 | 23.816 / 22.368 | 8 / 7     | —        | 215.30 |
+| EN `http-bidir-cross-l15`        | 2224 | +76/-63            | 29.487 / 35.769 / 41.454 | 39.068 / 39.795 | 373 / 244 | 184      | 22.98  |
+| ZH `http-bidir-cross-l15`        | 29   | +3/-0              | 21.505 / 26.882 / 31.183 | 23.747 / 22.339 | 8 / 7     | —        | 239.02 |
+| EN `http-bidir-cross-l15-k6`     | 2223 | +76/-64            | 29.823 / 36.011 / 41.435 | 39.106 / 39.913 | 374 / 244 | 184      | 23.01  |
+| ZH `http-bidir-cross-l15-k6`     | 29   | +3/-0              | 21.505 / 27.957 / 31.183 | 24.342 / 22.969 | 8 / 7     | —        | 245.70 |
+| EN `http-bidir-cross-l12-k5`     | 2220 | +65/-56            | 29.823 / 35.974 / 41.379 | 39.093 / 39.908 | 373 / 243 | 184      | 22.88  |
+| ZH `http-bidir-cross-l12-k5`     | 29   | +3/-0              | 21.505 / 27.957 / 31.183 | 24.406 / 23.010 | 8 / 7     | —        | 238.75 |
+| EN `http-bidir-cross-margin-l15` | 2220 | +73/-64            | 29.655 / 35.825 / 41.379 | 39.126 / 39.861 | 373 / 243 | 182      | 22.95  |
+| EN `http-bidir-cross-l18-k6`     | 2214 | +82/-79            | 29.786 / 35.862 / 41.267 | 39.072 / 39.813 | 373 / 240 | 183      | 23.05  |
+
+In the paired EN tuning sweep (`http-body` P50 `20.90 ms`), `http-bidir-cross-l15` reached the highest hit count (`2224`, `+13` over `http-body`; `1289, 163, 130, 217, 425`), `http-bidir-constrained-l15` achieved top `≥2/All` coverage (`375/245`, `Indirect` `184` with `46` complete), and `http-bidir-cross-l15-k6` matched or strictly beat `http-body` on every ranking metric in both EN (`2223` hits, R@5 `29.823%`, R@10 `36.011%`, R@20 `41.435%`, MRR `39.106%`, nDCG@20 `39.913%`, `secondGains/Losses 21/13`) and frozen ZH (`29` hits `+3/-0`, R@10 `27.957%`, R@20 `31.183%`, MRR `24.342%`, nDCG@20 `22.969%` vs `http-body` `202.28 ms`).
+
 ### Joint study reproduction
 
 ```sh
