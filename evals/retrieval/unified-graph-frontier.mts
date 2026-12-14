@@ -1,3 +1,5 @@
+import { createConvergedRerankGraph } from "../../src/engine/operators/converged-rerank.ts";
+import { secondEvidenceTrial, summarizeTrials } from "./second-evidence.ts";
 import { RERANK_COMPUTE_REGISTRY } from "../../src/engine/operators/piecewise-rerank.ts";
 import type { RerankCandidate, ScoredRanking } from "../../src/engine/operators/rerank-types.ts";
 import assert from "node:assert/strict";
@@ -465,9 +467,20 @@ async function withStore(
     } finally {
       db.close();
     }
-    const backend = new AuditedBackend(copied, namespace, true);
+    // Fixture activation needs the request-scoped writer. Production HTTP
+    // uses a pooled, transaction-pinned reader after migration.
+    if (values["pinned-read"] && namespace === LOCAL_MEMORY_NAMESPACE) {
+      const migration = new AuditedBackend(copied, namespace, true);
+      try {
+        migration.activateSnapshot();
+      } finally {
+        await migration.close();
+      }
+    }
+    const backend = new AuditedBackend(copied, namespace, !values["pinned-read"]);
     try {
-      if (namespace === LOCAL_MEMORY_NAMESPACE) backend.activateSnapshot();
+      if (!values["pinned-read"] && namespace === LOCAL_MEMORY_NAMESPACE)
+        backend.activateSnapshot();
       await run(backend);
     } finally {
       await httpHarnesses.get(backend)?.close();
@@ -492,6 +505,25 @@ function createEngines(backend: SqliteMemoryBackend, plans: readonly LivePlan[])
   return plans.map((plan) => new FixtureEngine(backend, () => EVAL_NOW, plan));
 }
 
+// Windows can assign a dynamic port forbidden by fetch. Rebind before timing.
+async function loopbackEndpoint(server: ReturnType<typeof createLocalMemoryHttpServer>) {
+  for (let attempt = 0; attempt < 8; attempt++) {
+    server.listen(attempt ? 20000 + Math.floor(Math.random() * 40000) : 0, "127.0.0.1");
+    try {
+      await once(server, "listening");
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "EADDRINUSE") continue;
+      throw error;
+    }
+    const address = server.address();
+    assert(address && typeof address !== "string");
+    if (address.port > 10080) return "http://127.0.0.1:" + address.port + "/search";
+    server.close();
+    await once(server, "close");
+  }
+  throw new Error("No usable loopback port");
+}
+
 async function createHttpHarness(backend: AuditedBackend) {
   let service: HttpMemoryService;
   const config: LocalMemoryHttpConfig = {
@@ -505,11 +537,7 @@ async function createHttpHarness(backend: AuditedBackend) {
   const server = createLocalMemoryHttpServer(config, {
     withBackend: async (_namespace, use) => use(backend, service),
   });
-  server.listen(0, "127.0.0.1");
-  await once(server, "listening");
-  const address = server.address();
-  assert(address && typeof address !== "string");
-  const endpoint = "http://127.0.0.1:" + address.port + "/search";
+  const endpoint = await loopbackEndpoint(server);
   return {
     close: () =>
       new Promise<void>((resolve, reject) => {
@@ -763,6 +791,27 @@ async function evaluateHttp({
     vector,
     fixtureOptions,
   );
+  if (values["second-evidence"] && trials.filter((t) => t.dataset === exportDataset).length < 16) {
+    const trial = await secondEvidenceTrial(
+      exportDataset,
+      question,
+      direction,
+      vector,
+      { previews, elapsed, chars, bodyChars },
+      async (id) => {
+        const view = await backend.openRead();
+        try {
+          const v = backend.vectorIndex.vectorsForIds(view, [id], indexId, vector.length).get(id);
+          assert(v);
+          return v;
+        } finally {
+          await backend.closeRead(view);
+        }
+      },
+      (q) => harness.search(engine, plan, question, indexId, q, options),
+    );
+    if (trial) trials.push(trial);
+  }
   counts.previewCharacters = bodyChars;
   const audit =
     values["candidate-audit"] && (!values["feedback-audit"] || plan.id === "http-baseline")
@@ -996,6 +1045,8 @@ const { values } = parseArgs({
     "prefix-preview": { type: "boolean" },
     "preview-audit": { type: "boolean" },
     "feedback-audit": { type: "boolean" },
+    "pinned-read": { type: "boolean" },
+    "second-evidence": { type: "string" },
     "feedback-bank": { type: "string" },
     geometry: { type: "boolean" },
     budget: { type: "string" },
@@ -1357,7 +1408,11 @@ const operatorPlans = [
 const httpPlans: LivePlan[] = [
   ["http-memo", "converged-bounded-v1", 0, "rendered", "unified-row-memo-v1"],
   ["http-prefix", "converged-retrieval-v1", 0],
+  ["http-body-cached", "converged-retrieval-v1", 0, "body", "unified-cached-exact-v1"],
+  ["http-body-cached-bounded", "evidence-bounded-v1", 0, "body", "unified-cached-exact-v1"],
   ["http-body", "converged-retrieval-v1", 0, "body"],
+  ["http-body-full", "feedback-control", 0, "body"],
+  ["http-body-bounded", "evidence-bounded-v1", 0, "body"],
   ["http-body-feedback", "evidence-feedback-v1", 0, "body"],
   ["http-body-raw", "evidence-raw-v1", 0, "body"],
   ["http-feedback", "evidence-feedback-v1", 0],
@@ -1413,7 +1468,10 @@ const httpPlans: LivePlan[] = [
 ].map(([id, ranker, exponent, admission, searchGraph]) => ({
   id: String(id),
   searchGraph: NMG_NAMED_RECIPES[String(searchGraph ?? "unified-search-converged-v1")]!,
-  rerankGraph: NMG_NAMED_RECIPES[String(ranker)]!,
+  rerankGraph:
+    ranker === "feedback-control"
+      ? createConvergedRerankGraph({ id: "feedback-control", feedback: true })
+      : NMG_NAMED_RECIPES[String(ranker)]!,
   lengthExponent: Number(exponent),
   budgetAdmission:
     admission === "body" ? "body" : admission === "statement" ? "statement" : "rendered",
@@ -1448,6 +1506,19 @@ const plans = (
               ? operatorPlans
               : candidatePlans
 ).filter(({ id }) => !selectedIds || selectedIds.includes(id));
+const trials: NonNullable<Awaited<ReturnType<typeof secondEvidenceTrial>>>[] = [];
+if (values["second-evidence"]) {
+  assert.equal(values.plan, "http-body");
+  assert.equal(studyBudget, 4096);
+  assert.equal(httpK, 20);
+  assert(
+    values["http-study"] &&
+      values["preview-audit"] &&
+      !values["chinese-release"] &&
+      !values["candidate-audit"] &&
+      !values["profile"],
+  );
+}
 assert(plans.length, "Unknown plan " + values.plan);
 if (values["feedback-bank"]) {
   assert(
@@ -1885,6 +1956,19 @@ try {
     "Fit B-study parameters on English data and replay frozen plans on Chinese data",
   );
   const { datasets, arms, runs } = await evaluatePlans(plans, true);
+  if (values["second-evidence"]) {
+    assert(trials.length > 0, "No qualifying single-hit questions");
+    writeJsonAtomic(resolve(values["second-evidence"]), {
+      at: new Date().toISOString(),
+      root,
+      sample,
+      datasets,
+      scope:
+        "first 16 single-hit multi-gold cases per suite, K20 body4096. 0=query 1=top 2=oracle. Median of 3 rotated HTTP replays including local seed fetch, excluding first pass and encoding. totalMs sums the paired first and second passes. Exclude known gold and record from other hits.",
+      summary: summarizeTrials(trials),
+      trials,
+    });
+  }
   if (values["queries-out"]) writeQueryResults(runs, values["queries-out"]);
   const frontier = findParetoOptimalGraphs(
     arms,
@@ -1915,6 +1999,7 @@ try {
                 : "extent-frontier",
     termPool: "snapshot exhausts the terms; shortlist preserves the historical cap",
     candidateAudit: values["candidate-audit"] ?? false,
+    pinnedRead: values["pinned-read"] ?? false,
     prefixPreview: values["prefix-preview"] ?? false,
     previewAudit: values["preview-audit"] ?? false,
     scope: values["http-study"]

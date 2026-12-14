@@ -5,6 +5,7 @@
  * applies the exported residual MLP where the readout needs exact values.
  */
 
+import { feedbackPrefix, fullFeedback } from "./feedback-prefix.ts";
 import type { ComputeGraphSpec, ComputeOperator } from "../../compute/compute-graph.ts";
 import {
   CONVERGED_FEATURE_DIM,
@@ -18,7 +19,11 @@ import {
   evaluateConvergedColumns,
   materializeConverged,
 } from "./converged-features.ts";
-import { scoreConvergedCandidates, scoreConvergedPrefix } from "./converged-scorer.ts";
+import {
+  convergedBounds,
+  scoreConvergedCandidates,
+  scoreConvergedPrefix,
+} from "./converged-scorer.ts";
 import { standardizeResponse } from "./response-readout.ts";
 import { qkvOperators, qkvGraph } from "./qkv.ts";
 import { positiveReadout } from "./bounded-readout.ts";
@@ -28,6 +33,7 @@ export interface ConvergedRerankGraphOptions {
   readonly id?: string;
   readonly execution?: "bounded" | "floor";
   readonly columnar?: boolean;
+  readonly feedback?: boolean;
   readonly fusion?: "rrf" | "residual";
 }
 
@@ -88,6 +94,24 @@ function terminalScores(
   return undefined;
 }
 
+function terminalFeedback(
+  context: RerankContext,
+  matrix: ConvergedInput,
+  scale: number,
+  execution: unknown,
+) {
+  const k = context.terminalLimit;
+  if (
+    !context.feedbackVectors ||
+    execution !== "bounded" ||
+    k === undefined ||
+    matrix.numCandidates !== context.candidates.length
+  )
+    return;
+  const local = convergedBounds(matrix, k, scale);
+  if (local) return feedbackPrefix(context, local, k);
+}
+
 /** Score and deterministically rank all eligible candidates with the converged MLP scorer. */
 export const convergedRerankOperator: ComputeOperator<RerankContext> = (
   inputs,
@@ -105,8 +129,23 @@ export const convergedRerankOperator: ComputeOperator<RerankContext> = (
     (inputs.default as ConvergedInput | undefined) ?? extractConvergedFeatureMatrix(context);
   const count = context.trace?.count;
   count?.("responses", n);
-  const prefix = terminalScores(context, matrix, residualScale, params?.execution);
+  const prefix =
+    params?.feedback === true
+      ? terminalFeedback(context, matrix, residualScale, params.execution)
+      : terminalScores(context, matrix, residualScale, params?.execution);
   if (prefix) return prefix;
+  return completeReadout(context, matrix, residualScale, params?.feedback === true);
+};
+
+function completeReadout(
+  context: RerankContext,
+  matrix: ConvergedInput,
+  residualScale: number,
+  feedback: boolean,
+) {
+  const { candidates } = context;
+  const n = candidates.length;
+  const count = context.trace?.count;
   count?.("mlp", n < TINY_POOL_THRESHOLD ? 0 : n);
   count?.("featureRows", n);
   const rawScores = fullScores(materializeConverged(matrix), residualScale);
@@ -117,8 +156,12 @@ export const convergedRerankOperator: ComputeOperator<RerankContext> = (
     },
     n,
   );
+  if (feedback) {
+    const result = fullFeedback(context, rows);
+    if (result) return result;
+  }
   return { scores: rows.map(({ index, score }) => ({ id: candidates[index]!.id, score })) };
-};
+}
 
 export const {
   match: convergedMatchOperator,
@@ -201,7 +244,11 @@ export function createConvergedRerankGraph(
     {
       output: "converged_rank",
       kernel: options.columnar ? { columnar: true } : undefined,
-      readout: options.execution ? { execution: options.execution } : undefined,
+      readout: options.feedback
+        ? { feedback: true, ...(options.execution ? { execution: options.execution } : {}) }
+        : options.execution
+          ? { execution: options.execution }
+          : undefined,
     },
   );
   if (!fusion) return base;

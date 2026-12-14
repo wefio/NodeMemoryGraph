@@ -1,3 +1,4 @@
+import { secondEvidenceTrial, summarizeTrials } from "../../evals/retrieval/second-evidence.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
 
@@ -164,4 +165,52 @@ test("questions without gold labels are excluded from rates", () => {
   assert.equal(metrics.questions, 2);
   assert.equal(metrics.questionsWithGolds, 1);
   assert.equal(metrics.recallAt["20"], 1);
+});
+
+test("feedback evaluation excludes both the known label and newly visible text in its original record", async () => {
+  const page = (rows: [string, string][]) => ({
+    previews: new Map(rows),
+    elapsed: 1,
+    chars: 200,
+    bodyChars: 100,
+  });
+  const baseline = page([
+    ["noise", "unrelated"],
+    ["seed", "apple"],
+  ]);
+  const trial = await secondEvidenceTrial(
+    "fixture",
+    { id: "q", userId: "u", category: "test", query: "fruit", golds: ["apple", "plum", "pear"] },
+    "gold-in-candidate",
+    [1, 0, 0],
+    baseline,
+    async (id) => (id === "seed" ? Float32Array.of(0, 1, 0) : Float32Array.of(0, 0, 1)),
+    async (v) => {
+      if (v[1])
+        return page([
+          ["seed", "apple plum"],
+          ["extra", "pear"],
+        ]);
+      if (v[2])
+        return page([
+          ["seed", "plum"],
+          ["duplicate", "apple"],
+        ]);
+      return baseline;
+    },
+  );
+  assert.ok(trial);
+  assert.equal(trial.correctRank, 2);
+  assert.deepEqual(
+    trial.arms.map((a) => a.other),
+    [[], [], [2]],
+  );
+  assert.deepEqual(
+    summarizeTrials([trial]).arms.map((a) => [a.gained, a.lost, a.newDocumentHits]),
+    [
+      [0, 0, 0],
+      [0, 0, 0],
+      [1, 0, 1],
+    ],
+  );
 });

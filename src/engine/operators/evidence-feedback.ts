@@ -14,27 +14,37 @@ function accumulate(direction: Float64Array, row: Float32Array, weight: number) 
 // Subtract the eligible population's centroid to remove common embedding
 // directions. Normalize by scaling the accumulator, without mutating rows.
 export function feedbackResponse(ranking: ScoredRanking, vectors: Rows, centered = true): Response {
-  const { scores } = ranking;
-  if (scores.length < 8 || vectors.size < scores.length) return { ranking };
+  const values = feedbackValues(ranking.scores, vectors, centered);
+  return values ? { ranking, values } : { ranking };
+}
+
+export function feedbackValues(
+  scores: readonly { id: string }[],
+  vectors: Rows,
+  centered: boolean,
+  seeds?: ReadonlySet<number>,
+) {
+  if (scores.length < 8 || vectors.size < scores.length) return;
   const dimensions = vectors.get(scores[0]!.id)?.length;
-  if (!dimensions) return { ranking };
+  if (!dimensions) return;
   const direction = new Float64Array(dimensions);
   const rows: Float32Array[] = [];
   const scale = new Float64Array(scores.length);
   for (let i = 0; i < scores.length; i++) {
     const row = vectors.get(scores[i]!.id);
-    if (row?.length !== dimensions) return { ranking };
+    if (row?.length !== dimensions) return;
     const norm = Math.sqrt(squaredL2Norm(row));
-    if (!Number.isFinite(norm) || norm === 0) return { ranking };
+    if (!Number.isFinite(norm) || norm === 0) return;
     rows.push(row);
     scale[i] = 1 / norm;
-    const w = ((i < 3 ? 1 / 3 : 0) - (centered ? 1 / scores.length : 0)) / norm;
+    const selected = seeds ? seeds.has(i) : i < 3;
+    const w = ((selected ? 1 / 3 : 0) - (centered ? 1 / scores.length : 0)) / norm;
     accumulate(direction, row, w);
   }
   const q = Float32Array.from(direction);
   const values = Float64Array.from(rows, (row, i) => dotF32(row, q) * scale[i]!);
-  if (!values.every(Number.isFinite)) return { ranking };
-  return { ranking, values: standardizeResponse(values) };
+  if (!values.every(Number.isFinite)) return;
+  return standardizeResponse(values);
 }
 
 const match: ComputeOperator<RerankContext> = (inputs, ctx, params) => {

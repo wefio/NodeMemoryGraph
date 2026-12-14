@@ -54,7 +54,7 @@ export function boundedPrefix(
     rows.push({ index, score });
   }
   rows.sort((a, b) => b.score - a.score || a.index - b.index);
-  return { rows: rows.slice(0, k), evaluated: rows.length, minimumRows: low };
+  return { shift, rows: rows.slice(0, k), evaluated: rows.length, minimumRows: low };
 }
 
 /** Apply the positive shift and stable input-order tie break in either plan. */

@@ -331,7 +331,12 @@ async function evaluateDeferredNodes(
 
 function usesFeedback(options: MemoryQueryOptions) {
   return (
-    options.rerankGraph && options.rerankGraph.nodes.some((n) => n.op === "feedback_direction")
+    options.rerankGraph &&
+    options.rerankGraph.nodes.some(
+      (n) =>
+        n.op === "feedback_direction" ||
+        (n.op === "converged_rerank" && n.params?.feedback === true),
+    )
   );
 }
 

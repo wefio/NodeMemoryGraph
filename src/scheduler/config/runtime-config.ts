@@ -126,6 +126,11 @@ export const NMG_NAMED_RECIPES: Readonly<Record<string, ComputeGraphSpec>> = {
     lengthExponent: CONVERGED_DEFAULT_LENGTH_EXPONENT,
   }),
   "converged-retrieval-v1": CONVERGED_RERANK_GRAPH,
+  "evidence-bounded-v1": createConvergedRerankGraph({
+    id: "evidence-bounded-v1",
+    feedback: true,
+    execution: "bounded",
+  }),
   "evidence-feedback-v1": feedbackGraph(CONVERGED_RERANK_GRAPH, "evidence-feedback-v1"),
   "evidence-light-v1": feedbackGraph(CONVERGED_RERANK_GRAPH, "evidence-light-v1", 0.25),
   "evidence-raw-v1": feedbackGraph(CONVERGED_RERANK_GRAPH, "evidence-raw-v1", 0.5, false),
