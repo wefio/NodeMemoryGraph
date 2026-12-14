@@ -534,12 +534,15 @@ test("terminal prefix matches the full readout including nonfinite inputs and mi
       if (key === "mlp") mlp = n;
     },
   });
-  const run = (residualScale: number, terminalLimit?: number) =>
+  const feedbackVectors = new Map(
+    candidates.map(({ id }, i) => [id, Float32Array.of(i % 13, 1, Math.sin(i))]),
+  );
+  const run = (residualScale: number, terminalLimit?: number, feedback = false) =>
     (
       convergedRerankOperator(
         { default: matrix },
-        { queryText: "alpha", candidates, terminalLimit, trace },
-        { execution: "bounded", residualScale },
+        { queryText: "alpha", candidates, terminalLimit, trace, feedbackVectors },
+        { execution: "bounded", residualScale, feedback },
       ) as ScoredRanking
     ).scores;
   for (const scale of [1, 0.5, 0, -1, NaN, 2]) {
@@ -550,6 +553,15 @@ test("terminal prefix matches the full readout including nonfinite inputs and mi
       if (k > n / 2 || scale === 2) assert.equal(mlp, n);
     }
   }
+  for (const scale of [1, 0, -1, 2]) {
+    const reference = run(scale, undefined, true);
+    for (const k of [1, 2, 3, 20, 100, 201]) {
+      assert.deepEqual(run(scale, k, true).slice(0, k), reference.slice(0, k));
+      if (k === 20 && scale === 1) assert.ok(mlp < n / 2);
+    }
+  }
+  feedbackVectors.delete("3");
+  assert.deepEqual(run(1, 20, true).slice(0, 20), run(1).slice(0, 20));
   matrix.data.fill(0);
   assert.deepEqual(run(1, 20), run(1));
   matrix.data[5] = Number.MAX_VALUE;
@@ -1003,4 +1015,26 @@ test("feedback consumes the full ranking even under terminal demand and preserve
   assert.notDeepEqual(results[0], base);
   assert.notDeepEqual(results[0], results[1]);
   assert.notDeepEqual(results[0], results[2]);
+});
+
+test("bounded feedback honors stable ties, at most one MLP per row, and full-demand fallback", () => {
+  const graph = NMG_NAMED_RECIPES["evidence-bounded-v1"]!;
+  const candidates = Array.from({ length: 300 }, (_, i) =>
+    makeCandidate(String(i), "alpha", i < 60 ? 1 : 0),
+  );
+  const vectors = new Map(candidates.map(({ id }, i) => [id, Float32Array.of(1, i % 4)]));
+  const counts = new Map<string, number>();
+  const trace = Object.assign(() => {}, {
+    count: (name: string, value: number) => counts.set(name, value),
+  });
+  const run = (k?: number) =>
+    rerankCandidatesWithGraph(candidates, "alpha", graph, trace, undefined, k, undefined, vectors);
+  const full = run();
+  assert.equal(full.length, 300);
+  assert.equal(counts.get("mlp"), 300);
+  assert.equal(counts.has("feedbackHeadRows"), false);
+  assert.deepEqual(run(20), full.slice(0, 20));
+  assert.ok(counts.has("feedbackHeadRows"));
+  assert.equal(counts.get("feedbackRows"), 300);
+  assert.ok(counts.get("mlp")! <= 300);
 });

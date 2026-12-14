@@ -506,3 +506,31 @@ The second English pass scores only `data[].preview` on admitted candidates, wit
 | Body + Center  | 29.75 / 35.41 / 41.27 | 39.70 / 38.96     | 276 / 49 | 243 | 3158 / 4555 | 20.03 / 26.00 / 30.26 |
 
 Under a 4096-unit whole-page ceiling, Focus keeps all measured hits and Raw buys 22 net hits over Prefix at higher latency. Body instead caps visible content at 4096, preserves score order and spends an extra 563 page units on average relative to Prefix. Its large coverage gain cannot be credited to ranking. Body alone favors ranking quality, Body + Raw maximizes multi-gold completion, and Body + Center maximizes recall. These small differences do not establish a universal winner. Keep Converged with focused previews and strict page limits by default. Use [body admission](../../../onlion/README.md#focused-explicit-search) when the caller allows metadata overhead. No guarantee of lossless preview or selection on other queries.
+
+## Second evidence and two-pass readout
+
+Screen up to 200 questions per English suite (900 total), taking the first 16 per suite with multiple labels and exactly one visible gold in the original response. Keep Top 20, focused previews and 4096 UTF-16 body units in all arms. Reuse the cached 384-dimensional query and primary vectors. Keep lexical text fixed and search once more with `unit(unit(q) + 0.5 unit(seed))`. Exclude both the initial label and its record from secondary credit, without freeing their page space. The known seed uses labels only for diagnosis.
+
+| Seed | New / lost other labels | Both visible (questions) | First lost | Mean body | Extra P50 ms | Total P50 / P95 ms |
+| --- | --- | --- | --- | --- | --- | --- |
+| Original | 0 / 0 | 0 | 0 | 3281 | 0 | 19.12 / 27.60 |
+| Rank 1 | 5 / 0 | 4 | 6 | 3269 | 19.29 | 38.50 / 50.78 |
+| Known hit | 9 / 0 | 9 | 0 | 3215 | 18.87 | 38.20 / 53.04 |
+
+63 questions had 168 outstanding labels. Other losses are zero by construction. All gains came from newly displayed records. LoCoMo, BEAM, PersonaMem and HaluMem contributed 16, 16, 16 and 15 questions with rank-one / known gains 1/2, 2/2, 0/1 and 2/4. No LongMemEval question qualified. Rank one was correct on 13 questions (two gains in both arms). The remaining 50 gave three versus seven. The known arm included all five rank-one gains. Seed fetch and arithmetic alone cost about 0.13 ms median. Totals sum per-question medians of three rotated loopback trials including the original request. No online encoding or writes. Keep the single search default.
+
+```sh
+node evals/retrieval/unified-graph-frontier.mts --operators --http-study --preview-audit --budget 4096 --http-k 20 --root D:/Github/.benchmarks --plan http-body --sample 200 --out .nmg/base.json --second-evidence .nmg/trials.json
+node evals/retrieval/lexical-cost.mts 512 1024 48
+node evals/retrieval/lexical-cost.mts 2048 1024 48
+```
+
+### Window reuse and language costs
+
+The production feedback recipe is a separate experiment. Its three-seed centered correction is `0.5 × clip(z, -3, 3)`. Run the first command without `--preview-audit` or `--second-evidence`, setting `--sample 24 --pinned-read --profile --queries-out .nmg/trace.json --plan http-body,http-body-full,http-body-bounded`. For the isolated cache comparison use only `--plan http-body-bounded,http-body-cached-bounded`. For the frozen check replace `--root` and its argument with `--chinese-release <dataset> --chinese-stores <stores> --chinese-vectors <query-json>`. Use distinct output files. Pinned reads exercise the production reader on copied stores. Request-scoped fixtures bypass snapshot reuse.
+
+English (120) and frozen Chinese (48) averaged 470 and 3824 SQL candidate rows per query, with 384 and 1024 dimensions. Subsequent eligibility left 470 and 2701 for scoring. In a profiled run with all five arms including both cache variants, uncached Converged mean ms (English / Chinese) were candidate SQL 1.91 / 36.53, hydration 2.20 / 18.33, vector cursor including BLOB delivery 1.10 / 14.00, decode or borrow 0.05 / 0.45, cosine 0.44 / 7.58, SQLite lexical 2.04 / 11.68, match 0.58 / 9.63, response kernels 4.30 / 26.49 and queue 0.06 / 0.08. Timers include probe overhead and exclude encoding. Cursor, decode and cosine nest inside vector time. Full and bounded feedback matched ordered ID and score digests. MLP rows fell from 56374 to 11416 and 129669 to 6286.
+
+The synthetic test rotates three stores for 48 rounds after six warmups, with identical vectors and topic positions. Each document uses eight three-character terms and a serial number. With 2048 rows at 1024 dimensions, English / spaced Chinese / continuous Chinese median ms were 4.19 / 6.84 / 6.74 for SQLite lexical, 0.79 / 3.65 / 3.57 for graph match, 0.20 / 0.20 / 0.20 for decode and 44.67 / 52.22 / 53.14 for engine search. At 512 rows lexical took 1.18 / 2.05 / 1.98. Script, encoded byte length and generated terms vary. This controls workload size without claiming to reproduce natural language distributions.
+
+With only one caching arm, bounded → cached bounded HTTP P50 / P95 ms were 22.43 / 33.55 → 20.98 / 34.33 for English and 179.76 / 294.00 → 158.74 / 255.21 for Chinese. Reused vector rows were 27397/56374 and 171530/183556. Ordered ID and score digests matched. This includes the recipe's existing record reuse. English tail latency increased slightly. Keep reuse opt-in.

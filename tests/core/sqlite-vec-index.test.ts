@@ -594,9 +594,18 @@ test("exact snapshot reuses high-dimensional norms across queries and chunks", a
   try {
     for (const seed of [1, 3, 0, 7]) {
       const q = { ...semantic, vector: row(seed) };
-      const result = vectors.cachedSnapshotScores(view, ids, q, (name, n) => {
-        if (name === "cachedVectorRows") reused += n;
-      });
+      const primary = new Map<string, Float32Array>();
+      const result = vectors.cachedSnapshotScores(
+        view,
+        ids,
+        q,
+        (name, n) => {
+          if (name === "cachedVectorRows") reused += n;
+        },
+        primary,
+      );
+      assert.deepEqual(primary.get(a.id), Float32Array.from(row(1)));
+      primary.get(a.id)!.fill(0);
       const full = vectors.scoresFor(view, ids, q);
       assert.deepEqual([...result], [...full]);
       assert.deepEqual([...result.keys()], ids);
@@ -605,4 +614,52 @@ test("exact snapshot reuses high-dimensional norms across queries and chunks", a
   } finally {
     await backend.closeRead(view);
   }
+});
+
+test("time cutoffs precede vector reads and reuse overlapping immutable rows only", async (t) => {
+  const { engine, backend } = setup(t);
+  const days = ["2026-01-01", "2026-01-02", "2026-01-03"].map((d) => d + "T00:00:00.000Z");
+  const memories = [];
+  for (const eventTime of days) {
+    memories.push(
+      (await engine.remember({ statement: "signal " + eventTime, nodeName: "events", eventTime }))
+        .memory,
+    );
+  }
+  backend.vectorIndex.save(
+    model,
+    [...memories.map((m) => doc(m)), doc(memories[0]!, 0)],
+    [
+      [1, 0],
+      [0, 1],
+      [1, 1],
+      [0, -1],
+    ],
+  );
+  const read = async (to: number, expected: number, readRows: number, reused: number) => {
+    const view = await backend.openRead();
+    try {
+      const counts = new Map<string, number>();
+      const trace = Object.assign(() => {}, {
+        count: (key: string, n: number) => counts.set(key, n),
+      });
+      const q = { ...query, text: "signal", eventTimeTo: days[to]! };
+      const page = backend.allHybridCandidates(view, q, semantic, "hybrid", {
+        vectorRead: "cached-exact",
+        trace,
+      });
+      assert.deepEqual(page, backend.allHybridCandidates(view, q, semantic));
+      assert.equal(page.candidates.length, expected);
+      assert.equal(counts.get("readVectorRows") ?? 0, readRows);
+      assert.equal(counts.get("cachedVectorRows") ?? 0, reused);
+    } finally {
+      await backend.closeRead(view);
+    }
+  };
+  await read(0, 1, 2, 0);
+  await read(2, 3, 2, 2);
+  await read(1, 2, 0, 3);
+  await read(0, 1, 0, 2);
+  backend.vectorIndex.save(model, [doc(memories[0]!)], [[0, 1]]);
+  await read(1, 2, 3, 0);
 });

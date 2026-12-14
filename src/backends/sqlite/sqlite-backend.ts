@@ -442,15 +442,23 @@ export class SqliteMemoryBackend implements MemoryBackend {
           )
         : undefined;
     const primaryVectors =
-      retainPrimaryVectors && !vectorRead ? new Map<string, Float32Array>() : undefined;
+      retainPrimaryVectors && vectorRead !== "eligible-scan"
+        ? new Map<string, Float32Array>()
+        : undefined;
     const vector =
       semantic && channels !== "bm25" && channels !== "match"
         ? measureEvaluation(trace, "sqliteVectorResponses", () =>
             vectorRead === "eligible-scan"
               ? this.vectorIndex.scoreEligibleSnapshot(view, filter, semantic)
               : vectorRead === "cached-exact"
-                ? this.vectorIndex.cachedSnapshotScores(view, ids, semantic, trace?.count)
-                : this.vectorIndex.scoresFor(view, ids, semantic, primaryVectors),
+                ? this.vectorIndex.cachedSnapshotScores(
+                    view,
+                    ids,
+                    semantic,
+                    trace?.count,
+                    primaryVectors,
+                  )
+                : this.vectorIndex.scoresFor(view, ids, semantic, primaryVectors, trace),
           )
         : undefined;
     const lexical =

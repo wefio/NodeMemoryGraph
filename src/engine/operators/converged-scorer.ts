@@ -504,12 +504,7 @@ function residual(data: Float64Array, base: number, normalized: Float64Array) {
   return CONVERGED_RESIDUAL_ALPHA * Math.tanh(scoreHiddenLayer(normalized));
 }
 
-export function scoreConvergedPrefix(
-  matrix: ConvergedInput,
-  k: number,
-  scale: number,
-  preserveMinimum: boolean,
-) {
+export function convergedBounds(matrix: ConvergedInput, k: number, scale: number) {
   const { numCandidates: n } = matrix;
   if (
     matrix.numFeatures !== CONVERGED_FEATURE_DIM ||
@@ -535,15 +530,20 @@ export function scoreConvergedPrefix(
   const radius = Math.abs(scale) * CONVERGED_RESIDUAL_ALPHA;
   if (max - min <= 2 * radius) return;
   const evaluateResidual = localResidual(matrix);
-  return positiveReadout(
-    {
-      bounds: { anchors, radius },
-      evaluate: (i) => anchors[i]! + scale * evaluateResidual(i),
-    },
-    n,
-    k,
-    preserveMinimum,
-  );
+  return {
+    bounds: { anchors, radius },
+    evaluate: (i: number) => anchors[i]! + scale * evaluateResidual(i),
+  };
+}
+
+export function scoreConvergedPrefix(
+  matrix: ConvergedInput,
+  k: number,
+  scale: number,
+  preserveMinimum: boolean,
+) {
+  const local = convergedBounds(matrix, k, scale);
+  if (local) return positiveReadout(local, matrix.numCandidates, k, preserveMinimum);
 }
 
 /** Score a converged feature matrix using the trained Topology-B-anchored bounded residual MLP. */
