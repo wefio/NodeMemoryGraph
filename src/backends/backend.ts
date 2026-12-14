@@ -366,6 +366,7 @@ export interface SnapshotResponseExecution {
 
 export interface MemoryHybridPage {
   readonly primaryVectors?: ReadonlyMap<string, Float32Array>;
+  readonly vectorSoa?: import("../compute/segmented-vector-soa.ts").SegmentedVectorSoa;
   readonly exhaustive?: true;
   readonly independentMatch?: true;
   candidates: Array<

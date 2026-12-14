@@ -634,6 +634,19 @@ Adding coherence/lexical propagation constraints (`http-bidir-constrained-l15`) 
 
 In the paired EN tuning sweep (`http-body` P50 `20.90 ms`), `http-bidir-cross-l15` reached the highest hit count (`2224`, `+13` over `http-body`; `1289, 163, 130, 217, 425`), `http-bidir-constrained-l15` achieved top `≥2/All` coverage (`375/245`, `Indirect` `184` with `46` complete), and `http-bidir-cross-l15-k6` matched or strictly beat `http-body` on every ranking metric in both EN (`2223` hits, R@5 `29.823%`, R@10 `36.011%`, R@20 `41.435%`, MRR `39.106%`, nDCG@20 `39.913%`, `secondGains/Losses 21/13`) and frozen ZH (`29` hits `+3/-0`, R@10 `27.957%`, R@20 `31.183%`, MRR `24.342%`, nDCG@20 `22.969%` vs `http-body` `202.28 ms`).
 
+#### Segmented SoA live vector projection
+
+Paired pre-SoA (L1-fused pure JS loops) vs persistent `SegmentedVectorSoa` HTTP benchmarks on frozen ZH (`48` questions, `93` labels) and the 5-corpus EN-dev subset (`480` questions, `1108` labels, `96` per corpus vs `2,639` full EN) showed exact accuracy parity across all arms: ZH `http-body` `26` hits (micro R@20 `27.957%`), ZH `http-bidir-cross-l15-k6` `29` hits (`+3/-0`, micro R@20 `31.183%`); EN-dev `http-body` `483` hits (micro R@20 `43.592%`), EN-dev `http-bidir-cross-l15-k6` `485` hits (`+14/-12`, micro R@20 `43.773%`, indirect `122` hits `+5/-2`). Mean / P50 / P95 HTTP latency and phase averages (ms):
+
+| Corpus / Plan                | Pre-SoA Mean (P50 / P95)  | SoA Mean (P50 / P95)      | `sqliteVectorResponses`              | `converged_responses` |
+| ---------------------------- | ------------------------- | ------------------------- | ------------------------------------ | --------------------- |
+| ZH `http-body`               | 169.69 (171.81 / 245.17)  | 155.18 (145.88 / 221.52)  | 19.16 → 6.81 (warm 19.68 → 3.41)     | 22.33 → 21.91         |
+| ZH `http-bidir-cross-l15-k6` | 187.57 (190.00 / 268.65)  | 168.17 (167.23 / 243.38)  | 24.96 → 3.86 (-84.5%)                | 40.42 → 45.95         |
+| EN-dev `http-body`           | 19.52 (19.35 / 26.03)     | 18.72 (18.03 / 26.54)     | 1.65 → 0.76 (-53.9%)                 | 3.96 → 3.97           |
+| EN-dev `http-bidir-cross-l15-k6` | 20.97 (20.95 / 29.02) | 19.89 (18.96 / 29.53)     | 1.94 → 0.72 (-62.9%)                 | 5.82 → 5.87           |
+
+`sqliteVectorResponses` dropped `-82.7%` warm (`-84.5%` on `bidir_cross`) on ZH and `-53.9%` / `-62.9%` on EN-dev, cutting end-to-end mean and P50 latency across every arm. Remaining ZH latency is concentrated in `sqliteCandidateRows` (~`29.5 ms`) and `bidir_cross` `converged_responses` (`45.95 ms`).
+
 ### Joint study reproduction
 
 ```sh

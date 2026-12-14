@@ -837,6 +837,7 @@ function rankGraphResult(
   queryNeeds?: RerankContext["queryNeeds"],
   feedbackVectors?: RerankContext["feedbackVectors"],
   queryVector?: Float32Array,
+  vectorSoa?: RerankContext["vectorSoa"],
 ): string[] | ScoredRanking {
   return evaluateSyncComputeGraph<
     readonly ScoredCandidateId[],
@@ -849,6 +850,7 @@ function rankGraphResult(
     vocabulary,
     queryNeeds,
     feedbackVectors,
+    vectorSoa,
     queryVector,
     terminalLimit: terminalDemand(graph, candidates, limit),
   });
@@ -1004,6 +1006,7 @@ export async function rankCandidatesForSearch(
   queryNeeds?: RerankContext["queryNeeds"],
   feedbackVectors?: RerankContext["feedbackVectors"],
   queryVector?: Float32Array,
+  vectorSoa?: RerankContext["vectorSoa"],
 ): Promise<RerankCandidate[]> {
   const builtin =
     !queryNeeds &&
@@ -1034,6 +1037,7 @@ export async function rankCandidatesForSearch(
       queryNeeds,
       feedbackVectors,
       queryVector,
+      vectorSoa,
     );
   }
   const profile = trace && traceGraphExecution(trace, "ranking.");
@@ -1063,6 +1067,7 @@ export function rerankCandidatesWithGraph<T extends RerankCandidate>(
   queryNeeds?: RerankContext["queryNeeds"],
   feedbackVectors?: RerankContext["feedbackVectors"],
   queryVector?: Float32Array,
+  vectorSoa?: RerankContext["vectorSoa"],
 ): T[] {
   if (candidates.length < 2) return candidates.slice(0, limit);
   const result = rankGraphResult(
@@ -1075,6 +1080,7 @@ export function rerankCandidatesWithGraph<T extends RerankCandidate>(
     queryNeeds,
     feedbackVectors,
     queryVector,
+    vectorSoa,
   );
   const ordered = Array.isArray(result)
     ? applyRanks(candidates, result)

@@ -1,3 +1,4 @@
+import type { SegmentedVectorSoa } from "../../compute/segmented-vector-soa.ts";
 import { dotF32, squaredL2Norm } from "../../compute/vector-kernels.ts";
 import { normalize } from "../memory-normalization.ts";
 import type { TurnRuns } from "./match-response.ts";
@@ -1132,18 +1133,16 @@ function computeCrossSessionRaw(
   return { crossRaw, hasCross };
 }
 
-function applyCrossSessionTailMeeting(
-  pool: NormalizedVectorPool,
-  candidates: readonly RerankCandidate[],
-  baseTailRaw: Float64Array,
-  crossEdges: readonly CrossBridgeEdge[],
+function mergeTailWithCrossRaw(
+  tailRaw: Float64Array,
+  crossRaw: Float64Array,
+  hasCross: Uint8Array,
   anchorSet: ReadonlySet<number>,
   softScale: number,
 ): Float64Array {
-  const zBase = standardizeResponse(baseTailRaw);
-  const { crossRaw, hasCross } = computeCrossSessionRaw(pool, candidates, crossEdges);
+  const zBase = standardizeResponse(tailRaw);
   const zCross = standardizeResponse(crossRaw);
-  const out = new Float64Array(candidates.length);
+  const out = new Float64Array(tailRaw.length);
   for (let i = 0; i < out.length; i++) {
     if (anchorSet.has(i)) continue;
     const crossContrib = hasCross[i] ? CROSS_TAIL_DECAY * zCross[i]! : -Infinity;
@@ -1153,25 +1152,224 @@ function applyCrossSessionTailMeeting(
   return out;
 }
 
-/**
- * Constrained bidirectional tail-to-tail meeting with semantic/lexical propagation checks
- * and optional cross-session second-stage tail bridging (`crossSession = true`).
- */
-export function computeConstrainedBidirTailResponse(
+function applyCrossSessionTailMeeting(
+  pool: NormalizedVectorPool,
+  candidates: readonly RerankCandidate[],
+  baseTailRaw: Float64Array,
+  crossEdges: readonly CrossBridgeEdge[],
+  anchorSet: ReadonlySet<number>,
+  softScale: number,
+): Float64Array {
+  const { crossRaw, hasCross } = computeCrossSessionRaw(pool, candidates, crossEdges);
+  return mergeTailWithCrossRaw(baseTailRaw, crossRaw, hasCross, anchorSet, softScale);
+}
+
+function buildOrthoUnitEdge(
+  row: Float32Array,
+  inv: number,
+  mean: Float64Array,
+  qHat: Float64Array | undefined,
+): UnitEdge | undefined {
+  const dims = mean.length;
+  const v = new Float64Array(dims);
+  for (let d = 0; d < dims; d++) v[d] = row[d]! * inv - mean[d]!;
+  if (qHat) {
+    let proj = 0;
+    for (let d = 0; d < dims; d++) proj += v[d]! * qHat[d]!;
+    for (let d = 0; d < dims; d++) v[d] = v[d]! - proj * qHat[d]!;
+  }
+  let normSq = 0;
+  for (let d = 0; d < dims; d++) normSq += v[d]! * v[d]!;
+  const uNorm = Math.sqrt(normSq);
+  if (!Number.isFinite(uNorm) || uNorm <= 1e-8) return undefined;
+  const u = Float32Array.from(v, (x) => x / uNorm);
+  let muDot = 0;
+  for (let d = 0; d < dims; d++) muDot += mean[d]! * u[d]!;
+  return { u, muDot };
+}
+
+function pickNeighborTailSoa(
+  soa: SegmentedVectorSoa,
+  ids: readonly string[],
+  raw: Float64Array,
+  zRaw: Float64Array,
+  idx: number,
+  nbrIdx: number,
+  normalizedStatements: readonly string[],
+  unmetTerms: QueryGapTerms["unmetTerms"],
+  tailDecay: number,
+  currentBest: number,
+): number {
+  if (nbrIdx < 0) return currentBest;
+  const candidate = tailDecay * raw[nbrIdx]!;
+  if (candidate <= currentBest) return currentBest;
+  const zNbr = zRaw[nbrIdx]!;
+  const ok =
+    zNbr >= STRONG_TAIL_Z ||
+    scoreClosurePath(normalizedStatements[idx]!, unmetTerms, zNbr) > 0 ||
+    soa.cosineBetween(ids[idx]!, ids[nbrIdx]!) >= COHERENCE_COS_MIN;
+  return ok ? candidate : currentBest;
+}
+
+function applyConstrainedMemoryTailSoa(
+  soa: SegmentedVectorSoa,
+  ids: readonly string[],
+  raw: Float64Array,
+  zRaw: Float64Array,
+  prevIdx: Int32Array,
+  nextIdx: Int32Array,
+  normalizedStatements: readonly string[],
+  unmetTerms: QueryGapTerms["unmetTerms"],
+  tailDecay: number,
+): Float64Array {
+  const out = new Float64Array(raw.length);
+  for (let i = 0; i < raw.length; i++) {
+    let best = pickNeighborTailSoa(
+      soa,
+      ids,
+      raw,
+      zRaw,
+      i,
+      prevIdx[i]!,
+      normalizedStatements,
+      unmetTerms,
+      tailDecay,
+      raw[i]!,
+    );
+    best = pickNeighborTailSoa(
+      soa,
+      ids,
+      raw,
+      zRaw,
+      i,
+      nextIdx[i]!,
+      normalizedStatements,
+      unmetTerms,
+      tailDecay,
+      best,
+    );
+    out[i] = best;
+  }
+  return out;
+}
+
+function buildCrossBridgeEdgesFromSoa(
+  soa: SegmentedVectorSoa,
+  candidates: readonly RerankCandidate[],
+  ids: readonly string[],
+  zRaw: Float64Array,
+  anchorSet: ReadonlySet<number>,
+  mean: Float64Array,
+  qHat: Float64Array | undefined,
+): CrossBridgeEdge[] {
+  const indices = pickCrossBridgeIndices(candidates, zRaw, anchorSet);
+  const edges: CrossBridgeEdge[] = [];
+  for (const idx of indices) {
+    const row = soa.getNormalizedRow(ids[idx]!);
+    if (!row) continue;
+    const edge = buildOrthoUnitEdge(row, 1, mean, qHat);
+    if (edge) edges.push({ ...edge, sessionId: candidates[idx]!.sessionId ?? null });
+  }
+  return edges;
+}
+
+function buildAnchorEdgesFromSoa(
+  anchors: readonly AnchorInfo[],
+  ids: readonly string[],
+  soa: SegmentedVectorSoa,
+  mean: Float64Array,
+  qHat: Float64Array | undefined,
+): UnitEdge[] {
+  const edges: UnitEdge[] = [];
+  for (const anchor of anchors) {
+    const row = soa.getNormalizedRow(ids[anchor.index]!);
+    if (!row) continue;
+    const edge = buildOrthoUnitEdge(row, 1, mean, qHat);
+    if (edge) edges.push(edge);
+  }
+  return edges;
+}
+
+function computeConstrainedBidirTailSoa(
   context: RerankContext,
+  soa: SegmentedVectorSoa,
+  anchors: readonly AnchorInfo[],
   normalizedStatements: readonly string[],
   queryText: string,
   zF0: Float64Array,
-  topoBTidf: Float64Array,
   crossSession: boolean,
-  marginDampened = false,
+  marginDampened: boolean,
+): Float64Array | undefined {
+  const n = context.candidates.length;
+  const ids = context.candidates.map((c) => c.id);
+  for (const id of ids) {
+    if (!soa.has(id)) return undefined;
+  }
+  const mean = soa.aliveCount === n ? soa.computeMean() : soa.computeMean(ids);
+  const qHat = normalizeQueryDirection(context.queryVector, soa.dimensions);
+  const edges = buildAnchorEdgesFromSoa(anchors, ids, soa, mean, qHat);
+  if (edges.length === 0) return new Float64Array(n);
+
+  const { allTerms, unmetTerms } = collectQueryGapTerms(
+    queryText,
+    normalizedStatements[anchors[0]!.index] ?? "",
+  );
+  const softScale = computeSoftSingleHopScale(anchors, zF0, allTerms, unmetTerms, marginDampened);
+  const tailDecay = marginDampened ? MARGIN_TAIL_DECAY : CONSTRAINED_TAIL_DECAY;
+  const raw = new Float64Array(n);
+  soa.scoreEdgesMax(edges, ids, raw);
+  const zRaw = standardizeResponse(raw);
+  const { prevIdx, nextIdx } = buildSessionNeighbors(context.candidates);
+  const tailRaw = applyConstrainedMemoryTailSoa(
+    soa,
+    ids,
+    raw,
+    zRaw,
+    prevIdx,
+    nextIdx,
+    normalizedStatements,
+    unmetTerms,
+    tailDecay,
+  );
+  const anchorSet = new Set(anchors.map((a) => a.index));
+  if (crossSession) {
+    const crossEdges = buildCrossBridgeEdgesFromSoa(
+      soa,
+      context.candidates,
+      ids,
+      zRaw,
+      anchorSet,
+      mean,
+      qHat,
+    );
+    if (crossEdges.length > 0) {
+      const crossRaw = new Float64Array(n);
+      const hasCross = new Uint8Array(n);
+      const sessionIds = context.candidates.map((c) => c.sessionId ?? null);
+      soa.scoreCrossSessionEdgesMax(crossEdges, ids, sessionIds, crossRaw, hasCross);
+      return mergeTailWithCrossRaw(tailRaw, crossRaw, hasCross, anchorSet, softScale);
+    }
+  }
+  const out = finalizeSemanticScores(tailRaw, anchorSet);
+  if (softScale < 1) {
+    for (let i = 0; i < out.length; i++) out[i] = out[i]! * softScale;
+  }
+  return out;
+}
+
+function computeConstrainedBidirTailPool(
+  context: RerankContext,
+  anchors: readonly AnchorInfo[],
+  normalizedStatements: readonly string[],
+  queryText: string,
+  zF0: Float64Array,
+  crossSession: boolean,
+  marginDampened: boolean,
 ): Float64Array {
   const n = context.candidates.length;
-  if (!context.feedbackVectors || n < 8 || context.feedbackVectors.size < n) {
+  if (!context.feedbackVectors || context.feedbackVectors.size < n) {
     return new Float64Array(n);
   }
-  const anchors = selectTopAnchors(context.candidates, zF0, topoBTidf).slice(0, 3);
-  if (anchors.length === 0) return new Float64Array(n);
   const pool = loadNormalizedVectors(context.candidates, context.feedbackVectors);
   if (!pool) return new Float64Array(n);
   const qHat = normalizeQueryDirection(context.queryVector, pool.dimensions);
@@ -1198,7 +1396,6 @@ export function computeConstrainedBidirTailResponse(
     tailDecay,
   );
   const anchorSet = new Set(anchors.map((a) => a.index));
-
   if (crossSession) {
     const crossEdges = buildCrossSessionBridgeEdges(
       pool,
@@ -1223,6 +1420,47 @@ export function computeConstrainedBidirTailResponse(
     for (let i = 0; i < out.length; i++) out[i] = out[i]! * softScale;
   }
   return out;
+}
+
+/**
+ * Constrained bidirectional tail-to-tail meeting with semantic/lexical propagation checks
+ * and optional cross-session second-stage tail bridging (`crossSession = true`).
+ */
+export function computeConstrainedBidirTailResponse(
+  context: RerankContext,
+  normalizedStatements: readonly string[],
+  queryText: string,
+  zF0: Float64Array,
+  topoBTidf: Float64Array,
+  crossSession: boolean,
+  marginDampened = false,
+): Float64Array {
+  const n = context.candidates.length;
+  if (n < 8) return new Float64Array(n);
+  const anchors = selectTopAnchors(context.candidates, zF0, topoBTidf).slice(0, 3);
+  if (anchors.length === 0) return new Float64Array(n);
+  if (context.vectorSoa) {
+    const soaOut = computeConstrainedBidirTailSoa(
+      context,
+      context.vectorSoa,
+      anchors,
+      normalizedStatements,
+      queryText,
+      zF0,
+      crossSession,
+      marginDampened,
+    );
+    if (soaOut) return soaOut;
+  }
+  return computeConstrainedBidirTailPool(
+    context,
+    anchors,
+    normalizedStatements,
+    queryText,
+    zF0,
+    crossSession,
+    marginDampened,
+  );
 }
 
 /**

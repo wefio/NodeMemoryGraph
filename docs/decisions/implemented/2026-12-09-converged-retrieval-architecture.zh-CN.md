@@ -11,7 +11,7 @@
 
 ## 决策
 
-- `memory.candidate_rerank` 默认使用 `converged-retrieval-v1`。
+- `memory.candidate_rerank` 默认使用 `converged-bidir-cross-v1`（`converged-retrieval-v1` 保留用于回滚）。
 - `memory.search` 默认使用统一快照评估并延迟节点水合；被选候选沿用现有路径水合，保留来源与版本优先级。
 - 4K 和 16K 字符预算的长度感知具名方案使用指数 0.75。单子句 HTTP 默认按相关性准入，只有显式设置 `searchLengthExponent` 才改用长度感知准入。
 - `smooth-packed-lexical-v1` 与 `legacy-engine-search-v1` 保留作回滚方案。其他算子方案仍可复现研究实验，但不是生产默认项。
@@ -92,3 +92,9 @@ Converged 图将匹配、轮次寻址、特征核和有界评分拆为独立节�
 当 `joint` 设置 `placement: "readout"`（可选 `weight` 钳位到 `[0, 2]`，默认 `1`）时，缩放后的联合响应不再写入 `zF0`，而是在特征构建后直接加到读出锚点上（`prefixAnchor`、`scoreConvergedCandidates` 及小池回退路径）。全部 32 维 MLP 特征与无联合基线完全一致，从而消除学习残差的分布偏移，且保持既有 `±0.85` 半径下的有界 Top-K 精确剪枝。可选配方 `joint-readout-v1` 绑定了 `weight: 0.35` 与 `execution: "bounded"` 的会话三元读出路径。
 
 `createConvergedRerankGraph` 上新增的实验性选项 `smoothHypergraph`（`"sparse"`、`"semantic"`、`"semantic_entity"`、`"kda_2step"`、`"kda_ortho_2step"`、`"kda_tree"`、`"bidir_tail"`、`"bidir_tail_gated"`、`"bidir_tail_constrained"`、`"bidir_cross"`、`"bidir_cross_margin"`）与 `setHypergraph`（实现位于 `src/engine/operators/hypergraph-joint.ts` 与 `src/engine/operators/converged-scorer.ts` 的 `scoreSmoothHypergraphPrefix`）同样不改动任何 32 维 MLP 特征。`smoothHypergraph` 在全量合资格候选上计算二跳信号（`h2`），并在平滑槽位权重曲线 `lambda * sigmoid((slot - onsetK) / tau)` 上保持精确有界 Top-K 剪枝（`baseAnchor + maxW * h2 + R >= cutoff`）。其中 `kda_2step` / `kda_ortho_2step` 为无训练化的 `MemoryGraphReasoner` 阻尼状态转移，`kda_tree` 在此基础上加入单跳抑制与 Beam=3、Depth=2 闭环回溯剪枝，`bidir_tail` / `bidir_tail_gated` 将正交化锚点查询尾与同会话 `±1` 记忆尾传播对齐相遇（复用同一遍三锚点点积），`bidir_tail_constrained` 按邻句余弦 `>= 0.25`、未满足词缺口闭环或 `zRaw >= 1.8` 约束 `±1` 传播（衰减 `0.75`），而 `bidir_cross` / `bidir_cross_margin` 进一步引入跨会话 Top-3 强桥接节点尾部桥接（权重 `0.65`）。`converged-bidir-cross-v1`（`lambda: 1.5, onsetK: 6, tau: 2.0, mode: "bidir_cross"`，`execution: "bounded"`）现已绑定为默认 `memory.candidate_rerank` 配方，`converged-retrieval-v1` 保留作为回滚对照。
+
+### 分段 SoA 常驻向量投影
+
+- `src/compute/segmented-vector-soa.ts` 新增 `SegmentedVectorSoa`，将归一化主向量按 512 行分段并一次性封段打包为 `@numkong` `PackedVectorMatrix`，在 `256 MiB` `maxBytes` 上限下通过增量 `upsert`/`delete` 维护 `sumVec` 均值向量，并附加块级 Chunk Zone Map（按段维护 `eventTimes` 极值与 `hasUnknownTime`、`filterIdsByTimeWindow` 及 `scoreCrossSessionEdgesMax`）。
+- `SqliteMemoryVectors`（`src/backends/sqlite/sqlite-vectors.ts`）仍以 SQLite 为事务与持久化权威来源，对 `>= 128` 维（`SIMD_MIN_DIMENSIONS`）的非事务只读路径通过 `scoresWithSoa` 直接读取写同步内存投影；本地写入与外部进程提交通过 `PRAGMA data_version` 和 `total_changes()` 增量同步或失效，活跃写事务（`db === this.db && db.isTransaction !== false`）直接绕过以保证回滚语义，`scoresFor` 保持与 `cachedSnapshotScores` 一致的 Float64 精确归一化路径。
+- `SqliteMemoryBackend.allHybridCandidates`（`src/backends/sqlite/sqlite-backend.ts`）将 `MemoryHybridPage.vectorSoa` 作为不可枚举计算句柄透传给 `src/engine/operators/hypergraph-joint.ts` 中的 `computeConstrainedBidirTailSoa`，避免逐请求拷贝 `feedbackVectors` Map，并在缺失时无缝回退至原有路径。

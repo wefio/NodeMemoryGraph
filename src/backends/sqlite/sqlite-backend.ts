@@ -355,6 +355,104 @@ export class SqliteMemoryBackend implements MemoryBackend {
     };
   }
 
+  private buildHybridCandidates(
+    db: DatabaseSync,
+    memories: MemoryRecord[],
+    lexical: Map<string, number> | undefined,
+    vector: Map<string, number> | undefined,
+    matched: Map<string, readonly string[]> | undefined,
+    matchOnly: boolean,
+    turns: Map<string, { sessionId: string | null; ordinal: number | null }> | undefined,
+  ) {
+    return withSourceTurnMetadata(
+      db,
+      this.namespace,
+      memories.map((value) => ({
+        entity: { kind: "memory", value },
+        bm25: lexical?.get(value.id) ?? 0,
+        ...(matched ? { matchedTerms: matched.get(value.id) ?? [] } : {}),
+        ...(matchOnly ? { vectorObserved: vector?.has(value.id) ?? false } : {}),
+        recordScore: vector?.get(value.id) ?? 0,
+      })),
+      turns,
+    );
+  }
+
+  private resolveHybridChannels(
+    db: Parameters<typeof readCrossBm25>[0],
+    queryText: string,
+    ids: string[],
+    channels: MemoryResponseChannels,
+    termPostings: SnapshotResponseExecution["termPostings"],
+    trace: SnapshotResponseExecution["trace"],
+  ): {
+    readonly matchOnly: boolean;
+    readonly matched?: ReturnType<typeof readSnapshotTermMatches>;
+    readonly lexical?: ReturnType<typeof readCrossBm25>;
+  } {
+    const matchOnly = channels === "match" || channels === "match-dense";
+    const matched =
+      matchOnly && termPostings
+        ? measureEvaluation(trace, "sqliteTermPostings", () =>
+            readSnapshotTermMatches(db, this.namespace, queryText, ids),
+          )
+        : undefined;
+    const lexical =
+      channels === "embedding" || matchOnly
+        ? undefined
+        : measureEvaluation(trace, "sqliteBm25Responses", () =>
+            readCrossBm25(
+              db,
+              this.namespace,
+              ftsExpression(queryText),
+              surfaceTrigramExpression(queryText),
+              ids,
+            ),
+          );
+    return { matchOnly, matched, lexical };
+  }
+
+  private resolveHybridVectorScores(
+    view: MemoryReadView,
+    filter: ReturnType<typeof buildMemoryQueryFilter>,
+    ids: readonly string[],
+    semantic: MemoryVectorQuery | undefined,
+    channels: MemoryResponseChannels,
+    vectorRead: SnapshotResponseExecution["vectorRead"],
+    retainPrimaryVectors: SnapshotResponseExecution["retainPrimaryVectors"],
+    trace: SnapshotResponseExecution["trace"],
+  ): {
+    readonly primaryVectors?: Map<string, Float32Array>;
+    readonly scores?: Map<string, number>;
+    readonly vectorSoa?: import("../../compute/segmented-vector-soa.ts").SegmentedVectorSoa;
+  } {
+    const primaryVectors =
+      retainPrimaryVectors && vectorRead !== "eligible-scan"
+        ? new Map<string, Float32Array>()
+        : undefined;
+    if (!semantic || channels === "bm25" || channels === "match") {
+      return { primaryVectors };
+    }
+    const resolved = measureEvaluation(trace, "sqliteVectorResponses", () => {
+      if (vectorRead === "eligible-scan") {
+        return { scores: this.vectorIndex.scoreEligibleSnapshot(view, filter, semantic) };
+      }
+      if (vectorRead === "cached-exact") {
+        return {
+          scores: this.vectorIndex.cachedSnapshotScores(
+            view,
+            ids,
+            semantic,
+            trace?.count,
+            primaryVectors,
+          ),
+        };
+      }
+      return this.vectorIndex.scoresWithSoa(view, ids, semantic, primaryVectors, trace);
+    });
+    return { primaryVectors, ...resolved };
+  }
+
   private lookupSnapshot(
     db: DatabaseSync,
     view: MemoryReadView,
@@ -434,66 +532,54 @@ export class SqliteMemoryBackend implements MemoryBackend {
     const filter = buildMemoryQueryFilter(this.namespace, query, "m");
     const { memories, snapshot } = this.snapshotRecords(db, view, filter, vectorRead, trace);
     const ids = memories.map(({ id }) => id);
-    const matchOnly = channels === "match" || channels === "match-dense";
-    const matched =
-      matchOnly && termPostings
-        ? measureEvaluation(trace, "sqliteTermPostings", () =>
-            readSnapshotTermMatches(db, this.namespace, query.text, ids),
-          )
-        : undefined;
-    const primaryVectors =
-      retainPrimaryVectors && vectorRead !== "eligible-scan"
-        ? new Map<string, Float32Array>()
-        : undefined;
-    const vector =
-      semantic && channels !== "bm25" && channels !== "match"
-        ? measureEvaluation(trace, "sqliteVectorResponses", () =>
-            vectorRead === "eligible-scan"
-              ? this.vectorIndex.scoreEligibleSnapshot(view, filter, semantic)
-              : vectorRead === "cached-exact"
-                ? this.vectorIndex.cachedSnapshotScores(
-                    view,
-                    ids,
-                    semantic,
-                    trace?.count,
-                    primaryVectors,
-                  )
-                : this.vectorIndex.scoresFor(view, ids, semantic, primaryVectors, trace),
-          )
-        : undefined;
-    const lexical =
-      channels === "embedding" || matchOnly
-        ? undefined
-        : measureEvaluation(trace, "sqliteBm25Responses", () =>
-            readCrossBm25(
-              db,
-              this.namespace,
-              ftsExpression(query.text),
-              surfaceTrigramExpression(query.text),
-              ids,
-            ),
-          );
-    return {
+    const { matchOnly, matched, lexical } = this.resolveHybridChannels(
+      db,
+      query.text,
+      ids,
+      channels,
+      termPostings,
+      trace,
+    );
+    const {
+      primaryVectors,
+      scores: vector,
+      vectorSoa,
+    } = this.resolveHybridVectorScores(
+      view,
+      filter,
+      ids,
+      semantic,
+      channels,
+      vectorRead,
+      retainPrimaryVectors,
+      trace,
+    );
+    const page: MemoryHybridPage = {
       exhaustive: true,
       ...(primaryVectors ? { primaryVectors } : {}),
       ...(matchOnly ? { independentMatch: true as const } : {}),
       vectorIds: [],
       lexicalIds: [],
       candidates: measureEvaluation(trace, "sqliteTurnMetadata", () =>
-        withSourceTurnMetadata(
+        this.buildHybridCandidates(
           db,
-          this.namespace,
-          memories.map((value) => ({
-            entity: { kind: "memory", value },
-            bm25: lexical?.get(value.id) ?? 0,
-            ...(matched ? { matchedTerms: matched.get(value.id) ?? [] } : {}),
-            ...(matchOnly ? { vectorObserved: vector?.has(value.id) ?? false } : {}),
-            recordScore: vector?.get(value.id) ?? 0,
-          })),
+          memories,
+          lexical,
+          vector,
+          matched,
+          matchOnly,
           snapshot?.turns,
         ),
       ),
     };
+    if (vectorSoa) {
+      Object.defineProperty(page, "vectorSoa", {
+        value: vectorSoa,
+        enumerable: false,
+        configurable: true,
+      });
+    }
+    return page;
   }
 
   async scanBatch(
