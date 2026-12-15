@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { direct } from "../../evals/retrieval/joint-cost.mts";
 import { evaluateSyncComputeGraph } from "../../src/compute/compute-graph.ts";
+import { SegmentedVectorSoa } from "../../src/compute/segmented-vector-soa.ts";
 import {
   addressConvergedResponses,
   evaluateConvergedColumns,
@@ -1119,4 +1120,87 @@ test("computeConstrainedBidirTailResponse bidir_cross_margin dampens dominant to
   ).scores;
   assert.ok(boundedScores.some((s) => s.id === "targetC"));
   assert.deepEqual(boundedScores, fullScores.slice(0, 20));
+});
+
+test("computeConstrainedBidirTailResponse merges ZH OOV gap terms, weights Top-5 anchors, and keeps SoA parity", () => {
+  const candidates: RerankCandidate[] = [
+    makeCand("anchor1", "我昨天提了周末出行安排", 5.5, { sessionId: "sA", turnOrdinal: 0 }),
+    makeCand("anchor2", "好友昨天聊到周末咖啡店", 5.0, { sessionId: "sB", turnOrdinal: 0 }),
+    makeCand("anchor3", "上个月公司聚餐照片", 4.2, { sessionId: "sC", turnOrdinal: 0 }),
+    makeCand("anchor4", "上个月读书会心得", 3.6, { sessionId: "sD", turnOrdinal: 0 }),
+    makeCand("anchor5", "上个月体检报告归档", 3.1, { sessionId: "sE", turnOrdinal: 0 }),
+    makeCand("bridge", "朋友说起周末计划", 2.0, { sessionId: "sF", turnOrdinal: 1 }),
+    makeCand("oovNeighbor", "晚晴回复了出游消息", 0.4, { sessionId: "sF", turnOrdinal: 0 }),
+    makeCand("bridgeNoise", "朋友说起附近天气", 2.0, { sessionId: "sG", turnOrdinal: 1 }),
+    makeCand("noiseNeighbor", "今天出门散步了", 0.4, { sessionId: "sG", turnOrdinal: 0 }),
+    makeCand("bridgeExtra1", "同事说起安排", 2.0, { sessionId: "sH", turnOrdinal: 0 }),
+    makeCand("bridgeExtra2", "邻居谈起旅游", 2.0, { sessionId: "sI", turnOrdinal: 0 }),
+    makeCand("bridgeExtra3", "同学提到聚餐", 2.0, { sessionId: "sJ", turnOrdinal: 0 }),
+    ...Array.from({ length: 12 }, (_, i) =>
+      makeCand(`bg${i}`, `日常备忘记录 ${i}`, 0.1, { sessionId: `sb${i}`, turnOrdinal: 0 }),
+    ),
+  ];
+  const vectors = new Map<string, Float32Array>([
+    ["anchor1", Float32Array.of(Math.SQRT1_2, Math.SQRT1_2, 0, 0)],
+    ["anchor2", Float32Array.of(Math.SQRT1_2, 0.7, 0, 0.1)],
+    ["anchor3", Float32Array.of(Math.SQRT1_2, 0.68, 0, 0.19)],
+    ["anchor4", Float32Array.of(Math.SQRT1_2, 0.65, 0, 0.27)],
+    ["anchor5", Float32Array.of(Math.SQRT1_2, 0.6, 0, 0.37)],
+    ["bridge", Float32Array.of(0, 0.98, 0.199, 0)],
+    ["oovNeighbor", Float32Array.of(0, 0, 1, 0)],
+    ["bridgeNoise", Float32Array.of(0, 0.98, 0.199, 0)],
+    ["noiseNeighbor", Float32Array.of(0, 0, 1, 0)],
+    ["bridgeExtra1", Float32Array.of(0, 0.98, 0.199, 0)],
+    ["bridgeExtra2", Float32Array.of(0, 0.98, 0.199, 0)],
+    ["bridgeExtra3", Float32Array.of(0, 0.98, 0.199, 0)],
+    ...candidates.slice(12).map((c) => [c.id, Float32Array.of(0, 0, 0, 1)] as const),
+  ]);
+  const soa = new SegmentedVectorSoa({ dimensions: 4, segmentCapacity: 16 });
+  for (const c of candidates) {
+    soa.upsert(c.id, vectors.get(c.id)!);
+  }
+  const zF0 = new Float64Array(candidates.length);
+  zF0[0] = 3.0;
+  zF0[1] = 2.6;
+  zF0[2] = 2.0;
+  zF0[3] = 1.6;
+  zF0[4] = 1.2;
+  const topo = new Float64Array(candidates.length);
+  const normStatements = candidates.map((c) => c.statement.toLowerCase());
+  const queryText = "晚晴对周末怎么看";
+
+  const poolOut = computeConstrainedBidirTailResponse(
+    {
+      candidates,
+      queryText,
+      feedbackVectors: vectors,
+      queryVector: Float32Array.of(1, 0, 0, 0),
+    },
+    normStatements,
+    queryText,
+    zF0,
+    topo,
+    false,
+  );
+  const soaOut = computeConstrainedBidirTailResponse(
+    {
+      candidates,
+      queryText,
+      vectorSoa: soa,
+      queryVector: Float32Array.of(1, 0, 0, 0),
+    },
+    normStatements,
+    queryText,
+    zF0,
+    topo,
+    false,
+  );
+
+  assert.ok(
+    poolOut[6]! > poolOut[8]!,
+    "expected Chinese 1-char OOV entity 晚晴 to guide tail propagation",
+  );
+  for (let i = 0; i < poolOut.length; i++) {
+    assert.ok(Math.abs(poolOut[i]! - soaOut[i]!) <= 1e-6, `SoA vs pool mismatch at ${i}`);
+  }
 });

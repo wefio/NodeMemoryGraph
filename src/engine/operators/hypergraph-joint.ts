@@ -239,6 +239,48 @@ function containsTerm(normalizedText: string, term: string): boolean {
   return containsTermFast(normalizedText, term, ASCII_WORD_RE.test(term));
 }
 
+const HAN_SINGLE_RE = /^\p{Script=Han}$/u;
+const GAP_HARD_BREAK_PARTICLES = new Set(["的", "了", "吗", "呢", "吧", "啊", "呀"]);
+
+function pushUniqueTerm(term: string, seen: Set<string>, out: string[]): void {
+  if (seen.has(term)) return;
+  seen.add(term);
+  out.push(term);
+}
+
+function flushOovGapTerms(oovBuf: string, seen: Set<string>, out: string[]): void {
+  if (oovBuf.length < 2) return;
+  if (oovBuf.length <= 4) pushUniqueTerm(oovBuf, seen, out);
+  for (let i = 0; i < oovBuf.length - 1; i++) {
+    pushUniqueTerm(oovBuf.slice(i, i + 2), seen, out);
+  }
+}
+
+/**
+ * Segment normalized query text for lexical gap detection while merging
+ * adjacent non-particle single-Han OOV segments (e.g., Chinese personal names)
+ * into 2-4 char chunks and bigrams.
+ */
+function extractTermsWithZhOov(normalizedText: string, asciiMinLen: number): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  let oovBuf = "";
+  for (const part of wordSegmenter.segment(normalizedText)) {
+    const seg = part.segment;
+    if (part.isWordLike && HAN_SINGLE_RE.test(seg) && !GAP_HARD_BREAK_PARTICLES.has(seg)) {
+      oovBuf += seg;
+      continue;
+    }
+    flushOovGapTerms(oovBuf, seen, out);
+    oovBuf = "";
+    if (!part.isWordLike || DIGITS_RE.test(seg)) continue;
+    const minLen = ASCII_WORD_RE.test(seg) ? asciiMinLen : 2;
+    if (Array.from(seg).length >= minLen) pushUniqueTerm(seg, seen, out);
+  }
+  flushOovGapTerms(oovBuf, seen, out);
+  return out;
+}
+
 function extractTerms(normalizedText: string, asciiMinLen: number): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
@@ -364,6 +406,7 @@ export function computeGapIdfResponse(
 interface AnchorInfo {
   readonly index: number;
   readonly strength: number;
+  readonly rawScore: number;
   readonly sessionId: string | null;
 }
 
@@ -387,6 +430,7 @@ function selectTopAnchors(
   return top.map(({ index, score }) => ({
     index,
     strength: 1 / (1 + Math.exp(-score)),
+    rawScore: score,
     sessionId: candidates[index]!.sessionId ?? null,
   }));
 }
@@ -672,10 +716,12 @@ function buildOrthogonalHyperedges(
   anchors: readonly AnchorInfo[],
   pool: NormalizedVectorPool,
   qHat: Float64Array | undefined,
+  weightAnchors = false,
 ): Array<{ readonly u: Float32Array; readonly muDot: number }> {
   const { rows, invNorm, mean, dimensions } = pool;
   const edges: Array<{ readonly u: Float32Array; readonly muDot: number }> = [];
   const v = new Float64Array(dimensions);
+  const topScore = anchors[0]?.rawScore ?? 0;
   for (const anchor of anchors) {
     const row = rows[anchor.index]!;
     const inv = invNorm[anchor.index]!;
@@ -689,7 +735,9 @@ function buildOrthogonalHyperedges(
     for (let d = 0; d < dimensions; d++) normSq += v[d]! * v[d]!;
     const uNorm = Math.sqrt(normSq);
     if (!Number.isFinite(uNorm) || uNorm <= 1e-8) continue;
-    const u = Float32Array.from(v, (x) => x / uNorm);
+    const w = weightAnchors ? Math.exp(-0.5 * Math.max(0, topScore - anchor.rawScore)) : 1;
+    const scale = w / uNorm;
+    const u = Float32Array.from(v, (x) => x * scale);
     let muDot = 0;
     for (let d = 0; d < dimensions; d++) muDot += mean[d]! * u[d]!;
     edges.push({ u, muDot });
@@ -996,9 +1044,12 @@ function computeSoftSingleHopScale(
     const margin = anchors.length >= 2 ? zF0[anchors[0]!.index]! - zF0[anchors[1]!.index]! : 2.0;
     return 1 / (1 + Math.max(0, margin - 1.5) * 0.5);
   }
-  if (anchors.length === 0 || allTerms.length === 0 || unmetTerms.length > 0) return 1.0;
-  if (anchors.length === 1 || zF0[anchors[0]!.index]! - zF0[anchors[1]!.index]! >= 1.5) return 0.5;
-  return 1.0;
+  if (anchors.length === 0) return 1.0;
+  const margin = anchors.length >= 2 ? zF0[anchors[0]!.index]! - zF0[anchors[1]!.index]! : 2.0;
+  const gapRatio = allTerms.length === 0 ? 1.0 : unmetTerms.length / allTerms.length;
+  const marginFactor = 1 / (1 + Math.max(0, margin - 1.2) * 0.45);
+  const coverage = 1 - gapRatio;
+  return Math.max(0.25, Math.min(1.0, 1 - coverage * coverage * (1 - marginFactor)));
 }
 
 interface CrossBridgeEdge {
@@ -1273,6 +1324,12 @@ function buildCrossBridgeEdgesFromSoa(
   return edges;
 }
 
+function scaleUnitEdge(edge: UnitEdge, weight: number): UnitEdge {
+  if (weight >= 1 - 1e-12) return edge;
+  const u = Float32Array.from(edge.u, (x) => x * weight);
+  return { u, muDot: edge.muDot * weight };
+}
+
 function buildAnchorEdgesFromSoa(
   anchors: readonly AnchorInfo[],
   ids: readonly string[],
@@ -1281,13 +1338,28 @@ function buildAnchorEdgesFromSoa(
   qHat: Float64Array | undefined,
 ): UnitEdge[] {
   const edges: UnitEdge[] = [];
+  const topScore = anchors[0]?.rawScore ?? 0;
   for (const anchor of anchors) {
     const row = soa.getNormalizedRow(ids[anchor.index]!);
     if (!row) continue;
     const edge = buildOrthoUnitEdge(row, 1, mean, qHat);
-    if (edge) edges.push(edge);
+    if (!edge) continue;
+    const w = Math.exp(-0.5 * Math.max(0, topScore - anchor.rawScore));
+    edges.push(scaleUnitEdge(edge, w));
   }
   return edges;
+}
+
+function buildAnchorGapText(
+  anchors: readonly AnchorInfo[],
+  zF0: Float64Array,
+  normalizedStatements: readonly string[],
+): string {
+  const first = normalizedStatements[anchors[0]!.index] ?? "";
+  if (anchors.length >= 2 && zF0[anchors[0]!.index]! - zF0[anchors[1]!.index]! < 0.8) {
+    return `${first}\n${normalizedStatements[anchors[1]!.index] ?? ""}`;
+  }
+  return first;
 }
 
 function computeConstrainedBidirTailSoa(
@@ -1311,7 +1383,7 @@ function computeConstrainedBidirTailSoa(
 
   const { allTerms, unmetTerms } = collectQueryGapTerms(
     queryText,
-    normalizedStatements[anchors[0]!.index] ?? "",
+    buildAnchorGapText(anchors, zF0, normalizedStatements),
   );
   const softScale = computeSoftSingleHopScale(anchors, zF0, allTerms, unmetTerms, marginDampened);
   const tailDecay = marginDampened ? MARGIN_TAIL_DECAY : CONSTRAINED_TAIL_DECAY;
@@ -1372,12 +1444,12 @@ function computeConstrainedBidirTailPool(
   const pool = loadNormalizedVectors(context.candidates, context.feedbackVectors);
   if (!pool) return new Float64Array(n);
   const qHat = normalizeQueryDirection(context.queryVector, pool.dimensions);
-  const edges = buildOrthogonalHyperedges(anchors, pool, qHat);
+  const edges = buildOrthogonalHyperedges(anchors, pool, qHat, true);
   if (edges.length === 0) return new Float64Array(n);
 
   const { allTerms, unmetTerms } = collectQueryGapTerms(
     queryText,
-    normalizedStatements[anchors[0]!.index] ?? "",
+    buildAnchorGapText(anchors, zF0, normalizedStatements),
   );
   const softScale = computeSoftSingleHopScale(anchors, zF0, allTerms, unmetTerms, marginDampened);
   const tailDecay = marginDampened ? MARGIN_TAIL_DECAY : CONSTRAINED_TAIL_DECAY;
@@ -1436,7 +1508,7 @@ export function computeConstrainedBidirTailResponse(
 ): Float64Array {
   const n = context.candidates.length;
   if (n < 8) return new Float64Array(n);
-  const anchors = selectTopAnchors(context.candidates, zF0, topoBTidf).slice(0, 3);
+  const anchors = selectTopAnchors(context.candidates, zF0, topoBTidf);
   if (anchors.length === 0) return new Float64Array(n);
   if (context.vectorSoa) {
     const soaOut = computeConstrainedBidirTailSoa(
@@ -1681,7 +1753,9 @@ interface QueryGapTerms {
 }
 
 function collectQueryGapTerms(queryText: string, anchorStatement: string): QueryGapTerms {
-  const rawTerms = extractTerms(normalize(queryText), 3).filter((t) => !BRIDGE_STOP_WORDS.has(t));
+  const rawTerms = extractTermsWithZhOov(normalize(queryText), 3).filter(
+    (t) => !BRIDGE_STOP_WORDS.has(t),
+  );
   const allTerms = rawTerms.map((term) => ({ term, isAscii: ASCII_WORD_RE.test(term) }));
   const unmetTerms = allTerms.filter(
     ({ term, isAscii }) => !containsTermFast(anchorStatement, term, isAscii),

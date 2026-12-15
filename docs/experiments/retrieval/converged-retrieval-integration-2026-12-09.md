@@ -647,6 +647,8 @@ Paired pre-SoA (L1-fused pure JS loops) vs initial `SegmentedVectorSoa` (SoA-v1)
 
 On frozen ZH `http-bidir-cross-l15-k6`, per-phase mean timings dropped from Pre-SoA → SoA-v3 → SoA-v4 across `sqliteCandidateRows` (`31.35 → 0.85 → 0.73 ms`), `sqliteVectorResponses` (`24.96 → 2.70 → 2.52 ms`), `sqliteBm25Responses` (`9.49 → 5.80 → 5.23 ms`), `converged_match` (`7.69 → 0.97 → 0.88 ms`), `scheduler.asyncWallMs` (`40.38 → 8.50 → 8.15 ms`), `converged_responses` (`40.42 → 36.88 → 18.61 ms`, and `7.32 ms` on `http-body`), and `converged_rerank` (`1.54 ms` on `http-bidir-cross-l15-k6`).
 
+Smoothing `computeConstrainedBidirTailResponse` across `TOP_ANCHORS = 5` exponentially decayed anchors (`exp(-0.5 * (topScore - score))`), tied top-2 anchor gap union (`zF0[0] - zF0[1] < 0.8`), Chinese single-Han OOV gap-term merging (`extractTermsWithZhOov`), and the coverage-gated continuous single-hop scale (`1 - coverage^2 * (1 - marginFactor)`) preserved full frozen ZH accuracy (`29/93`, `+3/-0` vs `http-body`, micro R@20 `31.183%`, macro R@20 `31.111%`, latency `48.94 / 48.42 / 59.18 ms`, RSS `534 MiB`) while improving EN-dev (480Q, 1108 labels) `http-bidir-cross-l15-k6` from `485/1108` (`+13/-11` vs `http-body`, micro `43.773%`, macro `55.120%`, MRR `51.219%`, latency `15.21 / 12.84 / 28.45 ms`) to **`487/1108`** (`+14/-10` vs `http-body`, `+9/-7` vs prior `bidir_cross`, micro `43.953%`, macro `55.171%`, MRR `51.264%`, nDCG@20 `49.310%`, latency `14.45 / 12.18 / 25.54 ms`, RSS `1866 MiB`).
+
 ### Joint study reproduction
 
 ```sh
