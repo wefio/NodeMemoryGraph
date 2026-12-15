@@ -7,6 +7,7 @@ import type { MemoryMarker } from "../types.ts";
 export interface RerankCandidate {
   readonly id: string;
   readonly statement: string;
+  readonly normalizedStatement?: string;
   readonly combinedScore: number;
   readonly bm25?: number;
   readonly vectorScore?: number;
@@ -168,7 +169,9 @@ export function getRerankCandidateIndex(
   let dateTokens: readonly (readonly string[])[] | undefined;
 
   const normalizedStatements = (): readonly string[] => {
-    normStmts ??= candidates.map((candidate) => normalize(candidate.statement));
+    normStmts ??= candidates.map(
+      (candidate) => candidate.normalizedStatement ?? normalize(candidate.statement),
+    );
     return normStmts;
   };
 

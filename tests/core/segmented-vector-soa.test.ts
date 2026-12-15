@@ -184,3 +184,93 @@ test("SegmentedVectorSoa Chunk Zone Map filters time windows and scoreCrossSessi
     if (sessions[i] === "s0") assert.ok(Math.abs(out[i]! - expectedMean) < 1e-5);
   }
 });
+
+test("SegmentedVectorSoa resolveIds reuses segment buckets across mean, edge, cross, and pair cosine", () => {
+  const dims = 128;
+  const soa = new SegmentedVectorSoa({ dimensions: dims, segmentCapacity: 64 });
+  const ids: string[] = [];
+  const sessions: (string | null)[] = [];
+  for (let i = 0; i < 140; i++) {
+    const id = `r${i}`;
+    soa.upsert(id, seededVector(i + 50, dims));
+    ids.push(id);
+    sessions.push(i % 2 === 0 ? "a" : "b");
+  }
+  soa.seal();
+
+  // Subset includes all of Seg 0 (sumVec fast path), partial Seg 1, and skips Seg 2.
+  const subset = [...ids.slice(0, 64), ...ids.slice(64, 74)];
+  const subsetSessions = [...sessions.slice(0, 64), ...sessions.slice(64, 74)];
+  const lookup = soa.resolveIds(subset);
+  assert.equal(lookup.allPresent, true);
+  assert.equal(lookup.resolvedCount, subset.length);
+
+  // Mean parity vs explicit scalar mean over subset
+  const resolvedMean = soa.computeMeanResolved(lookup);
+  const directMean = soa.computeMean(subset);
+  const scalarMean = new Float64Array(dims);
+  for (const id of subset) {
+    const row = soa.getNormalizedRow(id)!;
+    for (let d = 0; d < dims; d++) scalarMean[d] = scalarMean[d]! + row[d]!;
+  }
+  for (let d = 0; d < dims; d++) {
+    assert.ok(Math.abs(resolvedMean[d]! - scalarMean[d]! / subset.length) < 1e-12);
+    assert.ok(Math.abs(directMean[d]! - resolvedMean[d]!) < 1e-12);
+  }
+
+  // ScoreIds / scoreEdgesMax / scoreCrossSessionEdgesMax / cosineBetween parity
+  const q = normalizeF32(seededVector(901, dims));
+  const outA = new Float64Array(subset.length);
+  const outB = new Float64Array(subset.length);
+  soa.scoreIdsResolved(q, lookup, outA);
+  soa.scoreIds(q, subset, outB);
+  assert.deepEqual(outA, outB);
+
+  const edges = [
+    { u: normalizeF32(seededVector(902, dims)), muDot: 0.01 },
+    { u: normalizeF32(seededVector(903, dims)), muDot: 0.02 },
+  ];
+  soa.scoreEdgesMaxResolved(edges, lookup, outA);
+  soa.scoreEdgesMax(edges, subset, outB);
+  assert.deepEqual(outA, outB);
+
+  const crossEdges = [{ u: normalizeF32(seededVector(904, dims)), muDot: 0.01, sessionId: "a" }];
+  const hasA = new Uint8Array(subset.length);
+  const hasB = new Uint8Array(subset.length);
+  soa.scoreCrossSessionEdgesMaxResolved(crossEdges, lookup, subsetSessions, outA, hasA);
+  soa.scoreCrossSessionEdgesMax(crossEdges, subset, subsetSessions, outB, hasB);
+  assert.deepEqual(outA, outB);
+  assert.deepEqual(hasA, hasB);
+
+  for (let i = 1; i < 20; i++) {
+    assert.ok(
+      Math.abs(
+        soa.cosineBetweenResolved(lookup, i, i - 1) - soa.cosineBetween(subset[i]!, subset[i - 1]!),
+      ) < 1e-12,
+    );
+  }
+});
+
+test("SegmentedVectorSoa computeMeanResolved complement-sum matches dense segment with deletions", () => {
+  const dims = 128;
+  const soa = new SegmentedVectorSoa({ dimensions: dims, segmentCapacity: 64 });
+  const ids: string[] = [];
+  for (let i = 0; i < 64; i++) {
+    const id = `c${i}`;
+    soa.upsert(id, seededVector(i + 200, dims));
+    ids.push(id);
+  }
+  // Delete 4 rows, then take 50 of the remaining 60 (> half -> triggers complement-sum path)
+  for (const delId of ["c2", "c17", "c33", "c58"]) soa.delete(delId);
+  soa.seal();
+  const subset = ids.filter((id) => !["c2", "c17", "c33", "c58"].includes(id)).slice(0, 50);
+  const resolvedMean = soa.computeMeanResolved(soa.resolveIds(subset));
+  const scalarMean = new Float64Array(dims);
+  for (const id of subset) {
+    const row = soa.getNormalizedRow(id)!;
+    for (let d = 0; d < dims; d++) scalarMean[d] = scalarMean[d]! + row[d]!;
+  }
+  for (let d = 0; d < dims; d++) {
+    assert.ok(Math.abs(resolvedMean[d]! - scalarMean[d]! / subset.length) < 1e-12);
+  }
+});

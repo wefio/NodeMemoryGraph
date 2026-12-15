@@ -63,6 +63,9 @@ export function toRerankCandidateFromRecord(
   return {
     id: memory.id,
     statement: memory.statement,
+    ...(extra.normalizedStatement !== undefined
+      ? { normalizedStatement: extra.normalizedStatement }
+      : {}),
     combinedScore,
     eventTime: memory.eventTime,
     createdAt: memory.createdAt,

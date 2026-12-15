@@ -101,6 +101,9 @@ export interface MemorySnapshotPort {
   readonly hasVectorIndex: boolean;
   readonly hasRelationalPushdown: boolean;
   readonly scan: (query: MemoryEntityQuery) => Promise<MemoryEntity[]>;
+  readonly scanIndexableMemories?: (
+    query: MemoryEntityQuery,
+  ) => Extract<MemoryEntity, { kind: "memory" }>[];
   readonly scanBatch?: (queries: readonly MemoryEntityQuery[]) => Promise<MemoryEntity[][]>;
   readonly adjacentSources?: (source: HistoryRecord, query: MemoryEntityQuery) => SourceNeighbor[];
   readonly relationalNeighbors?: (
@@ -239,6 +242,11 @@ function optionalQueryMethods(
       : {}),
     ...(backend.hybridCandidates
       ? { hybridCandidates: (query, semantic) => backend.hybridCandidates!(view, query, semantic) }
+      : {}),
+    ...(backend.scanIndexableMemories
+      ? {
+          scanIndexableMemories: (query) => backend.scanIndexableMemories!(view, query),
+        }
       : {}),
   };
 }

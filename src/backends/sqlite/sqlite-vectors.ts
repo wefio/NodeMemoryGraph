@@ -882,7 +882,8 @@ function buildSoaFromSqlite(
     .prepare(
       `SELECT v.id, v.vector, m.event_time AS eventTime FROM nmg_memory_vectors v
       LEFT JOIN nmg_memories m ON m.namespace=v.namespace AND m.id=v.id
-      WHERE v.namespace=? AND v.model=? AND v.dimensions=?`,
+      WHERE v.namespace=? AND v.model=? AND v.dimensions=?
+      ORDER BY m.event_time, v.id`,
     )
     .iterate(namespace, model, dimensions) as Iterable<StoreRow & { eventTime?: string | null }>;
   for (const row of primaryRows) {

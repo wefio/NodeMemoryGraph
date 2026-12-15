@@ -636,16 +636,16 @@ In the paired EN tuning sweep (`http-body` P50 `20.90 ms`), `http-bidir-cross-l1
 
 #### Segmented SoA live vector projection
 
-Paired pre-SoA (L1-fused pure JS loops) vs persistent `SegmentedVectorSoa` HTTP benchmarks on frozen ZH (`48` questions, `93` labels) and the 5-corpus EN-dev subset (`480` questions, `1108` labels, `96` per corpus vs `2,639` full EN) showed exact accuracy parity across all arms: ZH `http-body` `26` hits (micro R@20 `27.957%`), ZH `http-bidir-cross-l15-k6` `29` hits (`+3/-0`, micro R@20 `31.183%`); EN-dev `http-body` `483` hits (micro R@20 `43.592%`), EN-dev `http-bidir-cross-l15-k6` `485` hits (`+14/-12`, micro R@20 `43.773%`, indirect `122` hits `+5/-2`). Mean / P50 / P95 HTTP latency and phase averages (ms):
+Paired pre-SoA (L1-fused pure JS loops) vs initial `SegmentedVectorSoa` (SoA-v1) vs chronological `SoaIdLookup` + `LiveCandidateProjection` + `scanIndexableMemories` / `ftsRowidToId` / `normalizedStatements` / complement-sum mean (SoA-v3) HTTP benchmarks on frozen ZH (`48` questions, `93` labels) and the 5-corpus EN-dev subset (`480` questions, `1108` labels, `96` per corpus vs `2,639` full EN) showed exact accuracy parity across every stage: ZH `http-body` `26` hits (micro R@20 `27.957%`), ZH `http-bidir-cross-l15-k6` `29` hits (`+3/-0`, micro R@20 `31.183%`); EN-dev `http-body` `483` hits (micro R@20 `43.592%`), EN-dev `http-bidir-cross-l15-k6` `485` hits (`+14/-12`, micro R@20 `43.773%`, indirect `122` hits `+5/-2`). Mean / P50 / P95 HTTP latency (ms):
 
-| Corpus / Plan                | Pre-SoA Mean (P50 / P95)  | SoA Mean (P50 / P95)      | `sqliteVectorResponses`              | `converged_responses` |
-| ---------------------------- | ------------------------- | ------------------------- | ------------------------------------ | --------------------- |
-| ZH `http-body`               | 169.69 (171.81 / 245.17)  | 155.18 (145.88 / 221.52)  | 19.16 → 6.81 (warm 19.68 → 3.41)     | 22.33 → 21.91         |
-| ZH `http-bidir-cross-l15-k6` | 187.57 (190.00 / 268.65)  | 168.17 (167.23 / 243.38)  | 24.96 → 3.86 (-84.5%)                | 40.42 → 45.95         |
-| EN-dev `http-body`           | 19.52 (19.35 / 26.03)     | 18.72 (18.03 / 26.54)     | 1.65 → 0.76 (-53.9%)                 | 3.96 → 3.97           |
-| EN-dev `http-bidir-cross-l15-k6` | 20.97 (20.95 / 29.02) | 19.89 (18.96 / 29.53)     | 1.94 → 0.72 (-62.9%)                 | 5.82 → 5.87           |
+| Corpus / Plan                    | Pre-SoA                  | SoA-v1                   | SoA-v3                   | P50 Delta vs Pre-SoA |
+| -------------------------------- | ------------------------ | ------------------------ | ------------------------ | -------------------- |
+| ZH `http-body`                   | 169.69 / 171.81 / 245.17 | 155.18 / 145.88 / 221.52 | 69.63 / 55.05 / 101.14   | -68.0% (warm P50 54.86) |
+| ZH `http-bidir-cross-l15-k6`     | 187.57 / 190.00 / 268.65 | 168.17 / 167.23 / 243.38 | 66.84 / 64.49 / 99.20    | -66.1% (mean -64.4%, RSS 484 MiB) |
+| EN-dev `http-body`               | 19.52 / 19.35 / 26.03    | 18.72 / 18.03 / 26.54    | 15.37 / 12.86 / 29.29    | -33.5% |
+| EN-dev `http-bidir-cross-l15-k6` | 20.97 / 20.95 / 29.02    | 19.89 / 18.96 / 29.53    | 16.49 / 14.03 / 30.25    | -33.0% (RSS 1856 MiB) |
 
-`sqliteVectorResponses` dropped `-82.7%` warm (`-84.5%` on `bidir_cross`) on ZH and `-53.9%` / `-62.9%` on EN-dev, cutting end-to-end mean and P50 latency across every arm. Remaining ZH latency is concentrated in `sqliteCandidateRows` (~`29.5 ms`) and `bidir_cross` `converged_responses` (`45.95 ms`).
+On frozen ZH `http-bidir-cross-l15-k6`, per-phase mean timings dropped from Pre-SoA to SoA-v3 across `sqliteCandidateRows` (`31.35 → 0.85 ms`), `sqliteRecordHydration` (`14.70 → 0.00 ms`), `sqliteTurnMetadata` (`7.68 → 0.71 ms`), `sqliteVectorResponses` (`24.96 → 2.70 ms`), `sqliteBm25Responses` (`9.49 → 5.80 ms`), `converged_match` (`7.69 → 0.97 ms`), `scheduler.asyncWallMs` (`40.38 → 8.50 ms`), and `converged_responses` (`40.42 → 36.88 ms`, remaining as the primary ZH hotspot).
 
 ### Joint study reproduction
 

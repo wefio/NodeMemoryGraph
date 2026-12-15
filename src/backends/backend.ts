@@ -296,6 +296,10 @@ export interface MemoryBackend {
   openRead(): Promise<MemoryReadView>;
   counts?(view: MemoryReadView): Promise<{ memories: number; nodes: number }>;
   scan(view: MemoryReadView, query: MemoryEntityQuery): Promise<MemoryEntity[]>;
+  scanIndexableMemories?(
+    view: MemoryReadView,
+    query: MemoryEntityQuery,
+  ): Extract<MemoryEntity, { kind: "memory" }>[];
   /** Ranked lexical and vector admissions plus their available cross-scores from the same snapshot. */
   hybridCandidates?(
     view: MemoryReadView,
@@ -367,6 +371,7 @@ export interface SnapshotResponseExecution {
 export interface MemoryHybridPage {
   readonly primaryVectors?: ReadonlyMap<string, Float32Array>;
   readonly vectorSoa?: import("../compute/segmented-vector-soa.ts").SegmentedVectorSoa;
+  readonly normalizedStatements?: ReadonlyMap<string, string>;
   readonly exhaustive?: true;
   readonly independentMatch?: true;
   candidates: Array<

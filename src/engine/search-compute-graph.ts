@@ -183,12 +183,15 @@ async function selectStandardHybrid<T extends RankableMemory>(
   feedbackVectors?: ReadonlyMap<string, Float32Array>,
   queryVector?: Float32Array,
   vectorSoa?: MemoryHybridPage["vectorSoa"],
+  normalizedStatements?: MemoryHybridPage["normalizedStatements"],
 ): Promise<T[]> {
   if (rerankGraph === false && !budget) return ranked.slice(0, limit);
   const byId = new Map(ranked.map((candidate) => [candidate.memory.id, candidate]));
   const candidates = ranked.map((candidate) => {
     const meta = turnMeta?.get(candidate.memory.id);
+    const normalizedStatement = normalizedStatements?.get(candidate.memory.id);
     return toRerankCandidateFromRecord(candidate.memory, candidate.combinedScore, {
+      ...(normalizedStatement !== undefined ? { normalizedStatement } : {}),
       sessionId:
         candidate.memory.sourceSessionId ??
         candidate.memory.sessionId ??
@@ -320,6 +323,7 @@ async function evaluateDeferredNodes(
     feedbackVectors,
     queryVector,
     vectorSoa,
+    page.normalizedStatements,
   );
   const scores = new Map(selected.map(({ memory, combinedScore }) => [memory.id, combinedScore]));
   return hydrateCandidates(
@@ -779,21 +783,37 @@ async function scanDueTodayCandidates(
   const windowFrom = new Date(refDate.getTime() - 45 * 86_400_000).toISOString();
   const windowTo = refDate.toISOString();
   const matches: Extract<MemoryEntity, { kind: "memory" }>[] = [];
-  for (let page = 0; page < 4; page += 1) {
-    const rows = await port.scan({
+  if (port.scanIndexableMemories) {
+    const rows = port.scanIndexableMemories({
       kind: "memory",
       scope: options.scope,
       excludeScope: options.excludeScope,
       sessionId: options.sessionId,
       eventTimeFrom: windowFrom,
       eventTimeTo: windowTo,
-      limit: 512,
-      offset: page * 512,
+      limit: 2048,
+      offset: 0,
     });
     for (const entity of rows) {
       if (isDueMemoryCandidate(entity, seen, zone, today)) matches.push(entity);
     }
-    if (rows.length < 512) break;
+  } else {
+    for (let page = 0; page < 4; page += 1) {
+      const rows = await port.scan({
+        kind: "memory",
+        scope: options.scope,
+        excludeScope: options.excludeScope,
+        sessionId: options.sessionId,
+        eventTimeFrom: windowFrom,
+        eventTimeTo: windowTo,
+        limit: 512,
+        offset: page * 512,
+      });
+      for (const entity of rows) {
+        if (isDueMemoryCandidate(entity, seen, zone, today)) matches.push(entity);
+      }
+      if (rows.length < 512) break;
+    }
   }
   matches.sort(
     (a, b) =>

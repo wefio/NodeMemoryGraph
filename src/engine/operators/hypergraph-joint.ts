@@ -1,4 +1,4 @@
-import type { SegmentedVectorSoa } from "../../compute/segmented-vector-soa.ts";
+import type { SegmentedVectorSoa, SoaIdLookup } from "../../compute/segmented-vector-soa.ts";
 import { dotF32, squaredL2Norm } from "../../compute/vector-kernels.ts";
 import { normalize } from "../memory-normalization.ts";
 import type { TurnRuns } from "./match-response.ts";
@@ -1190,7 +1190,7 @@ function buildOrthoUnitEdge(
 
 function pickNeighborTailSoa(
   soa: SegmentedVectorSoa,
-  ids: readonly string[],
+  lookup: SoaIdLookup,
   raw: Float64Array,
   zRaw: Float64Array,
   idx: number,
@@ -1207,13 +1207,13 @@ function pickNeighborTailSoa(
   const ok =
     zNbr >= STRONG_TAIL_Z ||
     scoreClosurePath(normalizedStatements[idx]!, unmetTerms, zNbr) > 0 ||
-    soa.cosineBetween(ids[idx]!, ids[nbrIdx]!) >= COHERENCE_COS_MIN;
+    soa.cosineBetweenResolved(lookup, idx, nbrIdx) >= COHERENCE_COS_MIN;
   return ok ? candidate : currentBest;
 }
 
 function applyConstrainedMemoryTailSoa(
   soa: SegmentedVectorSoa,
-  ids: readonly string[],
+  lookup: SoaIdLookup,
   raw: Float64Array,
   zRaw: Float64Array,
   prevIdx: Int32Array,
@@ -1226,7 +1226,7 @@ function applyConstrainedMemoryTailSoa(
   for (let i = 0; i < raw.length; i++) {
     let best = pickNeighborTailSoa(
       soa,
-      ids,
+      lookup,
       raw,
       zRaw,
       i,
@@ -1238,7 +1238,7 @@ function applyConstrainedMemoryTailSoa(
     );
     best = pickNeighborTailSoa(
       soa,
-      ids,
+      lookup,
       raw,
       zRaw,
       i,
@@ -1302,10 +1302,9 @@ function computeConstrainedBidirTailSoa(
 ): Float64Array | undefined {
   const n = context.candidates.length;
   const ids = context.candidates.map((c) => c.id);
-  for (const id of ids) {
-    if (!soa.has(id)) return undefined;
-  }
-  const mean = soa.aliveCount === n ? soa.computeMean() : soa.computeMean(ids);
+  const lookup = soa.resolveIds(ids);
+  if (!lookup.allPresent) return undefined;
+  const mean = soa.aliveCount === n ? soa.computeMean() : soa.computeMeanResolved(lookup);
   const qHat = normalizeQueryDirection(context.queryVector, soa.dimensions);
   const edges = buildAnchorEdgesFromSoa(anchors, ids, soa, mean, qHat);
   if (edges.length === 0) return new Float64Array(n);
@@ -1317,12 +1316,12 @@ function computeConstrainedBidirTailSoa(
   const softScale = computeSoftSingleHopScale(anchors, zF0, allTerms, unmetTerms, marginDampened);
   const tailDecay = marginDampened ? MARGIN_TAIL_DECAY : CONSTRAINED_TAIL_DECAY;
   const raw = new Float64Array(n);
-  soa.scoreEdgesMax(edges, ids, raw);
+  soa.scoreEdgesMaxResolved(edges, lookup, raw);
   const zRaw = standardizeResponse(raw);
   const { prevIdx, nextIdx } = buildSessionNeighbors(context.candidates);
   const tailRaw = applyConstrainedMemoryTailSoa(
     soa,
-    ids,
+    lookup,
     raw,
     zRaw,
     prevIdx,
@@ -1346,7 +1345,7 @@ function computeConstrainedBidirTailSoa(
       const crossRaw = new Float64Array(n);
       const hasCross = new Uint8Array(n);
       const sessionIds = context.candidates.map((c) => c.sessionId ?? null);
-      soa.scoreCrossSessionEdgesMax(crossEdges, ids, sessionIds, crossRaw, hasCross);
+      soa.scoreCrossSessionEdgesMaxResolved(crossEdges, lookup, sessionIds, crossRaw, hasCross);
       return mergeTailWithCrossRaw(tailRaw, crossRaw, hasCross, anchorSet, softScale);
     }
   }
