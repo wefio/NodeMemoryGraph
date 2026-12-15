@@ -28,7 +28,10 @@ import {
   CONVERGED_TOPOB_WEIGHT,
   scoreConvergedCandidates,
 } from "../../src/engine/operators/converged-scorer.ts";
-import { standardizeResponse } from "../../src/engine/operators/response-readout.ts";
+import {
+  reciprocalRankResponse,
+  standardizeResponse,
+} from "../../src/engine/operators/response-readout.ts";
 import { boundedPrefix } from "../../src/engine/operators/bounded-readout.ts";
 import {
   rerankCandidatesWithGraph,
@@ -1165,4 +1168,46 @@ test("bounded feedback honors stable ties, at most one MLP per row, and full-dem
   assert.ok(counts.has("feedbackHeadRows"));
   assert.equal(counts.get("feedbackRows"), 300);
   assert.ok(counts.get("mlp")! <= 300);
+});
+
+test("reciprocalRankResponse sparse and dense fast paths match reference competition ranks", () => {
+  const referenceRR = (cols: readonly Float64Array[]) => {
+    const size = cols[0]?.length ?? 0;
+    const sums = new Float64Array(size);
+    const maxima = new Float64Array(size);
+    let active = 0;
+    for (const col of cols) {
+      const order = Array.from({ length: size }, (_, i) => i).sort((a, b) => col[b]! - col[a]!);
+      if (!size || Math.abs(col[order[0]!]! - col[order[size - 1]!]!) <= 1e-12) continue;
+      active++;
+      let rank = 1;
+      let prev = col[order[0]!]!;
+      for (let i = 0; i < size; i++) {
+        const item = order[i]!;
+        if (i > 0 && col[item]! !== prev) {
+          rank = i + 1;
+          prev = col[item]!;
+        }
+        const rr = 1 / (60 + rank);
+        sums[item] = sums[item]! + rr;
+        if (rr > maxima[item]!) maxima[item] = rr;
+      }
+    }
+    if (!active) return sums;
+    return standardizeResponse(Float64Array.from(sums, (s, i) => s / active + 0.5 * maxima[i]!));
+  };
+
+  const n = 90;
+  const sparse = new Float64Array(n);
+  sparse[3] = 4.2;
+  sparse[19] = 4.2;
+  sparse[42] = 1.5;
+  const constant = new Float64Array(n).fill(7);
+  const denseWithNeg = Float64Array.from({ length: n }, (_, i) => Math.sin(i * 0.7) * 3);
+  const cols = [sparse, constant, denseWithNeg];
+  const expected = referenceRR(cols);
+  const actual = reciprocalRankResponse(cols);
+  for (let i = 0; i < n; i++) {
+    assert.ok(Math.abs(actual[i]! - expected[i]!) < 1e-12, `mismatch at ${i}`);
+  }
 });

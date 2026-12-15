@@ -28,6 +28,158 @@ function snapshotReciprocalRank(
   return standardizeResponse(combined);
 }
 
+function insertionSortDesc(order: Int32Array, lo: number, hi: number, column: Float64Array): void {
+  for (let i = lo + 1; i <= hi; i++) {
+    const key = order[i]!;
+    const keyVal = column[key]!;
+    let j = i - 1;
+    while (j >= lo && column[order[j]!]! < keyVal) {
+      order[j + 1] = order[j]!;
+      j--;
+    }
+    order[j + 1] = key;
+  }
+}
+
+function medianOfThreeDesc(
+  order: Int32Array,
+  lo: number,
+  hi: number,
+  column: Float64Array,
+): number {
+  const mid = (lo + hi) >> 1;
+  const a = column[order[lo]!]!;
+  const b = column[order[mid]!]!;
+  const c = column[order[hi]!]!;
+  if (a > b !== a > c) return lo;
+  if (b > a !== b > c) return mid;
+  return hi;
+}
+
+function sortIndicesDesc(order: Int32Array, len: number, column: Float64Array): void {
+  if (len <= 1) return;
+  const stackLo = [0];
+  const stackHi = [len - 1];
+  while (stackLo.length > 0) {
+    const lo = stackLo.pop()!;
+    const hi = stackHi.pop()!;
+    if (hi - lo <= 24) {
+      insertionSortDesc(order, lo, hi, column);
+      continue;
+    }
+    const pIdx = medianOfThreeDesc(order, lo, hi, column);
+    const pivot = column[order[pIdx]!]!;
+    let lt = lo;
+    let i = lo;
+    let gt = hi;
+    while (i <= gt) {
+      const val = column[order[i]!]!;
+      if (val > pivot) {
+        const tmp = order[lt]!;
+        order[lt] = order[i]!;
+        order[i] = tmp;
+        lt++;
+        i++;
+      } else if (val < pivot) {
+        const tmp = order[i]!;
+        order[i] = order[gt]!;
+        order[gt] = tmp;
+        gt--;
+      } else {
+        i++;
+      }
+    }
+    if (lt - 1 - lo > hi - (gt + 1)) {
+      if (lo < lt - 1) {
+        stackLo.push(lo);
+        stackHi.push(lt - 1);
+      }
+      if (gt + 1 < hi) {
+        stackLo.push(gt + 1);
+        stackHi.push(hi);
+      }
+    } else {
+      if (gt + 1 < hi) {
+        stackLo.push(gt + 1);
+        stackHi.push(hi);
+      }
+      if (lo < lt - 1) {
+        stackLo.push(lo);
+        stackHi.push(lt - 1);
+      }
+    }
+  }
+}
+
+function assignRankedRange(
+  order: Int32Array,
+  count: number,
+  column: Float64Array,
+  sums: Float64Array,
+  maxima: Float64Array,
+): void {
+  let rank = 1;
+  let prev = column[order[0]!]!;
+  for (let i = 0; i < count; i++) {
+    const item = order[i]!;
+    const cur = column[item]!;
+    if (i > 0 && cur !== prev) {
+      rank = i + 1;
+      prev = cur;
+    }
+    const rr = 1 / (60 + rank);
+    sums[item] = sums[item]! + rr;
+    if (rr > maxima[item]!) maxima[item] = rr;
+  }
+}
+
+function scanColumnRange(column: Float64Array, size: number) {
+  let min = column[0]!;
+  let max = min;
+  let nonZero = 0;
+  for (let i = 0; i < size; i++) {
+    const v = column[i]!;
+    if (v < min) min = v;
+    if (v > max) max = v;
+    if (v !== 0) nonZero++;
+  }
+  return { min, max, nonZero };
+}
+
+function accumulateSparseColumn(
+  column: Float64Array,
+  order: Int32Array,
+  sums: Float64Array,
+  maxima: Float64Array,
+): void {
+  const size = column.length;
+  let nz = 0;
+  for (let i = 0; i < size; i++) {
+    if (column[i]! > 0) order[nz++] = i;
+  }
+  sortIndicesDesc(order, nz, column);
+  assignRankedRange(order, nz, column, sums, maxima);
+  const zeroRr = 1 / (60 + nz + 1);
+  for (let i = 0; i < size; i++) {
+    if (column[i]! === 0) {
+      sums[i] = sums[i]! + zeroRr;
+      if (zeroRr > maxima[i]!) maxima[i] = zeroRr;
+    }
+  }
+}
+
+function accumulateDenseColumn(
+  column: Float64Array,
+  order: Int32Array,
+  sums: Float64Array,
+  maxima: Float64Array,
+): void {
+  const size = column.length;
+  for (let i = 0; i < size; i++) order[i] = i;
+  sortIndicesDesc(order, size, column);
+  assignRankedRange(order, size, column, sums, maxima);
+}
+
 /** Mean and maximum reciprocal ranks of nonconstant columns with competition ties. */
 export function reciprocalRankResponse(
   columns: readonly Float64Array[],
@@ -38,25 +190,17 @@ export function reciprocalRankResponse(
   const maxima = new Float64Array(size);
   let active = 0;
   const order = new Int32Array(size);
-  for (let i = 0; i < size; i++) order[i] = i;
   for (let colIdx = 0; colIdx < columns.length; colIdx++) {
     if (colIdx === prefix?.length) prefix.write(snapshotReciprocalRank(sums, maxima, active));
     const column = columns[colIdx]!;
-    order.sort((lhs, rhs) => column[rhs]! - column[lhs]!);
-    if (!size || Math.abs(column[order[0]!]! - column[order[size - 1]!]!) <= 1e-12) continue;
+    if (size === 0) continue;
+    const { min, max, nonZero } = scanColumnRange(column, size);
+    if (Math.abs(max - min) <= 1e-12) continue;
     active++;
-    let rank = 1;
-    let prev = column[order[0]!]!;
-    for (let i = 0; i < size; i++) {
-      const item = order[i]!;
-      const cur = column[item]!;
-      if (i > 0 && cur !== prev) {
-        rank = i + 1;
-        prev = cur;
-      }
-      const rr = 1 / (60 + rank);
-      sums[item] = sums[item]! + rr;
-      if (rr > maxima[item]!) maxima[item] = rr;
+    if (min === 0 && nonZero * 2 < size) {
+      accumulateSparseColumn(column, order, sums, maxima);
+    } else {
+      accumulateDenseColumn(column, order, sums, maxima);
     }
   }
   const result = snapshotReciprocalRank(sums, maxima, active);
