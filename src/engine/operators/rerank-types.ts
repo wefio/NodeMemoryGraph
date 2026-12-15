@@ -35,9 +35,16 @@ export interface ScoredRanking {
   readonly scores: readonly ScoredCandidateId[];
 }
 
+export interface CjkBigramPostings {
+  readonly recordCount: number;
+  readonly idToProjRow: ReadonlyMap<string, number>;
+  readonly postings: ReadonlyMap<string, Int32Array>;
+}
+
 export interface RerankContext {
   readonly feedbackVectors?: ReadonlyMap<string, Float32Array>;
   readonly vectorSoa?: import("../../compute/segmented-vector-soa.ts").SegmentedVectorSoa;
+  readonly cjkPostings?: CjkBigramPostings;
   readonly queryVector?: Float32Array;
   readonly terminalLimit?: number;
   readonly queryNeeds?: import("./query-coverage.ts").QueryNeeds;

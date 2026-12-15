@@ -636,16 +636,16 @@ In the paired EN tuning sweep (`http-body` P50 `20.90 ms`), `http-bidir-cross-l1
 
 #### Segmented SoA live vector projection
 
-Paired pre-SoA (L1-fused pure JS loops) vs initial `SegmentedVectorSoa` (SoA-v1) vs chronological `SoaIdLookup` + `LiveCandidateProjection` + `scanIndexableMemories` / `ftsRowidToId` / `normalizedStatements` / complement-sum mean (SoA-v3) HTTP benchmarks on frozen ZH (`48` questions, `93` labels) and the 5-corpus EN-dev subset (`480` questions, `1108` labels, `96` per corpus vs `2,639` full EN) showed exact accuracy parity across every stage: ZH `http-body` `26` hits (micro R@20 `27.957%`), ZH `http-bidir-cross-l15-k6` `29` hits (`+3/-0`, micro R@20 `31.183%`); EN-dev `http-body` `483` hits (micro R@20 `43.592%`), EN-dev `http-bidir-cross-l15-k6` `485` hits (`+14/-12`, micro R@20 `43.773%`, indirect `122` hits `+5/-2`). Mean / P50 / P95 HTTP latency (ms):
+Paired pre-SoA (L1-fused pure JS loops) vs initial `SegmentedVectorSoa` (SoA-v1) vs chronological `SoaIdLookup` + `LiveCandidateProjection` + `scanIndexableMemories` / `ftsRowidToId` / `normalizedStatements` / complement-sum mean (SoA-v3) vs lossless sparse literal IDF + typed-array readout loops + in-memory `CjkBigramPostings` (SoA-v4) HTTP benchmarks on frozen ZH (`48` questions, `93` labels) and the 5-corpus EN-dev subset (`480` questions, `1108` labels, `96` per corpus vs `2,639` full EN) showed exact accuracy parity across every stage: ZH `http-body` `26` hits (micro R@20 `27.957%`), ZH `http-bidir-cross-l15-k6` `29` hits (`+3/-0`, `secondGains=1, secondLosses=0`, micro R@20 `31.183%`, macro R@20 `31.111%`, MRR@Q `24.342%`, nDCG@20 `22.969%`); EN-dev `http-body` `483` hits (micro R@20 `43.592%`), EN-dev `http-bidir-cross-l15-k6` `485` hits (`+14/-12`, micro R@20 `43.773%`, macro R@20 `55.120%`, indirect `56 Q` `122` hits `+5/-2`). Mean / P50 / P95 HTTP latency (ms):
 
-| Corpus / Plan                    | Pre-SoA                  | SoA-v1                   | SoA-v3                   | P50 Delta vs Pre-SoA |
-| -------------------------------- | ------------------------ | ------------------------ | ------------------------ | -------------------- |
-| ZH `http-body`                   | 169.69 / 171.81 / 245.17 | 155.18 / 145.88 / 221.52 | 69.63 / 55.05 / 101.14   | -68.0% (warm P50 54.86) |
-| ZH `http-bidir-cross-l15-k6`     | 187.57 / 190.00 / 268.65 | 168.17 / 167.23 / 243.38 | 66.84 / 64.49 / 99.20    | -66.1% (mean -64.4%, RSS 484 MiB) |
-| EN-dev `http-body`               | 19.52 / 19.35 / 26.03    | 18.72 / 18.03 / 26.54    | 15.37 / 12.86 / 29.29    | -33.5% |
-| EN-dev `http-bidir-cross-l15-k6` | 20.97 / 20.95 / 29.02    | 19.89 / 18.96 / 29.53    | 16.49 / 14.03 / 30.25    | -33.0% (RSS 1856 MiB) |
+| Corpus / Plan                    | Pre-SoA                  | SoA-v1                   | SoA-v3                   | SoA-v4                   | P50 Delta vs Pre-SoA |
+| -------------------------------- | ------------------------ | ------------------------ | ------------------------ | ------------------------ | -------------------- |
+| ZH `http-body`                   | 169.69 / 171.81 / 245.17 | 155.18 / 145.88 / 221.52 | 69.63 / 55.05 / 101.14   | 60.67 / 41.05 / 63.74    | -76.1% (warm 41.12 / 40.26 / 49.80, cold build 510.22) |
+| ZH `http-bidir-cross-l15-k6`     | 187.57 / 190.00 / 268.65 | 168.17 / 167.23 / 243.38 | 66.84 / 64.49 / 99.20    | 46.38 / 46.77 / 54.59    | -75.4% (mean -75.3%, P95 -79.7%, RSS 540 MiB) |
+| EN-dev `http-body`               | 19.52 / 19.35 / 26.03    | 18.72 / 18.03 / 26.54    | 15.37 / 12.86 / 29.29    | 14.03 / 11.38 / 27.60    | -41.2% |
+| EN-dev `http-bidir-cross-l15-k6` | 20.97 / 20.95 / 29.02    | 19.89 / 18.96 / 29.53    | 16.49 / 14.03 / 30.25    | 15.21 / 12.86 / 28.46    | -38.6% (RSS 1849 MiB) |
 
-On frozen ZH `http-bidir-cross-l15-k6`, per-phase mean timings dropped from Pre-SoA to SoA-v3 across `sqliteCandidateRows` (`31.35 → 0.85 ms`), `sqliteRecordHydration` (`14.70 → 0.00 ms`), `sqliteTurnMetadata` (`7.68 → 0.71 ms`), `sqliteVectorResponses` (`24.96 → 2.70 ms`), `sqliteBm25Responses` (`9.49 → 5.80 ms`), `converged_match` (`7.69 → 0.97 ms`), `scheduler.asyncWallMs` (`40.38 → 8.50 ms`), and `converged_responses` (`40.42 → 36.88 ms`, remaining as the primary ZH hotspot).
+On frozen ZH `http-bidir-cross-l15-k6`, per-phase mean timings dropped from Pre-SoA → SoA-v3 → SoA-v4 across `sqliteCandidateRows` (`31.35 → 0.85 → 0.73 ms`), `sqliteVectorResponses` (`24.96 → 2.70 → 2.52 ms`), `sqliteBm25Responses` (`9.49 → 5.80 → 5.23 ms`), `converged_match` (`7.69 → 0.97 → 0.88 ms`), `scheduler.asyncWallMs` (`40.38 → 8.50 → 8.15 ms`), `converged_responses` (`40.42 → 36.88 → 18.61 ms`, and `7.32 ms` on `http-body`), and `converged_rerank` (`1.54 ms` on `http-bidir-cross-l15-k6`).
 
 ### Joint study reproduction
 

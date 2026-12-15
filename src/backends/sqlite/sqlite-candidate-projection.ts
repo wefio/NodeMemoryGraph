@@ -1,5 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { normalize } from "../../engine/memory-normalization.ts";
+import type { CjkBigramPostings } from "../../engine/operators/rerank-types.ts";
+import { CJK_RUN_PATTERN } from "../../engine/operators/search-ranking.ts";
 import { serializeScope } from "../../engine/scope.ts";
 import type { MemoryRecord } from "../../engine/types.ts";
 import type { MemoryEntityQuery } from "../backend.ts";
@@ -25,6 +27,7 @@ export interface LiveCandidateProjection {
   readonly turns: ReturnType<typeof readSourceTurnMetadata>;
   readonly ftsRowidToId: ReadonlyMap<number, string>;
   readonly normalizedStatements: ReadonlyMap<string, string>;
+  readonly cjkPostings: CjkBigramPostings;
 }
 
 interface ProjectionFilterSpec {
@@ -159,6 +162,39 @@ function loadFtsRowidMap(db: DatabaseSync, namespace: string): Map<number, strin
   return ftsRowidToId;
 }
 
+function collectRowCjkBigrams(text: string): Set<string> | undefined {
+  let seen: Set<string> | undefined;
+  for (const match of text.matchAll(CJK_RUN_PATTERN)) {
+    const run = match[0];
+    if (run.length < 2) continue;
+    seen ??= new Set();
+    for (let k = 0; k < run.length - 1; k++) seen.add(run.slice(k, k + 2));
+  }
+  return seen;
+}
+
+function buildCjkBigramPostings(
+  records: readonly MemoryRecord[],
+  normalizedStatements: ReadonlyMap<string, string>,
+): CjkBigramPostings {
+  const idToProjRow = new Map<string, number>();
+  const rawLists = new Map<string, number[]>();
+  for (let i = 0; i < records.length; i++) {
+    const id = records[i]!.id;
+    idToProjRow.set(id, i);
+    const grams = collectRowCjkBigrams(normalizedStatements.get(id) ?? "");
+    if (!grams) continue;
+    for (const gram of grams) {
+      const list = rawLists.get(gram);
+      if (list) list.push(i);
+      else rawLists.set(gram, [i]);
+    }
+  }
+  const postings = new Map<string, Int32Array>();
+  for (const [gram, list] of rawLists) postings.set(gram, Int32Array.from(list));
+  return { recordCount: records.length, idToProjRow, postings };
+}
+
 export function buildLiveCandidateProjection(
   db: DatabaseSync,
   namespace: string,
@@ -197,6 +233,7 @@ export function buildLiveCandidateProjection(
     rawStateKey[i] = rawStrOrNull(row.state_key);
     rawSupersedesId[i] = rawStrOrNull(row.supersedes_id);
   }
+  const cjkPostings = buildCjkBigramPostings(records, normalizedStatements);
   return {
     db,
     version,
@@ -212,6 +249,7 @@ export function buildLiveCandidateProjection(
     turns,
     ftsRowidToId,
     normalizedStatements,
+    cjkPostings,
   };
 }
 

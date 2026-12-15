@@ -184,6 +184,7 @@ async function selectStandardHybrid<T extends RankableMemory>(
   queryVector?: Float32Array,
   vectorSoa?: MemoryHybridPage["vectorSoa"],
   normalizedStatements?: MemoryHybridPage["normalizedStatements"],
+  cjkPostings?: MemoryHybridPage["cjkPostings"],
 ): Promise<T[]> {
   if (rerankGraph === false && !budget) return ranked.slice(0, limit);
   const byId = new Map(ranked.map((candidate) => [candidate.memory.id, candidate]));
@@ -229,6 +230,7 @@ async function selectStandardHybrid<T extends RankableMemory>(
           feedbackVectors,
           queryVector,
           vectorSoa,
+          cjkPostings,
         );
   const aligned = alignNeeds(shared, candidates, ordered);
   if (aligned) trace?.count?.("reusedNeedRows", aligned.needs.length);
@@ -324,6 +326,7 @@ async function evaluateDeferredNodes(
     queryVector,
     vectorSoa,
     page.normalizedStatements,
+    page.cjkPostings,
   );
   const scores = new Map(selected.map(({ memory, combinedScore }) => [memory.id, combinedScore]));
   return hydrateCandidates(

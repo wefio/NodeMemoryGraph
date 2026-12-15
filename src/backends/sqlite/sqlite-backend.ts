@@ -561,6 +561,7 @@ export class SqliteMemoryBackend implements MemoryBackend {
           turns: proj.turns,
           ftsRowidToId: proj.ftsRowidToId,
           normalizedStatements: proj.normalizedStatements,
+          cjkPostings: proj.cjkPostings,
         };
       }
     }
@@ -604,6 +605,7 @@ export class SqliteMemoryBackend implements MemoryBackend {
       turns: snapshot?.turns,
       ftsRowidToId: undefined,
       normalizedStatements: undefined,
+      cjkPostings: undefined,
     };
   }
 
@@ -616,14 +618,8 @@ export class SqliteMemoryBackend implements MemoryBackend {
   ): MemoryHybridPage {
     const db = this.reader(view);
     const filter = buildMemoryQueryFilter(this.namespace, query, "m");
-    const { memories, turns, ftsRowidToId, normalizedStatements } = this.snapshotRecords(
-      db,
-      view,
-      filter,
-      query,
-      vectorRead,
-      trace,
-    );
+    const { memories, turns, ftsRowidToId, normalizedStatements, cjkPostings } =
+      this.snapshotRecords(db, view, filter, query, vectorRead, trace);
     const ids = memories.map(({ id }) => id);
     const { matchOnly, matched, lexical } = this.resolveHybridChannels(
       db,
@@ -658,20 +654,9 @@ export class SqliteMemoryBackend implements MemoryBackend {
         this.buildHybridCandidates(db, memories, lexical, vector, matched, matchOnly, turns),
       ),
     };
-    if (vectorSoa) {
-      Object.defineProperty(page, "vectorSoa", {
-        value: vectorSoa,
-        enumerable: false,
-        configurable: true,
-      });
-    }
-    if (normalizedStatements) {
-      Object.defineProperty(page, "normalizedStatements", {
-        value: normalizedStatements,
-        enumerable: false,
-        configurable: true,
-      });
-    }
+    attachHiddenHandle(page, "vectorSoa", vectorSoa);
+    attachHiddenHandle(page, "normalizedStatements", normalizedStatements);
+    attachHiddenHandle(page, "cjkPostings", cjkPostings);
     return page;
   }
 
@@ -964,6 +949,12 @@ function readSnapshotTermMatches(db: DatabaseSync, namespace: string, text: stri
     }
   }
   return matches;
+}
+
+function attachHiddenHandle<T extends object>(target: T, key: PropertyKey, value: unknown): void {
+  if (value !== undefined) {
+    Object.defineProperty(target, key, { value, enumerable: false, configurable: true });
+  }
 }
 
 function canScanIndexableProjection(query: MemoryEntityQuery): boolean {

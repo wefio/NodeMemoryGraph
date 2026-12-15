@@ -471,13 +471,13 @@ Raw 保留命中中 443 条前移、427 条后移，多证据新增完整 33 题
 
 #### 分段 SoA 常驻向量投影
 
-在冻结中文（48 题、93 标签）和英文五套开发子集（每套 96 题，共 480 题、1108 标签，区别于 2639 题全量）上，对比 Pre-SoA（L1 融合纯 JS 循环）、初版 `SegmentedVectorSoa`（SoA-v1）以及叠加按时间分段 `SoaIdLookup`、写同步 `LiveCandidateProjection`、`scanIndexableMemories`、缓存 `ftsRowidToId`、预归一化 `normalizedStatements` 与补集求和均值（SoA-v3）的配对 HTTP 评测显示，全部阶段命中率完全一致（零漂移）：中文 `http-body` 26 命中（micro R@20 27.957%），中文 `http-bidir-cross-l15-k6` 29 命中（`+3/-0`，micro R@20 31.183%）；英文开发集 `http-body` 483 命中（micro R@20 43.592%），英文开发集 `http-bidir-cross-l15-k6` 485 命中（`+14/-12`，micro R@20 43.773%，间接关联 122 命中 `+5/-2`）。端到端 Mean / P50 / P95 延迟（毫秒）：
+在冻结中文（48 题、93 标签）和英文五套开发子集（每套 96 题，共 480 题、1108 标签，区别于 2639 题全量）上，对比 Pre-SoA（L1 融合纯 JS 循环）、初版 `SegmentedVectorSoa`（SoA-v1）、按时间分段与常驻投影（SoA-v3），以及叠加无损稀疏字面 IDF、类型化读出循环与内存 `CjkBigramPostings` 倒排索引（SoA-v4）的配对 HTTP 评测显示，全部阶段命中率完全一致（零漂移）：中文 `http-body` 26 命中（micro R@20 27.957%），中文 `http-bidir-cross-l15-k6` 29 命中（`+3/-0`，`secondGains=1, secondLosses=0`，micro R@20 31.183%，macro R@20 31.111%，MRR@Q 24.342%，nDCG@20 22.969%）；英文开发集 `http-body` 483 命中（micro R@20 43.592%），英文开发集 `http-bidir-cross-l15-k6` 485 命中（`+14/-12`，micro R@20 43.773%，macro R@20 55.120%，间接关联 56 题 122 命中 `+5/-2`）。端到端 Mean / P50 / P95 延迟（毫秒）：
 
-| 语料 / 方案                      | Pre-SoA                  | SoA-v1                   | SoA-v3                 | 相对 Pre-SoA P50 变化 |
-| -------------------------------- | ------------------------ | ------------------------ | ---------------------- | --------------------- |
-| 中文 `http-body`                 | 169.69 / 171.81 / 245.17 | 155.18 / 145.88 / 221.52 | 69.63 / 55.05 / 101.14 | -68.0%（热查询 P50 54.86） |
-| 中文 `http-bidir-cross-l15-k6`   | 187.57 / 190.00 / 268.65 | 168.17 / 167.23 / 243.38 | 66.84 / 64.49 / 99.20  | -66.1%（Mean -64.4%，RSS 484 MiB） |
-| 英文开发 `http-body`             | 19.52 / 19.35 / 26.03    | 18.72 / 18.03 / 26.54    | 15.37 / 12.86 / 29.29  | -33.5% |
-| 英文开发 `http-bidir-cross-l15-k6` | 20.97 / 20.95 / 29.02    | 19.89 / 18.96 / 29.53    | 16.49 / 14.03 / 30.25  | -33.0%（RSS 1856 MiB） |
+| 语料 / 方案                      | Pre-SoA                  | SoA-v1                   | SoA-v3                 | SoA-v4                 | 相对 Pre-SoA P50 变化 |
+| -------------------------------- | ------------------------ | ------------------------ | ---------------------- | ---------------------- | --------------------- |
+| 中文 `http-body`                 | 169.69 / 171.81 / 245.17 | 155.18 / 145.88 / 221.52 | 69.63 / 55.05 / 101.14 | 60.67 / 41.05 / 63.74  | -76.1%（热查询 41.12 / 40.26 / 49.80，冷启动构建 510.22） |
+| 中文 `http-bidir-cross-l15-k6`   | 187.57 / 190.00 / 268.65 | 168.17 / 167.23 / 243.38 | 66.84 / 64.49 / 99.20  | 46.38 / 46.77 / 54.59  | -75.4%（Mean -75.3%，P95 -79.7%，RSS 540 MiB） |
+| 英文开发 `http-body`             | 19.52 / 19.35 / 26.03    | 18.72 / 18.03 / 26.54    | 15.37 / 12.86 / 29.29  | 14.03 / 11.38 / 27.60  | -41.2% |
+| 英文开发 `http-bidir-cross-l15-k6` | 20.97 / 20.95 / 29.02    | 19.89 / 18.96 / 29.53    | 16.49 / 14.03 / 30.25  | 15.21 / 12.86 / 28.46  | -38.6%（RSS 1849 MiB） |
 
-在冻结中文 `http-bidir-cross-l15-k6` 上，各阶段均值由 Pre-SoA 降至 SoA-v3：`sqliteCandidateRows`（31.35 → 0.85 ms）、`sqliteRecordHydration`（14.70 → 0.00 ms）、`sqliteTurnMetadata`（7.68 → 0.71 ms）、`sqliteVectorResponses`（24.96 → 2.70 ms）、`sqliteBm25Responses`（9.49 → 5.80 ms）、`converged_match`（7.69 → 0.97 ms）、`scheduler.asyncWallMs`（40.38 → 8.50 ms）与 `converged_responses`（40.42 → 36.88 ms，仍为当前中文主要热点）。
+在冻结中文 `http-bidir-cross-l15-k6` 上，各阶段均值由 Pre-SoA → SoA-v3 → SoA-v4 降至：`sqliteCandidateRows`（31.35 → 0.85 → 0.73 ms）、`sqliteVectorResponses`（24.96 → 2.70 → 2.52 ms）、`sqliteBm25Responses`（9.49 → 5.80 → 5.23 ms）、`converged_match`（7.69 → 0.97 → 0.88 ms）、`scheduler.asyncWallMs`（40.38 → 8.50 → 8.15 ms）、`converged_responses`（40.42 → 36.88 → 18.61 ms，`http-body` 为 7.32 ms）与 `converged_rerank`（1.54 ms）。

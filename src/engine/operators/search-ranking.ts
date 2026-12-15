@@ -259,7 +259,7 @@ export function ftsTermExpressions(query: string) {
   }));
 }
 
-const CJK_RUN_PATTERN =
+export const CJK_RUN_PATTERN =
   /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\u3005\u30FC\uFF70]+/gu;
 const CJK_SUBSTRING_RUN_PATTERN =
   /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\u3005\u30FC\uFF70]{3,}/gu;
