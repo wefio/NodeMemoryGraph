@@ -37,6 +37,7 @@ import { createChannelTopologyGraph, channelTopologyOperators } from "./channel-
 import { incrementalBm25ScoreOperator } from "./incremental-bm25.ts";
 import { queryCoverageScoreOperator } from "./query-coverage.ts";
 import {
+  CONVERGED_BIDIR_CROSS_RERANK_GRAPH,
   CONVERGED_RERANK_GRAPH,
   convergedRerankOperator,
   convergedResponsesOperator,
@@ -514,7 +515,12 @@ function buildRerankRegistry(): ComputeRegistry<RerankContext> {
   return registry;
 }
 
-export { CONVERGED_RERANK_GRAPH, createConvergedRerankGraph, type ConvergedRerankGraphOptions };
+export {
+  CONVERGED_BIDIR_CROSS_RERANK_GRAPH,
+  CONVERGED_RERANK_GRAPH,
+  createConvergedRerankGraph,
+  type ConvergedRerankGraphOptions,
+};
 
 export {
   CONSERVATIVE_SMOOTH_KSENSITIVE_OPTIONS,
@@ -830,6 +836,9 @@ function rankGraphResult(
   limit?: number,
   queryNeeds?: RerankContext["queryNeeds"],
   feedbackVectors?: RerankContext["feedbackVectors"],
+  queryVector?: Float32Array,
+  vectorSoa?: RerankContext["vectorSoa"],
+  cjkPostings?: RerankContext["cjkPostings"],
 ): string[] | ScoredRanking {
   return evaluateSyncComputeGraph<
     readonly ScoredCandidateId[],
@@ -842,6 +851,9 @@ function rankGraphResult(
     vocabulary,
     queryNeeds,
     feedbackVectors,
+    vectorSoa,
+    cjkPostings,
+    queryVector,
     terminalLimit: terminalDemand(graph, candidates, limit),
   });
 }
@@ -995,6 +1007,9 @@ export async function rankCandidatesForSearch(
   limit?: number,
   queryNeeds?: RerankContext["queryNeeds"],
   feedbackVectors?: RerankContext["feedbackVectors"],
+  queryVector?: Float32Array,
+  vectorSoa?: RerankContext["vectorSoa"],
+  cjkPostings?: RerankContext["cjkPostings"],
 ): Promise<RerankCandidate[]> {
   const builtin =
     !queryNeeds &&
@@ -1024,6 +1039,9 @@ export async function rankCandidatesForSearch(
       limit,
       queryNeeds,
       feedbackVectors,
+      queryVector,
+      vectorSoa,
+      cjkPostings,
     );
   }
   const profile = trace && traceGraphExecution(trace, "ranking.");
@@ -1052,6 +1070,9 @@ export function rerankCandidatesWithGraph<T extends RerankCandidate>(
   limit?: number,
   queryNeeds?: RerankContext["queryNeeds"],
   feedbackVectors?: RerankContext["feedbackVectors"],
+  queryVector?: Float32Array,
+  vectorSoa?: RerankContext["vectorSoa"],
+  cjkPostings?: RerankContext["cjkPostings"],
 ): T[] {
   if (candidates.length < 2) return candidates.slice(0, limit);
   const result = rankGraphResult(
@@ -1063,6 +1084,9 @@ export function rerankCandidatesWithGraph<T extends RerankCandidate>(
     limit,
     queryNeeds,
     feedbackVectors,
+    queryVector,
+    vectorSoa,
+    cjkPostings,
   );
   const ordered = Array.isArray(result)
     ? applyRanks(candidates, result)

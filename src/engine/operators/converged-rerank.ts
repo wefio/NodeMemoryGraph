@@ -1,14 +1,22 @@
 /**
  * Converged retrieval rerank operator and compute graph (`converged-retrieval-v1`).
  *
- * Extracts the 32 shared O(N) live features from the eligible candidate pool and
- * applies the exported residual MLP where the readout needs exact values.
+ * Match, address and evaluate the eligible pool. The learned readout uses
+ * feature rows on demand. Simple readouts consume a score column directly.
  */
 
+import {
+  rerankSetHypergraph,
+  type SetHypergraphOptions,
+  type SmoothHypergraphMode,
+  type SmoothHypergraphOptions,
+} from "./hypergraph-joint.ts";
+import { jointParams, type JointMatch } from "./joint-match.ts";
 import { feedbackPrefix, fullFeedback } from "./feedback-prefix.ts";
 import type { ComputeGraphSpec, ComputeOperator } from "../../compute/compute-graph.ts";
 import {
   CONVERGED_FEATURE_DIM,
+  matchAnchor,
   matchConvergedResponses,
   addressConvergedResponses,
   evaluateConvergedResponses,
@@ -20,9 +28,11 @@ import {
   materializeConverged,
 } from "./converged-features.ts";
 import {
+  anchorColumn,
   convergedBounds,
   scoreConvergedCandidates,
   scoreConvergedPrefix,
+  scoreSmoothHypergraphPrefix,
 } from "./converged-scorer.ts";
 import { standardizeResponse } from "./response-readout.ts";
 import { qkvOperators, qkvGraph } from "./qkv.ts";
@@ -34,6 +44,10 @@ export interface ConvergedRerankGraphOptions {
   readonly execution?: "bounded" | "floor";
   readonly columnar?: boolean;
   readonly feedback?: boolean;
+  readonly linear?: "anchor" | "base";
+  readonly joint?: JointMatch;
+  readonly setHypergraph?: boolean | SetHypergraphOptions;
+  readonly smoothHypergraph?: SmoothHypergraphOptions;
   readonly fusion?: "rrf" | "residual";
 }
 
@@ -46,13 +60,15 @@ function fullScores(matrix: ConvergedFeatureMatrix, residualScale: number) {
   const n = matrix.numCandidates;
   const rawScores = new Float64Array(n);
   if (n < TINY_POOL_THRESHOLD) {
-    const { data } = matrix;
+    const { data, jointBonus } = matrix;
     for (let i = 0; i < n; i++) {
       const base = i * CONVERGED_FEATURE_DIM;
+      const bonus = jointBonus ? jointBonus[i]! : 0;
       rawScores[i] =
         data[base + Z_F0_INDEX]! +
         0.25 * data[base + Z_BM25_INDEX]! +
-        0.25 * data[base + LIT_IDF_INDEX]!;
+        0.25 * data[base + LIT_IDF_INDEX]! +
+        (Number.isFinite(bonus) ? bonus : 0);
     }
   } else {
     const mlpScores = scoreConvergedCandidates(matrix, residualScale);
@@ -67,18 +83,21 @@ function terminalScores(
   matrix: ConvergedInput,
   residualScale: number,
   execution: unknown,
+  limitOverride?: number,
 ): ScoredRanking | undefined {
   const { candidates } = context;
   const n = candidates.length;
   const count = context.trace?.count;
+  const effectiveLimit =
+    limitOverride !== undefined ? Math.min(n, limitOverride) : context.terminalLimit;
   if (
-    context.terminalLimit !== undefined &&
+    effectiveLimit !== undefined &&
     matrix.numCandidates === n &&
     (execution === "bounded" || execution === "floor")
   ) {
     const prefix = scoreConvergedPrefix(
       matrix,
-      context.terminalLimit,
+      effectiveLimit,
       residualScale,
       execution === "bounded",
     );
@@ -112,29 +131,119 @@ function terminalFeedback(
   if (local) return feedbackPrefix(context, local, k);
 }
 
-/** Score and deterministically rank all eligible candidates with the converged MLP scorer. */
+function resolveSetHypergraph(raw: unknown): SetHypergraphOptions | undefined {
+  if (raw === true) return {};
+  if (raw && typeof raw === "object") return raw as SetHypergraphOptions;
+  return undefined;
+}
+
+const VALID_SMOOTH_MODES = new Set<string>([
+  "sparse",
+  "semantic",
+  "semantic_entity",
+  "kda_2step",
+  "kda_ortho_2step",
+  "kda_tree",
+  "bidir_tail",
+  "bidir_tail_gated",
+  "bidir_tail_constrained",
+  "bidir_cross",
+  "bidir_cross_margin",
+]);
+
+function resolveSmoothHypergraph(raw: unknown): SmoothHypergraphOptions | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const { lambda, onsetK, tau, mode } = raw as Record<string, unknown>;
+  const validMode =
+    typeof mode === "string" && VALID_SMOOTH_MODES.has(mode)
+      ? (mode as SmoothHypergraphMode)
+      : undefined;
+  if (
+    typeof lambda === "number" &&
+    Number.isFinite(lambda) &&
+    typeof onsetK === "number" &&
+    Number.isFinite(onsetK) &&
+    typeof tau === "number" &&
+    Number.isFinite(tau)
+  ) {
+    return { lambda, onsetK, tau, ...(validMode ? { mode: validMode } : {}) };
+  }
+  return undefined;
+}
+
+function runMatrixReadout(
+  matrix: ConvergedInput,
+  context: RerankContext,
+  residualScale: number,
+  execution: unknown,
+  feedback: boolean,
+  setOptions: SetHypergraphOptions | undefined,
+  smoothOptions: SmoothHypergraphOptions | undefined,
+): ScoredRanking {
+  if (smoothOptions && matrix.sparseBridge && context.candidates.length >= TINY_POOL_THRESHOLD) {
+    return scoreSmoothHypergraphPrefix(
+      matrix,
+      matrix.sparseBridge,
+      context.candidates,
+      context.terminalLimit,
+      residualScale,
+      smoothOptions,
+      context.trace?.count,
+    );
+  }
+  const poolLimit =
+    setOptions && context.terminalLimit !== undefined
+      ? Math.max(context.terminalLimit * 2, 40)
+      : context.terminalLimit;
+  const prefix = feedback
+    ? terminalFeedback(context, matrix, residualScale, execution)
+    : terminalScores(context, matrix, residualScale, execution, poolLimit);
+  const ranking = prefix ?? completeReadout(context, matrix, residualScale, feedback);
+  return setOptions
+    ? rerankSetHypergraph(context, ranking, context.terminalLimit, setOptions)
+    : ranking;
+}
+
+/** Apply the requested readout and preserve stable candidate order on ties. */
 export const convergedRerankOperator: ComputeOperator<RerankContext> = (
   inputs,
   context,
   params,
 ): ScoredRanking => {
-  const { candidates } = context;
-  const n = candidates.length;
+  const n = context.candidates.length;
   if (n === 0) return { scores: [] };
-  const residualScale =
-    typeof params?.residualScale === "number" && Number.isFinite(params.residualScale)
-      ? params.residualScale
-      : 1;
-  const matrix =
-    (inputs.default as ConvergedInput | undefined) ?? extractConvergedFeatureMatrix(context);
   const count = context.trace?.count;
   count?.("responses", n);
-  const prefix =
-    params?.feedback === true
-      ? terminalFeedback(context, matrix, residualScale, params.execution)
-      : terminalScores(context, matrix, residualScale, params?.execution);
-  if (prefix) return prefix;
-  return completeReadout(context, matrix, residualScale, params?.feedback === true);
+  const {
+    feedback: rawFeedback,
+    execution,
+    residualScale: scale,
+    setHypergraph: rawSet,
+    smoothHypergraph,
+  } = params ?? {};
+  const feedback = rawFeedback === true;
+  const setOptions = resolveSetHypergraph(rawSet);
+  const smoothOptions = resolveSmoothHypergraph(smoothHypergraph);
+  const residualScale = typeof scale === "number" && Number.isFinite(scale) ? scale : 1;
+  if (inputs.default instanceof Float64Array) {
+    count?.("mlp", 0);
+    count?.("featureRows", 0);
+    const ranked = readScores(context, inputs.default, feedback);
+    return setOptions
+      ? rerankSetHypergraph(context, ranked, context.terminalLimit, setOptions)
+      : ranked;
+  }
+  const matrix =
+    (inputs.default as ConvergedInput | undefined) ?? extractConvergedFeatureMatrix(context);
+  return runMatrixReadout(
+    matrix,
+    context,
+    residualScale,
+    execution,
+    feedback,
+    setOptions,
+    smoothOptions,
+  );
 };
 
 function completeReadout(
@@ -143,12 +252,17 @@ function completeReadout(
   residualScale: number,
   feedback: boolean,
 ) {
-  const { candidates } = context;
-  const n = candidates.length;
+  const n = context.candidates.length;
   const count = context.trace?.count;
   count?.("mlp", n < TINY_POOL_THRESHOLD ? 0 : n);
   count?.("featureRows", n);
   const rawScores = fullScores(materializeConverged(matrix), residualScale);
+  return readScores(context, rawScores, feedback);
+}
+function readScores(context: RerankContext, rawScores: Float64Array, feedback: boolean) {
+  const { candidates } = context;
+  const n = candidates.length;
+  if (rawScores.length !== n) throw new RangeError("Candidate score count mismatch");
   const { rows } = positiveReadout(
     {
       evaluate: (i) =>
@@ -169,18 +283,38 @@ export const {
   kernel: convergedResponsesOperator,
 } = qkvOperators<
   ConvergedMatchResponses,
-  ConvergedInput,
+  ConvergedInput | Float64Array,
   ReturnType<typeof addressConvergedResponses>
 >({
   match: matchConvergedResponses,
   address: addressConvergedResponses,
-  evaluate: (context, match, turns, params) =>
-    params?.columnar &&
-    context.terminalLimit !== undefined &&
-    context.candidates.length >= 128 &&
-    context.terminalLimit * 2 <= context.candidates.length
+  evaluate: (context, match, turns, params) => {
+    const joint = jointParams(params);
+    const smoothOpt = resolveSmoothHypergraph(params.smoothHypergraph);
+    if (
+      params.linear === "base" ||
+      (params.linear === "anchor" && context.candidates.length >= TINY_POOL_THRESHOLD)
+    ) {
+      const { z, topology } = matchAnchor(context, match, turns, joint, params.linear === "anchor");
+      return topology ? anchorColumn(z, topology) : z;
+    }
+    if (joint || smoothOpt) {
+      return evaluateConvergedColumns(
+        context,
+        match,
+        turns,
+        false,
+        joint,
+        smoothOpt ? (smoothOpt.mode ?? "sparse") : undefined,
+      );
+    }
+    return params?.columnar &&
+      context.terminalLimit !== undefined &&
+      context.candidates.length >= 128 &&
+      context.terminalLimit * 2 <= context.candidates.length
       ? evaluateConvergedColumns(context, match, turns)
-      : evaluateConvergedResponses(context, match, turns),
+      : evaluateConvergedResponses(context, match, turns);
+  },
 });
 
 export const reciprocalRankFusionOperator: ComputeOperator<RerankContext> = (
@@ -228,6 +362,23 @@ function addReciprocalRanks(
   }
 }
 
+function buildKernelParams(options: ConvergedRerankGraphOptions) {
+  if (options.linear) return { linear: options.linear, ...options.joint };
+  if (options.smoothHypergraph) {
+    return { ...(options.joint ?? {}), smoothHypergraph: options.smoothHypergraph };
+  }
+  return options.joint ?? (options.columnar ? { columnar: true } : undefined);
+}
+
+function buildReadoutParams(options: ConvergedRerankGraphOptions) {
+  const readout: Record<string, unknown> = {};
+  if (options.feedback) readout.feedback = true;
+  if (options.execution) readout.execution = options.execution;
+  if (options.setHypergraph) readout.setHypergraph = options.setHypergraph;
+  if (options.smoothHypergraph) readout.smoothHypergraph = options.smoothHypergraph;
+  return Object.keys(readout).length > 0 ? readout : undefined;
+}
+
 /** Build a converged retrieval rerank ComputeGraphSpec. */
 export function createConvergedRerankGraph(
   options: ConvergedRerankGraphOptions = {},
@@ -243,12 +394,8 @@ export function createConvergedRerankGraph(
     },
     {
       output: "converged_rank",
-      kernel: options.columnar ? { columnar: true } : undefined,
-      readout: options.feedback
-        ? { feedback: true, ...(options.execution ? { execution: options.execution } : {}) }
-        : options.execution
-          ? { execution: options.execution }
-          : undefined,
+      kernel: buildKernelParams(options),
+      readout: buildReadoutParams(options),
     },
   );
   if (!fusion) return base;
@@ -265,4 +412,10 @@ export function createConvergedRerankGraph(
 
 export const CONVERGED_RERANK_GRAPH: ComputeGraphSpec = createConvergedRerankGraph({
   id: "converged-retrieval-v1",
+});
+
+export const CONVERGED_BIDIR_CROSS_RERANK_GRAPH: ComputeGraphSpec = createConvergedRerankGraph({
+  id: "converged-bidir-cross-v1",
+  execution: "bounded",
+  smoothHypergraph: { lambda: 1.5, onsetK: 6, tau: 2.0, mode: "bidir_cross" },
 });

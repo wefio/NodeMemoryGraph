@@ -1,7 +1,13 @@
 import type { EvaluationTrace } from "../../compute/evaluation-timing.ts";
 import type { DatabaseSync } from "node:sqlite";
 import { cosineScorerWithNorm } from "../../compute/vector.ts";
-import { normalizeF32, SIMD_MIN_DIMENSIONS, squaredL2Norm } from "../../compute/vector-kernels.ts";
+import { SegmentedVectorSoa } from "../../compute/segmented-vector-soa.ts";
+import {
+  dotF32,
+  normalizeF32,
+  SIMD_MIN_DIMENSIONS,
+  squaredL2Norm,
+} from "../../compute/vector-kernels.ts";
 import {
   memoryEmbeddingModelId,
   memoryEmbeddingText,
@@ -57,6 +63,15 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
     groups: Map<string, SnapshotVector[]>;
   };
   private emptyPending?: { indexId: string; version: number; changes: number };
+  private soaState?: {
+    db: DatabaseSync;
+    version: number;
+    changes: number;
+    model: string;
+    dimensions: number;
+    soa: SegmentedVectorSoa;
+    chunks: Map<string, Float32Array[]>;
+  };
 
   constructor(db: DatabaseSync, namespace: string, reader: (view: MemoryReadView) => DatabaseSync) {
     this.db = db;
@@ -192,11 +207,20 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
       const ids = [...new Set(documents.map(({ id }) => id))];
       syncSavedVectors(this.db, this.namespace, indexId, dimensions, ids);
     });
+    this.syncSoaAfterSave(indexId, dimensions, documents, vectors);
   }
 
   /** Remove derived vectors immediately when a memory is deleted, forgotten, or retained. */
   deleteForMemory(memoryId: string): void {
     vectorWrite(this.db, () => this.deleteMemoryRows(memoryId));
+    if (this.soaState?.db === this.db) {
+      this.soaState.soa.delete(memoryId);
+      this.soaState.chunks.delete(memoryId);
+      this.soaState.version = Number(this.db.prepare("PRAGMA data_version").get()!.data_version);
+      this.soaState.changes = Number(this.db.prepare("SELECT total_changes() AS n").get()!.n);
+    } else {
+      this.soaState = undefined;
+    }
   }
 
   private deleteMemoryRows(memoryId: string): void {
@@ -218,6 +242,7 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
       this.pruneOrphanRows();
       rebuildVecIndexes(this.db);
     });
+    this.soaState = undefined;
   }
 
   /** Remove derived vector entries whose backing memory is absent, deleted, forgotten, or retained. */
@@ -226,6 +251,7 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
       pruneVecOrphans(this.db, this.namespace);
       this.pruneOrphanRows();
     });
+    this.soaState = undefined;
   }
 
   private pruneOrphanRows(): void {
@@ -419,6 +445,100 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
 
   clearSnapshot() {
     this.snapshot = undefined;
+    this.soaState = undefined;
+  }
+
+  scoresWithSoa(
+    view: MemoryReadView,
+    ids: readonly string[],
+    semantic: MemoryVectorQuery,
+    primary?: Map<string, Float32Array>,
+    trace?: EvaluationTrace,
+  ): { readonly scores: Map<string, number>; readonly vectorSoa?: SegmentedVectorSoa } {
+    const db = this.reader(view);
+    const dimensions = semantic.vector.length;
+    if (!ids.length || dimensions < 1) return { scores: new Map() };
+    if (dimensions < SIMD_MIN_DIMENSIONS || (db === this.db && db.isTransaction !== false)) {
+      return { scores: this.scoresFor(view, ids, semantic, primary, trace) };
+    }
+    const state = this.ensureSoaState(db, semantic.indexId, dimensions);
+    if (!state) {
+      return { scores: this.scoresFor(view, ids, semantic, primary, trace) };
+    }
+    return {
+      scores: scoreWithSoaProjection(state.soa, state.chunks, ids, semantic, primary, trace),
+      vectorSoa: state.soa,
+    };
+  }
+
+  private ensureSoaState(db: DatabaseSync, model: string, dimensions: number) {
+    const version = Number(db.prepare("PRAGMA data_version").get()!.data_version);
+    const changes = Number(db.prepare("SELECT total_changes() AS n").get()!.n);
+    const cur = this.soaState;
+    if (
+      cur &&
+      cur.db === db &&
+      cur.version === version &&
+      cur.changes === changes &&
+      cur.model === model &&
+      cur.dimensions === dimensions
+    ) {
+      return cur;
+    }
+    const built = buildSoaFromSqlite(db, this.namespace, model, dimensions);
+    if (!built) {
+      this.soaState = undefined;
+      return undefined;
+    }
+    this.soaState = {
+      db,
+      version,
+      changes,
+      model,
+      dimensions,
+      soa: built.soa,
+      chunks: built.chunks,
+    };
+    return this.soaState;
+  }
+
+  private syncSoaAfterSave(
+    indexId: string,
+    dimensions: number,
+    documents: readonly MemoryVectorDocument[],
+    vectors: readonly (number[] | Float32Array)[],
+  ): void {
+    const cur = this.soaState;
+    if (!cur || cur.db !== this.db || cur.model !== indexId || cur.dimensions !== dimensions) {
+      this.soaState = undefined;
+      return;
+    }
+    const stmt = this.db.prepare(
+      `SELECT m.event_time AS eventTime FROM nmg_memory_vectors v
+      JOIN nmg_memories m ON m.namespace=v.namespace AND m.id=v.id
+      WHERE v.namespace=? AND v.model=? AND v.id=? AND v.dimensions=?`,
+    );
+    for (let i = 0; i < documents.length; i++) {
+      const doc = documents[i]!;
+      const vec = vectors[i]!;
+      const f32 = vec instanceof Float32Array ? vec : Float32Array.from(vec);
+      if (doc.chunkIndex === undefined) {
+        const meta = stmt.get(this.namespace, indexId, doc.id, dimensions) as
+          { eventTime?: string | null } | undefined;
+        if (!meta) continue;
+        const t = meta.eventTime ? Date.parse(meta.eventTime) : undefined;
+        if (!cur.soa.upsert(doc.id, f32, t)) {
+          this.soaState = undefined;
+          return;
+        }
+      } else {
+        const list = cur.chunks.get(doc.id) ?? [];
+        list[doc.chunkIndex] = normalizeF32(f32);
+        cur.chunks.set(doc.id, list);
+      }
+    }
+    cur.version = Number(this.db.prepare("PRAGMA data_version").get()!.data_version);
+    cur.changes = Number(this.db.prepare("SELECT total_changes() AS n").get()!.n);
   }
 
   private matchingSnapshot(
@@ -749,6 +869,105 @@ function topRecordScores(scores: ReadonlyMap<string, number>, limit: number): Sc
   return positive
     .sort((left, right) => right.recordScore - left.recordScore || (left.id < right.id ? -1 : 1))
     .slice(0, limit);
+}
+
+function buildSoaFromSqlite(
+  db: DatabaseSync,
+  namespace: string,
+  model: string,
+  dimensions: number,
+): { readonly soa: SegmentedVectorSoa; readonly chunks: Map<string, Float32Array[]> } | undefined {
+  const soa = new SegmentedVectorSoa({ dimensions });
+  const primaryRows = db
+    .prepare(
+      `SELECT v.id, v.vector, m.event_time AS eventTime FROM nmg_memory_vectors v
+      LEFT JOIN nmg_memories m ON m.namespace=v.namespace AND m.id=v.id
+      WHERE v.namespace=? AND v.model=? AND v.dimensions=?
+      ORDER BY m.event_time, v.id`,
+    )
+    .iterate(namespace, model, dimensions) as Iterable<StoreRow & { eventTime?: string | null }>;
+  for (const row of primaryRows) {
+    const raw = scoringVector(row);
+    const f32 = raw instanceof Float32Array ? raw : Float32Array.from(raw);
+    const t = row.eventTime ? Date.parse(String(row.eventTime)) : undefined;
+    if (!soa.upsert(String(row.id), f32, t)) return undefined;
+  }
+  soa.seal();
+  const chunks = new Map<string, Float32Array[]>();
+  const chunkRows = db
+    .prepare(
+      `SELECT id, vector FROM nmg_memory_vector_chunks
+      WHERE namespace=? AND model=? AND dimensions=? ORDER BY id, chunk_index`,
+    )
+    .iterate(namespace, model, dimensions) as Iterable<StoreRow>;
+  for (const row of chunkRows) {
+    const raw = scoringVector(row);
+    const id = String(row.id);
+    const list = chunks.get(id) ?? [];
+    list.push(normalizeF32(raw));
+    chunks.set(id, list);
+  }
+  return { soa, chunks };
+}
+
+function combineSoaRecordScore(
+  queryUnit: Float32Array,
+  primaryScore: number,
+  chunkList: readonly Float32Array[] | undefined,
+): number {
+  const pScore = finiteCosine(primaryScore);
+  if (!chunkList?.length) return pScore;
+  let max = pScore;
+  let sum = pScore;
+  for (const chunkUnit of chunkList) {
+    const cScore = finiteCosine(dotF32(queryUnit, chunkUnit));
+    if (cScore > max) max = cScore;
+    sum += cScore;
+  }
+  return recordResponse(max, sum, 1 + chunkList.length);
+}
+
+function scoreSoaZeroQuery(
+  soa: SegmentedVectorSoa,
+  ids: readonly string[],
+  primary?: Map<string, Float32Array>,
+): Map<string, number> {
+  const scores = new Map<string, number>();
+  for (const id of ids) {
+    if (!soa.has(id)) continue;
+    scores.set(id, 0);
+    if (primary) primary.set(id, soa.getNormalizedRow(id)!);
+  }
+  return scores;
+}
+
+function scoreWithSoaProjection(
+  soa: SegmentedVectorSoa,
+  chunks: ReadonlyMap<string, Float32Array[]>,
+  ids: readonly string[],
+  semantic: MemoryVectorQuery,
+  primary?: Map<string, Float32Array>,
+  trace?: EvaluationTrace,
+): Map<string, number> {
+  const t0 = trace ? performance.now() : 0;
+  const queryUnit = normalizeF32(semantic.vector);
+  const queryNorm = Math.sqrt(squaredL2Norm(queryUnit));
+  if (!Number.isFinite(queryNorm) || queryNorm <= 0) {
+    const scores = scoreSoaZeroQuery(soa, ids, primary);
+    if (trace) trace("sqliteVectorCosine", performance.now() - t0);
+    return scores;
+  }
+  const scores = new Map<string, number>();
+  const primaryScores = new Float64Array(ids.length);
+  soa.scoreIds(queryUnit, ids, primaryScores);
+  for (let i = 0; i < ids.length; i++) {
+    const id = ids[i]!;
+    if (!soa.has(id)) continue;
+    if (primary) primary.set(id, soa.getNormalizedRow(id)!);
+    scores.set(id, combineSoaRecordScore(queryUnit, primaryScores[i]!, chunks.get(id)));
+  }
+  if (trace) trace("sqliteVectorCosine", performance.now() - t0);
+  return scores;
 }
 
 const MISSING_VECTOR = `m.namespace=? AND ${INDEXABLE_MEMORY}

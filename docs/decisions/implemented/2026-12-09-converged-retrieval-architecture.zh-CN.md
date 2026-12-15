@@ -11,7 +11,7 @@
 
 ## 决策
 
-- `memory.candidate_rerank` 默认使用 `converged-retrieval-v1`。
+- `memory.candidate_rerank` 默认使用 `converged-bidir-cross-v1`（`converged-retrieval-v1` 保留用于回滚）。
 - `memory.search` 默认使用统一快照评估并延迟节点水合；被选候选沿用现有路径水合，保留来源与版本优先级。
 - 4K 和 16K 字符预算的长度感知具名方案使用指数 0.75。单子句 HTTP 默认按相关性准入，只有显式设置 `searchLengthExponent` 才改用长度感知准入。
 - `smooth-packed-lexical-v1` 与 `legacy-engine-search-v1` 保留作回滚方案。其他算子方案仍可复现研究实验，但不是生产默认项。
@@ -76,3 +76,26 @@ Converged 图将匹配、轮次寻址、特征核和有界评分拆为独立节�
 终端仅需前 K 名且 ID 唯一时，先用已有边界算出初始前三名和全局最低分，请求内复用已算的 MLP。设锚点为 A、残差半径为 R、正分平移量为 S、已知反馈修正为 B，最终区间按 `((A ± R) + S) + B` 的顺序逐步舍入。已算行改用精确分。只有上界严格低于第 K 大下界时才排除输出资格。同分依次按平移后的初始读出分、输入下标决定。统计域保留全部合资格行。主向量缺失或异常时关闭反馈。完整排序需求、依赖全体的选择器、小池及不支持的边界保留完整执行。见[配对测量](../../experiments/retrieval/converged-retrieval-integration-2026-12-09.zh-CN.md#第二条证据与两阶段读出)。
 
 使用 `unified-cached-exact-v1` 时，SQL 先应用显式事件时间上下限，再加载向量 BLOB。固定读快照只需为新 ID 读取主向量和分块向量。同一后端在读连接、数据版本、记忆修订号、模型和维数均相同时，允许重叠窗口共享不可变向量页。每次只对本次 ID 评分，需要主向量时交付独立副本。版本变化或填充失败时放弃复用，写连接绕过复用。256 MiB 限制针对向量和范数载荷，未计对象开销。
+
+### 查询内超边联合匹配
+
+`createConvergedRerankGraph` 可通过 `joint` 选择关系和联合响应。QKV 评价核在已有词项匹配时记录稀疏下标，先对合资格行计算组合响应，再执行 MLP 和 Top-K。去重词项是需求的词法近似。双行与三行模式把向量 Z 分数至少为 1 作为额外二值轴，桥接模式将其分配给独立的第三条记忆。没有新增持久化索引、写入或编码调用。
+
+超边可来自非空会话、有效 UTC 事件日或会话内连续三轮窗口（仅两轮的连续段也可用于双行模式）。混合模式在轮次、日期、共享主证据 ID 和显式引用星形邻域间取最大值。未知端点、重复链接和自引用不能增加角色。缺失键不成组。会话或日期相同仅提示相关，成员资格与角色互异只约束该项贡献。控制标记和节点身份不能证明语义相同，不假设存在实体或 requires 类型的边。
+
+设接收行 i 支持轴集 A，边大小 d。边内所有支持 A 以外轴的关联项 (j,b) 共 m 项，按轴和提供行分别计数为 f、h。双行用 m，三行要求两项来自不同记忆且补足不同轴，有序计数为 `m² − Σ f² − Σ h² + m`。桥接模式对每项统计 i、j 以外的强向量匹配行。乘以 |A| 后，双行除以 d−1，三角色除以 (d−1)(d−2)。将非负值 x 映射为 x/(1+x)，跨边取最大，在计算分差和评分前加入标准化基础通道。这会改变评分。读出时已知修正后的锚点，全部合资格行仍参与统计。联合通道本身的界不能约束 MLP 的变化。
+
+三行模式直接跳过有效行或轴少于三个的边。其余按轴共现消去提供行，若有效轴数大于边大小或超过 128，则逐行统计缺失度，限制共现表内存。在安全整数范围内两者计数等价。见[实测](../../experiments/retrieval/converged-retrieval-integration-2026-12-09.zh-CN.md#联合证据实验)。
+
+会话三元响应配无学习残差的结构读出使用 `joint-anchor-v1`，关闭联合匹配的同读出对照使用 `converged-anchor-v1`。将配方 ID 加入 `allowedAlgorithmicVariants` 并绑定到 `memory.candidate_rerank`。移除覆盖即可回到 `converged-retrieval-v1`。两种结构配方在少于五行时保留原回退路径，正常池跳过 MLP 及其特征矩阵。结构对照与原图残差系数为零时一致。
+
+当 `joint` 设置 `placement: "readout"`（可选 `weight` 钳位到 `[0, 2]`，默认 `1`）时，缩放后的联合响应不再写入 `zF0`，而是在特征构建后直接加到读出锚点上（`prefixAnchor`、`scoreConvergedCandidates` 及小池回退路径）。全部 32 维 MLP 特征与无联合基线完全一致，从而消除学习残差的分布偏移，且保持既有 `±0.85` 半径下的有界 Top-K 精确剪枝。可选配方 `joint-readout-v1` 绑定了 `weight: 0.35` 与 `execution: "bounded"` 的会话三元读出路径。
+
+`createConvergedRerankGraph` 上新增的实验性选项 `smoothHypergraph`（`"sparse"`、`"semantic"`、`"semantic_entity"`、`"kda_2step"`、`"kda_ortho_2step"`、`"kda_tree"`、`"bidir_tail"`、`"bidir_tail_gated"`、`"bidir_tail_constrained"`、`"bidir_cross"`、`"bidir_cross_margin"`）与 `setHypergraph`（实现位于 `src/engine/operators/hypergraph-joint.ts` 与 `src/engine/operators/converged-scorer.ts` 的 `scoreSmoothHypergraphPrefix`）同样不改动任何 32 维 MLP 特征。`smoothHypergraph` 在全量合资格候选上计算二跳信号（`h2`），并在平滑槽位权重曲线 `lambda * sigmoid((slot - onsetK) / tau)` 上保持精确有界 Top-K 剪枝（`baseAnchor + maxW * h2 + R >= cutoff`）。其中 `kda_2step` / `kda_ortho_2step` 为无训练化的 `MemoryGraphReasoner` 阻尼状态转移，`kda_tree` 在此基础上加入单跳抑制与 Beam=3、Depth=2 闭环回溯剪枝，`bidir_tail` / `bidir_tail_gated` 将正交化锚点查询尾与同会话 `±1` 记忆尾传播对齐相遇，`bidir_tail_constrained` 按邻句余弦 `>= 0.25`、未满足词缺口闭环或 `zRaw >= 1.8` 约束 `±1` 传播（衰减 `0.75`），而 `bidir_cross` / `bidir_cross_margin` 进一步在 `TOP_ANCHORS = 5` 指数衰减加权锚点（`exp(-0.5 * (topScore - score))`）基础上引入跨会话强桥接节点尾部桥接（权重 `0.65`），并在 `zF0[0] - zF0[1] < 0.8` 时联合前二锚点检测缺口、通过 `extractTermsWithZhOov` 合并连续单字中文 OOV 实体词缺口，同时用平滑覆盖度门控 `1 - coverage^2 * (1 - marginFactor)` 抑制确定单跳噪声。`converged-bidir-cross-v1`（`lambda: 1.5, onsetK: 6, tau: 2.0, mode: "bidir_cross"`，`execution: "bounded"`）现已绑定为默认 `memory.candidate_rerank` 配方，`converged-retrieval-v1` 保留作为回滚对照。
+
+### 分段 SoA 常驻向量投影
+
+- `src/compute/segmented-vector-soa.ts` 新增 `SegmentedVectorSoa`，在 `buildSoaFromSqlite` 按 `ORDER BY m.event_time, v.id` 将归一化主向量按 512 行分段聚簇并一次性封段打包为 `@numkong` `PackedVectorMatrix`，在 `256 MiB` `maxBytes` 上限下通过增量 `upsert`/`delete` 维护 `sumVec` 均值向量，并附加块级 Chunk Zone Map；同时提供可复用的 `Int32Array` 寻址句柄 `SoaIdLookup`（`resolveIds` → 整段复用 `sumVec` 与稠密段补集求和的 `computeMeanResolved`、`scoreIdsResolved`、`scoreEdgesMaxResolved`、`scoreCrossSessionEdgesMaxResolved` 及零拷贝 `cosineBetweenResolved`）。
+- `SqliteMemoryVectors`（`src/backends/sqlite/sqlite-vectors.ts`）仍以 SQLite 为事务与持久化权威来源，对 `>= 128` 维（`SIMD_MIN_DIMENSIONS`）的非事务只读路径通过 `scoresWithSoa` 直接读取写同步内存投影；本地写入与外部进程提交通过 `PRAGMA data_version` 和 `total_changes()` 增量同步或失效，活跃写事务（`db === this.db && db.isTransaction !== false`）直接绕过以保证回滚语义，`scoresFor` 保持与 `cachedSnapshotScores` 一致的 Float64 精确归一化路径。
+- `LiveCandidateProjection`（`src/backends/sqlite/sqlite-candidate-projection.ts`，沿用 `fitsSnapshot` 容量上限并以 `(db, PRAGMA data_version, total_changes(), view.revision)` 校验版本，对 `cached-exact`、活跃写事务及 `exactText` / `consolidatedFrom` 等未投影谓词直接旁路）常驻有序候选记录、`sourceTurns`、`ftsRowidToId`（供 `readCrossBm25` 直接查 FTS5 游标并跳过 `json_each` 联表）、预归一化 `normalizedStatements` 以及精确的内存汉字 2-gram 倒排表 `CjkBigramPostings`（`buildCjkBigramPostings`），同时服务 `allHybridCandidates` 与 `scanIndexableMemories`（消除 `scanDueTodayCandidates` 的分页水合开销）。
+- `SqliteMemoryBackend.allHybridCandidates`（`src/backends/sqlite/sqlite-backend.ts`）将 `MemoryHybridPage.vectorSoa`、`normalizedStatements` 与 `cjkPostings` 作为不可枚举计算句柄透传给 `src/engine/operators/hypergraph-joint.ts`（`computeConstrainedBidirTailSoa`）、`src/engine/operators/rerank-types.ts`（`getRerankCandidateIndex`）、`search-compute-graph.ts` 与 `piecewise-rerank.ts`，避免逐请求拷贝 `feedbackVectors` 与重复规范化文本，并在缺失时无缝回退至原有路径。`buildLiteralColumns`（`src/engine/operators/converged-features.ts`）基于最短倒排表定位（`pickShortestCjkPostings`）与可复用稀疏命中累加器（`SparseHitAccumulator`）替代逐词稠密数组分配，`src/engine/operators/response-readout.ts` 改为无闭包的类型化数组朴素循环，并在 `reciprocalRankResponse` 中为稀疏非负列加入非零快速路径与无回调下标快速排序。

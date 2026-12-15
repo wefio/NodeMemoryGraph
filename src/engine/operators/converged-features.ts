@@ -1,15 +1,16 @@
+import { computeSmoothBridgeSignal, type SmoothHypergraphMode } from "./hypergraph-joint.ts";
+import { boostJoint, computeJointResponse, type JointMatch } from "./joint-match.ts";
 import { normalize } from "../memory-normalization.ts";
 import { bm25TfFraction } from "./bm25-pool.ts";
 import type { TurnRuns } from "./match-response.ts";
 import { contiguousRuns, offsetResponseColumns } from "./offset-response.ts";
 import { getRerankCandidateIndex, type RerankContext } from "./rerank-types.ts";
 import {
-  fitTensorIdfColumn,
   reciprocalRankResponse,
   standardizeResponse,
   tensorIdfResponse,
 } from "./response-readout.ts";
-import { searchTerms } from "./search-ranking.ts";
+import { CJK_RUN_PATTERN, searchTerms } from "./search-ranking.ts";
 
 const DATE_QUERY_RE =
   /\b(?:when|what date|what day|which day|what year|what month|how long)\b|哪一天|哪天|什么时候|啥时候|几号|哪年|哪个月|多久/i;
@@ -62,6 +63,8 @@ export interface ConvergedFeatureMatrix {
   readonly featureNames: readonly string[];
   /** Row-major flat Float64Array of shape [numCandidates, numFeatures]. */
   readonly data: Float64Array;
+  readonly jointBonus?: Float64Array;
+  readonly sparseBridge?: Float64Array;
 }
 
 function countOccurrences(text: string, term: string): number {
@@ -194,31 +197,146 @@ function buildTopologyColumns(
   };
 }
 
-function accumulateTermColumns(
+const EMPTY_INT32 = new Int32Array(0);
+
+interface SparseHitAccumulator {
+  readonly hitIdx: Int32Array;
+  readonly hitSat: Float64Array;
+  hitCount: number;
+  maxSat: number;
+  minSat: number;
+}
+
+function recordTermHit(
+  acc: SparseHitAccumulator,
+  candIdx: number,
+  text: string,
+  term: string,
+  dlNorm: Float64Array,
+  litFracRaw: Float64Array,
+  supports?: number[][],
+  axis = 0,
+): void {
+  litFracRaw[candIdx] = litFracRaw[candIdx]! + 1;
+  if (supports) (supports[candIdx] ??= []).push(axis);
+  const sat = bm25TfFraction(countOccurrences(text, term), 1.5 * dlNorm[candIdx]!);
+  const h = acc.hitCount++;
+  acc.hitIdx[h] = candIdx;
+  acc.hitSat[h] = sat;
+  if (sat > acc.maxSat) acc.maxSat = sat;
+  if (sat < acc.minSat) acc.minSat = sat;
+}
+
+function scanTermHitsFull(
+  acc: SparseHitAccumulator,
   term: string,
   normalizedStatements: readonly string[],
   dlNorm: Float64Array,
-  binCol: Float64Array,
-  satCol: Float64Array,
   litFracRaw: Float64Array,
-): boolean {
-  let anyHit = false;
+  supports?: number[][],
+  axis = 0,
+): void {
   for (let i = 0; i < normalizedStatements.length; i++) {
     const text = normalizedStatements[i]!;
-    const hit = text.includes(term);
-    if (hit) litFracRaw[i] = litFracRaw[i]! + 1;
-    anyHit ||= hit;
-    binCol[i] = hit ? 1 : 0;
-    satCol[i] = hit ? bm25TfFraction(countOccurrences(text, term), 1.5 * dlNorm[i]!) : 0;
+    if (text.includes(term)) {
+      recordTermHit(acc, i, text, term, dlNorm, litFracRaw, supports, axis);
+    }
   }
-  return anyHit;
 }
 
-function accumulateIdf(column: Float64Array, values: Float64Array, normSq: number): number {
-  const fit = fitTensorIdfColumn(column);
-  if (!fit) return normSq;
-  for (let i = 0; i < values.length; i++) values[i] = values[i]! + fit.weight * fit.normalized[i]!;
-  return normSq + fit.weight * fit.weight;
+function scanTermHitsViaPostings(
+  acc: SparseHitAccumulator,
+  term: string,
+  normalizedStatements: readonly string[],
+  dlNorm: Float64Array,
+  picked: { readonly exactBigram: boolean; readonly list: Int32Array },
+  candIdxOfProjRow: Int32Array,
+  litFracRaw: Float64Array,
+  supports?: number[][],
+  axis = 0,
+): void {
+  const { list, exactBigram } = picked;
+  for (let j = 0; j < list.length; j++) {
+    const i = candIdxOfProjRow[list[j]!]!;
+    if (i < 0) continue;
+    const text = normalizedStatements[i]!;
+    if (!exactBigram && !text.includes(term)) continue;
+    recordTermHit(acc, i, text, term, dlNorm, litFracRaw, supports, axis);
+  }
+}
+
+function pickShortestCjkPostings(
+  term: string,
+  postings: ReadonlyMap<string, Int32Array>,
+): { readonly exactBigram: boolean; readonly list: Int32Array } | undefined {
+  let best: Int32Array | undefined;
+  let gramCount = 0;
+  for (const match of term.matchAll(CJK_RUN_PATTERN)) {
+    const run = match[0];
+    for (let k = 0; k < run.length - 1; k++) {
+      gramCount++;
+      const list = postings.get(run.slice(k, k + 2));
+      if (!list) return { exactBigram: false, list: EMPTY_INT32 };
+      if (!best || list.length < best.length) best = list;
+    }
+  }
+  if (!best) return undefined;
+  return { exactBigram: gramCount === 1 && term.length === 2, list: best };
+}
+
+function buildCandIdxOfProjRow(
+  candidates: RerankContext["candidates"],
+  cjkPostings: RerankContext["cjkPostings"],
+): Int32Array | undefined {
+  if (!cjkPostings || candidates.length === 0) return undefined;
+  const map = new Int32Array(cjkPostings.recordCount).fill(-1);
+  for (let i = 0; i < candidates.length; i++) {
+    const projRow = cjkPostings.idToProjRow.get(candidates[i]!.id);
+    if (projRow === undefined) return undefined;
+    map[projRow] = i;
+  }
+  return map;
+}
+
+function addSparseSatIdf(
+  acc: SparseHitAccumulator,
+  minVal: number,
+  span: number,
+  n: number,
+  litSatRaw: Float64Array,
+): number {
+  if (span <= 1e-12) return 0;
+  const { hitIdx, hitSat, hitCount } = acc;
+  let df = 0;
+  for (let h = 0; h < hitCount; h++) df += (hitSat[h]! - minVal) / span;
+  const w = Math.log((n + 1) / (df + 1));
+  for (let h = 0; h < hitCount; h++) {
+    const idx = hitIdx[h]!;
+    litSatRaw[idx] = litSatRaw[idx]! + w * ((hitSat[h]! - minVal) / span);
+  }
+  return w * w;
+}
+
+function accumulateSparseTermIdf(
+  acc: SparseHitAccumulator,
+  n: number,
+  litIdfRaw: Float64Array,
+  litSatRaw: Float64Array,
+  norms: { binNormSq: number; satNormSq: number },
+): void {
+  const { hitCount, hitIdx } = acc;
+  if (hitCount === 0) return;
+  if (hitCount < n) {
+    const wBin = Math.log((n + 1) / (hitCount + 1));
+    for (let h = 0; h < hitCount; h++) {
+      const idx = hitIdx[h]!;
+      litIdfRaw[idx] = litIdfRaw[idx]! + wBin;
+    }
+    norms.binNormSq += wBin * wBin;
+    norms.satNormSq += addSparseSatIdf(acc, 0, acc.maxSat, n, litSatRaw);
+    return;
+  }
+  norms.satNormSq += addSparseSatIdf(acc, acc.minSat, acc.maxSat - acc.minSat, n, litSatRaw);
 }
 
 function normalizeTermAccumulator(values: Float64Array, normSq: number): void {
@@ -227,11 +345,23 @@ function normalizeTermAccumulator(values: Float64Array, normSq: number): void {
   for (let i = 0; i < values.length; i++) values[i] = values[i]! * inv;
 }
 
+function computeStatementDlNorm(normalizedStatements: readonly string[]): Float64Array {
+  const n = normalizedStatements.length;
+  let totalLen = 0;
+  for (let i = 0; i < n; i++) totalLen += normalizedStatements[i]!.length;
+  const avgLen = Math.max(1e-6, totalLen / n);
+  const dlNorm = new Float64Array(n);
+  for (let i = 0; i < n; i++) dlNorm[i] = 0.25 + 0.75 * (normalizedStatements[i]!.length / avgLen);
+  return dlNorm;
+}
+
 function buildLiteralColumns(
   queryText: string,
   candidates: RerankContext["candidates"],
   normalizedStatements: readonly string[],
   turns: TurnRuns,
+  cjkPostings?: RerankContext["cjkPostings"],
+  supports?: number[][],
 ) {
   const n = candidates.length;
   const terms = searchTerms(normalize(queryText));
@@ -239,26 +369,44 @@ function buildLiteralColumns(
   const litSatRaw = new Float64Array(n);
   const litFracRaw = new Float64Array(n);
   if (terms.length) {
-    const avgLen = Math.max(
-      1e-6,
-      normalizedStatements.reduce((sum, statement) => sum + statement.length, 0) / n,
-    );
-    const dlNorm = Float64Array.from(
-      normalizedStatements,
-      (statement) => 0.25 + 0.75 * (statement.length / avgLen),
-    );
-    const binCol = new Float64Array(n);
-    const satCol = new Float64Array(n);
-    let binNormSq = 0;
-    let satNormSq = 0;
-    for (const term of terms) {
-      if (!accumulateTermColumns(term, normalizedStatements, dlNorm, binCol, satCol, litFracRaw))
-        continue;
-      binNormSq = accumulateIdf(binCol, litIdfRaw, binNormSq);
-      satNormSq = accumulateIdf(satCol, litSatRaw, satNormSq);
+    const dlNorm = computeStatementDlNorm(normalizedStatements);
+    const candIdxOfProjRow = buildCandIdxOfProjRow(candidates, cjkPostings);
+    const acc: SparseHitAccumulator = {
+      hitIdx: new Int32Array(n),
+      hitSat: new Float64Array(n),
+      hitCount: 0,
+      maxSat: 0,
+      minSat: Infinity,
+    };
+    const norms = { binNormSq: 0, satNormSq: 0 };
+    for (let axis = 0; axis < terms.length; axis++) {
+      const term = terms[axis]!;
+      acc.hitCount = 0;
+      acc.maxSat = 0;
+      acc.minSat = Infinity;
+      const picked =
+        candIdxOfProjRow && cjkPostings
+          ? pickShortestCjkPostings(term, cjkPostings.postings)
+          : undefined;
+      if (picked && candIdxOfProjRow) {
+        scanTermHitsViaPostings(
+          acc,
+          term,
+          normalizedStatements,
+          dlNorm,
+          picked,
+          candIdxOfProjRow,
+          litFracRaw,
+          supports,
+          axis,
+        );
+      } else {
+        scanTermHitsFull(acc, term, normalizedStatements, dlNorm, litFracRaw, supports, axis);
+      }
+      accumulateSparseTermIdf(acc, n, litIdfRaw, litSatRaw, norms);
     }
-    normalizeTermAccumulator(litIdfRaw, binNormSq);
-    normalizeTermAccumulator(litSatRaw, satNormSq);
+    normalizeTermAccumulator(litIdfRaw, norms.binNormSq);
+    normalizeTermAccumulator(litSatRaw, norms.satNormSq);
     for (let i = 0; i < n; i++) litFracRaw[i] = litFracRaw[i]! / terms.length;
   }
   return {
@@ -389,23 +537,68 @@ export function materializeConverged(input: ConvergedInput): ConvergedFeatureMat
     numFeatures: CONVERGED_FEATURE_DIM,
     featureNames: CONVERGED_FEATURE_NAMES,
     data,
+    ...(input.jointBonus ? { jointBonus: input.jointBonus } : {}),
+    ...(input.sparseBridge ? { sparseBridge: input.sparseBridge } : {}),
   };
 }
 
 /** Keep population statistics and propagation on all rows. Only the
  * terminal readout knows which local coordinates need materialization. */
 export function evaluateConvergedColumns(
-  { candidates }: RerankContext,
+  context: RerankContext,
   { channels: base, normalizedStatements, queryText }: ConvergedMatchResponses,
   turns: ReturnType<typeof addressConvergedResponses>,
   shareRanks = true,
+  joint?: JointMatch,
+  smoothMode?: SmoothHypergraphMode,
 ) {
+  const { candidates } = context;
   const { bm25, vec, f0 } = base;
   const zBm25 = standardizeResponse(bm25);
   const zVec = standardizeResponse(vec);
   const zF0 = standardizeResponse(f0);
   const topology = buildTopologyColumns(candidates, bm25, vec, turns, shareRanks);
-  const literal = buildLiteralColumns(queryText, candidates, normalizedStatements, turns);
+  const supports = joint ? new Array<number[]>(candidates.length) : undefined;
+  const literal = buildLiteralColumns(
+    queryText,
+    candidates,
+    normalizedStatements,
+    turns,
+    context.cjkPostings,
+    supports,
+  );
+  let jointBonus: Float64Array | undefined;
+  if (joint && supports) {
+    if (joint.placement === "readout") {
+      jointBonus = computeJointResponse(
+        context,
+        turns,
+        joint,
+        supports,
+        literal.terms.length,
+        zVec,
+        {
+          normalizedStatements,
+          queryText,
+          zF0,
+          topoBTidf: topology.topoBTidf,
+        },
+      );
+    } else {
+      boostJoint(context, turns, joint, supports, literal.terms.length, zVec, zF0);
+    }
+  }
+  const sparseBridge = smoothMode
+    ? computeSmoothBridgeSignal(
+        smoothMode,
+        context,
+        normalizedStatements,
+        queryText,
+        zF0,
+        zVec,
+        topology.topoBTidf,
+      )
+    : undefined;
   const years = new Set(queryText.match(YEAR_RE) ?? []);
   const columns = {
     ...base,
@@ -431,7 +624,34 @@ export function evaluateConvergedColumns(
     numFeatures: CONVERGED_FEATURE_DIM,
     zF0,
     topoBTidf: topology.topoBTidf,
+    ...(jointBonus ? { jointBonus } : {}),
+    ...(sparseBridge ? { sparseBridge } : {}),
     write: (index: number, data: Float64Array, base: number) =>
       writeFeatureRow(data, base, index, candidates, columns),
   };
+}
+
+// A readout without learned features can skip rank columns, saturated term
+// frequencies, feature packing and the learned residual altogether.
+export function matchAnchor(
+  context: RerankContext,
+  match: ConvergedMatchResponses,
+  turns: TurnRuns,
+  joint: JointMatch | undefined,
+  structure: boolean,
+) {
+  const { bm25, vec, f0 } = match.channels;
+  const z = standardizeResponse(f0);
+  if (joint) {
+    const terms = searchTerms(normalize(match.queryText));
+    const supports = new Array<number[]>(z.length);
+    for (let b = 0; b < terms.length; b++) {
+      for (let i = 0; i < z.length; i++)
+        if (match.normalizedStatements[i]!.includes(terms[b]!)) (supports[i] ??= []).push(b);
+    }
+    boostJoint(context, turns, joint, supports, terms.length, standardizeResponse(vec), z);
+  }
+  if (!structure) return { z };
+  const offsets = offsetResponseColumns(context.candidates, bm25, vec, turns.runs);
+  return { z, topology: standardizeResponse(tensorIdfResponse([bm25, vec, ...offsets])) };
 }

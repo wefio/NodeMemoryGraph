@@ -1406,6 +1406,9 @@ const operatorPlans = [
   ),
 ];
 const httpPlans: LivePlan[] = [
+  ["http-anchor", "converged-anchor-v1", 0, "body"],
+  ["http-anchor-triple", "joint-anchor-v1", 0, "body"],
+  ["http-body-columns", "converged-columns-v1", 0, "body"],
   ["http-memo", "converged-bounded-v1", 0, "rendered", "unified-row-memo-v1"],
   ["http-prefix", "converged-retrieval-v1", 0],
   ["http-body-cached", "converged-retrieval-v1", 0, "body", "unified-cached-exact-v1"],
@@ -1481,6 +1484,248 @@ assert(
   "HTTP study requires --operators and a single supported --budget",
 );
 
+for (const joint of ["turn", "session", "day", "mixed"] as const) {
+  for (const mode of ["pair", "triple", "bridge"] as const) {
+    const triple = mode === "triple",
+      bridge = mode === "bridge";
+    const id = (bridge ? "http-bridge-" : triple ? "http-triple-" : "http-joint-") + joint;
+    httpPlans.push({
+      id,
+      searchGraph: NMG_NAMED_RECIPES["unified-search-converged-v1"]!,
+      rerankGraph: createConvergedRerankGraph({
+        id,
+        joint: { relation: joint, mode },
+        execution: "bounded",
+      }),
+      budgetAdmission: "body",
+      lengthExponent: 0,
+    });
+  }
+}
+for (const useJoint of [false, true]) {
+  const id = useJoint ? "http-base-triple" : "http-base";
+  httpPlans.push({
+    id,
+    searchGraph: NMG_NAMED_RECIPES["unified-search-converged-v1"]!,
+    rerankGraph: createConvergedRerankGraph({
+      id,
+      linear: "base",
+      joint: useJoint ? { relation: "session", mode: "triple" } : undefined,
+    }),
+    budgetAdmission: "body",
+    lengthExponent: 0,
+  });
+}
+for (const weight of [0.15, 0.25, 0.35, 0.5] as const) {
+  const id = `http-readout-triple-session-w${Math.round(weight * 100)}`;
+  httpPlans.push({
+    id,
+    searchGraph: NMG_NAMED_RECIPES["unified-search-converged-v1"]!,
+    rerankGraph: createConvergedRerankGraph({
+      id,
+      joint: { relation: "session", mode: "triple", placement: "readout", weight },
+      execution: "bounded",
+    }),
+    budgetAdmission: "body",
+    lengthExponent: 0,
+  });
+}
+for (const [id, options] of [
+  [
+    "http-hg-gap",
+    {
+      joint: { relation: "session", mode: "gap_idf", placement: "readout", weight: 0.4 },
+      execution: "bounded",
+    },
+  ],
+  [
+    "http-hg-bridge",
+    {
+      joint: { relation: "session", mode: "bipartite_bridge", placement: "readout", weight: 0.4 },
+      execution: "bounded",
+    },
+  ],
+  [
+    "http-hg-gap-bridge",
+    {
+      joint: { relation: "session", mode: "gap_bridge", placement: "readout", weight: 0.5 },
+      execution: "bounded",
+    },
+  ],
+  ["http-hg-set", { setHypergraph: true, execution: "bounded" }],
+  [
+    "http-hg-set-clean",
+    {
+      setHypergraph: { qWeight: 0.2, bWeight: 0.15, sessPenalty: 0, lockTop: 1 },
+      execution: "bounded",
+    },
+  ],
+  [
+    "http-hg-set-mild",
+    {
+      setHypergraph: { qWeight: 0.15, bWeight: 0.12, sessPenalty: 0, lockTop: 2 },
+      execution: "bounded",
+    },
+  ],
+  [
+    "http-hg-set-bridge-only",
+    {
+      setHypergraph: { qWeight: 0, bWeight: 0.15, sessPenalty: 0, lockTop: 1 },
+      execution: "bounded",
+    },
+  ],
+  [
+    "http-hg-bridge-set",
+    {
+      joint: { relation: "session", mode: "bipartite_bridge", placement: "readout", weight: 0.4 },
+      setHypergraph: true,
+      execution: "bounded",
+    },
+  ],
+  [
+    "http-sparse-k-l10-k6",
+    { smoothHypergraph: { lambda: 1.0, onsetK: 6, tau: 2.5 }, execution: "bounded" },
+  ],
+  [
+    "http-sparse-k-l15-k6",
+    { smoothHypergraph: { lambda: 1.5, onsetK: 6, tau: 2.5 }, execution: "bounded" },
+  ],
+  [
+    "http-sparse-k-l20-k8",
+    { smoothHypergraph: { lambda: 2.0, onsetK: 8, tau: 3.0 }, execution: "bounded" },
+  ],
+  [
+    "http-sparse-k-l15-k4",
+    { smoothHypergraph: { lambda: 1.5, onsetK: 4, tau: 2.0 }, execution: "bounded" },
+  ],
+  [
+    "http-sem-ortho-l15",
+    {
+      smoothHypergraph: { lambda: 1.5, onsetK: 4, tau: 2.0, mode: "semantic" },
+      execution: "bounded",
+    },
+  ],
+  [
+    "http-sem-ortho-l25",
+    {
+      smoothHypergraph: { lambda: 2.5, onsetK: 4, tau: 2.0, mode: "semantic" },
+      execution: "bounded",
+    },
+  ],
+  [
+    "http-sem-entity-l15",
+    {
+      smoothHypergraph: { lambda: 1.5, onsetK: 4, tau: 2.0, mode: "semantic_entity" },
+      execution: "bounded",
+    },
+  ],
+  [
+    "http-sem-entity-l25",
+    {
+      smoothHypergraph: { lambda: 2.5, onsetK: 4, tau: 2.0, mode: "semantic_entity" },
+      execution: "bounded",
+    },
+  ],
+  [
+    "http-kda-2step-l15",
+    {
+      smoothHypergraph: { lambda: 1.5, onsetK: 4, tau: 2.0, mode: "kda_2step" },
+      execution: "bounded",
+    },
+  ],
+  [
+    "http-kda-ortho-l15",
+    {
+      smoothHypergraph: { lambda: 1.5, onsetK: 4, tau: 2.0, mode: "kda_ortho_2step" },
+      execution: "bounded",
+    },
+  ],
+  [
+    "http-kda-ortho-l20",
+    {
+      smoothHypergraph: { lambda: 2.0, onsetK: 4, tau: 2.0, mode: "kda_ortho_2step" },
+      execution: "bounded",
+    },
+  ],
+  [
+    "http-kda-tree-l12",
+    {
+      smoothHypergraph: { lambda: 1.2, onsetK: 5, tau: 2.0, mode: "kda_tree" },
+      execution: "bounded",
+    },
+  ],
+  [
+    "http-kda-tree-l15",
+    {
+      smoothHypergraph: { lambda: 1.5, onsetK: 5, tau: 2.0, mode: "kda_tree" },
+      execution: "bounded",
+    },
+  ],
+  [
+    "http-bidir-tail-l15",
+    {
+      smoothHypergraph: { lambda: 1.5, onsetK: 4, tau: 2.0, mode: "bidir_tail" },
+      execution: "bounded",
+    },
+  ],
+  [
+    "http-bidir-tail-gated-l15",
+    {
+      smoothHypergraph: { lambda: 1.5, onsetK: 4, tau: 2.0, mode: "bidir_tail_gated" },
+      execution: "bounded",
+    },
+  ],
+  [
+    "http-bidir-constrained-l15",
+    {
+      smoothHypergraph: { lambda: 1.5, onsetK: 4, tau: 2.0, mode: "bidir_tail_constrained" },
+      execution: "bounded",
+    },
+  ],
+  [
+    "http-bidir-cross-l15",
+    {
+      smoothHypergraph: { lambda: 1.5, onsetK: 4, tau: 2.0, mode: "bidir_cross" },
+      execution: "bounded",
+    },
+  ],
+  [
+    "http-bidir-cross-l12-k5",
+    {
+      smoothHypergraph: { lambda: 1.2, onsetK: 5, tau: 2.0, mode: "bidir_cross" },
+      execution: "bounded",
+    },
+  ],
+  [
+    "http-bidir-cross-l15-k6",
+    {
+      smoothHypergraph: { lambda: 1.5, onsetK: 6, tau: 2.0, mode: "bidir_cross" },
+      execution: "bounded",
+    },
+  ],
+  [
+    "http-bidir-cross-l18-k6",
+    {
+      smoothHypergraph: { lambda: 1.8, onsetK: 6, tau: 2.0, mode: "bidir_cross" },
+      execution: "bounded",
+    },
+  ],
+  [
+    "http-bidir-cross-margin-l15",
+    {
+      smoothHypergraph: { lambda: 1.5, onsetK: 5, tau: 2.0, mode: "bidir_cross_margin" },
+      execution: "bounded",
+    },
+  ],
+] as const) {
+  httpPlans.push({
+    id,
+    searchGraph: NMG_NAMED_RECIPES["unified-search-converged-v1"]!,
+    rerankGraph: createConvergedRerankGraph({ id, ...options }),
+    budgetAdmission: "body",
+    lengthExponent: 0,
+  });
+}
 const selectedIds = values.plan?.split(",");
 assert(
   !(
@@ -1541,6 +1786,10 @@ assert(
 assert(!values.dataset || DATASET_NAMES.some((name) => name === values.dataset));
 const root = values.root ? resolve(values.root) : undefined;
 const release = values["chinese-release"];
+assert(
+  !release || !values["preview-audit"],
+  "Chinese evidence uses turn IDs. Literal preview text cannot be compared with turn labels.",
+);
 assert(root || release);
 const cache = release
   ? undefined

@@ -7,6 +7,7 @@ import type { MemoryMarker } from "../types.ts";
 export interface RerankCandidate {
   readonly id: string;
   readonly statement: string;
+  readonly normalizedStatement?: string;
   readonly combinedScore: number;
   readonly bm25?: number;
   readonly vectorScore?: number;
@@ -34,8 +35,17 @@ export interface ScoredRanking {
   readonly scores: readonly ScoredCandidateId[];
 }
 
+export interface CjkBigramPostings {
+  readonly recordCount: number;
+  readonly idToProjRow: ReadonlyMap<string, number>;
+  readonly postings: ReadonlyMap<string, Int32Array>;
+}
+
 export interface RerankContext {
   readonly feedbackVectors?: ReadonlyMap<string, Float32Array>;
+  readonly vectorSoa?: import("../../compute/segmented-vector-soa.ts").SegmentedVectorSoa;
+  readonly cjkPostings?: CjkBigramPostings;
+  readonly queryVector?: Float32Array;
   readonly terminalLimit?: number;
   readonly queryNeeds?: import("./query-coverage.ts").QueryNeeds;
   readonly queryText: string;
@@ -166,7 +176,9 @@ export function getRerankCandidateIndex(
   let dateTokens: readonly (readonly string[])[] | undefined;
 
   const normalizedStatements = (): readonly string[] => {
-    normStmts ??= candidates.map((candidate) => normalize(candidate.statement));
+    normStmts ??= candidates.map(
+      (candidate) => candidate.normalizedStatement ?? normalize(candidate.statement),
+    );
     return normStmts;
   };
 

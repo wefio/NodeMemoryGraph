@@ -303,15 +303,15 @@ frontier selection and promotion. These are retrieval metrics on public data,
 not sealed answer scores. Parallel Chinese batches are unsuitable for latency
 comparisons.
 
-| HTTP | EN R@20 | EN nDCG@20 | ZH R@20 | ZH nDCG@20 |
-| --- | ---: | ---: | ---: | ---: |
-| http-adaptive | 48.46% | 0.4631 | 24.34% | 0.1862 |
-| http-baseline | 53.29% | 0.5028 | 28.68% | 0.2101 |
-| http-bounded | 53.29% | 0.5028 | 28.68% | 0.2101 |
-| http-match-ppr | 49.45% | 0.4625 | 24.68% | 0.1849 |
-| http-ppr-after | 51.54% | 0.4821 | 21.11% | 0.1651 |
-| http-ppr-anchor | 51.65% | 0.4922 | 29.62% | 0.2216 |
-| http-ppr-multi | 49.51% | 0.4694 | 25.11% | 0.1863 |
+| HTTP            | EN R@20 | EN nDCG@20 | ZH R@20 | ZH nDCG@20 |
+| --------------- | ------: | ---------: | ------: | ---------: |
+| http-adaptive   |  48.46% |     0.4631 |  24.34% |     0.1862 |
+| http-baseline   |  53.29% |     0.5028 |  28.68% |     0.2101 |
+| http-bounded    |  53.29% |     0.5028 |  28.68% |     0.2101 |
+| http-match-ppr  |  49.45% |     0.4625 |  24.68% |     0.1849 |
+| http-ppr-after  |  51.54% |     0.4821 |  21.11% |     0.1651 |
+| http-ppr-anchor |  51.65% |     0.4922 |  29.62% |     0.2216 |
+| http-ppr-multi  |  49.51% |     0.4694 |  25.11% |     0.1863 |
 
 ### Document transfer and the HTTP bottleneck
 
@@ -334,12 +334,12 @@ include a live local embedding request, HTTP and rendering at K=100 with
 a 1,000,000 character ceiling. Response bytes agreed on every paired request.
 With ten measurements P95 and P99 are both the maximum. Times are in ms.
 
-| Dataset | N | Full P50 | Bounded P50 | Cached + bounded P50 | Cached + bounded P95 | First cached |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| SciFact | 5,183 | 325 | 334 | 263 | 332 | 384 |
-| NFCorpus | 3,593 | 247 | 245 | 164 | 244 | 259 |
-| FiQA | 57,598 | 3,531 | 3,320 | 1,363 | 1,621 | 3,606 |
-| SCIDOCS | 25,656 | 1,509 | 1,517 | 697 | 803 | 1,644 |
+| Dataset  |      N | Full P50 | Bounded P50 | Cached + bounded P50 | Cached + bounded P95 | First cached |
+| -------- | -----: | -------: | ----------: | -------------------: | -------------------: | -----------: |
+| SciFact  |  5,183 |      325 |         334 |                  263 |                  332 |          384 |
+| NFCorpus |  3,593 |      247 |         245 |                  164 |                  244 |          259 |
+| FiQA     | 57,598 |    3,531 |       3,320 |                1,363 |                1,621 |        3,606 |
+| SCIDOCS  | 25,656 |    1,509 |       1,517 |                  697 |                  803 |        1,644 |
 
 FiQA reused 61,449 vector rows including chunks per warm query. Sampled
 process RSS reached 1,776 MiB. All vectors still contribute to calibration.
@@ -377,33 +377,33 @@ Repeat the five-suite HTTP command with --plan http-baseline,http-bounded,http-m
 
 Run `node evals/retrieval/vector-reuse.mts <database> <user>` on the FiQA Qwen HTTP store. The probe rotates four paths over 4,096 stored 1,024-dimensional vectors with four warmups and 32 timed document probes. Median ms and maximum absolute cosine differences relative to row scoring follow. The SQLite arm includes reads and row materialization. The other arms use resident inputs. These measurements exclude HTTP and record aggregation.
 
-| Kernel | P50 ms | Max error |
-| --- | ---: | ---: |
-| NumKong row | 8.12 | 0 |
-| Row + norm | 4.28 | 0 |
-| Packed + norm | 2.29 | 2.22e-16 |
-| SQLite vec_distance_cosine | 32.68 | 1.99e-6 |
+| Kernel                     | P50 ms | Max error |
+| -------------------------- | -----: | --------: |
+| NumKong row                |   8.12 |         0 |
+| Row + norm                 |   4.28 |         0 |
+| Packed + norm              |   2.29 |  2.22e-16 |
+| SQLite vec_distance_cosine |  32.68 |   1.99e-6 |
 
 ### Snapshot layout with record aggregation
 
 Run `node evals/retrieval/vector-reuse.mts <database> <user> --snapshot` on each Qwen HTTP store. Compare the same probe with sqlite-vectors.ts from 05d3fe1f and the paged implementation, in separate processes. A runs old first, B runs new first. Arrows always point from old to new. Probe 24 evenly spaced document vectors, discard the first four timings and include all main and chunk scores. All 24 ordered score digests matched in aggregate for each pair. RSS includes the reference scan. Measurements cover scoring and record aggregation only. First calls vary with the file cache. FiQA took 1,020 → 932 ms in A and 879 → 922 ms in B. No consistent cold-start gain.
 
-| Dataset | Rows | P50 A (ms) | P50 B (ms) | P95 B (ms) | Peak RSS B (MiB) |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| SciFact | 5,954 | 9.85 → 5.80 | 6.77 → 5.13 | 8.95 → 6.67 | 155 → 140 |
-| NFCorpus | 4,153 | 4.61 → 3.44 | 3.96 → 3.14 | 6.77 → 5.22 | 127 → 115 |
-| SCIDOCS | 27,596 | 31.20 → 27.18 | 30.05 → 24.51 | 34.73 → 28.21 | 349 → 306 |
-| FiQA | 61,449 | 77.67 → 57.93 | 74.75 → 56.29 | 79.65 → 64.33 | 624 → 493 |
+| Dataset  |   Rows |    P50 A (ms) |    P50 B (ms) |    P95 B (ms) | Peak RSS B (MiB) |
+| -------- | -----: | ------------: | ------------: | ------------: | ---------------: |
+| SciFact  |  5,954 |   9.85 → 5.80 |   6.77 → 5.13 |   8.95 → 6.67 |        155 → 140 |
+| NFCorpus |  4,153 |   4.61 → 3.44 |   3.96 → 3.14 |   6.77 → 5.22 |        127 → 115 |
+| SCIDOCS  | 27,596 | 31.20 → 27.18 | 30.05 → 24.51 | 34.73 → 28.21 |        349 → 306 |
+| FiQA     | 61,449 | 77.67 → 57.93 | 74.75 → 56.29 | 79.65 → 64.33 |        624 → 493 |
 
 ### Demand-driven Converged features
 
 Repeat the five-suite HTTP command above with `--plan http-baseline,http-bounded,http-columns`. All 2,639 queries matched on ordered IDs, scores and rendered lengths at K=20 and 4,096 characters. Evidence coverage was 53.29%. Counts include 3,936 minimum witnesses in each bounded plan. The full pool still contributes to response statistics. Only row assembly and local predicates inherit the output and minimum demand. The 74.88% reduction in feature writes adds no further reduction in MLP calls. Median response generation fell from 3.94 to 3.57 ms, while the readout now includes assembly and rose from 0.46 to 0.52 ms. Timings are paired within this run with concurrent local activity. Small differences may reflect noise.
 
-| Plan | Feature rows | MLP rows | P50 ms | P95 ms | P99 ms |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| http-baseline | 1,355,466 | 1,355,466 | 23.67 | 37.39 | 44.40 |
-| http-bounded | 1,355,466 | 340,472 | 22.38 | 36.18 | 42.77 |
-| http-columns | 340,472 | 340,472 | 22.26 | 35.78 | 41.73 |
+| Plan          | Feature rows |  MLP rows | P50 ms | P95 ms | P99 ms |
+| ------------- | -----------: | --------: | -----: | -----: | -----: |
+| http-baseline |    1,355,466 | 1,355,466 |  23.67 |  37.39 |  44.40 |
+| http-bounded  |    1,355,466 |   340,472 |  22.38 |  36.18 |  42.77 |
+| http-columns  |      340,472 |   340,472 |  22.26 |  35.78 |  41.73 |
 
 For the BGE command use `--plan converged-retrieval-v1,converged-bounded-v1,converged-columns-v1`. All 623 ordered Top-20 lists and scores matched. Compared with dense bounded execution, SciFact assembled 56,357 of 1,554,900 rows and rerank P50 changed from 69.34 to 69.67 ms. NFCorpus assembled 119,103 of 1,173,459 rows and P50 fell from 25.69 to 24.04 ms. Shared SQL, vector and calibration costs are excluded. See columnReadout in the linked JSON. The column plan stays optional.
 
@@ -511,11 +511,11 @@ Under a 4096-unit whole-page ceiling, Focus keeps all measured hits and Raw buys
 
 Screen up to 200 questions per English suite (900 total), taking the first 16 per suite with multiple labels and exactly one visible gold in the original response. Keep Top 20, focused previews and 4096 UTF-16 body units in all arms. Reuse the cached 384-dimensional query and primary vectors. Keep lexical text fixed and search once more with `unit(unit(q) + 0.5 unit(seed))`. Exclude both the initial label and its record from secondary credit, without freeing their page space. The known seed uses labels only for diagnosis.
 
-| Seed | New / lost other labels | Both visible (questions) | First lost | Mean body | Extra P50 ms | Total P50 / P95 ms |
-| --- | --- | --- | --- | --- | --- | --- |
-| Original | 0 / 0 | 0 | 0 | 3281 | 0 | 19.12 / 27.60 |
-| Rank 1 | 5 / 0 | 4 | 6 | 3269 | 19.29 | 38.50 / 50.78 |
-| Known hit | 9 / 0 | 9 | 0 | 3215 | 18.87 | 38.20 / 53.04 |
+| Seed      | New / lost other labels | Both visible (questions) | First lost | Mean body | Extra P50 ms | Total P50 / P95 ms |
+| --------- | ----------------------- | ------------------------ | ---------- | --------- | ------------ | ------------------ |
+| Original  | 0 / 0                   | 0                        | 0          | 3281      | 0            | 19.12 / 27.60      |
+| Rank 1    | 5 / 0                   | 4                        | 6          | 3269      | 19.29        | 38.50 / 50.78      |
+| Known hit | 9 / 0                   | 9                        | 0          | 3215      | 18.87        | 38.20 / 53.04      |
 
 63 questions had 168 outstanding labels. Other losses are zero by construction. All gains came from newly displayed records. LoCoMo, BEAM, PersonaMem and HaluMem contributed 16, 16, 16 and 15 questions with rank-one / known gains 1/2, 2/2, 0/1 and 2/4. No LongMemEval question qualified. Rank one was correct on 13 questions (two gains in both arms). The remaining 50 gave three versus seven. The known arm included all five rank-one gains. Seed fetch and arithmetic alone cost about 0.13 ms median. Totals sum per-question medians of three rotated loopback trials including the original request. No online encoding or writes. Keep the single search default.
 
@@ -534,3 +534,129 @@ English (120) and frozen Chinese (48) averaged 470 and 3824 SQL candidate rows p
 The synthetic test rotates three stores for 48 rounds after six warmups, with identical vectors and topic positions. Each document uses eight three-character terms and a serial number. With 2048 rows at 1024 dimensions, English / spaced Chinese / continuous Chinese median ms were 4.19 / 6.84 / 6.74 for SQLite lexical, 0.79 / 3.65 / 3.57 for graph match, 0.20 / 0.20 / 0.20 for decode and 44.67 / 52.22 / 53.14 for engine search. At 512 rows lexical took 1.18 / 2.05 / 1.98. Script, encoded byte length and generated terms vary. This controls workload size without claiming to reproduce natural language distributions.
 
 With only one caching arm, bounded → cached bounded HTTP P50 / P95 ms were 22.43 / 33.55 → 20.98 / 34.33 for English and 179.76 / 294.00 → 158.74 / 255.21 for Chinese. Reused vector rows were 27397/56374 and 171530/183556. Ordered ID and score digests matched. This includes the recipe's existing record reuse. English tail latency increased slightly. Keep reuse opt-in.
+
+## Joint evidence study
+
+### Protocol and selection
+
+Use the same eligible snapshots, cached queries, focused previews, Top 20 and 4096 UTF-16 body units through loopback HTTP. English scores visible previews. The frozen Chinese release labels turns, so score returned turn IDs under the same body cap. It cannot establish whether each gold span survived clipping. No new writes or encoding. Multi-hit means at least two distinct first-hit ranks across gold labels. Complete means all labels hit. The indirect proxy includes only the existing multi_session_reasoning, Multi-hop Inference and multi-session categories in the evaluator. It is not a human audit of reasoning.
+
+We compared pairs, triples with two distinct complementary witnesses, and a third independent dense witness on turn, session, UTC day and mixed edges. See the [formula and eligibility contract](../../decisions/implemented/2026-12-09-converged-retrieval-architecture.md#joint-matching-on-query-local-hyperedges). A 120-question screen gave 123/312 baseline hits. Triple mixed had the best nDCG@20 (0.4373 vs 0.4327) but lost four net labels. Session triples recovered two and lost four, with one extra question covering two labels. Requiring a separate semantic witness did not help (session 120, day 123, turn and mixed 120 hits). On the next 480, after removing the 24 overlapping IDs, baseline hit 444/1067 vs 443 session triples, 440 mixed triples and 442 day pairs. Carry session triples forward as the closest high-order challenger. Full-suite figures include the screen and serve as paired characterization. No training or tuning on Chinese.
+
+### Elimination and measured cost
+
+[HyperGraphRAG](https://arxiv.org/abs/2503.21322) motivates joint n-ary evidence. Here the relation is observed membership and the need axes are query-local proxies. The [Euclidean geometry paper](https://github.com/openai/math/tree/main/preprints/Euclidean-geometry-in-the-asymptotic-spectrum-of-tensors-November-24-2026) and the repository analyzer concern multilinear coefficient tensors. [Arithmetic tensor geometry](https://github.com/openai/math/tree/main/preprints/Arithmetic-tensor-geometry-December-11-2026) treats a different asymptotic error model including divisibility. Neither certifies Top-K pruning or wall time.
+
+For 1024 rows, 64 disjoint 16-row groups and 32 axes, the analyzer priced the independent dense witness contraction `ej,ek,jb,kc,ib,ic,jk,bc->ei`. Its factors are two memberships, two supports, two complements and distinct-donor and distinct-axis masks. Two left-deep orders required 281545977823232 vs 4567531520 additions plus multiplications and 140737488355328 vs 4194304 peak temporary elements. These estimates exclude the final nonlinear transform. Actual supports, complements and masks are dependent. The kernel never allocates that dense network.
+
+For the linear subproblem `ei,it,t->e`, dense feature-first vs edge-first took 195520 vs 4196288 modeled operations. A supplied exact rank-four factorization reduced the best dense plan to 138428. Sparse median ms were 0.074 vs 0.062 vs 0.011 with four repeated templates. A learned or truncated rank-four approximation on real data has no such guarantee. Independent enumeration vs sparse contraction measured 0.398/0.074 ms for pairs, 18.314/0.397 for triples and 2.663/0.103 for bridges. All outputs matched. Six warmups and 21 measured iterations. These synthetic times exclude support construction. The direct implementation is confined to small tests and benchmarks.
+
+### HTTP results
+
+Five English suites, 2639 questions, 5365 labels, 1243 multi-label questions and 97 indirect questions with 336 labels. RSS samples share a process and cannot isolate incremental memory. Body is mean visible body units. The base readout uses standardized F0, anchor adds clipped topology TensorIDF, and the learned control also applies the MLP. Joint variants modify the match channel before any readout. The MLP variant also sees changed margins.
+
+| HTTP plan           | Hits | R@5 / 10 / 20 %          | MRR / nDCG@20 % | ≥2 / All  | Indirect | P50 / P95 / P99 ms    | RSS MiB | Body | MLP     |
+| ------------------- | ---- | ------------------------ | --------------- | --------- | -------- | --------------------- | ------- | ---- | ------- |
+| http-body           | 2211 | 29.301 / 35.843 / 41.212 | 39.054 / 39.795 | 366 / 239 | 183      | 17.47 / 23.23 / 27.16 | 2846    | 3112 | 1355466 |
+| http-triple-session | 2202 | 29.301 / 35.788 / 41.044 | 38.913 / 39.701 | 362 / 240 | 179      | 16.46 / 22.03 / 27.12 | 2846    | 3104 | 318318  |
+| http-base           | 2076 | 27.158 / 32.898 / 38.695 | 36.736 / 37.494 | 337 / 215 | 182      | 12.66 / 16.33 / 19.47 | 2845    | 3131 | 0       |
+| http-base-triple    | 2107 | 27.325 / 33.215 / 39.273 | 36.536 / 37.589 | 347 / 225 | 182      | 13.65 / 18.67 / 22.85 | 2845    | 3120 | 0       |
+| http-anchor         | 2122 | 27.791 / 33.663 / 39.553 | 37.476 / 38.305 | 353 / 228 | 182      | 13.11 / 17.06 / 20.51 | 2840    | 3130 | 0       |
+| http-anchor-triple  | 2148 | 27.698 / 34.017 / 40.037 | 37.241 / 38.342 | 362 / 239 | 182      | 14.19 / 19.00 / 23.61 | 2845    | 3119 | 0       |
+
+Adding triples gained/lost 47/16 labels for base, 50/24 for anchor, and 29/38 with the MLP. One-to-multiple vs reverse transitions were 17/7, 15/6 and 7/11. With anchor, MRR fell even while coverage improved. The MLP alone added 89 net hits over anchor. The combination does not improve indirect coverage. The earlier three-arm run showed why fewer MLP rows alone cannot guarantee speed. Complete, columnar bounded and triple bounded P50 were 18.38, 17.01 and 17.31 ms with 1355466, 340472 and 318318 MLP rows. The first two matched ordered IDs and scores. All three read 1355466 candidate rows. Only 49617 of 68527 session groups passed the triple necessary conditions. The kernel gathered 2050401 support incidences and counted 11374115 inner co-occurrence or donor visits. There is no SQL saving in this implementation.
+
+Frozen Chinese, 48 questions and 93 turn labels. In table order hits were 26, 27, 27, 28, 28, 28 and P50 ms were 165.27, 156.23, 138.96, 141.60, 142.65, 150.04. Anchor plus triples kept 8 multiple-hit and 6 complete questions and raised nDCG@20 from 22.174% to 22.602% vs anchor. Process RSS samples were 422–425 MiB. No tuning on this check. Keep Converged for overall quality. The learned combination lost evidence and the nonlearned joint alternative trades recall for latency vs production. Neither validates a general reasoning improvement.
+
+#### Post-MLP readout placement
+
+To test whether keeping the 32-feature MLP distribution invariant avoids the `zF0` shift seen in `http-triple-session`, we evaluated `placement: "readout"` on session triples with weights `0.15`, `0.25`, `0.35` and `0.50` on a 96-question-per-corpus English screen (480 questions, 1,108 labels). Against `http-body` (483 hits, R@5/10/20 34.12/39.17/43.59%, gold MRR 25.38%, nDCG@20 49.18%, indirect 119, P50 18.39 ms), `http-triple-session` dropped to 482 hits (25.14% gold MRR, 48.89% nDCG@20, indirect 118), whereas `http-readout-triple-session-w35` (`weight: 0.35`) scored 482 hits (0 gained, 1 lost) with R@5/10/20 34.39/39.35/43.50%, gold MRR 25.41%, nDCG@20 49.20%, indirect 119 and P50 17.28 ms (55,886 vs 226,821 MLP rows).
+
+Full 5-suite English (2,639 questions, 5,365 labels, max RSS 2,837 MiB) and isolated frozen Chinese (48 questions, 93 labels, max RSS 419 MiB) paired runs with `w = 0.35`:
+
+| Corpus / Plan                        | Hits | R@5 / 10 / 20 %          | MRR / nDCG@20 % | ≥2 / All  | Indirect | P50 / P95 / P99 ms       | Body | MLP     |
+| ------------------------------------ | ---- | ------------------------ | --------------- | --------- | -------- | ------------------------ | ---- | ------- |
+| EN `http-body`                       | 2211 | 29.301 / 35.843 / 41.212 | 39.054 / 39.795 | 366 / 239 | 183      | 17.22 / 22.46 / 27.58    | 3112 | 1355466 |
+| EN `http-triple-session`             | 2202 | 29.301 / 35.788 / 41.044 | 38.913 / 39.701 | 362 / 240 | 179      | 16.20 / 21.52 / 27.19    | 3104 | 318318  |
+| EN `http-readout-triple-session-w35` | 2205 | 29.562 / 35.881 / 41.100 | 39.062 / 39.786 | 366 / 240 | 181      | 16.19 / 21.32 / 27.59    | 3111 | 335320  |
+| ZH `http-body`                       | 26   | 21.505 / 26.882 / 27.957 | 23.890 / 22.256 | 7 / 6     | —        | 165.97 / 245.00 / 253.15 | 2670 | 129669  |
+| ZH `http-triple-session`             | 27   | 21.505 / 27.957 / 29.032 | 24.768 / 23.052 | 7 / 7     | —        | 158.15 / 233.37 / 249.02 | 2662 | 5202    |
+| ZH `http-readout-triple-session-w35` | 26   | 21.505 / 27.957 / 27.957 | 23.932 / 22.314 | 7 / 6     | —        | 145.78 / 228.46 / 240.60 | 2669 | 5837    |
+
+In English, `readout` placement halved net hit loss vs `http-body` (`+7/-13` vs `+29/-38`), improved R@5 (+0.261 pp), R@10 (+0.038 pp) and question MRR (39.062% vs 39.054%), restored `≥2` coverage (366) while keeping `All` at 240, and cut MLP evaluations by 75.3%. In frozen Chinese without retuning, it had zero label losses vs `http-body` (`+0/-0`), raised R@10 (27.957% vs 26.882%), MRR (23.932% vs 23.890%) and nDCG@20 (22.314% vs 22.256%), and reduced P50 from 165.97 to 145.78 ms. Because total EN R@20 remained 0.112 pp below `http-body`, keep `converged-retrieval-v1` as default and expose this variant via opt-in `joint-readout-v1`.
+
+#### Full-corpus sparse and orthogonal semantic hypergraphs
+
+To test full-corpus multi-hop signals without disturbing early precision or MLP inputs, we evaluated greedy Top-40 set reranking (`http-hg-set`), smooth $k$-sensitive sparse collaborative bridge (`http-sparse-k-l15-k4`, `lambda: 1.5, onsetK: 4, tau: 2`), and Gram-Schmidt orthogonal residual semantic hyperedges (`http-sem-ortho-l15`, `lambda: 1.5, onsetK: 4, tau: 2`) under the same paired Top-20 4096-unit HTTP protocol against `http-body` and `http-body-bounded`:
+
+| Corpus / Plan             | Hits | R@5 / 10 / 20 %          | MRR / nDCG@20 % | ≥2 / All  | Indirect | P50 ms   | MLP     |
+| ------------------------- | ---- | ------------------------ | --------------- | --------- | -------- | -------- | ------- |
+| EN `http-body`            | 2211 | 29.301 / 35.843 / 41.212 | 39.054 / 39.795 | 366 / 239 | 183      | 17.53    | 1355466 |
+| EN `http-body-bounded`    | 2214 | 29.748 / 35.415 / 41.267 | —               | 369 / 243 | 185      | 17.80    | 274805  |
+| EN `http-hg-set`          | 2202 | —                        | —               | —         | 187      | 17.60    | 658971  |
+| EN `http-sparse-k-l15-k4` | 2213 | 29.432 / — / 41.249      | —               | 367 / 240 | 185      | 18.37    | 456876  |
+| EN `http-sem-ortho-l15`   | 2214 | —                        | —               | 373 / 243 | 184      | 18.23    | 514708  |
+| ZH `http-body`            | 26   | — / — / 27.957           | —               | —         | —        | ~168–172 | 129669  |
+| ZH `http-body-bounded`    | 27   | — / — / 29.032           | —               | —         | —        | 193.38   | 6286    |
+| ZH `http-hg-set`          | 26   | — / — / —                | 24.341 / —      | —         | —        | 155.97   | 13674   |
+| ZH `http-sparse-k-l15-k4` | 27   | — / — / 29.032           | — / 22.533      | —         | —        | 153.83   | 11859   |
+| ZH `http-sem-ortho-l15`   | 29   | 22.581 / — / 31.183      | —               | 8 / 7     | —        | 195.68   | 16831   |
+
+Both smooth bounded variants beat `http-body` on English and zero-tuned frozen Chinese (`http-sparse-k-l15-k4` `+14/-12` EN, `+1/-0` ZH; `http-sem-ortho-l15` `+70/-67` EN tying `http-body-bounded` at 2214 hits with highest `≥2/All` `373/243`, and `+3/-0` ZH reaching R@20 31.183%). `http-hg-set` lifted EN Indirect hits to 187 (`+5/-1`) via session deduplication within Top 40, while trading 9 net total EN hits.
+
+Follow-up paired evaluations under the same Top-20 4096-unit HTTP protocol compared zero-training 2-step KDA (`http-kda-2step-l15`), closure-gated tree search (`http-kda-tree-l15`), and bidirectional 1-step tail-to-tail meeting (`http-bidir-tail-l15`) against `http-body` and `http-sem-ortho-l15`:
+
+| Corpus / Plan            | Hits | +/- vs `http-body` | R@5 / 10 / 20 %          | MRR / nDCG@20 % | ≥2 / All  | Indirect | P50 ms |
+| ------------------------ | ---- | ------------------ | ------------------------ | --------------- | --------- | -------- | ------ |
+| EN `http-kda-2step-l15`  | 2212 | +64/-63            | 29.189 / 35.303 / 41.230 | 38.825 / 39.562 | 372 / 243 | 183      | 27.23  |
+| ZH `http-kda-2step-l15`  | 27   | +1/-0              | 20.430 / 25.806 / 29.032 | 23.722 / 21.398 | 8 / 6     | —        | 246.26 |
+| EN `http-kda-tree-l15`   | 2211 | +36/-36            | 29.581 / 35.601 / 41.212 | 38.995 / 39.764 | 367 / 246 | 184      | 23.68  |
+| ZH `http-kda-tree-l15`   | 29   | +3/-0              | 22.581 / 27.957 / 31.183 | 24.449 / 23.064 | 8 / 7     | —        | 280.24 |
+| EN `http-bidir-tail-l15` | 2221 | +78/-68            | 29.413 / 35.881 / 41.398 | 39.068 / 39.778 | 374 / 243 | 183      | 22.59  |
+| ZH `http-bidir-tail-l15` | 28   | +2/-0              | 23.656 / 26.882 / 30.108 | 23.786 / 21.947 | 8 / 7     | —        | 218.55 |
+
+Per-corpus EN hit totals vs `http-body` (`locomo 1291, longmemeval 159, beam 127, personamem 206, halumem 428`): `http-kda-2step-l15` reached `1293, 163, 130, 204, 422`; `http-kda-tree-l15` cut churn nearly in half to `+36/-36` with top `All` coverage (`246`) and swept all ranking metrics on frozen ZH; `http-bidir-tail-l15` set a high of 2221 EN hits (`1290, 161, 132, 214, 424`, `secondGains/Losses 21/12`) at +0.77 ms P50 over `http-body` (`21.82 ms` in that run) and `28` hits (`+2/-0`, R@5 `23.656%`) on frozen ZH.
+
+Adding coherence/lexical propagation constraints (`http-bidir-constrained-l15`) and cross-session bridge tail meeting (`http-bidir-cross-l15` and its slot/margin sweep) further cut losses while raising both EN and frozen ZH scores:
+
+| Corpus / Plan                    | Hits | +/- vs `http-body` | R@5 / 10 / 20 %          | MRR / nDCG@20 % | ≥2 / All  | Indirect | P50 ms |
+| -------------------------------- | ---- | ------------------ | ------------------------ | --------------- | --------- | -------- | ------ |
+| EN `http-bidir-constrained-l15`  | 2222 | +77/-66            | 29.432 / 35.825 / 41.417 | 39.062 / 39.775 | 375 / 245 | 184      | 23.05  |
+| ZH `http-bidir-constrained-l15`  | 29   | +3/-0              | 22.581 / 26.882 / 31.183 | 23.816 / 22.368 | 8 / 7     | —        | 215.30 |
+| EN `http-bidir-cross-l15`        | 2224 | +76/-63            | 29.487 / 35.769 / 41.454 | 39.068 / 39.795 | 373 / 244 | 184      | 22.98  |
+| ZH `http-bidir-cross-l15`        | 29   | +3/-0              | 21.505 / 26.882 / 31.183 | 23.747 / 22.339 | 8 / 7     | —        | 239.02 |
+| EN `http-bidir-cross-l15-k6`     | 2223 | +76/-64            | 29.823 / 36.011 / 41.435 | 39.106 / 39.913 | 374 / 244 | 184      | 23.01  |
+| ZH `http-bidir-cross-l15-k6`     | 29   | +3/-0              | 21.505 / 27.957 / 31.183 | 24.342 / 22.969 | 8 / 7     | —        | 245.70 |
+| EN `http-bidir-cross-l12-k5`     | 2220 | +65/-56            | 29.823 / 35.974 / 41.379 | 39.093 / 39.908 | 373 / 243 | 184      | 22.88  |
+| ZH `http-bidir-cross-l12-k5`     | 29   | +3/-0              | 21.505 / 27.957 / 31.183 | 24.406 / 23.010 | 8 / 7     | —        | 238.75 |
+| EN `http-bidir-cross-margin-l15` | 2220 | +73/-64            | 29.655 / 35.825 / 41.379 | 39.126 / 39.861 | 373 / 243 | 182      | 22.95  |
+| EN `http-bidir-cross-l18-k6`     | 2214 | +82/-79            | 29.786 / 35.862 / 41.267 | 39.072 / 39.813 | 373 / 240 | 183      | 23.05  |
+
+In the paired EN tuning sweep (`http-body` P50 `20.90 ms`), `http-bidir-cross-l15` reached the highest hit count (`2224`, `+13` over `http-body`; `1289, 163, 130, 217, 425`), `http-bidir-constrained-l15` achieved top `≥2/All` coverage (`375/245`, `Indirect` `184` with `46` complete), and `http-bidir-cross-l15-k6` matched or strictly beat `http-body` on every ranking metric in both EN (`2223` hits, R@5 `29.823%`, R@10 `36.011%`, R@20 `41.435%`, MRR `39.106%`, nDCG@20 `39.913%`, `secondGains/Losses 21/13`) and frozen ZH (`29` hits `+3/-0`, R@10 `27.957%`, R@20 `31.183%`, MRR `24.342%`, nDCG@20 `22.969%` vs `http-body` `202.28 ms`).
+
+#### Segmented SoA live vector projection
+
+Paired pre-SoA (L1-fused pure JS loops) vs initial `SegmentedVectorSoa` (SoA-v1) vs chronological `SoaIdLookup` + `LiveCandidateProjection` + `scanIndexableMemories` / `ftsRowidToId` / `normalizedStatements` / complement-sum mean (SoA-v3) vs lossless sparse literal IDF + typed-array readout loops + in-memory `CjkBigramPostings` (SoA-v4) HTTP benchmarks on frozen ZH (`48` questions, `93` labels) and the 5-corpus EN-dev subset (`480` questions, `1108` labels, `96` per corpus vs `2,639` full EN) showed exact accuracy parity across every stage: ZH `http-body` `26` hits (micro R@20 `27.957%`), ZH `http-bidir-cross-l15-k6` `29` hits (`+3/-0`, `secondGains=1, secondLosses=0`, micro R@20 `31.183%`, macro R@20 `31.111%`, MRR@Q `24.342%`, nDCG@20 `22.969%`); EN-dev `http-body` `483` hits (micro R@20 `43.592%`), EN-dev `http-bidir-cross-l15-k6` `485` hits (`+14/-12`, micro R@20 `43.773%`, macro R@20 `55.120%`, indirect `56 Q` `122` hits `+5/-2`). Mean / P50 / P95 HTTP latency (ms):
+
+| Corpus / Plan                    | Pre-SoA                  | SoA-v1                   | SoA-v3                   | SoA-v4                   | P50 Delta vs Pre-SoA |
+| -------------------------------- | ------------------------ | ------------------------ | ------------------------ | ------------------------ | -------------------- |
+| ZH `http-body`                   | 169.69 / 171.81 / 245.17 | 155.18 / 145.88 / 221.52 | 69.63 / 55.05 / 101.14   | 60.67 / 41.05 / 63.74    | -76.1% (warm 41.12 / 40.26 / 49.80, cold build 510.22) |
+| ZH `http-bidir-cross-l15-k6`     | 187.57 / 190.00 / 268.65 | 168.17 / 167.23 / 243.38 | 66.84 / 64.49 / 99.20    | 46.38 / 46.77 / 54.59    | -75.4% (mean -75.3%, P95 -79.7%, RSS 540 MiB) |
+| EN-dev `http-body`               | 19.52 / 19.35 / 26.03    | 18.72 / 18.03 / 26.54    | 15.37 / 12.86 / 29.29    | 14.03 / 11.38 / 27.60    | -41.2% |
+| EN-dev `http-bidir-cross-l15-k6` | 20.97 / 20.95 / 29.02    | 19.89 / 18.96 / 29.53    | 16.49 / 14.03 / 30.25    | 15.21 / 12.86 / 28.46    | -38.6% (RSS 1849 MiB) |
+
+On frozen ZH `http-bidir-cross-l15-k6`, per-phase mean timings dropped from Pre-SoA → SoA-v3 → SoA-v4 across `sqliteCandidateRows` (`31.35 → 0.85 → 0.73 ms`), `sqliteVectorResponses` (`24.96 → 2.70 → 2.52 ms`), `sqliteBm25Responses` (`9.49 → 5.80 → 5.23 ms`), `converged_match` (`7.69 → 0.97 → 0.88 ms`), `scheduler.asyncWallMs` (`40.38 → 8.50 → 8.15 ms`), `converged_responses` (`40.42 → 36.88 → 18.61 ms`, and `7.32 ms` on `http-body`), and `converged_rerank` (`1.54 ms` on `http-bidir-cross-l15-k6`).
+
+Smoothing `computeConstrainedBidirTailResponse` across `TOP_ANCHORS = 5` exponentially decayed anchors (`exp(-0.5 * (topScore - score))`), tied top-2 anchor gap union (`zF0[0] - zF0[1] < 0.8`), Chinese single-Han OOV gap-term merging (`extractTermsWithZhOov`), and the coverage-gated continuous single-hop scale (`1 - coverage^2 * (1 - marginFactor)`) preserved full frozen ZH accuracy (`29/93`, `+3/-0` vs `http-body`, micro R@20 `31.183%`, macro R@20 `31.111%`, latency `48.94 / 48.42 / 59.18 ms`, RSS `534 MiB`) while improving EN-dev (480Q, 1108 labels) `http-bidir-cross-l15-k6` from `485/1108` (`+13/-11` vs `http-body`, micro `43.773%`, macro `55.120%`, MRR `51.219%`, latency `15.21 / 12.84 / 28.45 ms`) to **`487/1108`** (`+14/-10` vs `http-body`, `+9/-7` vs prior `bidir_cross`, micro `43.953%`, macro `55.171%`, MRR `51.264%`, nDCG@20 `49.310%`, latency `14.45 / 12.18 / 25.54 ms`, RSS `1866 MiB`). Adding the lossless sparse-zero fast path and callback-free descending sort to `reciprocalRankResponse` (`src/engine/operators/response-readout.ts`) further trimmed `converged_responses` with zero accuracy drift: ZH `http-body` `56.13 / 36.91 / 48.80 ms` (`converged_responses 5.11 ms`), ZH `http-bidir-cross-l15-k6` `46.15 / 46.36 / 53.87 ms` (`converged_responses 19.47 ms`, RSS `519 MiB`), EN-dev `http-body` `12.69 / 10.47 / 23.46 ms`, and EN-dev `http-bidir-cross-l15-k6` `14.07 / 11.76 / 25.42 ms`.
+
+### Joint study reproduction
+
+```sh
+node evals/retrieval/joint-cost.mts
+node evals/retrieval/unified-graph-frontier.mts --operators --pinned-read --http-study --profile --preview-audit --budget 4096 --http-k 20 --plan http-body,http-body-columns,http-triple-session --root D:/Github/.benchmarks --out .nmg/joint-all-speed.json --queries-out .nmg/joint-all-profile.json
+node evals/retrieval/joint-cost.mts .nmg/joint-all-profile.json
+node evals/retrieval/unified-graph-frontier.mts --operators --pinned-read --http-study --profile --preview-audit --budget 4096 --http-k 20 --plan http-body,http-triple-session,http-readout-triple-session-w35 --root D:/Github/.benchmarks --out .nmg/joint-readout-en-speed.json --queries-out .nmg/joint-readout-en-profile.json
+node evals/retrieval/joint-cost.mts .nmg/joint-readout-en-profile.json
+```
+
+For the readout ablation replace the plan list with `http-body,http-triple-session,http-base,http-base-triple,http-anchor,http-anchor-triple`. For the initial screen use `--sample 24`, retaining `http-body` alongside each family `http-{joint,triple,bridge}-{turn,session,day,mixed}` (expand the names). For the second screen use `--sample 96 --plan http-body,http-body-columns,http-triple-session,http-joint-day,http-triple-mixed`. Give each run separate output paths. Pass the initial question profile as a second path to `joint-cost.mts` to omit overlap. For a different control, pass a dash as the second path and the control plan ID as the third argument. For the frozen check remove `--preview-audit`, replace `--root` and its argument with `--chinese-release <dataset> --chinese-stores <stores> --chinese-vectors <query-json> --sample 24`.

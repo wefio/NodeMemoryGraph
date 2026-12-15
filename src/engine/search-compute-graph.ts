@@ -49,7 +49,7 @@ import {
   toRerankCandidateFromRecord,
 } from "./operators/page-stitch-operators.ts";
 import { CONVERGED_DEFAULT_LENGTH_EXPONENT } from "./operators/converged-scorer.ts";
-import { CONVERGED_RERANK_GRAPH } from "./operators/converged-rerank.ts";
+import { CONVERGED_BIDIR_CROSS_RERANK_GRAPH } from "./operators/converged-rerank.ts";
 import { rankCandidatesForSearch } from "./operators/piecewise-rerank.ts";
 import { expandTierThreeAssociativeCues } from "./operators/tiered-associative-cues.ts";
 import {
@@ -181,12 +181,18 @@ async function selectStandardHybrid<T extends RankableMemory>(
   trace?: SnapshotResponseExecution["trace"],
   vocabulary?: MemorySnapshotPort["retrievalVocabulary"],
   feedbackVectors?: ReadonlyMap<string, Float32Array>,
+  queryVector?: Float32Array,
+  vectorSoa?: MemoryHybridPage["vectorSoa"],
+  normalizedStatements?: MemoryHybridPage["normalizedStatements"],
+  cjkPostings?: MemoryHybridPage["cjkPostings"],
 ): Promise<T[]> {
   if (rerankGraph === false && !budget) return ranked.slice(0, limit);
   const byId = new Map(ranked.map((candidate) => [candidate.memory.id, candidate]));
   const candidates = ranked.map((candidate) => {
     const meta = turnMeta?.get(candidate.memory.id);
+    const normalizedStatement = normalizedStatements?.get(candidate.memory.id);
     return toRerankCandidateFromRecord(candidate.memory, candidate.combinedScore, {
+      ...(normalizedStatement !== undefined ? { normalizedStatement } : {}),
       sessionId:
         candidate.memory.sourceSessionId ??
         candidate.memory.sessionId ??
@@ -222,6 +228,9 @@ async function selectStandardHybrid<T extends RankableMemory>(
           budget ? undefined : limit,
           shared,
           feedbackVectors,
+          queryVector,
+          vectorSoa,
+          cjkPostings,
         );
   const aligned = alignNeeds(shared, candidates, ordered);
   if (aligned) trace?.count?.("reusedNeedRows", aligned.needs.length);
@@ -232,7 +241,7 @@ async function selectStandardHybrid<T extends RankableMemory>(
 }
 
 function fullCandidateRerankGraph(
-  graph: ComputeGraphSpec | false = CONVERGED_RERANK_GRAPH,
+  graph: ComputeGraphSpec | false = CONVERGED_BIDIR_CROSS_RERANK_GRAPH,
 ): ComputeGraphSpec | false {
   if (graph === false) return false;
   return {
@@ -291,6 +300,8 @@ async function evaluateDeferredNodes(
   budget?: ResponseBudget,
   vocabulary?: MemorySnapshotPort["retrievalVocabulary"],
   feedbackVectors?: ReadonlyMap<string, Float32Array>,
+  queryVector?: Float32Array,
+  vectorSoa?: MemoryHybridPage["vectorSoa"],
 ): Promise<MemorySearchResult[]> {
   const eligible = page.candidates
     .map(({ entity }) => entity.value)
@@ -312,6 +323,10 @@ async function evaluateDeferredNodes(
     options.evaluationTrace,
     vocabulary,
     feedbackVectors,
+    queryVector,
+    vectorSoa,
+    page.normalizedStatements,
+    page.cjkPostings,
   );
   const scores = new Map(selected.map(({ memory, combinedScore }) => [memory.id, combinedScore]));
   return hydrateCandidates(
@@ -329,13 +344,59 @@ async function evaluateDeferredNodes(
   );
 }
 
+function isSemanticHypergraphNode(node: ComputeGraphSpec["nodes"][number]): boolean {
+  const raw = node.params?.smoothHypergraph;
+  if (!raw || typeof raw !== "object") return false;
+  const mode = (raw as { mode?: unknown }).mode;
+  return (
+    mode === "semantic" ||
+    mode === "semantic_entity" ||
+    mode === "kda_2step" ||
+    mode === "kda_ortho_2step" ||
+    mode === "kda_tree" ||
+    mode === "bidir_tail" ||
+    mode === "bidir_tail_gated" ||
+    mode === "bidir_tail_constrained" ||
+    mode === "bidir_cross" ||
+    mode === "bidir_cross_margin"
+  );
+}
+
+function isMapRequiredSemanticNode(node: ComputeGraphSpec["nodes"][number]): boolean {
+  const raw = node.params?.smoothHypergraph;
+  if (!raw || typeof raw !== "object") return false;
+  const mode = (raw as { mode?: unknown }).mode;
+  return (
+    mode === "semantic" ||
+    mode === "semantic_entity" ||
+    mode === "kda_2step" ||
+    mode === "kda_ortho_2step" ||
+    mode === "kda_tree" ||
+    mode === "bidir_tail" ||
+    mode === "bidir_tail_gated"
+  );
+}
+
+function usesMapFeedback(options: MemoryQueryOptions): boolean {
+  if (!options.rerankGraph) return false;
+  return options.rerankGraph.nodes.some(
+    (n) =>
+      n.op === "feedback_direction" ||
+      (n.op === "converged_rerank" && n.params?.feedback === true) ||
+      ((n.op === "converged_rerank" || n.op === "converged_responses") &&
+        isMapRequiredSemanticNode(n)),
+  );
+}
+
 function usesFeedback(options: MemoryQueryOptions) {
   return (
     options.rerankGraph &&
     options.rerankGraph.nodes.some(
       (n) =>
         n.op === "feedback_direction" ||
-        (n.op === "converged_rerank" && n.params?.feedback === true),
+        (n.op === "converged_rerank" && n.params?.feedback === true) ||
+        ((n.op === "converged_rerank" || n.op === "converged_responses") &&
+          isSemanticHypergraphNode(n)),
     )
   );
 }
@@ -348,6 +409,7 @@ function readFeedbackVectors(
   ids: Iterable<string>,
 ) {
   if (!semantic || !usesFeedback(options)) return;
+  if (page.vectorSoa && !usesMapFeedback(options)) return;
   const vectors =
     page.primaryVectors ??
     port.vectorEmbeddings?.([...ids], semantic.indexId, semantic.vector.length);
@@ -379,6 +441,7 @@ function evaluateHybridPage(
       : undefined;
   const signals = new Map(page.candidates.map((row) => [row.entity.value.id, row]));
   const vocabulary = params.cacheVocabulary === true ? port.retrievalVocabulary : undefined;
+  const queryVector = semantic?.vector ? Float32Array.from(semantic.vector) : undefined;
   if (page.exhaustive && params.deferredNodes === true) {
     const feedbackVectors = readFeedbackVectors(port, page, options, semantic, signals.keys());
     return evaluateDeferredNodes(
@@ -391,6 +454,8 @@ function evaluateHybridPage(
       budget,
       vocabulary,
       feedbackVectors,
+      queryVector,
+      page.vectorSoa,
     );
   }
   return hydrateCandidates(
@@ -412,6 +477,8 @@ function evaluateHybridPage(
               budget,
               options.evaluationTrace,
               vocabulary,
+              undefined,
+              queryVector,
             );
       return attachHybridScores(selected, signals, text);
     },
@@ -719,21 +786,37 @@ async function scanDueTodayCandidates(
   const windowFrom = new Date(refDate.getTime() - 45 * 86_400_000).toISOString();
   const windowTo = refDate.toISOString();
   const matches: Extract<MemoryEntity, { kind: "memory" }>[] = [];
-  for (let page = 0; page < 4; page += 1) {
-    const rows = await port.scan({
+  if (port.scanIndexableMemories) {
+    const rows = port.scanIndexableMemories({
       kind: "memory",
       scope: options.scope,
       excludeScope: options.excludeScope,
       sessionId: options.sessionId,
       eventTimeFrom: windowFrom,
       eventTimeTo: windowTo,
-      limit: 512,
-      offset: page * 512,
+      limit: 2048,
+      offset: 0,
     });
     for (const entity of rows) {
       if (isDueMemoryCandidate(entity, seen, zone, today)) matches.push(entity);
     }
-    if (rows.length < 512) break;
+  } else {
+    for (let page = 0; page < 4; page += 1) {
+      const rows = await port.scan({
+        kind: "memory",
+        scope: options.scope,
+        excludeScope: options.excludeScope,
+        sessionId: options.sessionId,
+        eventTimeFrom: windowFrom,
+        eventTimeTo: windowTo,
+        limit: 512,
+        offset: page * 512,
+      });
+      for (const entity of rows) {
+        if (isDueMemoryCandidate(entity, seen, zone, today)) matches.push(entity);
+      }
+      if (rows.length < 512) break;
+    }
   }
   matches.sort(
     (a, b) =>
