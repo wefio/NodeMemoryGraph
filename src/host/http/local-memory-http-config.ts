@@ -3,6 +3,7 @@ import { dirname, resolve } from "node:path";
 
 import type { NmgLayerConfig } from "../../scheduler/config/capability-config.ts";
 import { DEFAULT_EXPLICIT_SEARCH_LIMIT } from "../../surface/explicit-search-page.ts";
+import type { SearchPresentationOrder } from "./memory-http-service.ts";
 import { isJsonObject, type JsonObject } from "./memory-http-protocol.ts";
 import { resolveEffectiveNmgConfig } from "../../scheduler/config/runtime-config.ts";
 
@@ -20,6 +21,7 @@ export interface LocalMemoryHttpConfig {
   searchBudgetAdmission?: "statement" | "rendered" | "body";
   preprocessMessages?: boolean;
   sortResultsByTime?: boolean;
+  presentationOrder?: SearchPresentationOrder;
   /** Optional Tier-3 cross-session tail inside single-shot HTTP search. */
   associativeTail?: boolean;
   /** Optional L2 adapter overrides layered over shared L1 config. */
@@ -73,6 +75,18 @@ function searchBudgetAdmission(config: JsonObject): LocalMemoryHttpConfig["searc
   throw new Error("searchBudgetAdmission must be statement, rendered or body");
 }
 
+function optionalPresentationOrder(config: JsonObject): SearchPresentationOrder | undefined {
+  const value = config.presentationOrder;
+  if (
+    value === undefined ||
+    value === "relevance" ||
+    value === "chronological" ||
+    value === "session-chronological"
+  )
+    return value;
+  throw new Error("presentationOrder must be relevance, chronological or session-chronological");
+}
+
 function parseHttpOptionalOptions(config: JsonObject): Partial<LocalMemoryHttpConfig> {
   const searchPreviewCodePoints = optionalIntegerOption(
     config,
@@ -91,6 +105,7 @@ function parseHttpOptionalOptions(config: JsonObject): Partial<LocalMemoryHttpCo
   const focusSearchPreview = optionalBooleanOption(config, "focusSearchPreview");
   const preprocessMessages = optionalBooleanOption(config, "preprocessMessages");
   const sortResultsByTime = optionalBooleanOption(config, "sortResultsByTime");
+  const presentationOrder = optionalPresentationOrder(config);
   const associativeTail = optionalBooleanOption(config, "associativeTail");
   return {
     ...(searchPreviewCodePoints !== undefined ? { searchPreviewCodePoints } : {}),
@@ -100,6 +115,7 @@ function parseHttpOptionalOptions(config: JsonObject): Partial<LocalMemoryHttpCo
     ...(focusSearchPreview !== undefined ? { focusSearchPreview } : {}),
     ...(preprocessMessages !== undefined ? { preprocessMessages } : {}),
     ...(sortResultsByTime !== undefined ? { sortResultsByTime } : {}),
+    ...(presentationOrder !== undefined ? { presentationOrder } : {}),
     ...(associativeTail !== undefined ? { associativeTail } : {}),
   };
 }
@@ -124,6 +140,7 @@ export function parseLocalMemoryHttpConfig(
     "searchBudgetAdmission",
     "preprocessMessages",
     "sortResultsByTime",
+    "presentationOrder",
     "associativeTail",
     "bindings",
     "runtime",

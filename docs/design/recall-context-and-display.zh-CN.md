@@ -89,9 +89,11 @@ Active Graph 按这种可组合视图估算 token。
 的预览记录和标题开销记账。渐进检索和自动召回使用各自的准入规则。
 
 [Surface 帧](../../src/surface/surface-frame.ts)记录选中行、显示密度、来源回执和省略项。
-普通 HTTP `/search` 的 `data` 和 `rendered` 按相同顺序输出已选记忆。
-`sortResultsByTime` 改变展示顺序，各层选取时仍沿用检索排序。JSON 行携带 `kind`、`density`
-和公开载荷。`search_candidate` 行通过 `preview` 提供预览，`associative_cue` 行通过 `cue` 提供提示。
+普通 HTTP `/search` 的 `data` 和 `rendered` 按相同顺序输出已选记忆，各层预算准入仍沿用检索排序。
+默认采用 `presentationOrder: "session-chronological"`：多会话结果按会话内最高相关性排序会话、同一会话内按时间正序排列消息，并输出 `Session <id>:` 分组标题；单会话结果直接沿用相关性顺序，不额外分组。
+调用方可在 HTTP 配置中设置 `presentationOrder`，或在 `/search` 请求体传入 `presentation_order`（`"session-chronological"`、`"relevance"` 或 `"chronological"`）；未显式指定时，`sortResultsByTime: true` 对应 `"chronological"`。
+非用户发言的候选条目会在展示中附带 `[<actor>]` 标签（例如 `[assistant]`）。
+JSON 行携带 `kind`、`density` 和公开载荷。`search_candidate` 行通过 `preview` 提供预览，`associative_cue` 行通过 `cue` 提供提示。
 用户画像检查使用同一布局，分组标题随该组中放得下的条目一起展示。
 
 普通混合检索可用末尾最多两个位置补充与查询词匹配的来源相邻回合。以最前两条直接命中为锚点，

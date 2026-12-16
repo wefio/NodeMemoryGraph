@@ -5,7 +5,10 @@ import type { MemoryEngine } from "../../engine/engine.ts";
 import type { MemoryQueryOptions } from "../../engine/hydration.ts";
 import type { MemoryInput } from "../../engine/model.ts";
 import { saveEmbeddedDocuments } from "../../backends/vector-backfill.ts";
-import { sortResultsChronologically } from "../../engine/operators/page-stitch-operators.ts";
+import {
+  sortResultsBySessionRelevance,
+  sortResultsChronologically,
+} from "../../engine/operators/page-stitch-operators.ts";
 import { normalize } from "../../engine/memory-normalization.ts";
 import { searchTerms } from "../../engine/operators/search-ranking.ts";
 import type { EmbeddingClient } from "../../providers/embedding-provider.ts";
@@ -47,6 +50,17 @@ function projectClauseResult(result: MemorySearchResult, query: string) {
   const parts = normalizeContent(JSON.parse(result.evidence.content));
   if (!Array.isArray(parts)) throw new Error("Stored structured evidence is not a parts array");
   return projectHttpMultimodalMemory(result.memory, query, result.combinedScore, parts);
+}
+
+export type SearchPresentationOrder = "relevance" | "chronological" | "session-chronological";
+
+function orderClauseResults(
+  candidates: readonly MemorySearchResult[],
+  order: SearchPresentationOrder,
+): readonly MemorySearchResult[] {
+  if (order === "chronological") return sortResultsChronologically(candidates);
+  if (order === "session-chronological") return sortResultsBySessionRelevance(candidates);
+  return candidates;
 }
 
 export const DEFAULT_BACKFILL_LIMIT = 32;
@@ -298,6 +312,7 @@ export class HttpMemoryService {
     options: {
       readonly now?: string;
       readonly sortResultsByTime?: boolean;
+      readonly presentationOrder?: SearchPresentationOrder;
       readonly focusPreview?: boolean;
       readonly lengthExponent?: number;
       readonly budgetAdmission?: "statement" | "rendered" | "body";
@@ -325,16 +340,20 @@ export class HttpMemoryService {
       ? await this.appendCrossSessionTail(query, limit, baseRaw, options.now)
       : baseRaw;
     const candidates = deferResultLimit ? raw.results : raw.results.slice(0, limit);
-    const results = options.sortResultsByTime ? sortResultsChronologically(candidates) : candidates;
+    const order: SearchPresentationOrder =
+      options.presentationOrder ??
+      (options.sortResultsByTime ? "chronological" : "session-chronological");
+    const results = orderClauseResults(candidates, order);
     const profile = this.options.preprocessMessages
       ? await this.profileSummary(query, options.now)
       : "";
     const selectionRanks = new Map(candidates.map(({ memory }, index) => [memory.id, index]));
     const frame = composeSearchSurface(
-      { ...raw, results, ...(options.focusPreview === false ? {} : { query }) },
+      { ...raw, results: [...results], ...(options.focusPreview === false ? {} : { query }) },
       {
         emptyText: "No NMG match.",
         includeGetHint: false,
+        groupBySession: order === "session-chronological",
         postamble: profile ? `\n${profile}` : "",
       },
       singleClauseLayoutBudget(

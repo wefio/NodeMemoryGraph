@@ -24,7 +24,7 @@ import {
   textField,
   type JsonObject,
 } from "./memory-http-protocol.ts";
-import { HttpMemoryService } from "./memory-http-service.ts";
+import { HttpMemoryService, type SearchPresentationOrder } from "./memory-http-service.ts";
 import { describeContent } from "../../providers/multimodal-content.ts";
 import {
   bindMemoryEngineConfig,
@@ -273,6 +273,22 @@ async function addMemory(service: HttpMemoryService, input: JsonObject) {
   return httpAddReceipt({ userId, sessionId, requestId }, operationId, result.added);
 }
 
+function readPresentationOrder(input: JsonObject): SearchPresentationOrder | undefined {
+  const value = input.presentation_order ?? input.presentationOrder;
+  if (
+    value === undefined ||
+    value === "relevance" ||
+    value === "chronological" ||
+    value === "session-chronological"
+  )
+    return value;
+  throw new HttpError(
+    400,
+    "invalid_request",
+    "presentation_order must be relevance, chronological or session-chronological",
+  );
+}
+
 async function searchMemory(
   service: HttpMemoryService,
   input: JsonObject,
@@ -280,12 +296,14 @@ async function searchMemory(
 ) {
   const limit = readHttpTopK(input, config.defaultTopK);
   const now = readHttpNow(input);
+  const presentationOrder = readPresentationOrder(input) ?? config.presentationOrder;
   const clauses = await readHttpClauses(input);
   if (clauses.length === 1 && !clauses[0]!.appendOnly) {
     const query = clauses[0]!.text;
     const { raw, frame } = await service.searchSingleClause(query, limit, {
       now,
       sortResultsByTime: config.sortResultsByTime,
+      presentationOrder,
       focusPreview: config.focusSearchPreview,
       lengthExponent: config.searchLengthExponent,
       budgetAdmission: config.searchBudgetAdmission,

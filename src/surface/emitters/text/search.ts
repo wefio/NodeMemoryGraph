@@ -6,6 +6,7 @@ export function searchCandidateText({ payload, economy, inlineEvent }: SearchCan
   const { timeLabel, external, open, type } = payload;
   const flags = [
     payload.userProfile ? "[profile]" : "",
+    payload.actor ? `[${payload.actor}]` : "",
     routeFlag(payload),
     timeLabel ? `[${timeLabel}]` : "",
     economy !== undefined && external ? "[external]" : "",

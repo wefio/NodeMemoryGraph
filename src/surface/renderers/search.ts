@@ -38,6 +38,7 @@ export interface SearchSurfaceOptions {
   emptyText?: string;
   includeGetHint?: boolean;
   memoryReferences?: Readonly<Record<string, string>>;
+  groupBySession?: boolean;
 }
 
 export function renderSearchSurface(
@@ -183,6 +184,22 @@ export function prepareCompactSearchSurface(
   return prepareInformationOutput(compactSearchRows(context, options), { maxCharacters: null });
 }
 
+function hasMultipleCandidateSessions(candidates: readonly CompactSearchCandidate[]): boolean {
+  let first: string | undefined;
+  for (const { sessionId } of candidates) {
+    if (!sessionId) continue;
+    if (first !== undefined && sessionId !== first) return true;
+    first = sessionId;
+  }
+  return false;
+}
+
+function sessionSection(sessionId: string | undefined, enabled: boolean): string | undefined {
+  if (!enabled || !sessionId) return undefined;
+  const label = sessionId.length <= 24 ? sessionId : sessionId.slice(0, 24);
+  return `Session ${label}:`;
+}
+
 function compactSearchRows(
   context: CompactSearchContext,
   options: SearchSurfaceOptions,
@@ -200,6 +217,9 @@ function compactSearchRows(
   }
   const timeline = inlineEvent ? undefined : projectTemporalChain(context.candidates);
   const queryHeader = context.neighborhoodAnchorId ? "" : formatQueryHeader(context.query);
+  const sessionGrouping = Boolean(
+    options.groupBySession && hasMultipleCandidateSessions(context.candidates),
+  );
   return [
     textRow("guidance", options.preamble ?? "", "chrome"),
     textRow("diagnostic", queryHeader, "chrome"),
@@ -209,13 +229,17 @@ function compactSearchRows(
       "chrome",
     ),
     textRow("diagnostic", retrievalNote, "chrome"),
-    ...context.candidates.map((candidate) => ({
-      ...candidateRow(candidate, context.activeGraphId, options.memoryReferences, {
-        timeLabel: timeline?.labels.get(candidate.id),
-        inlineEvent,
-      }),
-      selectionRank: selectionRanks?.get(candidate.id),
-    })),
+    ...context.candidates.map((candidate) => {
+      const section = sessionSection(candidate.sessionId, sessionGrouping);
+      return {
+        ...candidateRow(candidate, context.activeGraphId, options.memoryReferences, {
+          timeLabel: timeline?.labels.get(candidate.id),
+          inlineEvent,
+        }),
+        ...(section ? { section } : {}),
+        selectionRank: selectionRanks?.get(candidate.id),
+      };
+    }),
     textRow("material", timeline?.text ?? ""),
     ...bookmarks,
     ...cues,

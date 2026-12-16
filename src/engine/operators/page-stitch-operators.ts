@@ -43,15 +43,59 @@ export function capSupplementalTailScores(
   });
 }
 
+function compareChronological(left: MemorySearchResult, right: MemorySearchResult): number {
+  const leftTime = left.memory.eventTime ?? left.memory.createdAt ?? "";
+  const rightTime = right.memory.eventTime ?? right.memory.createdAt ?? "";
+  return leftTime.localeCompare(rightTime) || left.memory.id.localeCompare(right.memory.id);
+}
+
 /** Sort search results deterministically in chronological eventTime/createdAt order. */
 export function sortResultsChronologically(
   results: readonly MemorySearchResult[],
 ): MemorySearchResult[] {
-  return [...results].sort((left, right) => {
-    const leftTime = left.memory.eventTime ?? left.memory.createdAt ?? "";
-    const rightTime = right.memory.eventTime ?? right.memory.createdAt ?? "";
-    return leftTime.localeCompare(rightTime) || left.memory.id.localeCompare(right.memory.id);
-  });
+  return [...results].sort(compareChronological);
+}
+
+function resultSessionId(result: MemorySearchResult): string | null {
+  return (
+    result.memory.sourceSessionId || result.memory.sessionId || result.evidence?.sessionId || null
+  );
+}
+
+function hasMultipleSessions(results: readonly MemorySearchResult[]): boolean {
+  let first: string | null = null;
+  for (const result of results) {
+    const sess = resultSessionId(result);
+    if (!sess) continue;
+    if (first !== null && sess !== first) return true;
+    first = sess;
+  }
+  return false;
+}
+
+/** Order session groups by peak relevance and sort turns chronologically within each session. */
+export function sortResultsBySessionRelevance(
+  results: readonly MemorySearchResult[],
+): MemorySearchResult[] {
+  if (!hasMultipleSessions(results)) return [...results];
+  const groups = new Map<string, MemorySearchResult[]>();
+  for (let i = 0; i < results.length; i++) {
+    const item = results[i]!;
+    const sess = resultSessionId(item);
+    const key = sess ? `s:${sess}` : `u:${i}`;
+    let list = groups.get(key);
+    if (!list) {
+      list = [];
+      groups.set(key, list);
+    }
+    list.push(item);
+  }
+  const ordered: MemorySearchResult[] = [];
+  for (const list of groups.values()) {
+    if (list.length > 1) list.sort(compareChronological);
+    ordered.push(...list);
+  }
+  return ordered;
 }
 
 /** Project a MemoryRecord and score into the shared RerankCandidate representation. */

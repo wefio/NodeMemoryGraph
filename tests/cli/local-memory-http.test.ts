@@ -595,3 +595,108 @@ test("body admission preserves a long literal hit even with a length exponent", 
     await active.stop();
   }
 });
+
+test("local HTTP search defaults to session-chronological order and validates presentation_order", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "nmg-http-order-"));
+  t.after(() => removeTempDirectory(directory));
+  const config = join(directory, "http.json");
+  const shared = join(directory, "nmg.json");
+  await writeFile(shared, "{}");
+  await writeFile(
+    config,
+    JSON.stringify({
+      port: 0,
+      databasePath: "memory.sqlite",
+      apiKeyEnv: "NMG_TEST_LOCAL_HTTP_KEY",
+    }),
+  );
+  const active = await startHttp(config, shared);
+  try {
+    assert.equal(
+      (
+        await post(active.endpoint, "/add", {
+          user_id: "order-user",
+          session_id: "session-alpha",
+          request_id: "req-alpha",
+          messages: [
+            {
+              role: "user",
+              content: "amber lantern earlier log check",
+              timestamp: Date.UTC(2025, 0, 1, 10, 0, 0),
+            },
+            {
+              role: "assistant",
+              content: "amber lantern amber lantern priority beacon",
+              timestamp: Date.UTC(2025, 0, 2, 10, 0, 0),
+            },
+          ],
+        })
+      ).status,
+      200,
+    );
+    assert.equal(
+      (
+        await post(active.endpoint, "/add", {
+          user_id: "order-user",
+          session_id: "session-beta",
+          request_id: "req-beta",
+          messages: [
+            {
+              role: "user",
+              content: "amber lantern secondary archive note with extra background context words",
+              timestamp: Date.UTC(2025, 0, 3, 10, 0, 0),
+            },
+          ],
+        })
+      ).status,
+      200,
+    );
+
+    const defaultResponse = await post(active.endpoint, "/search", {
+      user_id: "order-user",
+      query: "amber lantern",
+      top_k: 10,
+    });
+    assert.equal(defaultResponse.status, 200);
+    const defaultBody = (await defaultResponse.json()) as {
+      data: Array<{ preview: string; actor?: string; sessionId?: string }>;
+      rendered: string;
+    };
+    assert.equal(defaultBody.data.length, 3);
+    assert.equal(defaultBody.data[0]?.sessionId, "session-alpha");
+    assert.match(defaultBody.data[0]?.preview ?? "", /earlier log check/);
+    assert.equal(defaultBody.data[1]?.sessionId, "session-alpha");
+    assert.equal(defaultBody.data[1]?.actor, "assistant");
+    assert.match(defaultBody.data[1]?.preview ?? "", /priority beacon/);
+    assert.equal(defaultBody.data[2]?.sessionId, "session-beta");
+    assert.match(defaultBody.rendered, /Session session-alpha:/);
+    assert.match(defaultBody.rendered, /Session session-beta:/);
+    assert.match(defaultBody.rendered, /\[assistant\]/);
+
+    const relevanceResponse = await post(active.endpoint, "/search", {
+      user_id: "order-user",
+      query: "amber lantern",
+      top_k: 10,
+      presentation_order: "relevance",
+    });
+    assert.equal(relevanceResponse.status, 200);
+    const relevanceBody = (await relevanceResponse.json()) as {
+      data: Array<{ preview: string }>;
+      rendered: string;
+    };
+    assert.equal(relevanceBody.data.length, 3);
+    assert.match(relevanceBody.data[0]?.preview ?? "", /priority beacon/);
+    assert.doesNotMatch(relevanceBody.rendered, /Session session-alpha:/);
+
+    const invalidResponse = await post(active.endpoint, "/search", {
+      user_id: "order-user",
+      query: "amber lantern",
+      presentation_order: "newest",
+    });
+    assert.equal(invalidResponse.status, 400);
+    const invalidBody = (await invalidResponse.json()) as { error?: { code?: string } };
+    assert.equal(invalidBody.error?.code, "invalid_request");
+  } finally {
+    await active.stop();
+  }
+});

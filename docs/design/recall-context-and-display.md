@@ -135,12 +135,19 @@ automatic recall use their own admission rules.
 
 The [Surface frame](../../src/surface/surface-frame.ts) records the selected
 rows, their density, source receipts and omissions. The plain HTTP `/search`
-response emits `data` and `rendered` in the same admitted memory order. The
-`sortResultsByTime` option changes display order and selection still uses
-retrieval rank within each tier. The JSON rows carry `kind`, `density` and the
-public payload. `search_candidate` rows expose `preview`, and `associative_cue`
-rows expose `cue`. User profile inspection uses the same layout and keeps each
-section heading with the entries that fit.
+response emits `data` and `rendered` in the same admitted memory order, while
+budget admission still uses retrieval rank within each tier. By default
+(`presentationOrder: "session-chronological"`), multi-session results group
+sessions by peak relevance, sort turns chronologically within each session, and
+render `Session <id>:` headings; single-session results keep relevance order
+without extra headings. Callers can configure `presentationOrder` or pass
+`presentation_order` (`"session-chronological"`, `"relevance"`, or
+`"chronological"`) per `/search` request, and `sortResultsByTime: true` falls
+back to `"chronological"` when `presentationOrder` is unset. Non-user candidate
+turns include their `[<actor>]` label (for example `[assistant]`). The JSON rows
+carry `kind`, `density` and the public payload. `search_candidate` rows expose
+`preview`, and `associative_cue` rows expose `cue`. User profile inspection
+uses the same layout and keeps each section heading with the entries that fit.
 
 A plain hybrid search can use up to two tail slots for matching adjacent
 source turns linked from its first two direct hits. The engine checks source
