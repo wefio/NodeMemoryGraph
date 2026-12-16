@@ -501,8 +501,12 @@ class FixtureEngine extends MemoryEngine {
   }
 }
 
-function createEngines(backend: SqliteMemoryBackend, plans: readonly LivePlan[]) {
-  return plans.map((plan) => new FixtureEngine(backend, () => EVAL_NOW, plan));
+function createEngines(
+  backend: SqliteMemoryBackend,
+  plans: readonly LivePlan[],
+  clock: () => string = () => EVAL_NOW,
+) {
+  return plans.map((plan) => new FixtureEngine(backend, clock, plan));
 }
 
 // Windows can assign a dynamic port forbidden by fetch. Rebind before timing.
@@ -979,8 +983,12 @@ async function runChinese(
     await withStore(join(stores, name + ".sqlite"), "bench22-" + name, async (backend) => {
       const indexId = "Qwen/Qwen3-Embedding-0.6B@e84bb38b824d";
       assert(backend.vectorIndex.has(indexId, 1024));
-      const engines = createEngines(backend, plans);
+      // Snapshot validity and the event cutoff are independent. A fixed EN clock
+      // can hide already-visible turns even when eventTimeTo is correct.
+      let snapshotNow: string = EVAL_NOW;
+      const engines = createEngines(backend, plans, () => snapshotNow);
       for (const [i, query] of queries.entries()) {
+        if (!values["fixed-snapshot-clock"]) snapshotNow = new Date(query.now).toISOString();
         const cutoff = times.get(query.cutoff_turn);
         assert(cutoff && vectors[query.id]);
         await evaluate(
@@ -1046,6 +1054,7 @@ const { values } = parseArgs({
     "preview-audit": { type: "boolean" },
     "feedback-audit": { type: "boolean" },
     "pinned-read": { type: "boolean" },
+    "fixed-snapshot-clock": { type: "boolean" },
     "second-evidence": { type: "string" },
     "feedback-bank": { type: "string" },
     geometry: { type: "boolean" },
@@ -1415,6 +1424,7 @@ const httpPlans: LivePlan[] = [
   ["http-body-cached-bounded", "evidence-bounded-v1", 0, "body", "unified-cached-exact-v1"],
   ["http-body", "converged-retrieval-v1", 0, "body"],
   ["http-body-full", "feedback-control", 0, "body"],
+  ["http-marginal", "converged-bidir-cross-v1", 0, "body"],
   ["http-body-bounded", "evidence-bounded-v1", 0, "body"],
   ["http-body-feedback", "evidence-feedback-v1", 0, "body"],
   ["http-body-raw", "evidence-raw-v1", 0, "body"],
@@ -1704,6 +1714,45 @@ for (const [id, options] of [
     },
   ],
   [
+    "http-marginal-u2",
+    {
+      smoothHypergraph: {
+        lambda: 1.5,
+        onsetK: 6,
+        tau: 2,
+        mode: "bidir_cross",
+        selection: { sessionDecay: 0.04, unmetTailSlots: 2 },
+      },
+      execution: "bounded",
+    },
+  ],
+  [
+    "http-decay",
+    {
+      smoothHypergraph: {
+        lambda: 1.5,
+        onsetK: 6,
+        tau: 2,
+        mode: "bidir_cross",
+        selection: { sessionDecay: 0.04 },
+      },
+      execution: "bounded",
+    },
+  ],
+  [
+    "http-decay-unmet",
+    {
+      smoothHypergraph: {
+        lambda: 1.5,
+        onsetK: 6,
+        tau: 2,
+        mode: "bidir_cross",
+        selection: { sessionDecay: 0.04, unmetTailSlots: 1 },
+      },
+      execution: "bounded",
+    },
+  ],
+  [
     "http-bidir-cross-l18-k6",
     {
       smoothHypergraph: { lambda: 1.8, onsetK: 6, tau: 2.0, mode: "bidir_cross" },
@@ -1863,6 +1912,7 @@ function writeQueryResults(runs: readonly DatasetRun[], path: string): void {
             ...(values["feedback-audit"]
               ? [row.engineRanks, row.audit?.denseRanks, row.audit?.lexicalRanks]
               : []),
+            row.rankedIdsDigest,
           ]),
         ),
       ]),
@@ -1876,6 +1926,7 @@ function writeQueryResults(runs: readonly DatasetRun[], path: string): void {
       "returnedChars",
       "phaseMs",
       ...(values["feedback-audit"] ? ["engineRanks", "denseRanks", "lexicalRanks"] : []),
+      "rankedIdsDigest",
     ],
   });
 }
@@ -2249,6 +2300,7 @@ try {
     termPool: "snapshot exhausts the terms; shortlist preserves the historical cap",
     candidateAudit: values["candidate-audit"] ?? false,
     pinnedRead: values["pinned-read"] ?? false,
+    snapshotClock: release && !values["fixed-snapshot-clock"] ? "query.now" : EVAL_NOW,
     prefixPreview: values["prefix-preview"] ?? false,
     previewAudit: values["preview-audit"] ?? false,
     scope: values["http-study"]

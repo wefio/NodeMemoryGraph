@@ -370,6 +370,23 @@ Raw 保留命中中 443 条前移、427 条后移，多证据新增完整 33 题
 
 固定 2048 行和 1024 维、相同主题位置及向量，轮换合成英文、空格分隔中文、连续中文，预热 6 轮后测 48 轮。SQLite 词法 P50 为 4.19/6.84/6.74 毫秒，图内匹配 0.79/3.65/3.57，解码均约 0.20，整次引擎查询 44.67/52.22/53.14。512 行时词法为 1.18/2.05/1.98。编码字节与展开词项仍有差异，合成结果不能直接外推自然语料。见[复现命令及分套结果](converged-retrieval-integration-2026-12-09.md#second-evidence-and-two-pass-readout)。
 
+## 条件尾槽选择
+
+英文开发集共 480 题，使用本机 HTTP、已缓存的嵌入、K=20 和 4,096 字符正文预算。对照组使用同一双向图，关闭条件选择。
+
+| 方案 | 命中 / 1,108 | 宏平均 R@20 | MRR | nDCG@20 | 残差计算行数 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `http-bidir-cross-l15-k6` | 487 | 55.17% | .51264 | .49310 | 89,061 |
+| `http-decay` | 497 | 56.14% | .51362 | .49599 | 56,864 |
+| `http-decay-unmet` | 498 | 56.26% | .51362 | .49629 | 56,827 |
+| `http-marginal` | 498 | 56.26% | .51363 | .49630 | 56,020 |
+
+会话衰减贡献十个净命中，稀缺词补位增加一个。邻域补位改变了顺序，净命中不变。四组同跑时，对照与完整方案平均延迟分别为 14.31 和 14.62 ms。SciFact 用 5,183 篇文档验证全部 300 题，Top-20 的 ID 顺序及分数逐条一致，nDCG@10 均为 .71760。
+
+冻结中文 M01/M02 各 24 题。历史评测将快照时钟固定在英文评测日期，即使题目时间更晚也不更新。外部全库补位回放新增的四个命中均来自当时快照不可见的行。使用 `--fixed-snapshot-clock` 时 HTTP 配对为 29 → 28，按题目时钟判断有效期并保留原事件时间截断后为 42 → 41，分母均为 93。中文迁移有回退，未使用中文标签选参。一槽稀缺词加一槽邻居选中 46 条稀缺词候选，两槽稀缺词选中 92 条。在题目时钟下，两个配置有九题渲染后的 ID 排序不同，标准答案命中位置完全相同。两个库首次构建投影的开销都由第一组承担，比较热查询延迟时每库同步去掉第一对。
+
+运行 `node evals/retrieval/unified-graph-frontier.mts --operators --pinned-read --http-study --profile --preview-audit --budget 4096 --http-k 20 --sample 96 --plan http-bidir-cross-l15-k6,http-decay,http-decay-unmet,http-marginal --root <root> --out <summary> --queries-out <rows>`。中文使用下文的冻结输入，去掉 `--preview-audit`，改为 `--sample 24 --plan http-bidir-cross-l15-k6,http-marginal,http-marginal-u2`，逐题比较 `rankedIdsDigest`。文档对照运行 `node evals/retrieval/beir-frontier.mts --root <root> --dataset scifact --cache <bge-cache> --plan bidir-control,converged-bidir-cross-v1 --out <summary>`。
+
 ## 联合证据实验
 
 ### 评测范围

@@ -2,6 +2,7 @@ import type { SegmentedVectorSoa, SoaIdLookup } from "../../compute/segmented-ve
 import { dotF32, squaredL2Norm } from "../../compute/vector-kernels.ts";
 import { normalize } from "../memory-normalization.ts";
 import type { TurnRuns } from "./match-response.ts";
+import type { MarginalSelectionOptions } from "./marginal-selection.ts";
 import type { RerankCandidate, RerankContext, ScoredRanking } from "./rerank-types.ts";
 import { standardizeResponse } from "./response-readout.ts";
 
@@ -28,6 +29,7 @@ export interface SetHypergraphOptions {
 }
 
 export interface SmoothHypergraphOptions {
+  readonly selection?: MarginalSelectionOptions;
   readonly lambda: number;
   readonly onsetK: number;
   readonly tau: number;
@@ -44,7 +46,7 @@ const MAX_SPARSE_BRIDGE_CANDIDATES = 24;
 const TOP_ANCHORS = 5;
 const TOP_BRIDGE_EDGES = 12;
 
-const BRIDGE_STOP_WORDS = new Set([
+export const BRIDGE_STOP_WORDS: ReadonlySet<string> = new Set([
   "about",
   "after",
   "again",

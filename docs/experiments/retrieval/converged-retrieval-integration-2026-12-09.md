@@ -535,6 +535,23 @@ The synthetic test rotates three stores for 48 rounds after six warmups, with id
 
 With only one caching arm, bounded → cached bounded HTTP P50 / P95 ms were 22.43 / 33.55 → 20.98 / 34.33 for English and 179.76 / 294.00 → 158.74 / 255.21 for Chinese. Reused vector rows were 27397/56374 and 171530/183556. Ordered ID and score digests matched. This includes the recipe's existing record reuse. English tail latency increased slightly. Keep reuse opt-in.
 
+## Conditional tail selection
+
+For 480 English development queries, loopback HTTP with cached embeddings, K=20 and 4,096 body characters produced the following results. The control uses the same bidirectional graph without selection.
+
+| Plan | Hits / 1,108 | Macro R@20 | MRR | nDCG@20 | Residual rows |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `http-bidir-cross-l15-k6` | 487 | 55.17% | .51264 | .49310 | 89,061 |
+| `http-decay` | 497 | 56.14% | .51362 | .49599 | 56,864 |
+| `http-decay-unmet` | 498 | 56.26% | .51362 | .49629 | 56,827 |
+| `http-marginal` | 498 | 56.26% | .51363 | .49630 | 56,020 |
+
+Session decay accounted for ten net hits. The rare-term quota added one. Neighbor selection changed ordering without adding net hits. The four-arm run averaged 14.31 ms for the control and 14.62 ms for the combined policy. The SciFact test compared all 300 queries over 5,183 documents. Every Top-20 ID and score matched, with nDCG@10 of .71760.
+
+Frozen Chinese M01/M02 uses 24 questions each. Historical runs froze the snapshot at the English evaluation date even when the question supplied a later clock. Four gains from the external store-wide supplement replay involved rows outside that snapshot. With `--fixed-snapshot-clock` the paired HTTP result is 29 → 28 of 93. With snapshot validity evaluated at the question clock and the original event cutoff retained, it is 42 → 41. This is a transfer regression. No Chinese labels were used to select weights. One rare-term slot plus one neighbor picked 46 rare-term rows, versus 92 for two rare-term slots. Under the question clock, nine rendered rankings changed between those policies with identical gold ranks. Cold projection construction falls on the first arm of both stores. Compare both arms after excluding the first pair per store for warm latency.
+
+Run `node evals/retrieval/unified-graph-frontier.mts --operators --pinned-read --http-study --profile --preview-audit --budget 4096 --http-k 20 --sample 96 --plan http-bidir-cross-l15-k6,http-decay,http-decay-unmet,http-marginal --root <root> --out <summary> --queries-out <rows>`. For Chinese use the frozen inputs described below, omit `--preview-audit`, and use `--sample 24 --plan http-bidir-cross-l15-k6,http-marginal,http-marginal-u2`. Compare `rankedIdsDigest` per query. For the document control run `node evals/retrieval/beir-frontier.mts --root <root> --dataset scifact --cache <bge-cache> --plan bidir-control,converged-bidir-cross-v1 --out <summary>`.
+
 ## Joint evidence study
 
 ### Protocol and selection
