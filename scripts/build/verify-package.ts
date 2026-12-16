@@ -7,17 +7,29 @@ interface PackEntry {
 }
 
 const root = resolve(import.meta.dirname, "../..");
+// Full plans just ran the root build. Keep standalone pack lifecycle semantics
+// if any other hook needs to run, or if there was no explicit build step.
+const { scripts } = JSON.parse(readFileSync(resolve(root, "package.json"), "utf8"));
+const packArgs = ["pack", "--dry-run", "--json"];
+if (
+  process.argv.includes("--built") &&
+  scripts.prepack === "npm run build" &&
+  !scripts.prepare &&
+  !scripts.postpack
+) {
+  packArgs.push("--ignore-scripts");
+}
 const raw =
   process.platform === "win32"
     ? execFileSync(
         process.env.ComSpec ?? "cmd.exe",
-        ["/d", "/s", "/c", "npm pack --dry-run --json"],
+        ["/d", "/s", "/c", `npm ${packArgs.join(" ")}`],
         {
           cwd: root,
           encoding: "utf8",
         },
       )
-    : execFileSync("npm", ["pack", "--dry-run", "--json"], {
+    : execFileSync("npm", packArgs, {
         cwd: root,
         encoding: "utf8",
       });

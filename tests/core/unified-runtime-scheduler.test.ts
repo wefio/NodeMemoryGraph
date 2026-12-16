@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { setImmediate } from "node:timers/promises";
 import {
   PolicyViolationError,
   resolveLayeredConfig,
@@ -34,10 +35,6 @@ import {
 import { resolveEffectiveNmgConfig } from "../../src/scheduler/config/runtime-config.ts";
 import { drainSummaryTasks } from "../../src/scheduler/orchestration/summary-drain.ts";
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((r) => setTimeout(r, ms));
-}
-
 function latch() {
   let resolve!: () => void;
   const promise = new Promise<void>((done) => {
@@ -68,7 +65,8 @@ test("independent production graphs arbitrate named resources together", async (
   const write = executeComputeGraph(graph("write"), registry, null, null);
   await entered.promise;
   const read = executeComputeGraph(graph("read"), registry, null, null);
-  await sleep(5);
+  await setImmediate();
+  assert.deepEqual(trace, []);
   release.resolve();
   await Promise.all([write, read]);
   assert.deepEqual(trace, ["write", "read"]);
@@ -90,7 +88,7 @@ test("timed-out writes hold their resource until the operation settles", async (
       /timed out/,
     );
     const read = scheduler.runTask(() => trace.push("read"), { resources: { reads: ["db"] } });
-    await sleep(5);
+    await setImmediate();
     release.resolve();
     await read;
     assert.deepEqual(trace, ["write", "read"]);
@@ -137,7 +135,7 @@ test("graph failure drains already-started I/O before returning to the snapshot 
     .rejects(executeComputeGraph(graph, registry, null, null), /graph failed/)
     .then(() => trace.push("snapshot-closed"));
   await ioStarted.promise;
-  await sleep(5);
+  await setImmediate();
   assert.deepEqual(trace, ["failed"]);
   releaseIo.resolve();
   await result;
@@ -171,7 +169,7 @@ test("two ports fed by one node count as one readiness dependency", async () => 
     output: "join",
   };
   const result = executeComputeGraph(graph, registry, null, null);
-  await sleep(2);
+  await setImmediate();
   release.resolve();
   assert.deepEqual(await result, [1, 1, 2]);
 });
@@ -214,7 +212,7 @@ test("production graph singleflight shares only compatible cacheable nodes", asy
     "pure-result",
     async () => {
       calls += 1;
-      await sleep(10);
+      await setImmediate();
       return { value: [1] };
     },
     { effect: "pure" },
@@ -488,17 +486,22 @@ test("L0 -> L1 -> L2 config inheritance, recursive subgraph override, policy gua
   }
 });
 
-test("observed I/O wait informs critical-path ranks without inflating CPU cost", async () => {
+test("observed I/O wait informs critical-path ranks without inflating CPU cost", async (t) => {
+  let wall = performance.now();
+  let cpuUs = 0;
+  t.mock.method(performance, "now", () => wall);
+  if (typeof process.threadCpuUsage === "function") {
+    t.mock.method(process, "threadCpuUsage", () => ({ user: cpuUs, system: 0 }));
+  }
   const scheduler = new UnifiedRuntimeScheduler();
   const hint = { baseMs: 1, perItemUs: 1 };
   const registry = new ComputeRegistry().register(
     "cpu_then_io",
     async (inputs: Readonly<Record<string, unknown>>) => {
-      const started = performance.now();
-      while (performance.now() - started < 10) {
-        // A bounded synchronous prefix stands in for real CPU work.
-      }
-      await sleep(80);
+      wall += 10;
+      cpuUs += 10_000;
+      await Promise.resolve();
+      wall += 80;
       return inputs.default;
     },
     { effect: "pure", resources: { execution: "cpu" }, costHint: hint },
@@ -536,7 +539,8 @@ test("observed I/O wait informs critical-path ranks without inflating CPU cost",
 });
 
 test("Event-driven async DAG bypasses wave barriers and preserves coalescing, locks, and semantic retry", async () => {
-  // 1. Slow branch (70ms) does not block independent fast chain (5ms + 15ms)
+  // 1. The fast chain must complete while the independent slow branch is held.
+  const fastDone = latch();
   const diamond = {
     id: "diamond",
     nodes: [
@@ -559,7 +563,7 @@ test("Event-driven async DAG bypasses wave barriers and preserves coalescing, lo
     .register(
       "slow",
       async () => {
-        await sleep(70);
+        await fastDone.promise;
         events.push("slow");
         return "s";
       },
@@ -568,7 +572,6 @@ test("Event-driven async DAG bypasses wave barriers and preserves coalescing, lo
     .register(
       "f1",
       async () => {
-        await sleep(5);
         events.push("f1");
         return 1;
       },
@@ -577,8 +580,8 @@ test("Event-driven async DAG bypasses wave barriers and preserves coalescing, lo
     .register(
       "f2",
       async (i) => {
-        await sleep(15);
         events.push("f2");
+        fastDone.resolve();
         return Number(i.default) + 1;
       },
       { effect: "read", parallelSafe: true },
@@ -596,7 +599,7 @@ test("Event-driven async DAG bypasses wave barriers and preserves coalescing, lo
   const [c1, c2] = await Promise.all([
     coalescer.coalesce("k", async () => {
       calls += 1;
-      await sleep(10);
+      await setImmediate();
       return { arr: [1, 2] };
     }),
     coalescer.coalesce("k", async () => {
@@ -641,8 +644,9 @@ test("Event-driven async DAG bypasses wave barriers and preserves coalescing, lo
     // ZeroPollLatch & ResourceLockManager exclusion
     const latch = new ZeroPollLatch();
     latch.increment();
-    setTimeout(() => latch.decrement(), 15);
-    await latch.waitForZero(500);
+    const drained = latch.waitForZero(500);
+    latch.decrement();
+    await drained;
     assert.equal(latch.current, 0);
 
     const locks = new ResourceLockManager();
@@ -650,7 +654,7 @@ test("Event-driven async DAG bypasses wave barriers and preserves coalescing, lo
     await Promise.all([
       locks.withResources({ writes: ["db"] }, async () => {
         trace.push("w-start");
-        await sleep(15);
+        await setImmediate();
         trace.push("w-end");
       }),
       locks.withResources({ reads: ["db"] }, async () => {
@@ -834,7 +838,7 @@ test("background watermark defers above threshold during active foreground and t
       { priority: "background", label: "bg-throttled" },
     );
 
-    await sleep(5);
+    await setImmediate();
     assert.equal(bgRanWhileFgActive, false);
     fgRelease.resolve();
     assert.equal(await fgTask, "fg-done");

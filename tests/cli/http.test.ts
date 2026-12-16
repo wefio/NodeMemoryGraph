@@ -4,7 +4,6 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { setTimeout as delay } from "node:timers/promises";
 
 import { httpCall } from "../../src/host/daemon/http-client.ts";
 import { invokeDaemon } from "../../src/host/daemon/daemon-client.ts";
@@ -21,7 +20,8 @@ import { stripProviderEnv } from "../helpers/test-env.ts";
 // In-process NmgService inherits process.env; keep recall lexical (test-env.ts).
 stripProviderEnv();
 
-test("idle timeout starts after the last request finishes", async (t) => {
+test("daemon idle timeout waits for requests and backfill and refreshes on activity", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
   const service = new NmgService({ databasePath: ":memory:" });
   let enterRequest!: () => void;
   const entered = new Promise<void>((resolve) => {
@@ -36,6 +36,8 @@ test("idle timeout starts after the last request finishes", async (t) => {
     publishState = resolve;
   });
   const invoke = service.invoke.bind(service);
+  let pending: Promise<void> | undefined;
+  t.mock.method(service, "pendingBackfill", () => pending);
   t.mock.method(service, "invoke", async (...args: Parameters<typeof invoke>) => {
     if (args[0] === "status") {
       enterRequest();
@@ -54,11 +56,30 @@ test("idle timeout starts after the last request finishes", async (t) => {
     const call = httpCall(state as ServerState, "status");
     const response = Promise.allSettled([call]);
     await Promise.race([entered, call]);
-    await delay(350);
+    t.mock.timers.tick(350);
     finishRequest();
     assert.deepEqual(await response, [{ status: "fulfilled", value: { running: true } }]);
+    // Cross the first deadline while staying just inside each refreshed deadline.
+    for (let i = 0; i < 2; i++) {
+      t.mock.timers.tick(199);
+      assert.deepEqual(await httpCall(state as ServerState, "status"), { running: true });
+    }
+    // Hold the daemon's backfill dependency without mocking timers in the real scheduler.
+    let complete!: () => void;
+    pending = new Promise<void>((resolve) => {
+      complete = resolve;
+    });
+    await httpCall(state as ServerState, "status");
+    t.mock.timers.tick(350);
+    const job = pending;
+    pending = undefined;
+    complete();
+    await job;
+    t.mock.timers.tick(199);
+    assert.deepEqual(await httpCall(state as ServerState, "status"), { running: true });
   } finally {
     finishRequest();
+    t.mock.timers.tick(200);
     await stopped;
     await service.close();
   }

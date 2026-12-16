@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { once } from "node:events";
+import { existsSync, mkdtempSync, readFileSync, watch, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
@@ -518,7 +519,7 @@ test("daemon exits after idle timeout and removes its lease", async () => {
       NMG_DAEMON_IDLE_TIMEOUT_MS: "1000",
     }) as { started: boolean; pid: number };
     assert.equal(started.started, true);
-    await delay(1_600);
+    await waitForLeaseRelease(directory);
     const status = runLauncher(["daemon", "status", "--json", "--data-dir", directory]) as {
       running: boolean;
     };
@@ -533,27 +534,17 @@ test("daemon exits after idle timeout and removes its lease", async () => {
   }
 });
 
-test("daemon idle timer is refreshed by requests", async () => {
-  const directory = mkdtempSync(resolve(tmpdir(), "nmg-cli-idle-refresh-"));
+async function waitForLeaseRelease(directory: string): Promise<void> {
+  const watcher = watch(directory);
+  const signal = AbortSignal.timeout(10_000);
   try {
-    runLauncher(["daemon", "start", "--json", "--data-dir", directory], {
-      NMG_DAEMON_IDLE_TIMEOUT_MS: "2500",
-    });
-    await delay(1_500);
-    const first = runLauncher(["daemon", "status", "--json", "--data-dir", directory]) as {
-      running: boolean;
-    };
-    assert.equal(first.running, true, "still running before the idle deadline");
-    await delay(1_800);
-    const second = runLauncher(["daemon", "status", "--json", "--data-dir", directory]) as {
-      running: boolean;
-    };
-    assert.equal(second.running, true, "the status request refreshed the idle timer");
+    while (existsSync(join(directory, "nmg.sqlite.server.json"))) {
+      await once(watcher, "change", { signal });
+    }
   } finally {
-    runLauncher(["daemon", "stop", "--json", "--data-dir", directory]);
-    removeTempDirectory(directory);
+    watcher.close();
   }
-});
+}
 
 test("daemon re-spawns on the same database after idle exit with data intact", async () => {
   const directory = mkdtempSync(resolve(tmpdir(), "nmg-cli-idle-respawn-"));
@@ -571,7 +562,7 @@ test("daemon re-spawns on the same database after idle exit with data intact", a
       "--data-dir",
       directory,
     ]);
-    await delay(1_600);
+    await waitForLeaseRelease(directory);
     const gone = runLauncher(["daemon", "status", "--json", "--data-dir", directory]) as {
       running: boolean;
     };
@@ -755,14 +746,17 @@ test("invokeDaemon reconnects after the daemon dies mid-session", () => {
         `import { connectDaemon, invokeDaemon, shutdownOwnedDaemon } from ${JSON.stringify(
           pathToFileURL(resolve(root, "src/host/daemon/daemon-client.ts")).href,
         )};`,
-        `import { isProcessAlive } from ${JSON.stringify(
-          pathToFileURL(resolve(root, "src/host/daemon/lifecycle.ts")).href,
-        )};`,
+        `import { once } from "node:events";`,
+        `import { connect } from "node:net";`,
         `const conn = await connectDaemon(${JSON.stringify(join(directory, "nmg.sqlite"))});`,
         `const before = conn.state.pid;`,
         `await invokeDaemon(conn, "remember", { statement: "reconnect probe memory", nodeName: "reconnect-probe" });`,
+        `const socket = connect(conn.state.port, conn.state.host);`,
+        `await once(socket, "connect");`,
+        `const disconnected = new Promise(resolve => socket.once("close", resolve));`,
+        `socket.on("error", error => { if (error.code !== "ECONNRESET") throw error; });`,
         `process.kill(before, "SIGKILL");`,
-        `for (let i = 0; i < 50 && isProcessAlive(before); i += 1) await new Promise((r) => setTimeout(r, 20));`,
+        `await disconnected;`,
         `const result = await invokeDaemon(conn, "search", { query: "reconnect probe" });`,
         `console.log(JSON.stringify({ before, after: conn.state.pid, reconnected: before !== conn.state.pid, found: (result.results ?? []).length > 0, sessionActiveGraph: conn.capabilities.has("session-active-graph") }));`,
         `await shutdownOwnedDaemon(conn);`,
@@ -771,6 +765,7 @@ test("invokeDaemon reconnects after the daemon dies mid-session", () => {
     const result = spawnSync(process.execPath, ["--experimental-strip-types", probePath], {
       cwd: root,
       encoding: "utf8",
+      timeout: 30_000,
     });
     assert.equal(result.status, 0, result.stderr);
     const parsed = JSON.parse(result.stdout.trim()) as {
@@ -796,8 +791,4 @@ function runLauncher(args: string[], env: NodeJS.ProcessEnv = {}): unknown {
   });
   assert.equal(result.status, 0, result.stderr);
   return JSON.parse(result.stdout);
-}
-
-function delay(milliseconds: number): Promise<void> {
-  return new Promise((resolveWait) => setTimeout(resolveWait, milliseconds));
 }

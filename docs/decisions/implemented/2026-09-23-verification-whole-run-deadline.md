@@ -43,6 +43,19 @@ not fixed partitions, impact-selected subsets or overlap with generated-file
 writers. The [margin observation](../../experiments/verification/full-gate-margin-2026-10-09.md)
 records the workload and repeat-run measurements.
 
+### Eliminating duplicate work and fixed waits
+
+Full routes, static verification and Node compatibility runs invoke
+`package:check:built` after the root build. This runs the same dry pack and import
+closure check, suppressing lifecycle scripts only when the sole pack hook is the
+build already in the plan. Standalone and narrow `package:check` still run prepack.
+A failed build still fails the plan. No prior-run artifact is selected by age.
+
+Daemon tests advance a controlled idle clock across requests and pending work.
+Process tests observe lease removal and socket closure. Scheduler tests control
+branch completion explicitly and separate simulated CPU and wait time. Real
+deadlines remain for timeout behavior and failure detection.
+
 ## Alternatives considered
 
 - Keep a timeout for each command. Rejected because serial checks can exceed
