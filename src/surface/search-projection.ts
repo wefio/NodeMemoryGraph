@@ -43,6 +43,8 @@ export interface CompactSearchCandidate {
   forgotten: boolean;
   preview: string;
   relativeScore?: number;
+  actor?: MemorySearchResult["memory"]["sourceActor"];
+  sessionId?: string;
   eventTime: string | null;
   expiresAt: string | null;
   chains: string[];
@@ -115,6 +117,65 @@ function compactContextFields(context: MemoryContext) {
   };
 }
 
+function candidateRelativeScore(score: number, maxScore: number): number | undefined {
+  if (!(maxScore > 0) || !Number.isFinite(score) || score < 0) return undefined;
+  return Number(Math.min(1, score / maxScore).toFixed(2));
+}
+
+function candidateActor(result: MemorySearchResult) {
+  const actor = result.memory.sourceActor;
+  return actor && actor !== "user" ? actor : undefined;
+}
+
+function candidateSessionId(result: MemorySearchResult): string | undefined {
+  return (
+    result.memory.sourceSessionId ||
+    result.memory.sessionId ||
+    result.evidence?.sessionId ||
+    undefined
+  );
+}
+
+function compactSearchCandidate(
+  context: MemoryContext,
+  result: MemorySearchResult,
+  mode: "projection" | "page" | "defer",
+  maxScore: number,
+): CompactSearchCandidate {
+  const { memory } = result;
+  const userProfile = isUserProfileRecord(memory);
+  const preview =
+    mode === "defer"
+      ? searchPreview(memory, 0)
+      : compactMemoryPreview(context, memory, userProfile, mode === "page");
+  const chains = logicalChainNames(result);
+  const associative = isAssociativeCandidate(result);
+  const previewComplete = associative && isPreviewComplete(memory, preview, chains);
+  const relativeScore = candidateRelativeScore(result.combinedScore, maxScore);
+  const actor = candidateActor(result);
+  const sessionId = candidateSessionId(result);
+  const markers = memory.markers ?? [];
+  return {
+    id: memory.id,
+    node: result.node.canonicalName,
+    type: memory.memoryType,
+    open: memory.resolution === "open" || memory.resolution === "reopened",
+    external: markers.some((marker) => marker.kind === "external_source"),
+    forgotten: markers.some((marker) => marker.kind === "forget"),
+    preview,
+    ...(relativeScore !== undefined ? { relativeScore } : {}),
+    ...(actor ? { actor } : {}),
+    ...(sessionId ? { sessionId } : {}),
+    eventTime: memory.eventTime,
+    expiresAt: memory.expiresAt ?? memory.validUntil,
+    chains,
+    ...(result.neighborhood ? { neighborhood: result.neighborhood } : {}),
+    ...(associative ? { associative: true as const } : {}),
+    ...(previewComplete ? { previewComplete: true as const } : {}),
+    ...(userProfile ? { userProfile: true as const } : {}),
+  };
+}
+
 /** Agent-facing search projection. Exact records and evidence remain behind `nmg get`. */
 export function compactSearchContext(
   context: MemoryContext,
@@ -127,37 +188,9 @@ export function compactSearchContext(
   );
   return {
     ...compactContextFields(context),
-    candidates: context.results.map((result) => {
-      const userProfile = isUserProfileRecord(result.memory);
-      const preview =
-        mode === "defer"
-          ? searchPreview(result.memory, 0)
-          : compactMemoryPreview(context, result.memory, userProfile, mode === "page");
-      const chains = logicalChainNames(result);
-      const associative = isAssociativeCandidate(result);
-      const previewComplete = associative && isPreviewComplete(result.memory, preview, chains);
-      const relativeScore =
-        maxScore > 0 && Number.isFinite(result.combinedScore) && result.combinedScore >= 0
-          ? Number(Math.min(1, result.combinedScore / maxScore).toFixed(2))
-          : undefined;
-      return {
-        id: result.memory.id,
-        node: result.node.canonicalName,
-        type: result.memory.memoryType,
-        open: result.memory.resolution === "open" || result.memory.resolution === "reopened",
-        external: (result.memory.markers ?? []).some((marker) => marker.kind === "external_source"),
-        forgotten: (result.memory.markers ?? []).some((marker) => marker.kind === "forget"),
-        preview,
-        ...(relativeScore !== undefined ? { relativeScore } : {}),
-        eventTime: result.memory.eventTime,
-        expiresAt: result.memory.expiresAt ?? result.memory.validUntil,
-        chains,
-        ...(result.neighborhood ? { neighborhood: result.neighborhood } : {}),
-        ...(associative ? { associative: true as const } : {}),
-        ...(previewComplete ? { previewComplete: true as const } : {}),
-        ...(userProfile ? { userProfile: true as const } : {}),
-      };
-    }),
+    candidates: context.results.map((result) =>
+      compactSearchCandidate(context, result, mode, maxScore),
+    ),
     ...(context.associativeCues?.length
       ? {
           associativeCues: context.associativeCues.map((item) => ({

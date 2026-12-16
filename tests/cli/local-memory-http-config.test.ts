@@ -88,3 +88,14 @@ test("explicit search accepts body budgets with independent preview rollback", (
     /focusSearchPreview/,
   );
 });
+
+test("HTTP config validates presentationOrder modes", () => {
+  for (const mode of ["session-chronological", "relevance", "chronological"] as const) {
+    const config = parseLocalMemoryHttpConfig({ ...base, presentationOrder: mode }, path, {});
+    assert.equal(config.presentationOrder, mode);
+  }
+  assert.throws(
+    () => parseLocalMemoryHttpConfig({ ...base, presentationOrder: "newest" }, path, {}),
+    /presentationOrder/u,
+  );
+});

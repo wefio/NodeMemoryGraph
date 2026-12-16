@@ -11,6 +11,7 @@ import type { MemoryContext, UserProfileEntry } from "../../src/engine/types.ts"
 import { emitJson } from "../../src/surface/emitters/json.ts";
 import { emitText } from "../../src/surface/emitters/text/index.ts";
 import { composeFrame, textRow } from "../../src/surface/layout-engine.ts";
+import { sortResultsBySessionRelevance } from "../../src/engine/operators/page-stitch-operators.ts";
 import { composeSearchSurface, composeUserProfile } from "../../src/surface/renderers/search.ts";
 import { searchResultFixture } from "../helpers/search-result.ts";
 
@@ -413,4 +414,69 @@ test("orderSearchDensity charges bodyLength rather than ID/wrapper length under 
     },
   );
   assert.equal(emitJson(bodyOnly).find((r) => r.kind === "search_candidate")?.id, longId);
+});
+
+test("sortResultsBySessionRelevance orders sessions by relevance and turns chronologically", () => {
+  const mk = (id: string, sessionId: string | null, eventTime: string) => {
+    const base = searchResultFixture(id, `statement ${id}`);
+    return {
+      ...base,
+      memory: { ...base.memory, sourceSessionId: sessionId, eventTime },
+    };
+  };
+  const bLate = mk("b2", "sess-b", "2026-08-21T12:00:00.000Z");
+  const aLate = mk("a2", "sess-a", "2026-08-20T15:00:00.000Z");
+  const bEarly = mk("b1", "sess-b", "2026-08-21T09:00:00.000Z");
+  const aEarly = mk("a1", "sess-a", "2026-08-20T09:00:00.000Z");
+  assert.deepEqual(
+    sortResultsBySessionRelevance([bLate, aLate, bEarly, aEarly]).map((r) => r.memory.id),
+    ["b1", "b2", "a1", "a2"],
+  );
+  // Single-session inputs bypass session regrouping and preserve relevance order.
+  assert.deepEqual(
+    sortResultsBySessionRelevance([bLate, bEarly]).map((r) => r.memory.id),
+    ["b2", "b1"],
+  );
+});
+
+test("groupBySession with selectionRanks admits by relevance, groups by session, and renders non-user actors", () => {
+  const mk = (
+    id: string,
+    sessionId: string,
+    eventTime: string,
+    actor: "user" | "assistant" = "user",
+  ) => {
+    const base = searchResultFixture(id, `msg-${id} ` + "k".repeat(20));
+    return {
+      ...base,
+      memory: { ...base.memory, sourceSessionId: sessionId, eventTime, sourceActor: actor },
+    };
+  };
+  // Relevance order: b2 (0), a1 (1), b1 (2), a0 (3).
+  const b2 = mk("b2", "sess-b", "2026-08-21T12:00:00.000Z", "assistant");
+  const a1 = mk("a1", "sess-a", "2026-08-20T15:00:00.000Z", "user");
+  const b1 = mk("b1", "sess-b", "2026-08-21T09:00:00.000Z", "user");
+  const a0 = mk("a0", "sess-a", "2026-08-20T09:00:00.000Z", "user");
+  const byRelevance = [b2, a1, b1, a0];
+  const selectionRanks = new Map(byRelevance.map((r, i) => [r.memory.id, i]));
+  const ordered = sortResultsBySessionRelevance(byRelevance);
+  // Each body is 27 chars; budget=85 under searchBodyOnly admits top 3 by relevance (b2, a1, b1), dropping a0.
+  const frame = composeSearchSurface(
+    { results: ordered, relations: [] },
+    { groupBySession: true },
+    { maxCharacters: 85, searchBodyOnly: true },
+    selectionRanks,
+  );
+  const json = emitJson(frame).filter((r) => r.kind === "search_candidate");
+  assert.deepEqual(
+    json.map((r) => r.id),
+    ["b1", "b2", "a1"],
+  );
+  assert.equal(json.find((r) => r.id === "b2")?.actor, "assistant");
+  assert.equal(json.find((r) => r.id === "b1")?.actor, undefined);
+  const text = emitText(frame);
+  assert.match(
+    text,
+    /Session sess-b:\n- `b1`[^\n]*\n- \[assistant\] `b2`[^\n]*\nSession sess-a:\n- `a1`/u,
+  );
 });

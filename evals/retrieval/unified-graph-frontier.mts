@@ -537,6 +537,7 @@ async function createHttpHarness(backend: AuditedBackend) {
     defaultTopK: httpK,
     maxRequestBytes: 65536,
     searchMaxCharacters: studyBudget,
+    presentationOrder: "relevance",
   };
   const server = createLocalMemoryHttpServer(config, {
     withBackend: async (_namespace, use) => use(backend, service),
