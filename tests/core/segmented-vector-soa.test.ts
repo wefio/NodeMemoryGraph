@@ -274,3 +274,127 @@ test("SegmentedVectorSoa computeMeanResolved complement-sum matches dense segmen
     assert.ok(Math.abs(resolvedMean[d]! - scalarMean[d]! / subset.length) < 1e-12);
   }
 });
+
+function assertNear(actual: Float64Array, expected: Float64Array, tolerance = 1e-5) {
+  assert.equal(actual.length, expected.length);
+  for (let i = 0; i < actual.length; i++) {
+    assert.ok(Math.abs(actual[i]! - expected[i]!) < tolerance, `mismatch at ${i}`);
+  }
+}
+
+test("flat rows displace packing under pressure without changing any score path", () => {
+  const dimensions = 128;
+  const segmentCapacity = 64;
+  const full = new SegmentedVectorSoa({ dimensions, segmentCapacity });
+  const ids = Array.from({ length: segmentCapacity * 4 }, (_, i) => String(i));
+  full.upsert("0", seededVector(0, dimensions));
+  const maxBytes = 4 * full.byteLength;
+  const tight = new SegmentedVectorSoa({ dimensions, segmentCapacity, maxBytes });
+  for (const id of ids) {
+    const row = seededVector(Number(id), dimensions);
+    if (id !== "0") full.upsert(id, row);
+    assert.ok(tight.upsert(id, row));
+    assert.ok(tight.byteLength <= maxBytes);
+    if (id === "64") assert.ok(tight.byteLength > maxBytes / 2);
+  }
+  tight.seal();
+  full.seal();
+  assert.equal(tight.byteLength, maxBytes);
+  assert.ok(full.byteLength > maxBytes);
+  assertNear(tight.computeMean(), full.computeMean(), 1e-12);
+  const q = normalizeF32(seededVector(551, dimensions));
+  const edges = [
+    { u: q, muDot: 0.1, sessionId: "a" },
+    { u: normalizeF32(seededVector(552, dimensions)), muDot: -0.02, sessionId: "b" },
+  ];
+  const sessions = ids.map((_, i) => (i % 2 ? "a" : "b"));
+  const a = new Float64Array(ids.length);
+  const b = new Float64Array(ids.length);
+  tight.scoreIds(q, ids, a);
+  full.scoreIds(q, ids, b);
+  assertNear(a, b);
+  const ta = tight.resolveIds(ids);
+  const fb = full.resolveIds(ids);
+  tight.scoreEdgesMaxResolved(edges, ta, a);
+  full.scoreEdgesMaxResolved(edges, fb, b);
+  assertNear(a, b);
+  const flags = new Uint8Array(ids.length);
+  tight.scoreCrossSessionEdgesMaxResolved(edges, ta, sessions, a, flags);
+  full.scoreCrossSessionEdgesMaxResolved(edges, fb, sessions, b, flags);
+  assertNear(a, b);
+});
+
+test("empty pages release base and packed bytes and reuse indices without moving survivors", () => {
+  const soa = new SegmentedVectorSoa({ dimensions: 128, segmentCapacity: 32 });
+  const ids = Array.from({ length: 64 }, (_, i) => String(i));
+  for (const id of ids) soa.upsert(id, seededVector(Number(id), 128), Number(id));
+  soa.seal();
+  const before = soa.byteLength;
+  assert.equal(soa.segmentCount, 2);
+  const q = normalizeF32(seededVector(42, 128));
+  const kept = ids.slice(32);
+  const scores = new Float64Array(32);
+  soa.scoreIds(q, kept, scores);
+  for (const id of ids.slice(0, 32)) assert.ok(soa.delete(id));
+  assert.equal(soa.segmentCount, 1);
+  assert.equal(soa.byteLength, before / 2);
+  soa.seal();
+  assertNear(soa.computeMean(), soa.computeMean(kept), 1e-12);
+  assert.deepEqual(soa.filterIdsByTimeWindow(ids, 31, 33), ["32", "33"]);
+  soa.upsert("later", q, 100);
+  assert.deepEqual([...soa.resolveIds(["32", "later"]).segIdxOf], [1, 0]);
+  const after = new Float64Array(32);
+  soa.scoreIds(q, kept, after);
+  assert.deepEqual(after, scores);
+  assert.ok(Math.abs(soa.cosineBetween("later", "32") - scores[0]!) < 1e-5);
+  soa.delete("34");
+  soa.upsert("unknown", q);
+  soa.compact();
+  assert.deepEqual([...soa.resolveIds(["32", "later", "unknown"]).segIdxOf], [0, 0, 1]);
+  assert.deepEqual(soa.filterIdsByTimeWindow([...ids, "later", "unknown"], 99, 100), [
+    "later",
+    "unknown",
+  ]);
+  for (const id of [...kept, "later", "unknown"]) soa.delete(id);
+  assert.equal(soa.segmentCount, 0);
+  assert.equal(soa.byteLength, 0);
+  assert.ok(soa.upsert("new", q, 5));
+  assert.equal(soa.segmentCount, 1);
+});
+
+test("budget pressure compacts holes during churn, including overwrites at exact capacity", () => {
+  const dimensions = 8;
+  const segmentCapacity = 8;
+  const maxBytes = 3 * (segmentCapacity * (dimensions * 4 + 9) + dimensions * 8);
+  const soa = new SegmentedVectorSoa({ dimensions, segmentCapacity, maxBytes });
+  const ids = Array.from({ length: 24 }, (_, i) => String(i));
+  for (let round = 0; round < 12; round++) {
+    const live = round < 10 ? ids.slice(0, 16) : ids;
+    const expected = new Float64Array(dimensions);
+    for (let i = 0; i < live.length; i++) {
+      const index = (i * 7) % live.length;
+      const time = round * 100 + index;
+      const row = seededVector(time, dimensions);
+      assert.ok(soa.upsert(live[index]!, row, time));
+      assert.ok(soa.byteLength <= maxBytes);
+      const unit = normalizeF32(row);
+      for (let d = 0; d < dimensions; d++) expected[d] = expected[d]! + unit[d]! / live.length;
+    }
+    assert.equal(soa.aliveCount, live.length);
+    assert.equal(soa.byteLength, (soa.segmentCount * maxBytes) / 3);
+    assertNear(soa.computeMean(), expected, 1e-12);
+    assert.deepEqual(soa.filterIdsByTimeWindow(ids, round * 100 + 4, round * 100 + 7), [
+      "4",
+      "5",
+      "6",
+      "7",
+    ]);
+    for (const id of live)
+      assert.deepEqual(
+        soa.getNormalizedRow(id),
+        normalizeF32(seededVector(round * 100 + Number(id), dimensions)),
+      );
+  }
+  assert.equal(soa.upsert("overflow", seededVector(10, dimensions)), false);
+  assert.equal(soa.aliveCount, 24);
+});

@@ -41,10 +41,10 @@ interface VectorLocation {
 }
 
 interface VectorSegment {
+  readonly baseBytes: number;
   readonly capacity: number;
   count: number;
   aliveCount: number;
-  readonly ids: string[];
   readonly alive: Uint8Array;
   readonly eventTimes: Float64Array;
   minEventTime: number;
@@ -114,33 +114,19 @@ function scratchSlice(
   return { backing, view: backing.length === rows ? backing : backing.subarray(0, rows) };
 }
 
-function createSegment(
-  capacity: number,
-  dimensions: number,
-): {
-  readonly segment: VectorSegment;
-  readonly baseBytes: number;
-} {
-  const flat = new Float32Array(capacity * dimensions);
-  const alive = new Uint8Array(capacity);
-  const eventTimes = new Float64Array(capacity).fill(Number.NaN);
-  const sumVec = new Float64Array(dimensions);
-  const baseBytes = flat.byteLength + alive.byteLength + eventTimes.byteLength + sumVec.byteLength;
+function createSegment(capacity: number, dimensions: number, baseBytes: number): VectorSegment {
   return {
-    segment: {
-      capacity,
-      count: 0,
-      aliveCount: 0,
-      ids: [],
-      alive,
-      eventTimes,
-      minEventTime: Infinity,
-      maxEventTime: -Infinity,
-      hasUnknownTime: false,
-      flat,
-      sumVec,
-    },
     baseBytes,
+    capacity,
+    count: 0,
+    aliveCount: 0,
+    alive: new Uint8Array(capacity),
+    eventTimes: new Float64Array(capacity).fill(Number.NaN),
+    minEventTime: Infinity,
+    maxEventTime: -Infinity,
+    hasUnknownTime: false,
+    flat: new Float32Array(capacity * dimensions),
+    sumVec: new Float64Array(dimensions),
   };
 }
 
@@ -215,8 +201,14 @@ export class SegmentedVectorSoa {
   readonly dimensions: number;
   readonly segmentCapacity: number;
   readonly maxBytes: number;
-  readonly #segments: VectorSegment[] = [];
-  readonly #idToLoc = new Map<string, VectorLocation>();
+  readonly #pageBytes: number;
+  #segments: Array<VectorSegment | undefined> = [];
+  #idToLoc = new Map<string, VectorLocation>();
+  #freeSegIds: number[] = [];
+  #tailSegIdx = -1;
+  #liveSegmentCount = 0;
+  #totalSlots = 0;
+  #packedEvicted = false;
   #aliveCount = 0;
   #byteLength = 0;
 
@@ -230,6 +222,8 @@ export class SegmentedVectorSoa {
     }
     this.dimensions = options.dimensions;
     this.segmentCapacity = segCap;
+    // Flat rows, alive flags, event times and Float64 sums. Check before allocating.
+    this.#pageBytes = segCap * (this.dimensions * 4 + 1 + 8) + this.dimensions * 8;
     this.maxBytes = options.maxBytes ?? DEFAULT_SOA_MAX_BYTES;
   }
 
@@ -238,7 +232,7 @@ export class SegmentedVectorSoa {
   }
 
   get segmentCount(): number {
-    return this.#segments.length;
+    return this.#liveSegmentCount;
   }
 
   get byteLength(): number {
@@ -255,28 +249,45 @@ export class SegmentedVectorSoa {
     if (!Number.isFinite(norm) || norm <= 0) return false;
     if (this.#idToLoc.has(id)) this.delete(id);
 
-    const segIdx = this.#ensureWritableTailSegment();
+    let segIdx = this.#ensureWritableTailSegment();
+    // Even one hole matters for an overwrite at the exact flat capacity.
+    if (segIdx < 0 && this.#aliveCount < this.#totalSlots) {
+      this.compact();
+      segIdx = this.#ensureWritableTailSegment();
+    }
     if (segIdx < 0) return false;
+    this.#append(segIdx, id, rawVector, 1 / norm, eventTimeMs);
+    return true;
+  }
+
+  #append(
+    segIdx: number,
+    id: string,
+    rawVector: Float32Array,
+    invNorm: number,
+    eventTimeMs?: number,
+  ): void {
     const seg = this.#segments[segIdx]!;
     this.#clearSegmentPacked(seg);
 
     const slot = seg.count;
     seg.count = slot + 1;
     seg.aliveCount += 1;
-    seg.ids.push(id);
     seg.alive[slot] = 1;
     updateSegmentZoneMap(seg, slot, eventTimeMs);
-    writeNormalizedSlot(seg, slot, rawVector, 1 / norm, this.dimensions);
+    writeNormalizedSlot(seg, slot, rawVector, invNorm, this.dimensions);
     this.#idToLoc.set(id, { segIdx, slot });
     this.#aliveCount += 1;
-    return true;
+    this.#totalSlots++;
   }
 
   /** Chunk Zone Map pruning: skips entire segments whose [minEventTime, maxEventTime] misses [startMs, endMs]. */
   filterIdsByTimeWindow(ids: readonly string[], startMs?: number, endMs?: number): string[] {
     if (startMs === undefined && endMs === undefined) return [...ids];
     const out: string[] = [];
-    const segPossible = this.#segments.map((seg) => segmentMayOverlapWindow(seg, startMs, endMs));
+    const segPossible = this.#segments.map(
+      (seg) => seg && segmentMayOverlapWindow(seg, startMs, endMs),
+    );
     for (const id of ids) {
       const loc = this.#idToLoc.get(id);
       if (!loc || !segPossible[loc.segIdx]) continue;
@@ -295,11 +306,47 @@ export class SegmentedVectorSoa {
     this.#aliveCount -= 1;
     subtractSlotFromSum(seg, loc.slot, this.dimensions);
     this.#idToLoc.delete(id);
+    if (!seg.aliveCount) this.#releaseSegment(loc.segIdx, seg);
     return true;
   }
 
+  #releaseSegment(idx: number, seg: VectorSegment): void {
+    this.#clearSegmentPacked(seg);
+    this.#byteLength -= seg.baseBytes;
+    this.#totalSlots -= seg.count;
+    this.#segments[idx] = undefined;
+    this.#liveSegmentCount--;
+    if (idx === this.#tailSegIdx) this.#tailSegIdx = -1;
+    this.#freeSegIds.push(idx);
+    if (!this.#liveSegmentCount) this.#packedEvicted = false;
+  }
+
+  /** Rebuild live rows off to the side. Previously resolved physical addresses expire on mutation. */
+  compact(): void {
+    if (this.#aliveCount === this.#totalSlots && !this.#freeSegIds.length) return;
+    const next = new SegmentedVectorSoa(this);
+    next.#packedEvicted = true;
+    // Map insertion order is append order, even when physical page IDs were recycled.
+    for (const [id, { segIdx, slot }] of this.#idToLoc) {
+      const seg = this.#segments[segIdx]!;
+      const start = slot * this.dimensions;
+      const row = seg.flat.subarray(start, start + this.dimensions);
+      // Unit rows already have Float32 precision. Never normalize them a second time.
+      next.#append(next.#ensureWritableTailSegment(), id, row, 1, seg.eventTimes[slot]);
+    }
+    this.#segments = next.#segments;
+    this.#idToLoc = next.#idToLoc;
+    this.#freeSegIds = [];
+    this.#tailSegIdx = next.#tailSegIdx;
+    this.#liveSegmentCount = next.#liveSegmentCount;
+    this.#totalSlots = next.#totalSlots;
+    this.#byteLength = next.#byteLength;
+    this.#packedEvicted = false;
+    this.seal();
+  }
+
   seal(): void {
-    for (const seg of this.#segments) this.#sealSegment(seg);
+    for (const seg of this.#segments) if (seg) this.#sealSegment(seg);
   }
 
   getNormalizedRow(id: string): Float32Array | undefined {
@@ -364,7 +411,7 @@ export class SegmentedVectorSoa {
       const mean = new Float64Array(this.dimensions);
       if (this.#aliveCount === 0) return mean;
       for (const seg of this.#segments) {
-        if (seg.aliveCount === 0) continue;
+        if (!seg) continue;
         for (let d = 0; d < this.dimensions; d++) mean[d] = mean[d]! + seg.sumVec[d]!;
       }
       for (let d = 0; d < this.dimensions; d++) mean[d] = mean[d]! / this.#aliveCount;
@@ -585,23 +632,51 @@ export class SegmentedVectorSoa {
   }
 
   #ensureWritableTailSegment(): number {
-    const lastIdx = this.#segments.length - 1;
-    if (lastIdx >= 0) {
-      const tail = this.#segments[lastIdx]!;
-      if (tail.count < tail.capacity) return lastIdx;
-      this.#sealSegment(tail);
+    const tail = this.#segments[this.#tailSegIdx];
+    if (tail && tail.count < tail.capacity) return this.#tailSegIdx;
+    if (
+      this.#byteLength + this.#pageBytes > this.maxBytes &&
+      !this.#evictPackedFor(this.#pageBytes)
+    )
+      return -1;
+    const segment = createSegment(this.segmentCapacity, this.dimensions, this.#pageBytes);
+    const idx = this.#freeSegIds.pop() ?? this.#segments.length;
+    this.#segments[idx] = segment;
+    this.#tailSegIdx = idx;
+    this.#liveSegmentCount++;
+    this.#byteLength += segment.baseBytes;
+    if (tail) this.#sealSegment(tail);
+    return idx;
+  }
+
+  #evictPackedFor(neededBytes: number): boolean {
+    for (const seg of this.#segments) {
+      if (!seg?.packed) continue;
+      this.#packedEvicted = true;
+      this.#clearSegmentPacked(seg);
+      if (this.#byteLength + neededBytes <= this.maxBytes) return true;
     }
-    const { segment, baseBytes } = createSegment(this.segmentCapacity, this.dimensions);
-    if (this.#byteLength + baseBytes > this.maxBytes) return -1;
-    this.#segments.push(segment);
-    this.#byteLength += baseBytes;
-    return this.#segments.length - 1;
+    return false;
   }
 
   #sealSegment(seg: VectorSegment): void {
-    if (seg.packed || seg.count < 32 || this.dimensions < SIMD_MIN_DIMENSIONS) return;
+    if (
+      this.#packedEvicted ||
+      seg.packed ||
+      seg.count < 32 ||
+      this.dimensions < SIMD_MIN_DIMENSIONS
+    )
+      return;
+    const available = this.maxBytes - this.#byteLength;
+    if (available < seg.count * 8) return;
     const activeView = seg.flat.subarray(0, seg.count * this.dimensions);
-    const packed = PackedVectorMatrix.fromNormalizedRows(activeView, seg.count, this.dimensions);
+    // The matrix shares its input view. Limit native packing before it allocates.
+    const packed = PackedVectorMatrix.fromNormalizedRows(
+      activeView,
+      seg.count,
+      this.dimensions,
+      activeView.byteLength + available,
+    );
     const extraBytes = packed.byteLength - activeView.byteLength;
     if (extraBytes > 0 && this.#byteLength + extraBytes > this.maxBytes) return;
     seg.packed = packed;
@@ -612,7 +687,7 @@ export class SegmentedVectorSoa {
     if (!seg.packed) return;
     const activeBytes = seg.count * this.dimensions * 4;
     const extraBytes = Math.max(0, seg.packed.byteLength - activeBytes);
-    this.#byteLength = Math.max(0, this.#byteLength - extraBytes);
+    this.#byteLength -= extraBytes;
     seg.packed = undefined;
   }
 

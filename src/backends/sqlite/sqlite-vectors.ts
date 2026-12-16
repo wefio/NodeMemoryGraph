@@ -45,6 +45,26 @@ import {
   hydrateMemoriesFromRows,
 } from "./sqlite-relational.ts";
 
+interface SoaKey {
+  db: DatabaseSync;
+  version: number;
+  changes: number;
+  model: string;
+  dimensions: number;
+}
+
+type SoaState = SoaKey &
+  (
+    | { readonly ok: false }
+    | { readonly ok: true; soa: SegmentedVectorSoa; chunks: Map<string, Float32Array[]> }
+  );
+
+function soaKey(db: DatabaseSync, model: string, dimensions: number): SoaKey {
+  const version = Number(db.prepare("PRAGMA data_version").get()!.data_version);
+  const changes = Number(db.prepare("SELECT total_changes() AS n").get()!.n);
+  return { db, version, changes, model, dimensions };
+}
+
 /** SQLite owns the vectors, the persisted missing-vector queue and the candidate queries. */
 export class SqliteMemoryVectors implements MemoryVectorIndex {
   private readonly db: DatabaseSync;
@@ -63,17 +83,16 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
     groups: Map<string, SnapshotVector[]>;
   };
   private emptyPending?: { indexId: string; version: number; changes: number };
-  private soaState?: {
-    db: DatabaseSync;
-    version: number;
-    changes: number;
-    model: string;
-    dimensions: number;
-    soa: SegmentedVectorSoa;
-    chunks: Map<string, Float32Array[]>;
-  };
+  private soaState?: SoaState;
+  private readonly soaMaxBytes?: number;
 
-  constructor(db: DatabaseSync, namespace: string, reader: (view: MemoryReadView) => DatabaseSync) {
+  constructor(
+    db: DatabaseSync,
+    namespace: string,
+    reader: (view: MemoryReadView) => DatabaseSync,
+    soaMaxBytes?: number,
+  ) {
+    this.soaMaxBytes = soaMaxBytes;
     this.db = db;
     this.namespace = namespace;
     this.reader = reader;
@@ -190,6 +209,7 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
     validateVectors(vectors, documents.length);
     const dimensions = vectors[0]!.length;
     const encoded = vectors.map(encodeVector);
+    this.validateSoaBeforeWrite();
     vectorWrite(this.db, () => {
       const existing = this.db
         .prepare("SELECT dimensions FROM nmg_memory_vectors WHERE namespace=? AND model=? LIMIT 1")
@@ -212,15 +232,35 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
 
   /** Remove derived vectors immediately when a memory is deleted, forgotten, or retained. */
   deleteForMemory(memoryId: string): void {
+    this.validateSoaBeforeWrite();
     vectorWrite(this.db, () => this.deleteMemoryRows(memoryId));
-    if (this.soaState?.db === this.db) {
-      this.soaState.soa.delete(memoryId);
-      this.soaState.chunks.delete(memoryId);
-      this.soaState.version = Number(this.db.prepare("PRAGMA data_version").get()!.data_version);
-      this.soaState.changes = Number(this.db.prepare("SELECT total_changes() AS n").get()!.n);
-    } else {
+    const cur = this.soaState;
+    if (!cur?.ok) {
+      // Removing rows may make a previously rejected projection fit.
       this.soaState = undefined;
+      return;
     }
+    cur.soa.delete(memoryId);
+    cur.chunks.delete(memoryId);
+    this.refreshSoaAfterWrite(cur);
+  }
+
+  // Never bless stale rows with a new stamp or publish changes subject to rollback.
+  private validateSoaBeforeWrite(): void {
+    const cur = this.soaState;
+    if (!cur) return;
+    if (!cur.ok || cur.db !== this.db || this.db.isTransaction) {
+      this.soaState = undefined;
+      return;
+    }
+    const key = soaKey(this.db, cur.model, cur.dimensions);
+    if (key.version !== cur.version || key.changes !== cur.changes) this.soaState = undefined;
+  }
+
+  private refreshSoaAfterWrite(cur: SoaState): void {
+    const key = soaKey(this.db, cur.model, cur.dimensions);
+    if (cur.version !== key.version) this.soaState = undefined;
+    else cur.changes = key.changes;
   }
 
   private deleteMemoryRows(memoryId: string): void {
@@ -472,33 +512,25 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
   }
 
   private ensureSoaState(db: DatabaseSync, model: string, dimensions: number) {
-    const version = Number(db.prepare("PRAGMA data_version").get()!.data_version);
-    const changes = Number(db.prepare("SELECT total_changes() AS n").get()!.n);
+    const key = soaKey(db, model, dimensions);
     const cur = this.soaState;
     if (
       cur &&
       cur.db === db &&
-      cur.version === version &&
-      cur.changes === changes &&
+      cur.version === key.version &&
+      cur.changes === key.changes &&
       cur.model === model &&
       cur.dimensions === dimensions
     ) {
-      return cur;
+      return cur.ok ? cur : undefined;
     }
-    const built = buildSoaFromSqlite(db, this.namespace, model, dimensions);
+    this.soaState = undefined;
+    const built = buildSoaFromSqlite(db, this.namespace, model, dimensions, this.soaMaxBytes);
     if (!built) {
-      this.soaState = undefined;
+      this.soaState = { ...key, ok: false };
       return undefined;
     }
-    this.soaState = {
-      db,
-      version,
-      changes,
-      model,
-      dimensions,
-      soa: built.soa,
-      chunks: built.chunks,
-    };
+    this.soaState = { ...key, ok: true, ...built };
     return this.soaState;
   }
 
@@ -509,7 +541,7 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
     vectors: readonly (number[] | Float32Array)[],
   ): void {
     const cur = this.soaState;
-    if (!cur || cur.db !== this.db || cur.model !== indexId || cur.dimensions !== dimensions) {
+    if (!cur?.ok || cur.db !== this.db || cur.model !== indexId || cur.dimensions !== dimensions) {
       this.soaState = undefined;
       return;
     }
@@ -523,12 +555,16 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
       const vec = vectors[i]!;
       const f32 = vec instanceof Float32Array ? vec : Float32Array.from(vec);
       if (doc.chunkIndex === undefined) {
+        // savePrimaryBatch uses INSERT OR IGNORE; an existing primary stays unchanged.
+        if (cur.soa.has(doc.id)) continue;
         const meta = stmt.get(this.namespace, indexId, doc.id, dimensions) as
           { eventTime?: string | null } | undefined;
         if (!meta) continue;
         const t = meta.eventTime ? Date.parse(meta.eventTime) : undefined;
         if (!cur.soa.upsert(doc.id, f32, t)) {
-          this.soaState = undefined;
+          cur.soa.compact();
+          if (cur.soa.upsert(doc.id, f32, t)) continue;
+          this.soaState = { ...soaKey(this.db, indexId, dimensions), ok: false };
           return;
         }
       } else {
@@ -537,8 +573,7 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
         cur.chunks.set(doc.id, list);
       }
     }
-    cur.version = Number(this.db.prepare("PRAGMA data_version").get()!.data_version);
-    cur.changes = Number(this.db.prepare("SELECT total_changes() AS n").get()!.n);
+    this.refreshSoaAfterWrite(cur);
   }
 
   private matchingSnapshot(
@@ -876,8 +911,9 @@ function buildSoaFromSqlite(
   namespace: string,
   model: string,
   dimensions: number,
+  maxBytes?: number,
 ): { readonly soa: SegmentedVectorSoa; readonly chunks: Map<string, Float32Array[]> } | undefined {
-  const soa = new SegmentedVectorSoa({ dimensions });
+  const soa = new SegmentedVectorSoa({ dimensions, maxBytes });
   const primaryRows = db
     .prepare(
       `SELECT v.id, v.vector, m.event_time AS eventTime FROM nmg_memory_vectors v

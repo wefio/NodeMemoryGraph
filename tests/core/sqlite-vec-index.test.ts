@@ -12,6 +12,7 @@ import type {
   MemoryVectorDocument,
 } from "../../src/backends/backend.ts";
 import { SqliteMemoryBackend } from "../../src/backends/sqlite/sqlite-backend.ts";
+import { SqliteMemoryVectors } from "../../src/backends/sqlite/sqlite-vectors.ts";
 import { MemoryEngine } from "../../src/engine/engine.ts";
 import type { MemoryRecord } from "../../src/engine/types.ts";
 import { removeTempDirectory } from "../helpers/temp-directory.ts";
@@ -662,4 +663,65 @@ test("time cutoffs precede vector reads and reuse overlapping immutable rows onl
   await read(0, 1, 0, 2);
   backend.vectorIndex.save(model, [doc(memories[0]!)], [[0, 1]]);
   await read(1, 2, 3, 0);
+});
+
+test("SoA caches rejected builds by SQLite stamp, retries after deletion and remembers failed saves", async (t) => {
+  const { backend, engine, path } = setup(t, true);
+  const memory = (await engine.remember({ statement: "one more vector" })).memory;
+  const db = backend["writer"];
+  const view = await backend.openRead();
+  const vector = Array.from({ length: 128 }, (_, i) => (i === 0 ? 1 : 0));
+  const request = { ...semantic, vector };
+  // One page fits. Populate the vector authority directly to avoid 512 unrelated memory commits.
+  const index = new SqliteMemoryVectors(db, namespace, () => db, 270000);
+  db.prepare(
+    `WITH RECURSIVE rows(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM rows WHERE i<513)
+    INSERT INTO nmg_memory_vectors SELECT ?, ?, 'row-' || i, 128, ? FROM rows`,
+  ).run(namespace, model, Buffer.from(Float32Array.from(vector).buffer));
+  const prepared = t.mock.method(db, "prepare");
+  const scans = () =>
+    prepared.mock.calls.filter((call) => call.arguments[0].includes("ORDER BY m.event_time, v.id"))
+      .length;
+  const read = () => index.scoresWithSoa(view, ["row-1", memory.id], request);
+  assert.equal(read().vectorSoa, undefined);
+  assert.equal(read().scores.get("row-1"), 1);
+  assert.equal(scans(), 1);
+  const other = openInspector(path);
+  try {
+    other
+      .prepare("UPDATE nmg_memory_vectors SET vector=? WHERE namespace=? AND id='row-1'")
+      .run(Buffer.from(Float32Array.from(vector, (v) => -v).buffer), namespace);
+  } finally {
+    other.close();
+  }
+  assert.equal(read().scores.get("row-1"), -1);
+  assert.equal(read().vectorSoa, undefined);
+  assert.equal(scans(), 2);
+  index.deleteForMemory("row-513");
+  assert.equal(read().vectorSoa?.aliveCount, 512);
+  assert.equal(scans(), 3);
+  index.save(model, [doc(memory)], [vector]);
+  assert.equal(read().scores.get(memory.id), 1);
+  assert.equal(read().vectorSoa, undefined);
+  assert.equal(scans(), 3);
+  index.deleteForMemory("row-512");
+  const live = read().vectorSoa;
+  assert.equal(live?.aliveCount, 512);
+  assert.equal(scans(), 4);
+  index.deleteForMemory("row-511");
+  assert.equal(read().vectorSoa, live);
+  assert.equal(live?.aliveCount, 511);
+  index.save(model, [doc(memory)], [vector.map((v) => -v)]);
+  assert.equal(read().scores.get(memory.id), 1);
+  assert.equal(scans(), 4);
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    index.deleteForMemory(memory.id);
+    assert.equal(read().scores.has(memory.id), false);
+  } finally {
+    db.exec("ROLLBACK");
+  }
+  assert.equal(read().scores.get(memory.id), 1);
+  assert.equal(scans(), 5);
+  await backend.closeRead(view);
 });
