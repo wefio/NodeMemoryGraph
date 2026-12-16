@@ -5,6 +5,7 @@ import { recallTriggersFromStoredMarkers } from "../../scheduler/orchestration/r
 import type { MemoryMarker } from "../types.ts";
 
 export interface RerankCandidate {
+  readonly tailPick?: true;
   readonly id: string;
   readonly statement: string;
   readonly normalizedStatement?: string;
@@ -26,6 +27,7 @@ export interface RerankCandidate {
 }
 
 export interface ScoredCandidateId {
+  readonly tailPick?: true;
   readonly id: string;
   readonly score: number;
 }

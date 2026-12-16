@@ -27,7 +27,10 @@ import {
   CONVERGED_RESIDUAL_ALPHA,
   CONVERGED_TOPOB_WEIGHT,
   scoreConvergedCandidates,
+  scoreSmoothHypergraphPrefix,
 } from "../../src/engine/operators/converged-scorer.ts";
+import type { MarginalSelectionOptions } from "../../src/engine/operators/marginal-selection.ts";
+import { smoothSlotWeight } from "../../src/engine/operators/hypergraph-joint.ts";
 import {
   reciprocalRankResponse,
   standardizeResponse,
@@ -697,6 +700,214 @@ test("terminal prefix matches the full readout including nonfinite inputs and mi
   assert.deepEqual(run(1, 20), run(1));
   matrix.data[5] = Number.MAX_VALUE;
   assert.deepEqual(run(1, 20), run(1));
+});
+
+const marginal = { sessionDecay: 0.04, unmetTailSlots: 1, neighborTailSlots: 1 };
+
+function marginalFixture(n = 100) {
+  const candidates = Array.from({ length: n }, (_, i) =>
+    makeCandidate(String(i), "ordinary", 0, { sessionId: i < 5 ? "a" : "b", turnOrdinal: i }),
+  );
+  const anchors = Array.from({ length: n }, (_, i) => Math.max(1, 30 - i));
+  const run = (
+    k: number,
+    selection?: MarginalSelectionOptions,
+    queryText = "",
+    cjkPostings?: RerankContext["cjkPostings"],
+    capture = true,
+  ) => {
+    const context = { candidates: candidates.slice(), queryText, cjkPostings };
+    const matrix = materializeConverged(
+      evaluateConvergedColumns(
+        context,
+        matchConvergedResponses(context),
+        addressConvergedResponses(context),
+        false,
+        undefined,
+        undefined,
+        capture,
+      ),
+    );
+    matrix.data.fill(0);
+    anchors.forEach((v, i) => {
+      matrix.data[i * CONVERGED_FEATURE_DIM + 5] = v;
+    });
+    return scoreSmoothHypergraphPrefix(
+      matrix,
+      new Float64Array(n),
+      candidates,
+      k,
+      0,
+      { lambda: 1.5, onsetK: 6, tau: 2, selection },
+      undefined,
+      context,
+    ).scores;
+  };
+  return { candidates, anchors, run };
+}
+
+test("marginal selection preserves single-stream rankings and scores including rare conjunctions", () => {
+  const { candidates, run } = marginalFixture();
+  for (const sessionId of ["one", null]) {
+    for (const [i, c] of candidates.entries())
+      candidates[i] = { ...c, sessionId, statement: i === 90 ? "quartz opal" : "ordinary" };
+    assert.deepEqual(run(10, marginal, "quartz opal"), run(10));
+  }
+});
+
+test("soft decay admits challengers below the old cutoff and never caps strong sessions", () => {
+  const { anchors, run } = marginalFixture();
+  anchors.splice(0, 6, 50, 47, 46, 45, 44, 43);
+  const rows = run(5, { sessionDecay: 0.04 });
+  assert.deepEqual(
+    rows.map((r) => r.id),
+    ["0", "1", "5", "2", "3"],
+  );
+  assert.equal(rows[1]!.score, 47 / 1.04);
+  assert.equal(rows[2]!.score, 43);
+  assert.deepEqual(run(5, { sessionDecay: -1 }), run(5));
+});
+
+test("rare bigrams use eligible posting rows and cannot displace the protected five", () => {
+  const { candidates, run } = marginalFixture();
+  candidates[90] = { ...candidates[90]!, statement: "星尘" };
+  const postings = {
+    recordCount: 102,
+    idToProjRow: new Map(candidates.map((c, i) => [c.id, 99 - i])),
+    postings: new Map([["星尘", Int32Array.of(9, 100, 101)]]),
+  };
+  const opt = { unmetTailSlots: 1, neighborTailSlots: 1 };
+  const rows = run(10, opt, "星尘", postings);
+  assert.deepEqual(rows.slice(0, 8), run(10).slice(0, 8));
+  assert.equal(rows[8]!.id, "90");
+  assert.deepEqual(rows, run(10, opt, "星尘", postings, false));
+  assert.deepEqual(rows, run(10, opt, "星尘"));
+  assert.deepEqual(run(5, opt, "星尘"), run(5));
+  assert.deepEqual(run(6, opt, "星尘").slice(0, 5), run(5));
+  candidates[0] = { ...candidates[0]!, statement: "星尘" };
+  assert.deepEqual(run(10, opt, "星尘"), run(10));
+});
+
+test("long CJK runs supply sliding bigrams to distinct unmet slots with remapped postings", () => {
+  const { candidates, run } = marginalFixture();
+  candidates[90] = { ...candidates[90]!, statement: "星尘" };
+  candidates[91] = { ...candidates[91]!, statement: "巨鲸" };
+  const postings = {
+    recordCount: 100,
+    idToProjRow: new Map(candidates.map((c, i) => [c.id, 99 - i])),
+    postings: new Map([
+      ["星尘", Int32Array.of(9)],
+      ["巨鲸", Int32Array.of(8)],
+    ]),
+  };
+  const query = "请查星尘计划和巨鲸项目的日期";
+  const one = run(10, marginal, query, postings);
+  const two = run(10, { sessionDecay: 0.04, unmetTailSlots: 2 }, query, postings);
+  assert.deepEqual(two.slice(0, 9), one.slice(0, 9));
+  assert.equal(one.filter((row) => row.tailPick).length, 1);
+  assert.deepEqual(
+    two.filter((row) => row.tailPick).map((row) => row.id),
+    ["90", "91"],
+  );
+  assert.deepEqual(two, run(10, { sessionDecay: 0.04, unmetTailSlots: 2 }, query));
+});
+
+test("unmet English evidence needs two distinct uncovered terms", () => {
+  const { candidates, run } = marginalFixture();
+  candidates[91] = { ...candidates[91]!, statement: "quartz opal" };
+  const opt = { unmetTailSlots: 1 };
+  assert.deepEqual(run(8, opt, "quartz quartz"), run(8));
+  assert.equal(run(8, opt, "quartz opal").at(-1)!.id, "91");
+  candidates[2] = { ...candidates[2]!, statement: "quartz" };
+  assert.deepEqual(run(8, opt, "quartz opal"), run(8));
+});
+
+test("unmet takes priority and a shared neighbor is skipped for the other adjacent turn", () => {
+  const { candidates, run } = marginalFixture();
+  candidates[0] = { ...candidates[0]!, turnOrdinal: 21 };
+  candidates[98] = {
+    ...candidates[98]!,
+    sessionId: "a",
+    turnOrdinal: 20,
+    statement: "quartz opal",
+  };
+  candidates[95] = { ...candidates[95]!, sessionId: "a", turnOrdinal: 22 };
+  const rows = run(10, marginal, "quartz opal");
+  assert.deepEqual(rows.slice(0, 8), run(8, { sessionDecay: 0.04 }));
+  assert.deepEqual(
+    rows.slice(8).map((r) => r.id),
+    ["98", "95"],
+  );
+});
+
+test("neighbor supplements recover pruned rows in turn order, with no duplicates or score increase", () => {
+  const { candidates, run } = marginalFixture();
+  candidates[0] = { ...candidates[0]!, turnOrdinal: 21 };
+  candidates[99] = { ...candidates[99]!, sessionId: "a", turnOrdinal: 20 };
+  candidates[95] = { ...candidates[95]!, sessionId: "a", turnOrdinal: 22 };
+  const rows = run(10, { neighborTailSlots: 2 });
+  assert.deepEqual(rows.slice(0, 8), run(8));
+  assert.deepEqual(
+    rows.slice(8).map((r) => r.id),
+    ["99", "95"],
+  );
+  assert.equal(new Set(rows.map((r) => r.id)).size, 10);
+  assert.ok(rows.every((row, i) => !i || row.score <= rows[i - 1]!.score));
+});
+
+test("per-slot upper bounds reproduce exhaustive session decay with signed residuals and ties", () => {
+  const n = 257;
+  const candidates = Array.from({ length: n }, (_, i) =>
+    makeCandidate(String(i), "", 0, {
+      sessionId: i % 11 ? String(i % 4) : null,
+    }),
+  );
+  const data = new Float64Array(n * CONVERGED_FEATURE_DIM);
+  const matrix = {
+    numCandidates: n,
+    numFeatures: CONVERGED_FEATURE_DIM,
+    featureNames: CONVERGED_FEATURE_NAMES,
+    data,
+  };
+  const opt = { lambda: 1.5, onsetK: 6, tau: 2, selection: { sessionDecay: 0.04 } };
+  const h2 = Float64Array.from(candidates, (_, i) => (i % 7) / 2);
+  for (let i = 0; i < n; i++) data[i * CONVERGED_FEATURE_DIM + 5] = (i % 49) - 30;
+  for (const scale of [0, -1, 1]) {
+    const exact = scoreConvergedCandidates(matrix, scale);
+    const shift = 1 - (-30 - Math.abs(scale) * CONVERGED_RESIDUAL_ALPHA);
+    const sessions = new Map<string, number>();
+    const remaining = new Set(candidates.keys());
+    let previous = Infinity;
+    const expected = Array.from({ length: 20 }, (_, slot) => {
+      const weight = smoothSlotWeight(slot + 1, opt);
+      const score = (i: number) =>
+        (exact[i]! + weight * h2[i]! + shift) /
+        (1 + 0.04 * (sessions.get(candidates[i]!.sessionId ?? "") ?? 0));
+      const best = [...remaining].sort(
+        (a, b) => score(b) - score(a) || exact[b]! - exact[a]! || a - b,
+      )[0]!;
+      previous = Math.min(previous, score(best));
+      remaining.delete(best);
+      const { sessionId, id } = candidates[best]!;
+      if (sessionId) sessions.set(sessionId, (sessions.get(sessionId) ?? 0) + 1);
+      return { id, score: previous };
+    });
+    let evaluated = 0;
+    const actual = scoreSmoothHypergraphPrefix(
+      matrix,
+      h2,
+      candidates,
+      20,
+      scale,
+      opt,
+      (name, count) => {
+        if (name === "mlp") evaluated += count;
+      },
+      { candidates },
+    );
+    assert.deepEqual(actual.scores, expected);
+    assert.ok(evaluated >= 20 && evaluated < n);
+  }
 });
 
 test("column readout matches dense features with ties, constant prefixes and linked targets", () => {

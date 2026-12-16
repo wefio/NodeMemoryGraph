@@ -37,6 +37,7 @@ import {
 import { standardizeResponse } from "./response-readout.ts";
 import { qkvOperators, qkvGraph } from "./qkv.ts";
 import { positiveReadout } from "./bounded-readout.ts";
+import { resolveSelection } from "./marginal-selection.ts";
 import type { RerankContext, ScoredRanking } from "./rerank-types.ts";
 
 export interface ConvergedRerankGraphOptions {
@@ -153,7 +154,7 @@ const VALID_SMOOTH_MODES = new Set<string>([
 
 function resolveSmoothHypergraph(raw: unknown): SmoothHypergraphOptions | undefined {
   if (!raw || typeof raw !== "object") return undefined;
-  const { lambda, onsetK, tau, mode } = raw as Record<string, unknown>;
+  const { lambda, onsetK, tau, mode, selection } = raw as Record<string, unknown>;
   const validMode =
     typeof mode === "string" && VALID_SMOOTH_MODES.has(mode)
       ? (mode as SmoothHypergraphMode)
@@ -166,7 +167,13 @@ function resolveSmoothHypergraph(raw: unknown): SmoothHypergraphOptions | undefi
     typeof tau === "number" &&
     Number.isFinite(tau)
   ) {
-    return { lambda, onsetK, tau, ...(validMode ? { mode: validMode } : {}) };
+    return {
+      lambda,
+      onsetK,
+      tau,
+      mode: validMode ?? "sparse",
+      selection: resolveSelection(selection),
+    };
   }
   return undefined;
 }
@@ -189,6 +196,7 @@ function runMatrixReadout(
       residualScale,
       smoothOptions,
       context.trace?.count,
+      context,
     );
   }
   const poolLimit =
@@ -305,7 +313,8 @@ export const {
         turns,
         false,
         joint,
-        smoothOpt ? (smoothOpt.mode ?? "sparse") : undefined,
+        smoothOpt?.mode,
+        !!smoothOpt?.selection?.unmetTailSlots,
       );
     }
     return params?.columnar &&
@@ -417,5 +426,11 @@ export const CONVERGED_RERANK_GRAPH: ComputeGraphSpec = createConvergedRerankGra
 export const CONVERGED_BIDIR_CROSS_RERANK_GRAPH: ComputeGraphSpec = createConvergedRerankGraph({
   id: "converged-bidir-cross-v1",
   execution: "bounded",
-  smoothHypergraph: { lambda: 1.5, onsetK: 6, tau: 2.0, mode: "bidir_cross" },
+  smoothHypergraph: {
+    lambda: 1.5,
+    onsetK: 6,
+    tau: 2.0,
+    mode: "bidir_cross",
+    selection: { sessionDecay: 0.04, unmetTailSlots: 1, neighborTailSlots: 1 },
+  },
 });

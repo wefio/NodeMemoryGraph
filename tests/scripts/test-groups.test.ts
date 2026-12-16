@@ -165,6 +165,10 @@ test("agent checks cover the CI static contract and sealed unit layer without du
   const context = parseYaml(
     readFileSync(new URL("../../agent-context.yaml", import.meta.url), "utf8"),
   ) as { routes: { id: string; verify: { blocking: string[] } }[] };
+  for (const { id, verify } of context.routes) {
+    const pack = verify.blocking.indexOf("package:check:built");
+    if (pack >= 0) assert.ok(verify.blocking.slice(0, pack).includes("build"), id);
+  }
   const route = context.routes.find(({ id }) => id === "ci-and-tests");
   assert.ok(route);
   const staticChecks = [

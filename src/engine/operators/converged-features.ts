@@ -11,6 +11,7 @@ import {
   tensorIdfResponse,
 } from "./response-readout.ts";
 import { CJK_RUN_PATTERN, searchTerms } from "./search-ranking.ts";
+import { captureRareTerm, type RareTerm } from "./marginal-selection.ts";
 
 const DATE_QUERY_RE =
   /\b(?:when|what date|what day|which day|what year|what month|how long)\b|哪一天|哪天|什么时候|啥时候|几号|哪年|哪个月|多久/i;
@@ -65,6 +66,7 @@ export interface ConvergedFeatureMatrix {
   readonly data: Float64Array;
   readonly jointBonus?: Float64Array;
   readonly sparseBridge?: Float64Array;
+  readonly rareTerms?: readonly RareTerm[];
 }
 
 function countOccurrences(text: string, term: string): number {
@@ -355,6 +357,31 @@ function computeStatementDlNorm(normalizedStatements: readonly string[]): Float6
   return dlNorm;
 }
 
+export interface SelectionContext extends Pick<RerankContext, "candidates" | "cjkPostings"> {
+  readonly query?: string;
+  readonly queryText?: string;
+  readonly normalizedStatements?: readonly string[];
+}
+
+/** Direct callers can supply a matrix produced without the optional sparse hits. */
+export function readoutRareTerms(context: SelectionContext) {
+  const { candidates, cjkPostings } = context;
+  const terms: RareTerm[] = [];
+  const query = context.queryText ?? context.query;
+  if (query) {
+    buildLiteralColumns(
+      query,
+      candidates,
+      context.normalizedStatements ?? getRerankCandidateIndex(candidates).normalizedStatements(),
+      { length: candidates.length, runs: [] },
+      cjkPostings,
+      undefined,
+      terms,
+    );
+  }
+  return terms;
+}
+
 function buildLiteralColumns(
   queryText: string,
   candidates: RerankContext["candidates"],
@@ -362,6 +389,7 @@ function buildLiteralColumns(
   turns: TurnRuns,
   cjkPostings?: RerankContext["cjkPostings"],
   supports?: number[][],
+  rareTerms?: RareTerm[],
 ) {
   const n = candidates.length;
   const terms = searchTerms(normalize(queryText));
@@ -403,6 +431,7 @@ function buildLiteralColumns(
       } else {
         scanTermHitsFull(acc, term, normalizedStatements, dlNorm, litFracRaw, supports, axis);
       }
+      if (rareTerms) captureRareTerm(rareTerms, term, n, acc.hitIdx, acc.hitCount);
       accumulateSparseTermIdf(acc, n, litIdfRaw, litSatRaw, norms);
     }
     normalizeTermAccumulator(litIdfRaw, norms.binNormSq);
@@ -539,6 +568,7 @@ export function materializeConverged(input: ConvergedInput): ConvergedFeatureMat
     data,
     ...(input.jointBonus ? { jointBonus: input.jointBonus } : {}),
     ...(input.sparseBridge ? { sparseBridge: input.sparseBridge } : {}),
+    ...(input.rareTerms ? { rareTerms: input.rareTerms } : {}),
   };
 }
 
@@ -551,6 +581,7 @@ export function evaluateConvergedColumns(
   shareRanks = true,
   joint?: JointMatch,
   smoothMode?: SmoothHypergraphMode,
+  collectRare = false,
 ) {
   const { candidates } = context;
   const { bm25, vec, f0 } = base;
@@ -559,6 +590,7 @@ export function evaluateConvergedColumns(
   const zF0 = standardizeResponse(f0);
   const topology = buildTopologyColumns(candidates, bm25, vec, turns, shareRanks);
   const supports = joint ? new Array<number[]>(candidates.length) : undefined;
+  const rareTerms: RareTerm[] | undefined = collectRare ? [] : undefined;
   const literal = buildLiteralColumns(
     queryText,
     candidates,
@@ -566,6 +598,7 @@ export function evaluateConvergedColumns(
     turns,
     context.cjkPostings,
     supports,
+    rareTerms,
   );
   let jointBonus: Float64Array | undefined;
   if (joint && supports) {
@@ -626,6 +659,7 @@ export function evaluateConvergedColumns(
     topoBTidf: topology.topoBTidf,
     ...(jointBonus ? { jointBonus } : {}),
     ...(sparseBridge ? { sparseBridge } : {}),
+    ...(rareTerms ? { rareTerms } : {}),
     write: (index: number, data: Float64Array, base: number) =>
       writeFeatureRow(data, base, index, candidates, columns),
   };

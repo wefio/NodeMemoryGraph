@@ -1101,10 +1101,10 @@ function applyScoredRanking<T extends RerankCandidate>(
 ): T[] {
   const byId = new Map(candidates.map((candidate) => [candidate.id, candidate]));
   const ordered: T[] = [];
-  for (const { id, score } of scores) {
+  for (const { id, score, tailPick } of scores) {
     const candidate = byId.get(id);
     if (!candidate || !Number.isFinite(score)) continue;
-    ordered.push({ ...candidate, combinedScore: score });
+    ordered.push({ ...candidate, combinedScore: score, ...(tailPick ? { tailPick } : {}) });
     if (ordered.length === limit) return ordered;
     byId.delete(id);
   }

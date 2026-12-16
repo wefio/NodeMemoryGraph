@@ -145,6 +145,10 @@ function selectBudgetedResponse(
   );
 }
 
+// Readout and source expansion share the tail. Keep the marker local to
+// this graph, across evidence hydration, without adding a wire field.
+const tailPick = Symbol("tailPick");
+type TailSelection = { readonly [tailPick]?: true };
 type RankableMemory = Pick<SearchCandidate, "memory" | "combinedScore">;
 type HybridSignals = ReadonlyMap<string, MemoryHybridPage["candidates"][number]>;
 
@@ -185,7 +189,7 @@ async function selectStandardHybrid<T extends RankableMemory>(
   vectorSoa?: MemoryHybridPage["vectorSoa"],
   normalizedStatements?: MemoryHybridPage["normalizedStatements"],
   cjkPostings?: MemoryHybridPage["cjkPostings"],
-): Promise<T[]> {
+): Promise<(T & TailSelection)[]> {
   if (rerankGraph === false && !budget) return ranked.slice(0, limit);
   const byId = new Map(ranked.map((candidate) => [candidate.memory.id, candidate]));
   const candidates = ranked.map((candidate) => {
@@ -237,7 +241,11 @@ async function selectStandardHybrid<T extends RankableMemory>(
   const chosen = budget
     ? selectBudgetedResponse(ordered, text, budget, limit, aligned)
     : ordered.slice(0, limit);
-  return chosen.map(({ id, combinedScore }) => ({ ...byId.get(id)!, combinedScore }));
+  return chosen.map((row) => ({
+    ...byId.get(row.id)!,
+    combinedScore: row.combinedScore,
+    ...(!budget && row.tailPick ? { [tailPick]: true as const } : {}),
+  }));
 }
 
 function fullCandidateRerankGraph(
@@ -328,7 +336,7 @@ async function evaluateDeferredNodes(
     page.normalizedStatements,
     page.cjkPostings,
   );
-  const scores = new Map(selected.map(({ memory, combinedScore }) => [memory.id, combinedScore]));
+  const scores = new Map(selected.map((row) => [row.memory.id, row]));
   return hydrateCandidates(
     port,
     selected.map(({ memory }) => ({ kind: "memory", value: memory })),
@@ -336,7 +344,7 @@ async function evaluateDeferredNodes(
     false,
     (rows) =>
       attachHybridScores(
-        rows.map((row) => ({ ...row, combinedScore: scores.get(row.memory.id)! })),
+        rows.map((row) => ({ ...row, ...scores.get(row.memory.id)! })),
         signals,
         text,
       ),
@@ -946,6 +954,13 @@ async function collectDeepTailNeighbors(
   return [...head, ...supplement, ...cappedRest];
 }
 
+function sourceSlots(out: readonly (MemorySearchResult & TailSelection)[], limit: number) {
+  // Only replace ordinary rows after the last reserved pick. Earlier
+  // selections must retain their prefix and their emitted scores.
+  const last = out.findLastIndex((row) => row[tailPick] === true);
+  return Math.min(2, Math.max(0, limit - last - 1));
+}
+
 async function collectMatchingSourceNeighbors(
   port: MemorySnapshotPort,
   results: readonly MemorySearchResult[],
@@ -957,6 +972,7 @@ async function collectMatchingSourceNeighbors(
   if (!port.adjacentSources || !out.length || limit < 10) return out;
   const terms = searchTerms(normalize(text)).filter((term) => /\p{L}/u.test(term));
   const existingRanks = new Map(out.slice(1).map(({ memory }, index) => [memory.id, index + 1]));
+  const slots = sourceSlots(out, limit);
   const seen = new Set(out.map(({ memory }) => memory.id));
   const matches: Array<SourceNeighbor & { overlap: number }> = [];
   for (const [anchorIndex, anchor] of out.slice(0, 2).entries()) {
@@ -978,6 +994,7 @@ async function collectMatchingSourceNeighbors(
       if (overlap > 0 || anchorIndex === 0) matches.push({ ...neighbor, overlap });
     }
   }
+  if (!slots) return out;
   matches.sort((a, b) => b.overlap - a.overlap);
   const relation = new Map(matches.map(({ entity, relation }) => [entity.value.id, relation]));
   const neighbors = await hydrateCandidates(
@@ -985,7 +1002,7 @@ async function collectMatchingSourceNeighbors(
     matches.map(({ entity }) => entity),
     { ...options, limit },
     false,
-    (rows) => rows.slice(0, 2),
+    (rows) => rows.slice(0, slots),
   );
   const pivot = Math.min(out.length, limit - neighbors.length);
   const floor = out.slice(0, pivot).at(-1)?.combinedScore;

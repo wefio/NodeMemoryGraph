@@ -114,6 +114,10 @@ test("parallel static checks preserve barriers, result order, and individual fai
   const events: string[] = [];
   let active = 0;
   let peak = 0;
+  let signalFormat!: () => void;
+  const formatStarted = new Promise<void>((resolve) => {
+    signalFormat = resolve;
+  });
   const result = await executeVerificationPlan(plan, {
     parallel: { commands: new Set(["check", "lint", "format:check"]), concurrency: 2 },
     run: async (command, classification, routes) => {
@@ -121,7 +125,8 @@ test("parallel static checks preserve barriers, result order, and individual fai
       events.push(`start:${command}`);
       active += 1;
       peak = Math.max(peak, active);
-      await new Promise((resolve) => setTimeout(resolve, command === "check" ? 20 : 5));
+      if (command === "check") await formatStarted;
+      if (command === "format:check") signalFormat();
       active -= 1;
       events.push(`end:${command}`);
       return {

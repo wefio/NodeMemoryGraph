@@ -78,7 +78,7 @@ spec:
       - check
       - docs:check
       - glossary:check
-      - package:check
+      - package:check:built
       - rtm:check
       - test:product
     forgeChecks:

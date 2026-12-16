@@ -93,6 +93,16 @@ Converged 图将匹配、轮次寻址、特征核和有界评分拆为独立节�
 
 `createConvergedRerankGraph` 上新增的实验性选项 `smoothHypergraph`（`"sparse"`、`"semantic"`、`"semantic_entity"`、`"kda_2step"`、`"kda_ortho_2step"`、`"kda_tree"`、`"bidir_tail"`、`"bidir_tail_gated"`、`"bidir_tail_constrained"`、`"bidir_cross"`、`"bidir_cross_margin"`）与 `setHypergraph`（实现位于 `src/engine/operators/hypergraph-joint.ts` 与 `src/engine/operators/converged-scorer.ts` 的 `scoreSmoothHypergraphPrefix`）同样不改动任何 32 维 MLP 特征。`smoothHypergraph` 在全量合资格候选上计算二跳信号（`h2`），并在平滑槽位权重曲线 `lambda * sigmoid((slot - onsetK) / tau)` 上保持精确有界 Top-K 剪枝（`baseAnchor + maxW * h2 + R >= cutoff`）。其中 `kda_2step` / `kda_ortho_2step` 为无训练化的 `MemoryGraphReasoner` 阻尼状态转移，`kda_tree` 在此基础上加入单跳抑制与 Beam=3、Depth=2 闭环回溯剪枝，`bidir_tail` / `bidir_tail_gated` 将正交化锚点查询尾与同会话 `±1` 记忆尾传播对齐相遇，`bidir_tail_constrained` 按邻句余弦 `>= 0.25`、未满足词缺口闭环或 `zRaw >= 1.8` 约束 `±1` 传播（衰减 `0.75`），而 `bidir_cross` / `bidir_cross_margin` 进一步在 `TOP_ANCHORS = 5` 指数衰减加权锚点（`exp(-0.5 * (topScore - score))`）基础上引入跨会话强桥接节点尾部桥接（权重 `0.65`），并在 `zF0[0] - zF0[1] < 0.8` 时联合前二锚点检测缺口、通过 `extractTermsWithZhOov` 合并连续单字中文 OOV 实体词缺口，同时用平滑覆盖度门控 `1 - coverage^2 * (1 - marginFactor)` 抑制确定单跳噪声。`converged-bidir-cross-v1`（`lambda: 1.5, onsetK: 6, tau: 2.0, mode: "bidir_cross"`，`execution: "bounded"`）现已绑定为默认 `memory.candidate_rerank` 配方，`converged-retrieval-v1` 保留作为回滚对照。
 
+### 平滑读出中的条件选择
+
+默认配方 `converged-bidir-cross-v1` 将 `smoothHypergraph.selection` 设为 `{ sessionDecay: 0.04, unmetTailSlots: 1, neighborTailSlots: 1 }`。在 `createConvergedRerankGraph` 中省略该对象即可复现原双向图，单项设为零可关闭对应机制。非空会话不足两个时关闭整套选择，避免单靠稀缺词补位改变文档检索结果。
+
+首槽保留原比较方式。后续普通槽将平移后的正分除以 `1 + sessionDecay × 同会话已选数`，缺失会话不衰减。补位只占用前五槽之后的预留尾槽。字面匹配核保留合资格行的稀疏命中，包括已映射到候选行的 CJK 倒排命中，无需再次扫描全库。候选须命中前五槽未覆盖的两个不同查询词，且各自文档频率不超过 3%，或命中一个未覆盖的 CJK 二元词，且文档数不超过 15、占比不超过 2%。最多八条未选行依次按 IDF 总和和槽位原始分竞争。邻域配额按会话次序考虑首选行的前一条和后一条，跳过已选行。无补位时回到普通选择。输出分数单调非增。
+
+条件选择会改变排序。固定的 Top-K 门槛会误删衰减后可能胜出的候选。普通槽位用残差半径和非负桥接权重上限约束衰减前的评分。平移后分数为正，除数至少为一。按上界降序访问，下一行上界严格低于本槽当前最佳精确分时停止，保留平局。已算残差跨槽复用，尾部补位仍可直接访问任意合资格行。稀缺词的八行限制属于选择策略，不参与剪枝证明。
+
+尾槽补位标记随证据装配保留。后续来源扩展只可使用最后一个已补槽位之后的空余配额，避免二次替换同一条证据。见[配对评测](../../experiments/retrieval/converged-retrieval-integration-2026-12-09.zh-CN.md#条件尾槽选择)。
+
 ### 分段 SoA 常驻向量投影
 
 - `SegmentedVectorSoa` 将归一化主向量按 512 行分页，初次加载时按 `m.event_time, v.id` 排序。默认 256 MiB 预算覆盖页内数组和可选的 `PackedVectorMatrix` 存储。新页空间不足时优先释放打包副本，并暂停打包，直到压缩重建或全部清空。未打包的页直接在连续数组上计算点积。预算不含分块向量、JS 对象和压缩期间的临时副本。

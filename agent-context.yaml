@@ -178,7 +178,7 @@ routes:
       - skills/nmg-memory/references/harness-adapters.md
     tests: [tests/integration/workbuddy-hook.test.ts]
     verify:
-      blocking: [check, test:product, build, package:check]
+      blocking: [check, test:product, build, package:check:built]
       advisory: []
 
   - id: opencode-adapter
@@ -223,7 +223,7 @@ routes:
       # plan runs each shared check once. CI still invokes verify:static.
       blocking:
         - build
-        - package:check
+        - package:check:built
         - check
         - check:tests
         - mutation:anchors
@@ -249,7 +249,7 @@ routes:
       - skills/repo-development/references/builds.md
     tests: [tests/extensions/pi-dependency-boundary.test.ts]
     verify:
-      blocking: [build, package:check]
+      blocking: [build, package:check:built]
       advisory: []
 
   - id: repository-tooling
@@ -274,7 +274,7 @@ routes:
       - skills/repo-development/references/control-plane.md
     tests: [tests/rcp/**]
     verify:
-      blocking: [check, test:product, build, package:check]
+      blocking: [check, test:product, build, package:check:built]
       advisory: []
 
   # The integration layer is split by owner document, not by directory: the Agent Surface

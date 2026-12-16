@@ -10,6 +10,7 @@ import { cosineScorer } from "../../src/compute/vector.ts";
 import { ftsExpression } from "../../src/engine/operators/search-ranking.ts";
 import { rankLocalLogOdds } from "../../src/engine/operators/local-log-odds.ts";
 import { rerankCandidatesWithGraph } from "../../src/engine/operators/piecewise-rerank.ts";
+import { createConvergedRerankGraph } from "../../src/engine/operators/converged-rerank.ts";
 import { NMG_NAMED_RECIPES } from "../../src/scheduler/config/runtime-config.ts";
 import { openLocalBgeEmbedder } from "../associative-gnn/bge-embedder.ts";
 import { aggregate, type ScoredQuestion } from "./score.ts";
@@ -29,10 +30,21 @@ const {
 assert(root && out && cache && plan, "Pass --root --cache --out --plan");
 const arms = plan.split(",");
 const rankings: Record<string, Record<string, string[][]>> = {};
-const baseline = "converged-retrieval-v1";
+const recipes: typeof NMG_NAMED_RECIPES = {
+  ...NMG_NAMED_RECIPES,
+  "bidir-control": createConvergedRerankGraph({
+    id: "bidir-control",
+    execution: "bounded",
+    smoothHypergraph: { lambda: 1.5, onsetK: 6, tau: 2, mode: "bidir_cross" },
+  }),
+};
+const baseline = arms.includes("bidir-control") ? "bidir-control" : "converged-retrieval-v1";
+const exactPeers =
+  baseline === "bidir-control"
+    ? ["converged-bidir-cross-v1"]
+    : ["converged-bounded-v1", "converged-columns-v1"];
 assert(arms.includes(baseline) && new Set(arms).size === arms.length);
-for (const id of arms)
-  assert(["bm25", "dense", "hybrid"].includes(id) || NMG_NAMED_RECIPES[id], id);
+for (const id of arms) assert(["bm25", "dense", "hybrid"].includes(id) || recipes[id], id);
 const embedder = openLocalBgeEmbedder(cache, root);
 assert(embedder);
 
@@ -131,7 +143,7 @@ async function evaluate(path: string, model: NonNullable<typeof embedder>) {
               : rerankCandidatesWithGraph(
                   pool,
                   q.text,
-                  NMG_NAMED_RECIPES[id]!,
+                  recipes[id]!,
                   trace,
                   undefined,
                   20,
@@ -155,8 +167,7 @@ async function evaluate(path: string, model: NonNullable<typeof embedder>) {
       if (runs) ranking[q._id] = heads.map((head) => head.map(([id]) => id));
       const ref = heads[arms.indexOf(baseline)]!;
       for (const [j, id] of arms.entries()) {
-        if (["converged-bounded-v1", "converged-columns-v1"].includes(id))
-          assert.deepEqual(heads[j], ref, q._id);
+        if (exactPeers.includes(id)) assert.deepEqual(heads[j], ref, q._id);
         if (heads[j]!.some(([d], p) => ref[p]![0] !== d)) mismatches[j]!++;
       }
     }

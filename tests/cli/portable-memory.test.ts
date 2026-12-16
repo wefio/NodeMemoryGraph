@@ -7,7 +7,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import { setTimeout as delay } from "node:timers/promises";
 import { NmgService } from "../../src/host/daemon/service.ts";
 import { runCli } from "../../src/cli/main.ts";
 import { httpHandler, serveHttp } from "../../src/host/daemon/http-server.ts";
@@ -37,7 +36,6 @@ test(
       if (!url.startsWith("https://embedding.test/")) return fetch(url, init);
       const { input } = JSON.parse(String(init?.body)) as { input: string[] };
       requests.push(input.length);
-      await delay(450);
       return Response.json({
         data: input.map((_, index) => ({ index, embedding: [1, 1] })),
       });
@@ -795,7 +793,7 @@ test("project leaf context cannot displace ranked shared results", async (t) => 
   );
 });
 
-test("activated SQLite uses legacy vectors and indexes new writes across restart", async () => {
+test("SQLite retains legacy and new vectors across restart", { timeout: 15_000 }, async () => {
   const directory = mkdtempSync(join(tmpdir(), "nmg-portable-vector-"));
   const path = join(directory, "memory.sqlite");
   let documentCalls = 0;
@@ -813,7 +811,8 @@ test("activated SQLite uses legacy vectors and indexes new writes across restart
       queryBatches.push(requests.length);
     if (slowQueries && requests.some((item) => item.taskType === "RETRIEVAL_QUERY")) {
       watchQuery?.(response);
-      await delay(120);
+      // Both the deadline and explicit cancellation must abort the provider request.
+      return;
     }
     response.end(JSON.stringify({ embeddings: requests.map(() => ({ values: [1, 0] })) }));
   });
@@ -903,6 +902,7 @@ test("activated SQLite uses legacy vectors and indexes new writes across restart
       reason: "automatic_recall_embedding_deadline",
     });
     assert.equal(fallback.results[0]?.memory.id, original.memory.id);
+    slowQueries = false;
     const explicit = await service.invoke("search", {
       query: "logistics depot",
       retrievalMode: "hybrid",
@@ -921,6 +921,7 @@ test("activated SQLite uses legacy vectors and indexes new writes across restart
       response.once("close", () => queryClosed(!response.writableFinished));
       queryStarted();
     };
+    slowQueries = true;
     const rpc = createServer(httpHandler(service, "fixture-token"));
     await new Promise<void>((ready) => rpc.listen(0, "127.0.0.1", ready));
     try {
