@@ -206,7 +206,7 @@ routes:
     owners:
       - docs/experiments/benchmark-results.md
       - docs/design/completion-audit.md
-    tests: [tests/evals/**, tests/benchmarks/**, tests/official/**]
+    tests: [tests/evals/**/*.test.ts, tests/benchmarks/**/*.test.ts, tests/official/**/*.test.ts]
     verify:
       blocking: [check]
       advisory: [test:research]

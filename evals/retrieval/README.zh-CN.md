@@ -4,6 +4,58 @@
 
 本文记录历史本地 SQLite 检索协议和评测结果。新的评测见 [NMG HTTP 指南](../omnimemeval/README.zh-CN.md)。
 
+## 响应等价性审计
+
+在仓库根目录运行。需要 NumPy、现有英文评测库与嵌入缓存，按需替换数据根目录。捕获模式会额外物化完整矩阵，不能用该次耗时衡量线上性能。输出使用新文件名，数值文件留在本地。
+
+```sh
+node evals/retrieval/unified-graph-frontier.mts --operators --http-study --budget 4096 --http-k 20 --pinned-read --root D:/Github/.benchmarks --sample 20 --plan http-baseline --response-bank responses.jsonl --out capture.json
+node evals/retrieval/unified-graph-frontier.mts --operators --http-study --budget 4096 --http-k 20 --pinned-read --root D:/Github/.benchmarks --sample 32 --plan http-baseline,http-columns,http-bounded,http-rrf,http-ppr,http-polynomial,http-match-ppr,http-match-heat,http-offset-heat,http-entropy,http-ppr-after,http-ppr-multi,http-adaptive,http-feedback --queries-out paired.json --out summary.json
+node evals/retrieval/unified-graph-frontier.mts --operators --http-study --budget 4096 --http-k 20 --pinned-read --root D:/Github/.benchmarks --sample 32 --plan http-anchor,http-anchor-triple,http-body,http-body-columns,http-body-bounded,http-body-feedback,http-bidir-cross-l15-k6,http-decay,http-decay-unmet,http-marginal,http-marginal-u2 --audit-members --queries-out body.json --out body-summary.json
+python evals/retrieval/response_equivalence.py --bank responses.jsonl --queries paired.json --queries body.json --out audit.json
+node evals/retrieval/response-substitution.mts responses.jsonl offset3=offset4 offset4=offset3 litIdf=litSatTfIdf litTurnProp=litSatTurnProp bm25=zBm25 vectorScore=zVector combinedScore=zF0
+python evals/retrieval/test_response_equivalence.py
+```
+
+每行 JSON 对应一次重排，所有列共享候选顺序。各列逐题中心化并归一到单位范数，常量置零。Gram 特征值以最大值的 1e-10 为截断，能量熵的指数给出有效秩。逐列用其余特征重构，禁止将锚点、残差或最终分作为预测变量。每次留出一整个数据集，以残差平方和除以目标能量，结果可超过 1。交互项另加七列的两两乘积与平方。该检验衡量响应重构能力，不能说明对相关性的贡献。
+
+在 25747332 上，五集各 20 题共 47,163 行。32 列逐题中位数值秩 21，有效秩 6.67，95% 能量需 9 维。合并后分别为 25、7.40、11。MLP 残差留出误差 31.14%，加入交互后 29.25%。查询内常量仍能调制非线性读出。替换测试固定上游，用原始评分和输入顺序破平，独立于 HTTP 展示。把 offset3 换成 offset4 改变 4 题的前 20 成员，反向改变 6 题。关闭 MLP 改变 94 题。原始三列换为对应标准分时所有分数相同，当前首层对应权重为零，不能据此删除上游数据。
+
+另取每集 32 题，14 个 HTTP 配方共 91 对。按返回顺序比较 ID 摘要、标注位置和预算内标注位置。只在同一次导出内按题配对。缺少摘要时不报告 ID 一致性。HTTP 已执行预算限制，预算位置与返回位置共用结果。393 条标注中，基线、列式和有界路径均命中 197 条，三者输出 ID 逐题一致。反馈命中 200 条（新增 8、丢失 5），多项式命中 198 条（新增 5、丢失 4）。样本一致不构成普遍等价证明。
+
+正文预算另测同样的 160 题，11 个配方共 55 对。`--audit-members` 增加按 ID 排序后的成员摘要及原返回分数序列摘要。`http-body` 与 `http-body-columns` 三种摘要均相同。`http-body-bounded` 和 `http-body-feedback` 都执行反馈，ID 序列完全一致，但 126 题分数序列不同。`http-body` 与 `http-marginal` 同为 227/393，却有 159 题成员改变，新增和丢失各 8 条。`http-anchor` 为 217/393，加入 MLP 的 `http-body` 新增 20 条、丢失 10 条。该结论只适用于本次样本和读出。
+
+## 读出竞争
+
+以 v1（`http-marginal`）为参照。v2（`http-default-v2`）仅在平滑 MLP 归一化之前把 Offset3 写入 Offset4 的输入位（no4），no3 则反向替换。上游仍计算两列。干预测量固定权重下两列差值的作用，不能证明删除算子等价。
+
+使用已有英文库、嵌入缓存和空闲的输出文件名。实测环境为 Node 26.13、NumPy 2.5.2、scikit-learn 1.9。每库取 96 题，共 480 题、226,068 个候选。每题只采集首次重排，4 题有第二次调用。单独在未渲染 Top-20 上初筛，按库留一，用其余四库蒸馏有界残差。八维输入竞争线性、含平方项的二阶岭回归和八隐单元 tanh 网络。单层决策树按训练库命中数从完整、纯锚点、no3、no4 中选择，输入为查询词数、头部差距、头部标准差、词法与向量一致性和两列 Offset 分歧。最终通过同一 HTTP 路径验证，K=20，正文预算 4096。
+
+```sh
+node evals/retrieval/unified-graph-frontier.mts --operators --http-study --budget 4096 --http-k 20 --pinned-read --root D:/Github/.benchmarks --sample 96 --plan http-baseline --response-bank .nmg/studyB.jsonl --readout-study --out .nmg/studyB.json
+python evals/retrieval/readout_competition.py .nmg/studyB.jsonl .nmg/fit.json
+node evals/retrieval/unified-graph-frontier.mts --operators --http-study --budget 4096 --http-k 20 --pinned-read --root D:/Github/.benchmarks --sample 96 --plan http-default-v2,http-marginal,http-study-full,http-study-anchor,http-study-no3,http-study-no4,http-study-linear,http-study-quad,http-study-tiny,http-study-gate --audit-members --profile --preview-audit --readout-models .nmg/fit.json --queries-out .nmg/study-live-q.json --out .nmg/study-live.json
+node evals/retrieval/unified-graph-frontier.mts --operators --http-study --budget 4096 --http-k 20 --pinned-read --root D:/Github/.benchmarks --sample 48 --plan http-marginal,http-study-no4,http-study-quad,http-study-gate,http-study-anchor,http-study-no3,http-study-linear,http-study-tiny --audit-members --profile --preview-audit --readout-models .nmg/fit.json --exclude-sample 96 --queries-out .nmg/held-q.json --out .nmg/held.json
+node evals/retrieval/unified-graph-frontier.mts --operators --http-study --budget 4096 --http-k 20 --pinned-read --root D:/Github/.benchmarks --plan http-marginal,http-study-no4,http-study-no3 --audit-members --profile --preview-audit --readout-models .nmg/fit.json --exclude-sample 96 --queries-out .nmg/remaining-q.json --out .nmg/remaining.json
+python evals/retrieval/response_equivalence.py --queries .nmg/study-live-q.json --queries .nmg/held-q.json --queries .nmg/remaining-q.json --out .nmg/pairs.json
+python evals/retrieval/test_readout_competition.py
+```
+
+| 读出 | 初筛 HTTP 命中 / 1108 | 新增 / 丢失 | MRR | nDCG@20 | 复核命中 / 490 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| v1 | 498 | 0 / 0 | .513629 | .496298 | 156 |
+| anchor | 473 | 11 / 36 | .481377 | .473046 | 150 |
+| no3 | 497 | 0 / 1 | .512072 | .495168 | 156 |
+| no4 | 498 | 0 / 0 | .513652 | .496317 | 157 |
+| linear | 478 | 5 / 25 | .496116 | .481148 | 148 |
+| quad | 484 | 5 / 19 | .492458 | .481514 | 155 |
+| tiny | 481 | 4 / 21 | .489937 | .479612 | 148 |
+| gate | 481 | 4 / 21 | .498129 | .483685 | 154 |
+
+复核每库最多 48 题，LongMemEval 仅剩 4 题，共 196 题，包含于初筛之外的 2159 题。后者按库分别为 1436、4、139、404、176 题。no4 在这 2159 题中把命中从 1693 提至 1695（共 4257 条，新增 2、丢失 0），MRR 从 .361808 至 .361928，nDCG@20 从 .371548 至 .371659。120 题换了成员。no3 命中不变。原始未渲染初筛中 no4 反而从 657 降至 655。选择 v2 依据为实际输出预算下的微小净收益。题目不重叠，用户可能重叠，原模型的训练历史未隔离。中文冻结集未用于选型。
+
+独立性能对照固定 v1，在同一进程逐题交替调用 9d4269da 的旧评分器和跳过零列、每组八单元的新内核。480 题的 ID、顺序、分数及标注位置完全一致。重排 P50/P95 从 0.422/0.888 降至 0.292/0.711 ms，HTTP 从 11.98/25.85 降至 11.74/25.45 ms，仅 262 题端到端变快。单独跳过零列的 160 题独立运行重排中位数均为 0.456 ms。上述命令复测质量，历史内核计时使用单独的本地加载器。
+
 ## 协议（固定）
 
 - **检索路径**：进程内 `OmniMemEvalBridge` → 共享 `searchMemoryContext` →
