@@ -154,7 +154,7 @@ const VALID_SMOOTH_MODES = new Set<string>([
 
 function resolveSmoothHypergraph(raw: unknown): SmoothHypergraphOptions | undefined {
   if (!raw || typeof raw !== "object") return undefined;
-  const { lambda, onsetK, tau, mode, selection } = raw as Record<string, unknown>;
+  const { lambda, onsetK, tau, mode, selection, offset4From3 } = raw as Record<string, unknown>;
   const validMode =
     typeof mode === "string" && VALID_SMOOTH_MODES.has(mode)
       ? (mode as SmoothHypergraphMode)
@@ -173,6 +173,7 @@ function resolveSmoothHypergraph(raw: unknown): SmoothHypergraphOptions | undefi
       tau,
       mode: validMode ?? "sparse",
       selection: resolveSelection(selection),
+      offset4From3: offset4From3 === true,
     };
   }
   return undefined;
@@ -423,14 +424,22 @@ export const CONVERGED_RERANK_GRAPH: ComputeGraphSpec = createConvergedRerankGra
   id: "converged-retrieval-v1",
 });
 
-export const CONVERGED_BIDIR_CROSS_RERANK_GRAPH: ComputeGraphSpec = createConvergedRerankGraph({
-  id: "converged-bidir-cross-v1",
-  execution: "bounded",
-  smoothHypergraph: {
-    lambda: 1.5,
-    onsetK: 6,
-    tau: 2.0,
-    mode: "bidir_cross",
-    selection: { sessionDecay: 0.04, unmetTailSlots: 1, neighborTailSlots: 1 },
-  },
-});
+function bidirectionalGraph(id: string, offset4From3: boolean): ComputeGraphSpec {
+  return createConvergedRerankGraph({
+    id,
+    execution: "bounded",
+    smoothHypergraph: {
+      lambda: 1.5,
+      onsetK: 6,
+      tau: 2.0,
+      mode: "bidir_cross",
+      offset4From3,
+      selection: { sessionDecay: 0.04, unmetTailSlots: 1, neighborTailSlots: 1 },
+    },
+  });
+}
+export const CONVERGED_BIDIR_CROSS_RERANK_GRAPH = bidirectionalGraph(
+  "converged-bidir-cross-v1",
+  false,
+);
+export const CONVERGED_BIDIR_CROSS_V2_GRAPH = bidirectionalGraph("converged-bidir-cross-v2", true);

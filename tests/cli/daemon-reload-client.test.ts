@@ -12,18 +12,19 @@ import { serverStatePath, type ServerState } from "../../src/host/daemon/lifecyc
 import { NMG_CAPABILITIES, NMG_METHODS } from "../../src/host/daemon/protocol.ts";
 import { NmgService } from "../../src/host/daemon/service.ts";
 import { removeTempDirectory } from "../helpers/temp-directory.ts";
+import { listenFetchLoopback } from "../helpers/fetch-loopback.ts";
 import { stripProviderEnv } from "../helpers/test-env.ts";
 
 stripProviderEnv();
 
 async function endpoint(server: Server, token: string, pid = process.pid): Promise<ServerState> {
-  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  const port = await listenFetchLoopback(server);
   return {
     pid,
     startedAt: new Date().toISOString(),
     transport: "http",
     host: "127.0.0.1",
-    port: (server.address() as { port: number }).port,
+    port,
     token,
   };
 }

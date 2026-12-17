@@ -25,6 +25,7 @@ import {
 } from "../../src/engine/operators/converged-rerank.ts";
 import {
   CONVERGED_RESIDUAL_ALPHA,
+  CONVERGED_MODEL_SPEC,
   CONVERGED_TOPOB_WEIGHT,
   scoreConvergedCandidates,
   scoreSmoothHypergraphPrefix,
@@ -910,6 +911,84 @@ test("per-slot upper bounds reproduce exhaustive session decay with signed resid
   }
 });
 
+test("zero-weight projection skips raw inputs without changing the public feature matrix", () => {
+  const { candidates } = marginalFixture();
+  const context = { candidates, queryText: "test" };
+  const columns = evaluateConvergedColumns(
+    context,
+    matchConvergedResponses(context),
+    addressConvergedResponses(context),
+  );
+  const matrix = materializeConverged(columns);
+  const scores = scoreConvergedCandidates(matrix);
+  assert.equal(CONVERGED_MODEL_SPEC.firstActiveFeature, 3);
+  for (let i = 0; i < candidates.length; i++) {
+    const row = new Float64Array(CONVERGED_FEATURE_DIM).fill(NaN);
+    columns.write(i, row, 0, true);
+    assert.ok(row.subarray(0, 3).every(Number.isNaN));
+    const start = i * CONVERGED_FEATURE_DIM;
+    assert.deepEqual(
+      row.subarray(3),
+      matrix.data.subarray(start + 3, start + CONVERGED_FEATURE_DIM),
+    );
+    matrix.data.set([1e300, -1e300, Infinity], start);
+  }
+  assert.deepEqual(scoreConvergedCandidates(matrix), scores);
+});
+
+test("v2 substitutes the raw Offset3 value only inside the smooth residual", () => {
+  const { candidates } = marginalFixture();
+  const context = { candidates, queryText: "test" };
+  const columns = evaluateConvergedColumns(
+    context,
+    matchConvergedResponses(context),
+    addressConvergedResponses(context),
+  );
+  const matrix = materializeConverged(columns);
+  const before = matrix.data.slice();
+  const run = (input: typeof columns | typeof matrix, offset4From3: boolean) =>
+    scoreSmoothHypergraphPrefix(input, new Float64Array(candidates.length), candidates, 10, 1, {
+      lambda: 1,
+      onsetK: 6,
+      tau: 2,
+      offset4From3,
+    });
+  const expected = run(columns, true);
+  assert.deepEqual(run(matrix, true), expected);
+  assert.deepEqual(matrix.data, before);
+  const a = matrix.featureNames.indexOf("offset3"),
+    b = matrix.featureNames.indexOf("offset4");
+  for (let i = 0; i < before.length; i += matrix.numFeatures) matrix.data[i + b] = before[i + a]!;
+  assert.deepEqual(run(matrix, false), expected);
+  for (let i = 0; i < before.length; i += matrix.numFeatures) matrix.data[i + b] = 10;
+  assert.deepEqual(run(matrix, true), expected);
+  assert.notDeepEqual(run(matrix, false), expected);
+});
+
+test("alternate smooth residuals obey the pruning radius and survive materialization", () => {
+  const { candidates } = marginalFixture();
+  const context = { candidates, queryText: "test" };
+  const columns = evaluateConvergedColumns(
+    context,
+    matchConvergedResponses(context),
+    addressConvergedResponses(context),
+  );
+  const run = (value: number, dense = false) => {
+    const input = { ...columns, smoothResidual: (i: number) => (i % 2 ? value : -value) };
+    return scoreSmoothHypergraphPrefix(
+      dense ? materializeConverged(input) : input,
+      new Float64Array(candidates.length),
+      candidates,
+      10,
+      1,
+      { lambda: 1, onsetK: 6, tau: 2 },
+    );
+  };
+  assert.deepEqual(run(20), run(CONVERGED_RESIDUAL_ALPHA, true));
+  assert.notDeepEqual(run(20), run(-20));
+  assert.throws(() => run(NaN), /Non-finite residual/);
+});
+
 test("column readout matches dense features with ties, constant prefixes and linked targets", () => {
   for (const constant of [false, true]) {
     const candidates = Array.from({ length: 327 }, (_, i) =>
@@ -1053,7 +1132,7 @@ test("retrieval alternatives preserve membership and graph walks conserve mass",
 
 test("converged default MemoryEngine search preserves version priority, provenance, neighbors, and 4K budget", async (t) => {
   const resolved = resolveEffectiveNmgConfig({ environment: {} });
-  assert.equal(resolved.resolveGraph("memory.candidate_rerank").id, "converged-bidir-cross-v1");
+  assert.equal(resolved.resolveGraph("memory.candidate_rerank").id, "converged-bidir-cross-v2");
   assert.equal(
     resolved.resolveGraph("memory.search").id,
     NMG_NAMED_RECIPES["unified-search-converged-v1"]!.id,

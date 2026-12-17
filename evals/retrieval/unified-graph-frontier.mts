@@ -1,11 +1,12 @@
 import { createConvergedRerankGraph } from "../../src/engine/operators/converged-rerank.ts";
+import { competitionGraphs } from "./readout-competition.mts";
 import { extractConvergedFeatureMatrix } from "../../src/engine/operators/converged-features.ts";
 import { scoreConvergedCandidates } from "../../src/engine/operators/converged-scorer.ts";
 import { secondEvidenceTrial, summarizeTrials } from "./second-evidence.ts";
 import { RERANK_COMPUTE_REGISTRY } from "../../src/engine/operators/piecewise-rerank.ts";
 import type { RerankCandidate, ScoredRanking } from "../../src/engine/operators/rerank-types.ts";
 import assert from "node:assert/strict";
-import { once } from "node:events";
+import { listenFetchLoopback } from "../../tests/helpers/fetch-loopback.ts";
 import { createLocalMemoryHttpServer } from "../../src/host/http/local-memory-http.ts";
 import type { LocalMemoryHttpConfig } from "../../src/host/http/local-memory-http-config.ts";
 import { HttpMemoryService } from "../../src/host/http/memory-http-service.ts";
@@ -68,7 +69,7 @@ import { EVAL_NOW } from "../associative-gnn/worlds.ts";
 import { CachedOmniEmbeddingClient } from "../omnimemeval/embedding-cache.ts";
 import { removeTempDirectory } from "../../tests/helpers/temp-directory.ts";
 import { DATASET_NAMES, loadDataset, type DatasetSpec, type EvalQuestion } from "./datasets.ts";
-import { aggregate, scoreQuestion } from "./score.ts";
+import { aggregate, normalizeText, scoreQuestion } from "./score.ts";
 const rankers = [
   ["position", CONSERVATIVE_SMOOTH_KSENSITIVE_RERANK_GRAPH],
   ["mean-curve", STATIC_MEAN_CURVE_RERANK_GRAPH],
@@ -292,7 +293,13 @@ async function runDataset(
   assert.equal(manifest.sha256, dataset.sha256);
   assert.equal(manifest.sampleNote, dataset.sampleNote);
   const eligible = dataset.questions.filter((question) => question.golds.length);
-  const questions = sampleEvenly(eligible, sample);
+  const excluded = excludeSample
+    ? new Set(sampleEvenly(eligible, excludeSample).map((q) => q.id))
+    : undefined;
+  const questions = sampleEvenly(
+    excluded ? eligible.filter((q) => !excluded.has(q.id)) : eligible,
+    sample,
+  );
   const vectors = await cache.embedQueries(questions.map(({ query }) => query));
   const groups = new Map<string, number[]>();
   questions.forEach(({ userId }, i) => groups.set(userId, [...(groups.get(userId) ?? []), i]));
@@ -348,6 +355,27 @@ const matchParts = (row: MemorySearchResult) => [
 // the unpruned readout. Relevance labels enter only after HTTP has returned.
 let captured: RerankCandidate[] = [];
 let exportDataset: string;
+let studyCalls = 0;
+let pendingStudy: ((q: EvalQuestion, direction: DatasetSpec["direction"]) => void) | undefined;
+
+function studyLabels(
+  statements: string[],
+  question: EvalQuestion,
+  direction: DatasetSpec["direction"],
+) {
+  const texts = statements.map(normalizeText);
+  const evidence = question.golds
+    .map(normalizeText)
+    .filter(Boolean)
+    .map((gold) =>
+      texts.flatMap((text, i) =>
+        text && (direction === "gold-in-candidate" ? text.includes(gold) : gold.includes(text))
+          ? [i]
+          : [],
+      ),
+    );
+  return { questionId: question.id, evidence };
+}
 function captureRanking(plan: LivePlan): LivePlan {
   const graph = plan.rerankGraph;
   RERANK_COMPUTE_REGISTRY.register(
@@ -355,6 +383,8 @@ function captureRanking(plan: LivePlan): LivePlan {
     (inputs, context) => {
       const { candidates } = context;
       if (values["response-bank"]) {
+        // A request can run supplemental searches. Audit the initial pool once.
+        if (values["readout-study"] && ++studyCalls > 1) return inputs.default;
         const matrix = extractConvergedFeatureMatrix(context);
         const anchor = scoreConvergedCandidates(matrix, 0);
         const full = scoreConvergedCandidates(matrix);
@@ -364,14 +394,41 @@ function captureRanking(plan: LivePlan): LivePlan {
           full[i]! - anchor[i]!,
           full[i]!,
         ]);
-        appendFileSync(
-          values["response-bank"],
-          JSON.stringify({
-            dataset: exportDataset,
-            names: [...matrix.featureNames, "anchor", "mlpResidual", "full"],
-            rows,
-          }) + "\n",
-        );
+        const path = values["response-bank"];
+        const write = (study?: object) =>
+          appendFileSync(
+            path,
+            JSON.stringify({
+              dataset: exportDataset,
+              names: [...matrix.featureNames, "anchor", "mlpResidual", "full"],
+              rows,
+              study,
+            }) + "\n",
+          );
+        if (values["readout-study"]) {
+          assert(!pendingStudy);
+          const substitute = (target: string, source: string) => {
+            const data = matrix.data.slice();
+            const a = matrix.featureNames.indexOf(target),
+              b = matrix.featureNames.indexOf(source);
+            assert(a >= 0 && b >= 0);
+            for (let i = 0; i < data.length; i += matrix.numFeatures) data[i + a] = data[i + b]!;
+            return Array.from(scoreConvergedCandidates({ ...matrix, data }));
+          };
+          const no3 = substitute("offset3", "offset4"),
+            no4 = substitute("offset4", "offset3");
+          pendingStudy = (q, direction) =>
+            write({
+              ...studyLabels(
+                candidates.map((c) => c.statement),
+                q,
+                direction,
+              ),
+              no3,
+              no4,
+              studyCalls,
+            });
+        } else write();
         return inputs.default;
       }
       const byId = new Map(candidates.map((c) => [c.id, c]));
@@ -537,25 +594,6 @@ function createEngines(
   return plans.map((plan) => new FixtureEngine(backend, clock, plan));
 }
 
-// Windows can assign a dynamic port forbidden by fetch. Rebind before timing.
-async function loopbackEndpoint(server: ReturnType<typeof createLocalMemoryHttpServer>) {
-  for (let attempt = 0; attempt < 8; attempt++) {
-    server.listen(attempt ? 20000 + Math.floor(Math.random() * 40000) : 0, "127.0.0.1");
-    try {
-      await once(server, "listening");
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "EADDRINUSE") continue;
-      throw error;
-    }
-    const address = server.address();
-    assert(address && typeof address !== "string");
-    if (address.port > 10080) return "http://127.0.0.1:" + address.port + "/search";
-    server.close();
-    await once(server, "close");
-  }
-  throw new Error("No usable loopback port");
-}
-
 async function createHttpHarness(backend: AuditedBackend) {
   let service: HttpMemoryService;
   const config: LocalMemoryHttpConfig = {
@@ -570,7 +608,7 @@ async function createHttpHarness(backend: AuditedBackend) {
   const server = createLocalMemoryHttpServer(config, {
     withBackend: async (_namespace, use) => use(backend, service),
   });
-  const endpoint = await loopbackEndpoint(server);
+  const endpoint = "http://127.0.0.1:" + (await listenFetchLoopback(server)) + "/search";
   return {
     close: () =>
       new Promise<void>((resolve, reject) => {
@@ -824,6 +862,12 @@ async function evaluateHttp({
     vector,
     fixtureOptions,
   );
+  if (values["readout-study"]) {
+    assert(pendingStudy, "missing response capture");
+    pendingStudy(question, direction);
+    pendingStudy = undefined;
+    studyCalls = 0;
+  }
   if (values["second-evidence"] && trials.filter((t) => t.dataset === exportDataset).length < 16) {
     const trial = await secondEvidenceTrial(
       exportDataset,
@@ -1062,6 +1106,7 @@ const { values } = parseArgs({
     root: { type: "string" },
     out: { type: "string" },
     sample: { type: "string" },
+    "exclude-sample": { type: "string" },
     dataset: { type: "string" },
     "shortlist-widths": { type: "string" },
     plan: { type: "string" },
@@ -1087,6 +1132,8 @@ const { values } = parseArgs({
     "second-evidence": { type: "string" },
     "feedback-bank": { type: "string" },
     "response-bank": { type: "string" },
+    "readout-study": { type: "boolean" },
+    "readout-models": { type: "string" },
     "audit-members": { type: "boolean" },
     geometry: { type: "boolean" },
     budget: { type: "string" },
@@ -1455,6 +1502,7 @@ const httpPlans: LivePlan[] = [
   ["http-body-cached-bounded", "evidence-bounded-v1", 0, "body", "unified-cached-exact-v1"],
   ["http-body", "converged-retrieval-v1", 0, "body"],
   ["http-body-full", "feedback-control", 0, "body"],
+  ["http-default-v2", "converged-bidir-cross-v2", 0, "body"],
   ["http-marginal", "converged-bidir-cross-v1", 0, "body"],
   ["http-body-bounded", "evidence-bounded-v1", 0, "body"],
   ["http-body-feedback", "evidence-feedback-v1", 0, "body"],
@@ -1806,6 +1854,18 @@ for (const [id, options] of [
     lengthExponent: 0,
   });
 }
+if (values["readout-models"]) {
+  assert(values["http-study"] && !values["chinese-release"] && values.plan);
+  for (const rerankGraph of competitionGraphs(values["readout-models"], () => exportDataset)) {
+    httpPlans.push({
+      id: rerankGraph.id,
+      rerankGraph,
+      searchGraph: NMG_NAMED_RECIPES["unified-search-converged-v1"]!,
+      budgetAdmission: "body",
+      lengthExponent: 0,
+    });
+  }
+}
 const selectedIds = values.plan?.split(",");
 assert(
   !(
@@ -1845,6 +1905,7 @@ if (values["second-evidence"]) {
   );
 }
 assert(plans.length, "Unknown plan " + values.plan);
+if (values["readout-study"]) assert(values["response-bank"]);
 if (values["response-bank"]) {
   assert(
     values["http-study"] &&
@@ -1870,6 +1931,12 @@ if (values["feedback-bank"]) {
   plans[0] = captureRanking(plans[0]!);
 }
 const sample = values.sample === undefined ? undefined : Number(values.sample);
+const excludeSample = Number(values["exclude-sample"] ?? 0);
+assert(
+  Number.isSafeInteger(excludeSample) &&
+    excludeSample >= 0 &&
+    (!excludeSample || !values["chinese-release"]),
+);
 assert(sample === undefined || (Number.isInteger(sample) && sample > 0));
 assert(
   !values.geometry || (sample && plans.some(({ id }) => id === "b" || id === "index-turn")),
@@ -2324,6 +2391,7 @@ try {
     at: new Date().toISOString(),
     language: release ? "zh" : "en",
     sample,
+    ...(excludeSample ? { excludeSample } : {}),
     httpK,
     maxProcessRssBytes: process.resourceUsage().maxRSS * 1024,
     node: process.version,

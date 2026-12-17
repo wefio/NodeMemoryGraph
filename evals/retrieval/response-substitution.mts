@@ -59,4 +59,6 @@ for await (const line of createInterface({ input: createReadStream(file) })) {
   candidates += rows.length;
 }
 assert(queries > 0);
-console.log(JSON.stringify({ queries, candidates, edits: Object.fromEntries(totals) }, null, 2));
+process.stdout.write(
+  JSON.stringify({ queries, candidates, edits: Object.fromEntries(totals) }, null, 2) + "\n",
+);

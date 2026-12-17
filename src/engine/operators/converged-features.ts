@@ -67,6 +67,7 @@ export interface ConvergedFeatureMatrix {
   readonly jointBonus?: Float64Array;
   readonly sparseBridge?: Float64Array;
   readonly rareTerms?: readonly RareTerm[];
+  readonly smoothResidual?: (index: number) => number;
 }
 
 function countOccurrences(text: string, term: string): number {
@@ -479,11 +480,14 @@ function writeFeatureRow(
     headStd: number;
     qNumTerms: number;
   },
+  skipRaw: boolean,
 ) {
   const c = candidates[i]!;
-  data[base] = columns.bm25[i]!;
-  data[base + 1] = columns.vec[i]!;
-  data[base + 2] = columns.f0[i]!;
+  if (!skipRaw) {
+    data[base] = columns.bm25[i]!;
+    data[base + 1] = columns.vec[i]!;
+    data[base + 2] = columns.f0[i]!;
+  }
   data[base + 3] = columns.zBm25[i]!;
   data[base + 4] = columns.zVec[i]!;
   data[base + 5] = columns.zF0[i]!;
@@ -554,7 +558,10 @@ export function evaluateConvergedResponses(
   return materializeConverged(evaluateConvergedColumns(context, match, turns, false));
 }
 
-export type ConvergedColumns = ReturnType<typeof evaluateConvergedColumns>;
+export type ConvergedColumns = ReturnType<typeof evaluateConvergedColumns> & {
+  /** Optional candidate-local correction for the bounded smooth readout. */
+  readonly smoothResidual?: (index: number) => number;
+};
 export type ConvergedInput = ConvergedColumns | ConvergedFeatureMatrix;
 
 export function materializeConverged(input: ConvergedInput): ConvergedFeatureMatrix {
@@ -569,6 +576,7 @@ export function materializeConverged(input: ConvergedInput): ConvergedFeatureMat
     ...(input.jointBonus ? { jointBonus: input.jointBonus } : {}),
     ...(input.sparseBridge ? { sparseBridge: input.sparseBridge } : {}),
     ...(input.rareTerms ? { rareTerms: input.rareTerms } : {}),
+    ...(input.smoothResidual ? { smoothResidual: input.smoothResidual } : {}),
   };
 }
 
@@ -660,8 +668,8 @@ export function evaluateConvergedColumns(
     ...(jointBonus ? { jointBonus } : {}),
     ...(sparseBridge ? { sparseBridge } : {}),
     ...(rareTerms ? { rareTerms } : {}),
-    write: (index: number, data: Float64Array, base: number) =>
-      writeFeatureRow(data, base, index, candidates, columns),
+    write: (index: number, data: Float64Array, base: number, skipRaw = false) =>
+      writeFeatureRow(data, base, index, candidates, columns, skipRaw),
   };
 }
 

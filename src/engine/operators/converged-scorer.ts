@@ -30,6 +30,7 @@ export const CONVERGED_TOPOB_WEIGHT = 0.15;
 const ZF0_INDEX = 5;
 const TOPOB_TIDF_INDEX = 16;
 const HIDDEN_DIM = 48;
+if (HIDDEN_DIM % 8 !== 0) throw new Error("Converged scorer requires complete blocks of 8 units");
 
 const FEATURE_MEAN: readonly number[] = [
   0.0, 0.0, 0.0, 7.395691448555723e-11, -1.0909094765454558e-11, 2.0574721576910214e-11,
@@ -438,10 +439,15 @@ const W2: readonly number[] = [
 ];
 const B2 = -0.2419249415397644;
 
+// The raw match columns are still required upstream. Only skip their final
+// projection when every hidden unit ignores them, including after a model update.
+const FIRST_ACTIVE = W1_FLAT.every((w, i) => i % CONVERGED_FEATURE_DIM >= 3 || w === 0) ? 3 : 0;
+
 export const CONVERGED_MODEL_SPEC = {
   version: CONVERGED_SCORER_VERSION,
   inputDim: CONVERGED_FEATURE_DIM,
   hiddenDim: HIDDEN_DIM,
+  firstActiveFeature: FIRST_ACTIVE,
   alpha: CONVERGED_RESIDUAL_ALPHA,
   topoBWeight: CONVERGED_TOPOB_WEIGHT,
   defaultLengthExponent: CONVERGED_DEFAULT_LENGTH_EXPONENT,
@@ -450,7 +456,7 @@ export const CONVERGED_MODEL_SPEC = {
 } as const;
 
 function normalizeFeatureRow(data: Float64Array, base: number, norm: Float64Array): void {
-  for (let feature = 0; feature < CONVERGED_FEATURE_DIM; feature++) {
+  for (let feature = FIRST_ACTIVE; feature < CONVERGED_FEATURE_DIM; feature++) {
     const value = data[base + feature]!;
     const finite = Number.isFinite(value) ? value : 0;
     const scaled = (finite - FEATURE_MEAN[feature]!) * FEATURE_INV_STD[feature]!;
@@ -460,13 +466,38 @@ function normalizeFeatureRow(data: Float64Array, base: number, norm: Float64Arra
 
 function scoreHiddenLayer(norm: Float64Array): number {
   let logit = B2;
-  for (let hidden = 0; hidden < HIDDEN_DIM; hidden++) {
+  // Eight independent accumulators share each input load. Preserve both
+  // feature order inside a unit and hidden-unit order in the final sum.
+  for (let hidden = 0; hidden < HIDDEN_DIM; hidden += 8) {
     const row = hidden * CONVERGED_FEATURE_DIM;
-    let activation = B1[hidden]!;
-    for (let feature = 0; feature < CONVERGED_FEATURE_DIM; feature++) {
-      activation += W1_FLAT[row + feature]! * norm[feature]!;
+    let h0 = B1[hidden]!;
+    let h1 = B1[hidden + 1]!;
+    let h2 = B1[hidden + 2]!;
+    let h3 = B1[hidden + 3]!;
+    let h4 = B1[hidden + 4]!;
+    let h5 = B1[hidden + 5]!;
+    let h6 = B1[hidden + 6]!;
+    let h7 = B1[hidden + 7]!;
+    for (let feature = FIRST_ACTIVE; feature < CONVERGED_FEATURE_DIM; feature++) {
+      const x = norm[feature]!;
+      const p = row + feature;
+      h0 += W1_FLAT[p]! * x;
+      h1 += W1_FLAT[p + 1 * CONVERGED_FEATURE_DIM]! * x;
+      h2 += W1_FLAT[p + 2 * CONVERGED_FEATURE_DIM]! * x;
+      h3 += W1_FLAT[p + 3 * CONVERGED_FEATURE_DIM]! * x;
+      h4 += W1_FLAT[p + 4 * CONVERGED_FEATURE_DIM]! * x;
+      h5 += W1_FLAT[p + 5 * CONVERGED_FEATURE_DIM]! * x;
+      h6 += W1_FLAT[p + 6 * CONVERGED_FEATURE_DIM]! * x;
+      h7 += W1_FLAT[p + 7 * CONVERGED_FEATURE_DIM]! * x;
     }
-    logit += W2[hidden]! * Math.tanh(activation);
+    logit += W2[hidden]! * Math.tanh(h0);
+    logit += W2[hidden + 1]! * Math.tanh(h1);
+    logit += W2[hidden + 2]! * Math.tanh(h2);
+    logit += W2[hidden + 3]! * Math.tanh(h3);
+    logit += W2[hidden + 4]! * Math.tanh(h4);
+    logit += W2[hidden + 5]! * Math.tanh(h5);
+    logit += W2[hidden + 6]! * Math.tanh(h6);
+    logit += W2[hidden + 7]! * Math.tanh(h7);
   }
   return logit;
 }
@@ -499,13 +530,19 @@ function prefixAnchor(input: ConvergedInput, i: number) {
   return base + (input.jointBonus ? finiteFeature(input.jointBonus, i) : 0);
 }
 
-function localResidual(input: ConvergedInput) {
+const OFFSET3 = CONVERGED_FEATURE_NAMES.indexOf("offset3");
+const OFFSET4 = CONVERGED_FEATURE_NAMES.indexOf("offset4");
+function localResidual(input: ConvergedInput, offset4From3 = false) {
   const normalized = new Float64Array(CONVERGED_FEATURE_DIM);
-  if ("data" in input)
+  if ("data" in input && !offset4From3)
     return (i: number) => residual(input.data, i * CONVERGED_FEATURE_DIM, normalized);
   const row = new Float64Array(CONVERGED_FEATURE_DIM);
   return (i: number) => {
-    input.write(i, row, 0);
+    if ("data" in input)
+      row.set(input.data.subarray(i * CONVERGED_FEATURE_DIM, (i + 1) * CONVERGED_FEATURE_DIM));
+    else input.write(i, row, 0, FIRST_ACTIVE === 3);
+    // Substitute before normalization so the destination keeps its trained scale.
+    if (offset4From3) row[OFFSET4] = row[OFFSET3]!;
     return residual(row, 0, normalized);
   };
 }
@@ -557,7 +594,13 @@ export function scoreConvergedPrefix(
   if (local) return positiveReadout(local, matrix.numCandidates, k, preserveMinimum);
 }
 
-function smoothPool(matrix: ConvergedInput, h2: Float64Array, scale: number, maxW: number) {
+function smoothPool(
+  matrix: ConvergedInput,
+  h2: Float64Array,
+  scale: number,
+  maxW: number,
+  offset4From3 = false,
+) {
   const n = matrix.numCandidates;
   const base = new Float64Array(n);
   const bonus = new Float64Array(n);
@@ -572,7 +615,14 @@ function smoothPool(matrix: ConvergedInput, h2: Float64Array, scale: number, max
     upper[i] = a + radius + Math.max(0, maxW) * bonus[i]!;
   }
   const shift = Math.max(0, 1 - (minimum - radius));
-  const evaluate = localResidual(matrix);
+  const readout = matrix.smoothResidual;
+  const evaluate = readout
+    ? (i: number) => {
+        const value = readout(i);
+        if (!Number.isFinite(value)) throw new RangeError("Non-finite residual");
+        return Math.min(CONVERGED_RESIDUAL_ALPHA, Math.max(-CONVERGED_RESIDUAL_ALPHA, value));
+      }
+    : localResidual(matrix, offset4From3);
   const known = new Uint8Array(n);
   let evaluated = 0;
   function exact(i: number) {
@@ -639,8 +689,9 @@ function traceSmoothReadout(
   state?: SelectionState,
 ) {
   if (!count) return;
-  count("featureRows", "data" in matrix ? matrix.numCandidates : evaluated);
-  count("mlp", evaluated);
+  if ("data" in matrix || !matrix.smoothResidual)
+    count("featureRows", "data" in matrix ? matrix.numCandidates : evaluated);
+  count(matrix.smoothResidual ? "alternateResidual" : "mlp", evaluated);
   if (state) {
     count("unmetPicks", state.unmetUsed);
     count("neighborPicks", state.neighborUsed);
@@ -668,7 +719,7 @@ export function scoreSmoothHypergraphPrefix(
     () => matrix.rareTerms ?? (context ? readoutRareTerms(context) : []),
     picks,
   );
-  const pool = smoothPool(matrix, h2, scale, maxW);
+  const pool = smoothPool(matrix, h2, scale, maxW, opt.offset4From3);
   const order = smoothOrder(pool, k, !!state, maxW);
   const used = new Uint8Array(n);
   const scores: ScoredCandidateId[] = [];

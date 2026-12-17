@@ -26,6 +26,37 @@ A separate 32 queries per corpus gave 91 pairs across 14 HTTP plans. Compare ord
 
 Under the separate body budget, the same 160 questions gave 55 pairs across 11 plans. `--audit-members` adds digests of sorted IDs and returned score sequences. All three digests agreed for `http-body` and `http-body-columns`. Both `http-body-bounded` and `http-body-feedback` apply feedback. Their ordered IDs agreed throughout, while 126 score sequences differed. `http-body` and `http-marginal` both hit 227/393, yet 159 sets changed with eight gains and eight losses. Compared with `http-anchor` at 217/393, `http-body` with the MLP gained 20 and lost 10. This evidence is specific to the sampled readout.
 
+## Readout competition
+
+Compare against v1 (`http-marginal`). In the smooth MLP only, v2 (`http-default-v2`) copies Offset3 into the Offset4 input before normalization (no4). The reverse intervention is no3. Both upstream columns remain. This measures sensitivity to the difference at fixed weights. It does not establish operator equivalence.
+
+Use the English stores, cached embeddings and fresh output paths. Tested with Node 26.13, NumPy 2.5.2 and scikit-learn 1.9. Capture the first rerank per question (96 per corpus, 480 questions, 226,068 candidates, four second calls). Screen on raw Top-20. Hold out each corpus and distill the bounded residual on the other four. Compare eight-input linear and quadratic ridge models including squares and an eight-unit tanh network. A decision stump selects full, anchor, no3 or no4 by training hits using term count, head gap, head deviation, lexical–dense agreement and Offset disagreement. Validate through HTTP at K=20 with a 4,096-character body budget.
+
+```sh
+node evals/retrieval/unified-graph-frontier.mts --operators --http-study --budget 4096 --http-k 20 --pinned-read --root D:/Github/.benchmarks --sample 96 --plan http-baseline --response-bank .nmg/studyB.jsonl --readout-study --out .nmg/studyB.json
+python evals/retrieval/readout_competition.py .nmg/studyB.jsonl .nmg/fit.json
+node evals/retrieval/unified-graph-frontier.mts --operators --http-study --budget 4096 --http-k 20 --pinned-read --root D:/Github/.benchmarks --sample 96 --plan http-default-v2,http-marginal,http-study-full,http-study-anchor,http-study-no3,http-study-no4,http-study-linear,http-study-quad,http-study-tiny,http-study-gate --audit-members --profile --preview-audit --readout-models .nmg/fit.json --queries-out .nmg/study-live-q.json --out .nmg/study-live.json
+node evals/retrieval/unified-graph-frontier.mts --operators --http-study --budget 4096 --http-k 20 --pinned-read --root D:/Github/.benchmarks --sample 48 --plan http-marginal,http-study-no4,http-study-quad,http-study-gate,http-study-anchor,http-study-no3,http-study-linear,http-study-tiny --audit-members --profile --preview-audit --readout-models .nmg/fit.json --exclude-sample 96 --queries-out .nmg/held-q.json --out .nmg/held.json
+node evals/retrieval/unified-graph-frontier.mts --operators --http-study --budget 4096 --http-k 20 --pinned-read --root D:/Github/.benchmarks --plan http-marginal,http-study-no4,http-study-no3 --audit-members --profile --preview-audit --readout-models .nmg/fit.json --exclude-sample 96 --queries-out .nmg/remaining-q.json --out .nmg/remaining.json
+python evals/retrieval/response_equivalence.py --queries .nmg/study-live-q.json --queries .nmg/held-q.json --queries .nmg/remaining-q.json --out .nmg/pairs.json
+python evals/retrieval/test_readout_competition.py
+```
+
+| Readout | Initial HTTP hits / 1108 | Gain / loss | MRR | nDCG@20 | Follow-up hits / 490 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| v1 | 498 | 0 / 0 | .513629 | .496298 | 156 |
+| anchor | 473 | 11 / 36 | .481377 | .473046 | 150 |
+| no3 | 497 | 0 / 1 | .512072 | .495168 | 156 |
+| no4 | 498 | 0 / 0 | .513652 | .496317 | 157 |
+| linear | 478 | 5 / 25 | .496116 | .481148 | 148 |
+| quad | 484 | 5 / 19 | .492458 | .481514 | 155 |
+| tiny | 481 | 4 / 21 | .489937 | .479612 | 148 |
+| gate | 481 | 4 / 21 | .498129 | .483685 | 154 |
+
+Follow-up samples up to 48 per corpus (only four left for LongMemEval), totaling 196 questions contained in the remaining 2,159. Across those 2,159 questions (1,436 / 4 / 139 / 404 / 176), no4 improved hits from 1,693 to 1,695 of 4,257 (+2/−0), MRR from .361808 to .361928 and nDCG@20 from .371548 to .371659. Membership changed on 120 questions. No3 tied on hits. Raw initial hits fell from 657 to 655 for no4. The small gain under the actual output budget determined the v2 choice. Question IDs are disjoint. Users can overlap and the original teacher's training history is uncontrolled. Frozen Chinese data played no role in selection.
+
+A separate v1 timing control alternated the 9d4269da scorer and the zero-column skip with eight-unit blocks in one process. All 480 ordered IDs, scores and gold positions agreed. Rerank P50/P95 fell from 0.422/0.888 to 0.292/0.711 ms and HTTP from 11.98/25.85 to 11.74/25.45 ms. Only 262 requests improved end to end. Separate 160-question runs with the skip alone both had a 0.456 ms median rerank. The commands reproduce quality comparisons. Historical kernel timings used a separate local loader.
+
 ## Protocol (pinned)
 
 - **Retrieval path**: in-process `OmniMemEvalBridge` → shared
