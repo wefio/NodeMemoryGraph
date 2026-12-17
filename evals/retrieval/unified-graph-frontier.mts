@@ -1,4 +1,6 @@
 import { createConvergedRerankGraph } from "../../src/engine/operators/converged-rerank.ts";
+import { extractConvergedFeatureMatrix } from "../../src/engine/operators/converged-features.ts";
+import { scoreConvergedCandidates } from "../../src/engine/operators/converged-scorer.ts";
 import { secondEvidenceTrial, summarizeTrials } from "./second-evidence.ts";
 import { RERANK_COMPUTE_REGISTRY } from "../../src/engine/operators/piecewise-rerank.ts";
 import type { RerankCandidate, ScoredRanking } from "../../src/engine/operators/rerank-types.ts";
@@ -162,6 +164,11 @@ function score(
     rankedIdsDigest: createHash("sha256")
       .update(JSON.stringify(results.map(({ memory }) => memory.id)))
       .digest("hex"),
+    memberDigest: values["audit-members"]
+      ? createHash("sha256")
+          .update(JSON.stringify(results.map(({ memory }) => memory.id).sort()))
+          .digest("hex")
+      : undefined,
     rssBytes: process.memoryUsage.rss(),
     ...(audit ? { audit } : {}),
     ...(timings ? { timings } : {}),
@@ -345,7 +352,28 @@ function captureRanking(plan: LivePlan): LivePlan {
   const graph = plan.rerankGraph;
   RERANK_COMPUTE_REGISTRY.register(
     "capture_response",
-    (inputs, { candidates }) => {
+    (inputs, context) => {
+      const { candidates } = context;
+      if (values["response-bank"]) {
+        const matrix = extractConvergedFeatureMatrix(context);
+        const anchor = scoreConvergedCandidates(matrix, 0);
+        const full = scoreConvergedCandidates(matrix);
+        const rows = candidates.map((_, i) => [
+          ...matrix.data.subarray(i * matrix.numFeatures, (i + 1) * matrix.numFeatures),
+          anchor[i]!,
+          full[i]! - anchor[i]!,
+          full[i]!,
+        ]);
+        appendFileSync(
+          values["response-bank"],
+          JSON.stringify({
+            dataset: exportDataset,
+            names: [...matrix.featureNames, "anchor", "mlpResidual", "full"],
+            rows,
+          }) + "\n",
+        );
+        return inputs.default;
+      }
       const byId = new Map(candidates.map((c) => [c.id, c]));
       captured = (inputs.default as ScoredRanking).scores.map(({ id, score }) => ({
         ...byId.get(id)!,
@@ -1058,6 +1086,8 @@ const { values } = parseArgs({
     "fixed-snapshot-clock": { type: "boolean" },
     "second-evidence": { type: "string" },
     "feedback-bank": { type: "string" },
+    "response-bank": { type: "string" },
+    "audit-members": { type: "boolean" },
     geometry: { type: "boolean" },
     budget: { type: "string" },
     "chinese-release": { type: "string" },
@@ -1815,6 +1845,18 @@ if (values["second-evidence"]) {
   );
 }
 assert(plans.length, "Unknown plan " + values.plan);
+if (values["response-bank"]) {
+  assert(
+    values["http-study"] &&
+      !values["chinese-release"] &&
+      !values["feedback-bank"] &&
+      plans.length === 1 &&
+      plans[0]!.id === "http-baseline",
+    "Use --response-bank with --http-study --plan http-baseline on the English suites",
+  );
+  writeFileSync(values["response-bank"], "", { flag: "wx" });
+  plans[0] = captureRanking(plans[0]!);
+}
 if (values["feedback-bank"]) {
   assert(
     values["candidate-audit"] &&
@@ -1913,6 +1955,7 @@ function writeQueryResults(runs: readonly DatasetRun[], path: string): void {
             ...(values["feedback-audit"]
               ? [row.engineRanks, row.audit?.denseRanks, row.audit?.lexicalRanks]
               : []),
+            ...(values["audit-members"] ? [row.memberDigest, row.scoreDigest] : []),
             row.rankedIdsDigest,
           ]),
         ),
@@ -1927,6 +1970,7 @@ function writeQueryResults(runs: readonly DatasetRun[], path: string): void {
       "returnedChars",
       "phaseMs",
       ...(values["feedback-audit"] ? ["engineRanks", "denseRanks", "lexicalRanks"] : []),
+      ...(values["audit-members"] ? ["memberDigest", "scoreDigest"] : []),
       "rankedIdsDigest",
     ],
   });

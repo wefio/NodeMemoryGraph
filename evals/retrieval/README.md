@@ -5,6 +5,27 @@
 This document records the pinned local SQLite retrieval protocol and its results.
 For new evaluations, use the [NMG HTTP guide](../omnimemeval/README.md).
 
+## Response equivalence audit
+
+Run at the repository root with NumPy, the English stores and the embedding cache. Adjust the data root and use a fresh bank path. Keep numeric captures local. Capture materializes the full matrix, so its timings cannot represent online latency.
+
+```sh
+node evals/retrieval/unified-graph-frontier.mts --operators --http-study --budget 4096 --http-k 20 --pinned-read --root D:/Github/.benchmarks --sample 20 --plan http-baseline --response-bank responses.jsonl --out capture.json
+node evals/retrieval/unified-graph-frontier.mts --operators --http-study --budget 4096 --http-k 20 --pinned-read --root D:/Github/.benchmarks --sample 32 --plan http-baseline,http-columns,http-bounded,http-rrf,http-ppr,http-polynomial,http-match-ppr,http-match-heat,http-offset-heat,http-entropy,http-ppr-after,http-ppr-multi,http-adaptive,http-feedback --queries-out paired.json --out summary.json
+node evals/retrieval/unified-graph-frontier.mts --operators --http-study --budget 4096 --http-k 20 --pinned-read --root D:/Github/.benchmarks --sample 32 --plan http-anchor,http-anchor-triple,http-body,http-body-columns,http-body-bounded,http-body-feedback,http-bidir-cross-l15-k6,http-decay,http-decay-unmet,http-marginal,http-marginal-u2 --audit-members --queries-out body.json --out body-summary.json
+python evals/retrieval/response_equivalence.py --bank responses.jsonl --queries paired.json --queries body.json --out audit.json
+node evals/retrieval/response-substitution.mts responses.jsonl offset3=offset4 offset4=offset3 litIdf=litSatTfIdf litTurnProp=litSatTurnProp bm25=zBm25 vectorScore=zVector combinedScore=zF0
+python evals/retrieval/test_response_equivalence.py
+```
+
+Each JSON line holds one rerank with aligned candidate rows. Center and unit-normalize columns within each query, zeroing constants. Truncate Gram eigenvalues at 1e-10 of the largest. Effective rank is exponential energy entropy. Predict each column from the other features, excluding anchor, residual and final score from predictors. Hold out one entire corpus at a time. Squared error divided by target energy can exceed one. The interaction probe adds products and squares of seven columns. Reconstruction does not measure relevance.
+
+At 25747332, 20 queries per corpus yielded 47,163 rows. Across 32 features the median numerical rank was 21, effective rank 6.67 and 95% energy dimension 9. Pooled values were 25, 7.40 and 11. Held-out MLP residual error was 31.14% and dropped to 29.25% with interactions. Query constants can still modulate nonlinear readout. Substitution freezes upstream values and ranks raw scores with input-order ties independently of HTTP presentation. Replacing offset3 with offset4 changed four Top-20 sets, the reverse changed six, and removing the MLP changed 94. Substituting standardized values for the first three columns preserved all scores. Their first-layer weights are zero. Upstream consumers still need the raw signals.
+
+A separate 32 queries per corpus gave 91 pairs across 14 HTTP plans. Compare ordered ID digests, gold positions and budgeted gold positions within each export only. Omit ID comparisons for older files without digests. HTTP already applies the budget so both position checks use the returned list. Baseline, columnar and bounded plans returned identical IDs and hit 197 of 393 labels. Feedback hit 200 (+8/−5), polynomial 198 (+5/−4). Sample parity does not prove universal equivalence.
+
+Under the separate body budget, the same 160 questions gave 55 pairs across 11 plans. `--audit-members` adds digests of sorted IDs and returned score sequences. All three digests agreed for `http-body` and `http-body-columns`. Both `http-body-bounded` and `http-body-feedback` apply feedback. Their ordered IDs agreed throughout, while 126 score sequences differed. `http-body` and `http-marginal` both hit 227/393, yet 159 sets changed with eight gains and eight losses. Compared with `http-anchor` at 217/393, `http-body` with the MLP gained 20 and lost 10. This evidence is specific to the sampled readout.
+
 ## Protocol (pinned)
 
 - **Retrieval path**: in-process `OmniMemEvalBridge` → shared

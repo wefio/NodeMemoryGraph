@@ -4,6 +4,27 @@
 
 本文记录历史本地 SQLite 检索协议和评测结果。新的评测见 [NMG HTTP 指南](../omnimemeval/README.zh-CN.md)。
 
+## 响应等价性审计
+
+在仓库根目录运行。需要 NumPy、现有英文评测库与嵌入缓存，按需替换数据根目录。捕获模式会额外物化完整矩阵，不能用该次耗时衡量线上性能。输出使用新文件名，数值文件留在本地。
+
+```sh
+node evals/retrieval/unified-graph-frontier.mts --operators --http-study --budget 4096 --http-k 20 --pinned-read --root D:/Github/.benchmarks --sample 20 --plan http-baseline --response-bank responses.jsonl --out capture.json
+node evals/retrieval/unified-graph-frontier.mts --operators --http-study --budget 4096 --http-k 20 --pinned-read --root D:/Github/.benchmarks --sample 32 --plan http-baseline,http-columns,http-bounded,http-rrf,http-ppr,http-polynomial,http-match-ppr,http-match-heat,http-offset-heat,http-entropy,http-ppr-after,http-ppr-multi,http-adaptive,http-feedback --queries-out paired.json --out summary.json
+node evals/retrieval/unified-graph-frontier.mts --operators --http-study --budget 4096 --http-k 20 --pinned-read --root D:/Github/.benchmarks --sample 32 --plan http-anchor,http-anchor-triple,http-body,http-body-columns,http-body-bounded,http-body-feedback,http-bidir-cross-l15-k6,http-decay,http-decay-unmet,http-marginal,http-marginal-u2 --audit-members --queries-out body.json --out body-summary.json
+python evals/retrieval/response_equivalence.py --bank responses.jsonl --queries paired.json --queries body.json --out audit.json
+node evals/retrieval/response-substitution.mts responses.jsonl offset3=offset4 offset4=offset3 litIdf=litSatTfIdf litTurnProp=litSatTurnProp bm25=zBm25 vectorScore=zVector combinedScore=zF0
+python evals/retrieval/test_response_equivalence.py
+```
+
+每行 JSON 对应一次重排，所有列共享候选顺序。各列逐题中心化并归一到单位范数，常量置零。Gram 特征值以最大值的 1e-10 为截断，能量熵的指数给出有效秩。逐列用其余特征重构，禁止将锚点、残差或最终分作为预测变量。每次留出一整个数据集，以残差平方和除以目标能量，结果可超过 1。交互项另加七列的两两乘积与平方。该检验衡量响应重构能力，不能说明对相关性的贡献。
+
+在 25747332 上，五集各 20 题共 47,163 行。32 列逐题中位数值秩 21，有效秩 6.67，95% 能量需 9 维。合并后分别为 25、7.40、11。MLP 残差留出误差 31.14%，加入交互后 29.25%。查询内常量仍能调制非线性读出。替换测试固定上游，用原始评分和输入顺序破平，独立于 HTTP 展示。把 offset3 换成 offset4 改变 4 题的前 20 成员，反向改变 6 题。关闭 MLP 改变 94 题。原始三列换为对应标准分时所有分数相同，当前首层对应权重为零，不能据此删除上游数据。
+
+另取每集 32 题，14 个 HTTP 配方共 91 对。按返回顺序比较 ID 摘要、标注位置和预算内标注位置。只在同一次导出内按题配对。缺少摘要时不报告 ID 一致性。HTTP 已执行预算限制，预算位置与返回位置共用结果。393 条标注中，基线、列式和有界路径均命中 197 条，三者输出 ID 逐题一致。反馈命中 200 条（新增 8、丢失 5），多项式命中 198 条（新增 5、丢失 4）。样本一致不构成普遍等价证明。
+
+正文预算另测同样的 160 题，11 个配方共 55 对。`--audit-members` 增加按 ID 排序后的成员摘要及原返回分数序列摘要。`http-body` 与 `http-body-columns` 三种摘要均相同。`http-body-bounded` 和 `http-body-feedback` 都执行反馈，ID 序列完全一致，但 126 题分数序列不同。`http-body` 与 `http-marginal` 同为 227/393，却有 159 题成员改变，新增和丢失各 8 条。`http-anchor` 为 217/393，加入 MLP 的 `http-body` 新增 20 条、丢失 10 条。该结论只适用于本次样本和读出。
+
 ## 协议（固定）
 
 - **检索路径**：进程内 `OmniMemEvalBridge` → 共享 `searchMemoryContext` →
