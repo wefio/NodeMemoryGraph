@@ -1,11 +1,5 @@
-// Which layer of the pyramid a test file belongs to, derived from what it crosses.
-//
-// The pyramid is about cost and isolation, not folder names, so the layer is read from the
-// test's own source: a test that spawns the product binary pays for a process boundary, a
-// test that opens a real SQLite file or a temp directory pays for the filesystem, and what
-// remains runs in process with nothing to fake. A folder-based table would be a second copy
-// of that fact, and `tests/core` alone holds all three (a pure ranking test, a store test on
-// a real database file, and a test that starts the CLI).
+// Ordinary files use their most expensive observed boundary. Scenario files
+// declare independent callbacks and can participate in several layers.
 //
 // Reading the source has one hole: a test that leaves the process through a helper reads as
 // unit. The unit tier therefore runs with `tests/helpers/unit-seal.ts` preloaded, which throws
@@ -14,7 +8,7 @@
 //
 // Modes:
 //   --list <layer>   print that layer's files, one per line
-//   --stats          files and share per layer
+//   --stats          files and share per layer, or --stats --scenarios for declared callbacks
 //   --through <layer> [route ...]  local product feedback through this layer
 //   --run <layer>    run the layer through `node --test`; other flags after the layer are
 //                    forwarded, so `--run unit --watch` is the inner loop
@@ -27,12 +21,15 @@ import { spawn } from "node:child_process";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 
+import {
+  scenarioLayers,
+  isScenarioFile,
+  scenarioCondition,
+  LAYERS,
+  type TestLayer,
+} from "./scenario-layers.ts";
 import { productTestFiles } from "./ci-uncovered-tests.ts";
-
-export type TestLayer = "unit" | "integration" | "e2e";
-
-/** Execution order for cumulative local runs. */
-export const LAYERS: readonly TestLayer[] = ["unit", "integration", "e2e"];
+export { LAYERS, type TestLayer };
 
 /**
  * A child process is the boundary that makes a test end-to-end. Everything the test asserts
@@ -146,6 +143,19 @@ export function partitionTests(
   );
   for (const file of files) {
     const source = readFileSync(join(root, file), "utf8");
+    if (isScenarioFile(file)) {
+      const scenarios = scenarioLayers(file, source);
+      for (const layer of LAYERS) {
+        const names = [...scenarios]
+          .filter(([, defined]) => defined.includes(layer))
+          .map(([name]) => name);
+        if (!names.length) continue;
+        const bucket = report.get(layer)!;
+        bucket.files.push(file);
+        bucket.evidence.set(file, names.join(", "));
+      }
+      continue;
+    }
     const layer = classifyTest(file, source, overrides);
     const bucket = report.get(layer)!;
     bucket.files.push(file);
@@ -172,7 +182,7 @@ export function checkLayers(
   const errors: string[] = [];
   const report = partitionTests(root, overrides);
   const files = collectTestFiles(root);
-  const classified = LAYERS.reduce((sum, layer) => sum + report.get(layer)!.files.length, 0);
+  const classified = new Set(LAYERS.flatMap((layer) => report.get(layer)!.files)).size;
   if (classified !== files.length) {
     errors.push(`partition covers ${classified} of ${files.length} test files`);
   }
@@ -194,10 +204,22 @@ function percent(part: number, whole: number): string {
   return whole === 0 ? "0%" : `${Math.round((part / whole) * 100)}%`;
 }
 
+function printScenarios(root: string) {
+  console.log("unit  integration  e2e  file / scenario (declared only)");
+  for (const file of collectTestFiles(root).filter(isScenarioFile)) {
+    for (const [name, declared] of scenarioLayers(file, readFileSync(join(root, file), "utf8"))) {
+      const cells = LAYERS.map((layer) =>
+        (declared.includes(layer) ? "yes" : "-").padEnd(layer.length + 2),
+      );
+      console.log(cells.join("") + file + " / " + name);
+    }
+  }
+}
+
 function printStats(root: string): void {
   const report = partitionTests(root);
-  const total = LAYERS.reduce((sum, layer) => sum + report.get(layer)!.files.length, 0);
-  console.log(`layer        files  share`);
+  const total = new Set(LAYERS.flatMap((layer) => report.get(layer)!.files)).size;
+  console.log("layer        files  share (scenario files can span layers)");
   for (const layer of LAYERS) {
     const files = report.get(layer)!.files.length;
     console.log(`${layer.padEnd(12)} ${String(files).padStart(5)}  ${percent(files, total)}`);
@@ -233,6 +255,7 @@ function runLayer(
  */
 export function testArgs(layer: TestLayer, forwarded: string[], files: string[]): string[] {
   const args = ["--experimental-strip-types", "--test", "--test-concurrency=8"];
+  if (files.some(isScenarioFile)) args.push(scenarioCondition(layer));
   if (layer === "unit") args.push("--import", "./tests/helpers/unit-seal.ts");
   return [...args, ...forwarded, ...files];
 }
@@ -393,13 +416,15 @@ function listCommand(root: string, argument: string): number {
 
 function whyCommand(root: string, argument: string): number {
   const report = partitionTests(root);
+  let found = false;
   for (const layer of LAYERS) {
     const evidence = report.get(layer)!.evidence.get(argument);
     if (evidence) {
       console.log(`${argument}: ${layer} (${evidence})`);
-      return 0;
+      found = true;
     }
   }
+  if (found) return 0;
   console.error(`${argument} is not a test file under tests/`);
   return 1;
 }
@@ -457,8 +482,9 @@ async function runCommand(root: string, argument: string, rest: string[]): Promi
 }
 
 const COMMANDS: Record<string, Command> = {
-  "--stats": async ({ root }) => {
-    printStats(root);
+  "--stats": async ({ root, argument }) => {
+    if (argument === "--scenarios") printScenarios(root);
+    else printStats(root);
     return 0;
   },
   "--check": async ({ root }) => checkCommand(root),
@@ -470,7 +496,7 @@ const COMMANDS: Record<string, Command> = {
 
 const USAGE =
   "usage: test-layers.ts --list <layer> | --run <layer> [--coverage] [node --test flags] | " +
-  "--through <layer> [route ...] | --stats | --check | --why <file>";
+  "--through <layer> [route ...] | --stats [--scenarios] | --check | --why <file>";
 
 async function main(argv: string[]): Promise<number> {
   const [flag, argument = "", ...rest] = argv;

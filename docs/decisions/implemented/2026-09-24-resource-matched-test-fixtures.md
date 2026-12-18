@@ -39,6 +39,12 @@ and allow early exit. Depth affects local feedback only. Issuing a full receipt
 for a partial run would overstate its evidence. Repeating cumulative suites in
 each Git hook would add waiting time.
 
+[Layered scenarios](../../design/ci-cd-and-quality/verification-tracks.md#when-to-use-layered-scenarios)
+keep shared inputs near assertions across boundaries. Reading callback names
+statically avoids executing fixtures during discovery or maintaining a second
+list of capabilities. This costs a module load per selected layer and requires
+explicit callbacks. Ordinary tests keep file-level classification.
+
 ## Alternatives considered
 
 - Treat the classes as fixed Node worker partitions. Rejected: the measured

@@ -99,6 +99,8 @@ and run `npm run test:layers` for the current file distribution.
 | Integration | Uses a real database, temporary directory or socket | `npm run test:integration` |
 | End to end | Spawns a process or launches a build through the daemon client | Run `npm run build` before `npm run test:e2e` |
 
+Ordinary files belong to one layer. [Layered scenarios](ci-cd-and-quality/verification-tracks.md#when-to-use-layered-scenarios) can run in multiple layers by callback. The total counts unique files.
+
 The [classifier](../../scripts/ci/test-layers.ts) reads code in each file and ignores
 comments and fixture strings. Its override table records why a helper crosses a
 boundary indirectly. [Layer checks](../../tests/scripts/test-layers.test.ts) verify

@@ -24,13 +24,16 @@ function fixture(files: Record<string, string>): string {
   return root;
 }
 
-test("the three layers partition every test file exactly once", () => {
+test("each file runs once per applicable layer and ordinary files belong to one layer", () => {
   const files = collectTestFiles();
   const report = partitionTests();
   const seen = new Set<string>();
   for (const layer of LAYERS) {
-    for (const file of report.get(layer)!.files) {
-      assert.ok(!seen.has(file), `${file} appears in more than one layer`);
+    const group = report.get(layer)!.files;
+    assert.equal(new Set(group).size, group.length);
+    for (const file of group) {
+      if (!file.endsWith(".scenario.test.ts"))
+        assert.ok(!seen.has(file), `${file} appears in more than one layer`);
       seen.add(file);
     }
   }

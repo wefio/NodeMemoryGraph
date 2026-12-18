@@ -74,6 +74,8 @@ exit_criteria: Replace with a stable contract test or remove after the redesign 
 | 集成 | 使用真实数据库、临时目录或套接字 | `npm run test:integration` |
 | 端到端 | 创建子进程或经 daemon 客户端启动构建产物 | 先运行 `npm run build`，再运行 `npm run test:e2e` |
 
+普通文件归入一层。[分层场景](ci-cd-and-quality/verification-tracks.zh-CN.md#何时使用分层场景)可以按回调进入多个层级，文件总数按路径去重。
+
 [分层脚本](../../scripts/ci/test-layers.ts)按文件中的代码判断边界，忽略注释和夹具字符串。通过辅助函数间接跨界时，可在脚本的覆盖表中说明原因。[分层检查](../../tests/scripts/test-layers.test.ts)验证文件归属并报告失效的覆盖项。单元测试子进程预加载[隔离脚本](../../tests/helpers/unit-seal.ts)，拦截进程、SQLite 和网络操作。[隔离测试](../../tests/support/unit-seal.test.ts)从独立进程验证该限制。
 
 用 `npm run test:flake -- --layer integration --runs 3` 比较同一版本多次运行的结果。每次都失败的用例记为 `broken`。

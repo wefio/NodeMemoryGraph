@@ -39,6 +39,30 @@ Build before end-to-end runs. This command provides local feedback only. It
 issues no RCP receipt and cannot satisfy the pre-commit verification gate.
 For a single layer use the [individual commands](../ci-cd-and-quality.md#test-layers).
 
+### When to use layered scenarios
+
+Use [scenario](../../../tests/helpers/scenario.ts) when several layers check the same
+behaviour with shared inputs. Keep ordinary tests on `test()`. In a
+`*.scenario.test.ts` file write one top-level `scenario("name", { ... })`
+call per scenario. Give it a unique literal name within the file and at least
+one explicit `unit`, `integration` or `e2e` callback. Use inline functions
+or import plain functions. Avoid importing modules that register other tests.
+See [historical writes](../../../tests/cli/source-clock.scenario.test.ts) and
+[embedding configuration](../../../tests/core/embedding-contract.scenario.test.ts).
+
+Optional `cases` supplies a nonempty list for all declared layers. Each callback
+receives `(input, t)` with an independent `structuredClone` of the input.
+Omit the list to run once per layer with `undefined`. Pass small parameters.
+Set up and release resources in callbacks since each layer loads the module
+separately. For different case densities select boundaries inside each callback.
+
+`npm run test:layers -- --scenarios` reads declarations statically. Each file
+runs once per participating layer. A dash marks an absent layer and registers
+no skipped test. Individual and cumulative commands register only the current
+layer's callbacks and preserve unit isolation. Direct `node --test` and product
+runs register all declared layers. Neither the inventory nor an all-skipped
+run proves a pass.
+
 ### Choose a test or combined verification entry
 
 | Command | Surface | Purpose |

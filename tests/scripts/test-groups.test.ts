@@ -28,7 +28,7 @@ test("product and coverage tests exclude research and chaos suites", async () =>
     ["unit", "integration", "e2e"],
   );
   const files = all.flatMap((group) => group.files);
-  assert.equal(new Set(files).size, files.length);
+  for (const group of all) assert.equal(new Set(group.files).size, group.files.length);
   assert.ok(files.every((file) => !/^tests\/(benchmarks|evals|official|chaos)\//.test(file)));
   // The broad route already covers core. Adding core cannot duplicate files or exceed the depth.
   assert.deepEqual(

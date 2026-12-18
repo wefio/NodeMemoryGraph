@@ -30,6 +30,14 @@ npm run test:through -- e2e daemon-cli
 
 运行端到端测试前先构建。命令只提供本地反馈，不签发 RCP 回执，也不替代提交前验证。单独重跑某一层时使用[单层命令](../ci-cd-and-quality.zh-CN.md#测试分层)。
 
+### 何时使用分层场景
+
+多层验证同一行为且能共享输入时，可用 [scenario](../../../tests/helpers/scenario.ts)。普通测试继续使用 `test()`。在 `*.scenario.test.ts` 中为每个场景写一个顶层 `scenario("名称", { ... })`。名称是文件内唯一的字符串字面量。直接写出 `unit`、`integration`、`e2e` 中需要的回调，至少一个。可用内联函数或导入普通函数，避免导入会注册测试的文件。参见[历史写入](../../../tests/cli/source-clock.scenario.test.ts)和[嵌入配置](../../../tests/core/embedding-contract.scenario.test.ts)。
+
+可选的 `cases` 提供各层共用的非空输入列表。每项通过 `structuredClone` 独立复制，回调接收 `(input, t)`。省略列表时，每层执行一次，输入为 `undefined`。适合传入小型参数，在回调中创建和释放资源。文件在各层单独加载，顶层不要启动服务。需要不同测试密度时，在各层回调内选择各自的边界样例。
+
+`npm run test:layers -- --scenarios` 静态列出声明。每个文件在所属的每层只运行一次。缺层显示为 `-`，不注册跳过用例，也不代表已验证。单层和累计命令只注册对应层的回调，单元层照常隔离。直接用 `node --test` 或产品套件会注册全部已声明层。清单不能证明执行成功，全部跳过也不能作为已通过的证据。
+
 ### 选择测试或组合验证入口
 
 | 命令 | 内容 | 用途 |
