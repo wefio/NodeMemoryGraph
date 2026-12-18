@@ -320,9 +320,14 @@ test("queued hybrid queries share admission, vector and anchor scans without mix
   assert.deepEqual(widths.sharedVectorWidth, [4, 4, 4, 4]);
   assert.deepEqual(widths.sharedAnchorWidth, [4, 4, 4, 4]);
   for (const [count, tiles] of [
-    [9, [4, 4, 1]],
-    [7, [4, 2, 1]],
+    [2, [2]],
     [3, [2, 1]],
+    [5, [4, 1]],
+    [6, [4, 2]],
+    [7, [4, 2, 1]],
+    [8, [4, 4]],
+    [9, [4, 4, 1]],
+    [16, [4, 4, 4, 4]],
   ] as const) {
     widths.scanWidth = [];
     const results = await Promise.all(Array.from({ length: count }, (_, i) => search(i % 4, true)));
@@ -423,6 +428,25 @@ test("a queued leader can be cancelled without cancelling later readers or accep
   assert.ok(late);
   assert.deepEqual((await late).results, expected);
   assert.equal(open.mock.callCount(), 6);
+});
+
+test("scan reservations admit two and four lanes at exact byte thresholds", async () => {
+  // The first lane is free. Each additional lane costs 100 bytes.
+  for (const [bytes, expected, remainingWidth] of [
+    [99, 1, 1],
+    [100, 2, 1],
+    [101, 2, 1],
+    [299, 2, 2],
+    [300, 4, 1],
+    [301, 4, 1],
+  ] as const) {
+    const budget = new ResidentMemoryBudget(bytes);
+    await budget.withScanWidth(4, 100, async (width) => {
+      assert.equal(width, expected, `budget ${bytes}`);
+      assert.equal(budget.scanCapacity(4, 100), remainingWidth);
+    });
+    assert.equal(budget.scanCapacity(4, 100), expected);
+  }
 });
 
 test("shared scan reservations shrink competing batches and recover after failure", async () => {
