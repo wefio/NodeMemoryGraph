@@ -80,6 +80,32 @@ test("tensor IDF normalizes the active direction and preserves constant masks", 
   assert.deepEqual(result, channel([0, 0.5, 1]));
 });
 
+test("TensorIDF preserves global weights and accumulation order across partial blocks", () => {
+  const columns = [
+    Float64Array.from({ length: 1025 }, (_, i) => Math.sin(i)),
+    Float64Array.from({ length: 1025 }, (_, i) => (i === 1024 ? 100 : (i % 7) - 3)),
+    new Float64Array(1025).fill(8),
+  ];
+  const original = columns.map((col) => col.slice());
+  const expected = new Float64Array(1025);
+  let squared = 0;
+  for (const column of columns) {
+    const min = Math.min(...column);
+    const span = Math.max(...column) - min;
+    if (span <= 1e-12) continue;
+    const normalized = column.map((x) => (x - min) / span);
+    const df = normalized.reduce((sum, x) => sum + x, 0);
+    const weight = Math.log((column.length + 1) / (df + 1));
+    squared += weight * weight;
+    for (let i = 0; i < column.length; i++) expected[i] = expected[i]! + weight * normalized[i]!;
+  }
+  assert.deepEqual(
+    tensorIdfResponse(columns),
+    expected.map((x) => x / Math.sqrt(squared)),
+  );
+  assert.deepEqual(columns, original);
+});
+
 test("PoolA projects TensorIDF and the folded family mix preserves direction norm", () => {
   const columns = [channel([0, 1, 0]), channel([0, 0, 1]), channel([1, 1, 0])];
   const context = { queryText: "", candidates: [] };

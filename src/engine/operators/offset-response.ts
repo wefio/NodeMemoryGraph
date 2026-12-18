@@ -1,5 +1,5 @@
 import type { ComputeOperator } from "../../compute/compute-graph.ts";
-import { standardizeResponse } from "./response-readout.ts";
+import { standardizeResponse, standardizeResponseInPlace } from "./response-readout.ts";
 import type { RerankCandidate, RerankContext } from "./rerank-types.ts";
 
 type IndexedTurn = { index: number; turn: number };
@@ -42,25 +42,39 @@ function prefixSums(values: Float64Array): Float64Array {
   return sums;
 }
 
-function windowKernels(lexical: Float64Array, semantic: Float64Array) {
-  const n = lexical.length;
-  const words = prefixSums(lexical);
+const SIGNED_RADIUS = 16;
+
+// A signed window spans 33 turns, hence 34 prefix boundaries. Delay each
+// write until its right boundary arrives, then drain the tail at the run end.
+function writeWindowKernels(
+  run: readonly IndexedTurn[],
+  columns: readonly Float64Array[],
+  lexical: Float64Array,
+  semantic: Float64Array,
+  prefix: Float64Array,
+) {
+  const n = run.length;
   const vectorTotal = semantic.reduce((sum, value) => sum + value, 0);
-  const past = new Float64Array(n);
-  const future = new Float64Array(n);
-  const signed = new Float64Array(n);
-  const other = new Float64Array(n);
+  const size = prefix.length;
+  prefix[0] = 0;
+  let read = 0;
   for (let i = 0; i < n; i++) {
+    const lo = Math.max(0, i - SIGNED_RADIUS);
+    const hi = Math.min(n, i + SIGNED_RADIUS + 1);
+    while (read < hi) {
+      prefix[(read + 1) % size] = prefix[read % size]! + lexical[read]!;
+      read++;
+    }
     const before = Math.max(0, i - 8);
     const after = Math.min(n, i + 9);
-    past[i] = (words[i]! - words[before]!) / Math.max(1, i - before);
-    future[i] = (words[after]! - words[i + 1]!) / Math.max(1, after - i - 1);
-    const lo = Math.max(0, i - 16);
-    const hi = Math.min(n, i + 17);
-    signed[i] = (words[hi]! - words[i + 1]! - (words[i]! - words[lo]!)) / (hi - lo - 1);
-    other[i] = (vectorTotal - semantic[i]!) / (n - 1);
+    const left = prefix[i % size]!;
+    const right = prefix[(i + 1) % size]!;
+    const index = run[i]!.index;
+    columns[0]![index] = (left - prefix[before % size]!) / Math.max(1, i - before);
+    columns[1]![index] = (prefix[after % size]! - right) / Math.max(1, after - i - 1);
+    columns[5]![index] = (prefix[hi % size]! - right - (left - prefix[lo % size]!)) / (hi - lo - 1);
+    columns[6]![index] = (vectorTotal - semantic[i]!) / (n - 1);
   }
-  return { past, future, signed, other };
 }
 
 function accumulateExponential(
@@ -134,23 +148,19 @@ function evaluateRun(
   columns: readonly Float64Array[],
   lexical: Float64Array,
   semantic: Float64Array,
+  prefix: Float64Array,
 ): void {
   const words = Float64Array.from(run, ({ index }) => lexical[index]!);
   const vectors = Float64Array.from(run, ({ index }) => semantic[index]!);
-  const { past, future, signed, other } = windowKernels(words, vectors);
-  const responses = [
-    past,
-    future,
-    symmetricConvolution(words, GAUSSIAN_NARROW),
-    symmetricConvolution(words, GAUSSIAN_WIDE),
-    exponentialKernel(words, words, 20),
-    signed,
-    other,
-    exponentialKernel(words, vectors, 8),
-  ];
-  for (const [k, column] of columns.entries()) {
-    for (const [i, { index }] of run.entries()) column[index] = responses[k]![i]!;
+  writeWindowKernels(run, columns, words, vectors, prefix);
+  function scatter(k: number, values: Float64Array) {
+    const column = columns[k]!;
+    for (let i = 0; i < run.length; i++) column[run[i]!.index] = values[i]!;
   }
+  scatter(2, symmetricConvolution(words, GAUSSIAN_NARROW));
+  scatter(3, symmetricConvolution(words, GAUSSIAN_WIDE));
+  scatter(4, exponentialKernel(words, words, 20));
+  scatter(7, exponentialKernel(words, vectors, 8));
 }
 
 /** Candidate-aligned offset coordinates before their scalar readout. */
@@ -163,14 +173,15 @@ export function offsetResponseColumns(
   const columns = Array.from({ length: 8 }, () => new Float64Array(candidates.length));
   const lexical = standardizeResponse(rawLexical);
   const semantic = standardizeResponse(rawSemantic);
-  for (const run of runs) evaluateRun(run, columns, lexical, semantic);
+  const prefix = new Float64Array(2 * SIGNED_RADIUS + 2);
+  for (const run of runs) evaluateRun(run, columns, lexical, semantic, prefix);
   return columns;
 }
 
 /** Masked signed-offset bank on the live lexical and vector response channels. */
 export const offsetResponseOperator: ComputeOperator<RerankContext> = (_inputs, { candidates }) => {
-  const standardized = offsetResponseColumns(candidates).map(standardizeResponse);
-  return standardizeResponse(
+  const standardized = offsetResponseColumns(candidates).map(standardizeResponseInPlace);
+  return standardizeResponseInPlace(
     Float64Array.from(
       candidates,
       (_, i) =>

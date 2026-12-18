@@ -8,6 +8,7 @@ import { getRerankCandidateIndex, type RerankContext } from "./rerank-types.ts";
 import {
   reciprocalRankResponse,
   standardizeResponse,
+  standardizeResponseInPlace,
   tensorIdfResponse,
 } from "./response-readout.ts";
 import { CJK_RUN_PATTERN, searchTerms } from "./search-ranking.ts";
@@ -192,10 +193,13 @@ function buildTopologyColumns(
         }
       : undefined,
   );
+  // Both readouts need raw offsets. Reuse their storage only after pooling.
+  const topoBTidf = standardizeResponseInPlace(tensorIdfResponse(frame10));
+  for (const col of offsetCols) standardizeResponseInPlace(col);
   return {
     rrf2: firstPair ?? reciprocalRankResponse([bm25, vec]),
-    zOffsets: offsetCols.map((col) => standardizeResponse(col)),
-    topoBTidf: standardizeResponse(tensorIdfResponse(frame10)),
+    zOffsets: offsetCols,
+    topoBTidf,
     topoBRank,
   };
 }
@@ -695,5 +699,5 @@ export function matchAnchor(
   }
   if (!structure) return { z };
   const offsets = offsetResponseColumns(context.candidates, bm25, vec, turns.runs);
-  return { z, topology: standardizeResponse(tensorIdfResponse([bm25, vec, ...offsets])) };
+  return { z, topology: standardizeResponseInPlace(tensorIdfResponse([bm25, vec, ...offsets])) };
 }

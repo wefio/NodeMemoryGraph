@@ -1,3 +1,5 @@
+import { DEFAULT_SEGMENT_CAPACITY } from "../../compute/segmented-vector-soa.ts";
+
 /** Population standard deviation, with the same floor as the research readouts. */
 export function responseScale(values: ArrayLike<number>) {
   let sum = 0;
@@ -9,9 +11,17 @@ export function responseScale(values: ArrayLike<number>) {
 }
 
 export function standardizeResponse(values: ArrayLike<number>): Float64Array {
+  return writeStandardized(values, new Float64Array(values.length));
+}
+
+/** Only for private buffers after the last consumer of the raw response. */
+export function standardizeResponseInPlace(values: Float64Array): Float64Array {
+  return writeStandardized(values, values);
+}
+
+function writeStandardized(values: ArrayLike<number>, out: Float64Array): Float64Array {
   const { mean, std } = responseScale(values);
   const n = values.length;
-  const out = new Float64Array(n);
   const denom = Math.max(1e-6, std);
   for (let i = 0; i < n; i++) out[i] = (values[i]! - mean) / denom;
   return out;
@@ -246,42 +256,72 @@ export function lengthAwarePriorities(
   );
 }
 
-export function fitTensorIdfColumn(column: Float64Array) {
-  const n = column.length;
-  if (!n) return undefined;
+/** Fit over the whole query frame. Keep the original summation order even across blocks. */
+function tensorIdfRange(column: Float64Array, observed?: Uint8Array) {
   let min = Infinity;
   let max = -Infinity;
-  for (let i = 0; i < n; i++) {
+  let count = 0;
+  for (let i = 0; i < column.length; i++) {
+    if (observed && !observed[i]) continue;
     const value = column[i]!;
     if (value < min) min = value;
     if (value > max) max = value;
+    count++;
   }
   const span = max - min;
-  if (span <= 1e-12) return undefined;
-  const normalized = new Float64Array(n);
+  if (!count || span <= 1e-12) return undefined;
+  return { min, span, count };
+}
+
+export function tensorIdfStats(column: Float64Array, observed?: Uint8Array) {
+  const range = tensorIdfRange(column, observed);
+  if (!range) return undefined;
+  const { min, span, count } = range;
   let df = 0;
-  for (let i = 0; i < n; i++) {
-    const value = (column[i]! - min) / span;
+  for (let i = 0; i < column.length; i++) {
+    if (observed && !observed[i]) continue;
+    df += (column[i]! - min) / span;
+  }
+  return { min, span, weight: Math.log((count + 1) / (df + 1)) };
+}
+
+/** Only consumers that reuse individual coordinates need a normalized column. */
+export function fitTensorIdfColumn(column: Float64Array) {
+  const range = tensorIdfRange(column);
+  if (!range) return undefined;
+  const normalized = new Float64Array(column.length);
+  let df = 0;
+  for (let i = 0; i < column.length; i++) {
+    const value = (column[i]! - range.min) / range.span;
     normalized[i] = value;
     df += value;
   }
-  return { normalized, weight: Math.log((n + 1) / (df + 1)) };
+  return { normalized, weight: Math.log((column.length + 1) / (df + 1)) };
 }
 
 /** PoolA from continuous tensor IDF on the supplied response coordinates. */
 export function tensorIdfResponse(columns: readonly Float64Array[]): Float64Array {
   const out = new Float64Array(columns[0]?.length ?? 0);
+  const active = [];
   let weightSquared = 0;
   for (const column of columns) {
-    const fitted = fitTensorIdfColumn(column);
-    if (!fitted) continue;
-    const { normalized, weight } = fitted;
-    weightSquared += weight * weight;
-    for (let i = 0; i < out.length; i++) out[i] = out[i]! + weight * normalized[i]!;
+    const fit = tensorIdfStats(column);
+    if (!fit) continue;
+    active.push({ column, ...fit });
+    weightSquared += fit.weight * fit.weight;
   }
   const norm = Math.sqrt(weightSquared);
-  if (norm > 1e-12) {
-    for (let i = 0; i < out.length; i++) out[i] = out[i]! / norm;
+  // Candidate order can differ from physical SoA order. Only reuse the block size.
+  for (let start = 0; start < out.length; start += DEFAULT_SEGMENT_CAPACITY) {
+    const end = Math.min(start + DEFAULT_SEGMENT_CAPACITY, out.length);
+    for (const { column, min, span, weight } of active) {
+      for (let i = start; i < end; i++) {
+        out[i] = out[i]! + weight * ((column[i]! - min) / span);
+      }
+    }
+    if (norm > 1e-12) {
+      for (let i = start; i < end; i++) out[i] = out[i]! / norm;
+    }
   }
   return out;
 }
