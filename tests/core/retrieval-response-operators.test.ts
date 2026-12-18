@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { boundaries, seededRandom } from "../helpers/boundaries.ts";
+import { DEFAULT_SEGMENT_CAPACITY } from "../../src/compute/segmented-vector-soa.ts";
 import {
   standardizedPriorCorrection,
   channelPoolOperator,
@@ -86,10 +88,12 @@ test("tensor IDF normalizes the active direction and preserves constant masks", 
 });
 
 test("TensorIDF preserves global weights and accumulation order across partial blocks", () => {
-  for (const length of [511, 512, 513, 1025]) {
+  for (const length of boundaries(1, 512, DEFAULT_SEGMENT_CAPACITY, 2 * DEFAULT_SEGMENT_CAPACITY)) {
+    const random = seededRandom(42 + length);
     const columns = [
-      Float64Array.from({ length: length }, (_, i) => Math.sin(i)),
-      Float64Array.from({ length: length }, (_, i) => (i === length - 1 ? 100 : (i % 7) - 3)),
+      Float64Array.from({ length }, (_, i) => Math.sin(i)),
+      Float64Array.from({ length }, () => 2 * random() - 1),
+      Float64Array.from({ length }, (_, i) => (i === length - 1 ? 100 : (i % 7) - 3)),
       new Float64Array(length).fill(8),
     ];
     const original = columns.map((col) => col.slice());
@@ -107,7 +111,8 @@ test("TensorIDF preserves global weights and accumulation order across partial b
     }
     assert.deepEqual(
       tensorIdfResponse(columns),
-      expected.map((x) => x / Math.sqrt(squared)),
+      squared ? expected.map((x) => x / Math.sqrt(squared)) : expected,
+      `rows=${length}`,
     );
     assert.deepEqual(columns, original);
   }
@@ -337,7 +342,8 @@ function directOffsetColumns(
 }
 
 test("all offset channels preserve both halos and long-run decay across tiles", () => {
-  for (const length of [511, 512, 513, 2051]) {
+  const edges = boundaries(1, 3, 8, 16, 463, 512, DEFAULT_SEGMENT_CAPACITY);
+  for (const length of [...edges, 2051]) {
     const run = Array.from({ length }, (_, i) => ({
       ...record(String(i), "", i, "long"),
       bm25: Math.sin(i * 0.07),
@@ -345,7 +351,7 @@ test("all offset channels preserve both halos and long-run decay across tiles", 
     }));
     const candidates = run.slice().reverse();
     const positions = new Set(
-      [0, 1, 273, 463, 511, 512, 676, 1023, 1024, 1536, 2048, length - 1].filter((i) => i < length),
+      [...edges, 273, 676, 1023, 1024, 1536, 2048, length - 1].filter((i) => i >= 0 && i < length),
     );
     const expected = directOffsetColumns(candidates, [run], positions);
     const actual = offsetResponseColumns(candidates);

@@ -1,5 +1,6 @@
 import { feedbackResponse } from "../../src/engine/operators/evidence-feedback.ts";
 import assert from "node:assert/strict";
+import { seededRandom } from "../helpers/boundaries.ts";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -685,8 +686,7 @@ test("bounded readout retains ties after the minimum shift and evaluates a row o
 test("terminal prefix matches the full readout including nonfinite inputs and minimum shifts", () => {
   const n = 401;
   const candidates = Array.from({ length: n }, (_, i) => makeCandidate(String(i), "alpha", i));
-  let seed = 42;
-  const random = () => (seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 2 ** 32;
+  const random = seededRandom(42);
   const matrix: ConvergedFeatureMatrix = {
     numCandidates: n,
     numFeatures: CONVERGED_FEATURE_DIM,

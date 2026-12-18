@@ -2,8 +2,13 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { SharedScan } from "../../src/compute/shared-scan.ts";
 import test from "node:test";
-import { SegmentedVectorSoa } from "../../src/compute/segmented-vector-soa.ts";
-import { dotF32, normalizeF32 } from "../../src/compute/vector-kernels.ts";
+import { boundaries, seededRandom } from "../helpers/boundaries.ts";
+import { pairwise } from "../helpers/combinations.ts";
+import {
+  DEFAULT_SEGMENT_CAPACITY,
+  SegmentedVectorSoa,
+} from "../../src/compute/segmented-vector-soa.ts";
+import { SIMD_MIN_DIMENSIONS, dotF32, normalizeF32 } from "../../src/compute/vector-kernels.ts";
 
 function seededVector(seed: number, dims: number): Float32Array {
   const out = new Float32Array(dims);
@@ -518,6 +523,40 @@ test("five scalar anchors preserve each dot reduction and candidate order", () =
     const out = new Float64Array(lookup.count);
     soa.scoreEdgesMaxResolved(edges, lookup, out);
     assert.deepEqual(out, expected);
+  }
+});
+
+test("shared vector scores match scalar dots across segment, SIMD and lane boundaries", () => {
+  const cases = pairwise(
+    boundaries(512, DEFAULT_SEGMENT_CAPACITY),
+    boundaries(SIMD_MIN_DIMENSIONS, 512),
+    [2, 3, 4],
+    [0, 1],
+  );
+  for (const [rows, dimensions, width, reverse] of cases) {
+    const random = seededRandom(rows * 65537 + dimensions);
+    const vector = () => Float32Array.from({ length: dimensions }, () => random() * 2 - 1);
+    const soa = new SegmentedVectorSoa({ dimensions });
+    const ids = Array.from({ length: rows }, (_, i) => String(i));
+    for (const id of ids) assert.ok(soa.upsert(id, vector()));
+    if (reverse) ids.reverse();
+    const columns = Array.from({ length: width }, () => ({
+      queries: [{ u: normalizeF32(vector()), muDot: 0 }],
+      out: new Float64Array(rows),
+    }));
+    soa.scoreShared(soa.resolveIds(ids), columns);
+    for (const [lane, { queries, out }] of columns.entries()) {
+      const query = queries[0]!.u;
+      for (const [i, id] of ids.entries()) {
+        const row = soa.getNormalizedRow(id)!;
+        let dot = 0;
+        for (let d = 0; d < dimensions; d++) dot += row[d]! * query[d]!;
+        assert.ok(
+          Math.abs(out[i]! - dot) < 1e-12,
+          `rows=${rows} dims=${dimensions} width=${width} reverse=${reverse} lane=${lane} id=${id}`,
+        );
+      }
+    }
   }
 });
 

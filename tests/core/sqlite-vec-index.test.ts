@@ -7,6 +7,7 @@ import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { SegmentedVectorSoa } from "../../src/compute/segmented-vector-soa.ts";
 import test, { type TestContext } from "node:test";
 import { load } from "sqlite-vec";
+import { boundaries } from "../helpers/boundaries.ts";
 import type {
   MemoryEntityQuery,
   MemoryReadView,
@@ -319,16 +320,14 @@ test("queued hybrid queries share admission, vector and anchor scans without mix
   assert.equal(opened.mock.callCount(), 1);
   assert.deepEqual(widths.sharedVectorWidth, [4, 4, 4, 4]);
   assert.deepEqual(widths.sharedAnchorWidth, [4, 4, 4, 4]);
-  for (const [count, tiles] of [
-    [2, [2]],
-    [3, [2, 1]],
-    [5, [4, 1]],
-    [6, [4, 2]],
-    [7, [4, 2, 1]],
-    [8, [4, 4]],
-    [9, [4, 4, 1]],
-    [16, [4, 4, 4, 4]],
-  ] as const) {
+  // Every complete group consumes four requests. Pin the tail independently.
+  const tails = [[], [1], [2], [2, 1]];
+  for (const count of boundaries(2, 4, 6, 8, 16)) {
+    if (count === 4) continue; // Checked above with a single reader.
+    const tiles =
+      count === 9
+        ? [4, 4, 1]
+        : [...Array<number>(Math.floor(count / 4)).fill(4), ...tails[count % 4]!];
     widths.scanWidth = [];
     const results = await Promise.all(Array.from({ length: count }, (_, i) => search(i % 4, true)));
     assert.deepEqual(
@@ -432,14 +431,9 @@ test("a queued leader can be cancelled without cancelling later readers or accep
 
 test("scan reservations admit two and four lanes at exact byte thresholds", async () => {
   // The first lane is free. Each additional lane costs 100 bytes.
-  for (const [bytes, expected, remainingWidth] of [
-    [99, 1, 1],
-    [100, 2, 1],
-    [101, 2, 1],
-    [299, 2, 2],
-    [300, 4, 1],
-    [301, 4, 1],
-  ] as const) {
+  for (const bytes of boundaries(1, 100, 200, 300)) {
+    const expected = bytes < 100 ? 1 : bytes < 300 ? 2 : 4;
+    const remainingWidth = bytes >= 200 && bytes < 300 ? 2 : 1;
     const budget = new ResidentMemoryBudget(bytes);
     await budget.withScanWidth(4, 100, async (width) => {
       assert.equal(width, expected, `budget ${bytes}`);
