@@ -19,6 +19,30 @@ function sum(bytes: ResidentBytes): number {
 /** Soft retention limit. Readers never wait for memory held by another reader. */
 export class ResidentMemoryBudget {
   readonly limit: number;
+  #scanBytes = 0;
+
+  scanCapacity(requested: number, bytesPerLane: number) {
+    if (requested <= 1 || !(bytesPerLane > 0)) return 1;
+    const free = Math.max(0, this.limit - this.snapshot().total - this.#scanBytes);
+    const available = Math.min(requested, 1 + Math.floor(free / bytesPerLane));
+    return available >= 4 ? 4 : available >= 2 ? 2 : 1;
+  }
+
+  // Reserve only incremental lanes. A single reader must always make progress.
+  async withScanWidth<T>(
+    requested: number,
+    bytesPerLane: number,
+    run: (width: number) => Promise<T>,
+  ): Promise<T> {
+    const extra = this.scanCapacity(requested, bytesPerLane) - 1;
+    if (!extra) return run(1);
+    this.#scanBytes += extra * bytesPerLane;
+    try {
+      return await run(1 + extra);
+    } finally {
+      this.#scanBytes -= extra * bytesPerLane;
+    }
+  }
   readonly #entries = new Set<Entry>();
   readonly #index = new WeakMap<ResidentCache, Entry>();
 

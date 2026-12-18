@@ -474,3 +474,31 @@ test("five scalar anchors preserve each dot reduction and candidate order", () =
     assert.deepEqual(out, expected);
   }
 });
+
+test("shared vector and anchor scans preserve packed, sparse and missing row scores", () => {
+  const dimensions = 128;
+  const soa = new SegmentedVectorSoa({ dimensions, segmentCapacity: 64 });
+  const ids = Array.from({ length: 73 }, (_, i) => String(i));
+  ids.forEach((id, i) => soa.upsert(id, seededVector(i, dimensions)));
+  soa.delete("5");
+  for (const selected of [ids, ["7", "missing", "4", "7", "65"]]) {
+    const lookup = soa.resolveIds(selected);
+    for (const width of [2, 3, 4])
+      for (const size of [1, 5]) {
+        const columns = Array.from({ length: width }, (_, i) => ({
+          queries: Array.from({ length: size }, (_, j) => ({
+            u: normalizeF32(seededVector(i * 5 + j, dimensions)),
+            muDot: size === 1 ? 0 : j / 13,
+          })),
+          out: new Float64Array(selected.length),
+        }));
+        soa.scoreShared(lookup, columns);
+        for (const { queries, out } of columns) {
+          const expected = new Float64Array(selected.length);
+          if (size === 1) soa.scoreIdsResolved(queries[0]!.u, lookup, expected);
+          else soa.scoreEdgesMaxResolved(queries, lookup, expected);
+          assert.deepEqual(out, expected);
+        }
+      }
+  }
+});

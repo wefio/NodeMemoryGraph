@@ -15,7 +15,7 @@ import {
 } from "../../compute/compute-graph.ts";
 import { normalize } from "../memory-normalization.ts";
 import { defineLocalWorkerOperator } from "../../compute/runtime/worker-pool.ts";
-import { getRuntimeScheduler } from "../../compute/runtime/scheduler.ts";
+import { currentScan, getRuntimeScheduler } from "../../compute/runtime/scheduler.ts";
 import {
   bm25fFieldScoreOperator,
   chronoSequencePivotOperator,
@@ -968,6 +968,7 @@ const batchGraph: ComputeGraphSpec = {
 };
 
 function batchRecipe(graph: ComputeGraphSpec, size: number) {
+  if (graph === CONSERVATIVE_SMOOTH_KSENSITIVE_RERANK_GRAPH) return -1;
   const scheduler = getRuntimeScheduler();
   if (
     !scheduler.canPlaceBatch() ||
@@ -998,6 +999,12 @@ async function rankConvergedBatch(
   return request.limit === undefined ? ordered : ordered.slice(0, request.limit);
 }
 
+function builtinRanking(queryNeeds: RerankContext["queryNeeds"], size: number) {
+  return (
+    !queryNeeds && size >= 2 && RERANK_COMPUTE_REGISTRY.generation === builtinRankingGeneration
+  );
+}
+
 /** Search can share CPU placement across concurrent requests with larger candidate batches. */
 export async function rankCandidatesForSearch(
   candidates: readonly RerankCandidate[],
@@ -1012,11 +1019,29 @@ export async function rankCandidatesForSearch(
   vectorSoa?: RerankContext["vectorSoa"],
   cjkPostings?: RerankContext["cjkPostings"],
 ): Promise<RerankCandidate[]> {
-  const builtin =
-    !queryNeeds &&
-    candidates.length >= 2 &&
-    RERANK_COMPUTE_REGISTRY.generation === builtinRankingGeneration;
-  if (builtin && graph !== CONSERVATIVE_SMOOTH_KSENSITIVE_RERANK_GRAPH) {
+  const builtin = builtinRanking(queryNeeds, candidates.length);
+  const sharedScan = vectorSoa && builtin && currentScan();
+  if (sharedScan) {
+    const result = await executeComputeGraph<
+      readonly ScoredCandidateId[],
+      string[] | ScoredRanking,
+      RerankContext
+    >(graph, RERANK_COMPUTE_REGISTRY, baseScored(candidates), {
+      candidates,
+      queryText,
+      trace,
+      vocabulary,
+      queryNeeds,
+      feedbackVectors,
+      queryVector,
+      vectorSoa,
+      cjkPostings,
+      sharedScan,
+      terminalLimit: terminalDemand(graph, candidates, limit),
+    });
+    return orderedRanking(result, candidates, limit);
+  }
+  if (builtin) {
     const recipe = batchRecipe(graph, candidates.length);
     if (recipe >= 0)
       return rankConvergedBatch(
@@ -1089,6 +1114,13 @@ export function rerankCandidatesWithGraph<T extends RerankCandidate>(
     vectorSoa,
     cjkPostings,
   );
+  return orderedRanking(result, candidates, limit);
+}
+function orderedRanking<T extends RerankCandidate>(
+  result: string[] | ScoredRanking,
+  candidates: readonly T[],
+  limit?: number,
+) {
   const ordered = Array.isArray(result)
     ? applyRanks(candidates, result)
     : applyScoredRanking(candidates, result, limit);

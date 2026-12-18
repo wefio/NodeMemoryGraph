@@ -148,6 +148,7 @@ export class InFlightCoalescer {
 }
 
 interface RuntimeScope {
+  readonly scan?: import("../shared-scan.ts").SharedScan;
   readonly policy: RuntimePolicy;
   readonly scheduler?: UnifiedRuntimeScheduler;
   readonly priority?: TaskPriority;
@@ -161,6 +162,15 @@ interface RuntimeScope {
 }
 
 const scope = new AsyncLocalStorage<RuntimeScope>();
+export function currentScan() {
+  const current = scope.getStore();
+  return current?.readPermit?.active ? current.scan : undefined;
+}
+
+export function withSharedScan<T>(scan: NonNullable<RuntimeScope["scan"]>, run: () => T): T {
+  return scope.run({ ...scope.getStore()!, scan }, run);
+}
+
 const sharedResidentMemory = new ResidentMemoryBudget();
 const sharedLocks = new ResourceLockManager();
 const defaults = resolveLayeredConfig({}).values.runtime as RuntimePolicy;
@@ -322,6 +332,13 @@ export class UnifiedRuntimeScheduler {
       this.governors.set(policy.profile, governor);
     }
     return governor.sampleHost();
+  }
+
+  // Nested tasks carry independent cancellation and resource ownership.
+  rootReadPolicy() {
+    const current = scope.getStore();
+    if (current?.signal || current?.admission || current?.readPermit) return undefined;
+    return current?.policy ?? this.policy;
   }
 
   // A root read reserves capacity before opening its transaction. Descendant

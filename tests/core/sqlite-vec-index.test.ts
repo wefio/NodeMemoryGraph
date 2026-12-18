@@ -252,6 +252,163 @@ test("16 simultaneous searches reuse one reader projection and keep distinct res
   assert.notEqual(results[0]!.results[0]!.memory, results[2]!.results[0]!.memory);
 });
 
+test("queued hybrid queries share admission, vector and anchor scans without mixing scores", async (t) => {
+  const { backend, engine } = setup(t);
+  const rows = [];
+  for (let i = 0; i < 20; i++)
+    rows.push(
+      (await engine.remember({ statement: "orchard signal " + i, nodeName: "tree" + i })).memory,
+    );
+  const vectors = rows.map((_, i) => Array.from({ length: 128 }, (_, j) => Math.sin(i + j * 0.7)));
+  backend.vectorIndex.save(
+    model,
+    rows.map((row) => doc(row)),
+    vectors,
+  );
+  const widths: Record<string, number[]> = {};
+  const evaluationTrace = Object.assign(() => {}, {
+    count: (key: string, n: number) => {
+      (widths[key] ??= []).push(n);
+    },
+  });
+  const search = (i: number, trace = false) =>
+    engine.search(
+      "orchard " + i,
+      { limit: 4, evaluationTrace: trace ? evaluationTrace : undefined },
+      { ...semantic, vector: vectors[i]! },
+    );
+  const expected: Awaited<ReturnType<typeof search>>["results"][] = [];
+  for (let i = 0; i < 4; i++) expected.push((await search(i)).results);
+  const opened = t.mock.method(backend, "openRead");
+  const actual = await Promise.all(expected.map((_, i) => search(i, true)));
+  assert.deepEqual(
+    actual.map((value) => value.results),
+    expected,
+  );
+  assert.equal(opened.mock.callCount(), 1);
+  assert.deepEqual(widths.sharedVectorWidth, [4, 4, 4, 4]);
+  assert.deepEqual(widths.sharedAnchorWidth, [4, 4, 4, 4]);
+  for (const [count, tiles] of [
+    [9, [4, 4, 1]],
+    [7, [4, 2, 1]],
+    [3, [2, 1]],
+  ] as const) {
+    widths.scanWidth = [];
+    const results = await Promise.all(Array.from({ length: count }, (_, i) => search(i % 4, true)));
+    assert.deepEqual(
+      widths.scanWidth,
+      tiles.flatMap((width) => Array(width).fill(width)),
+    );
+    results.forEach((r, i) => assert.deepEqual(r.results, expected[i % 4]));
+  }
+  const before = opened.mock.callCount();
+  const [normal, filtered, after] = await Promise.all([
+    search(0),
+    engine.search(
+      "orchard 0",
+      { nodeName: "unrelated", limit: 4 },
+      { ...semantic, vector: vectors[0]! },
+    ),
+    search(1),
+  ]);
+  assert.equal(opened.mock.callCount() - before, 3);
+  assert.deepEqual(normal.results, expected[0]);
+  assert.deepEqual(filtered.results, []);
+  assert.deepEqual(after.results, expected[1]);
+});
+
+test("a queued leader can be cancelled without cancelling later readers or accepting a late join", async (t) => {
+  const { backend, engine } = setup(t);
+  const vector = Array(128).fill(1);
+  const record = (await engine.remember({ statement: "garden", nodeName: "garden" })).memory;
+  backend.vectorIndex.save(model, [doc(record)], [vector]);
+  const query = { ...semantic, vector };
+  const scheduler = new UnifiedRuntimeScheduler({
+    residentMemory: new ResidentMemoryBudget(64 * 1024 ** 2),
+  });
+  const reader = new MemoryEngine(backend, undefined, { scheduler });
+  const run = (signal?: AbortSignal) => reader.search("garden", { limit: 1, signal }, query);
+  const expected = (await run()).results;
+  const open = t.mock.method(backend, "openRead");
+  let held!: () => void, release!: () => void;
+  const started = new Promise<void>((resolve) => {
+    held = resolve;
+  });
+  const waiting = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const blocker = scheduler.runRead(
+    async () => {
+      held();
+      await waiting;
+    },
+    undefined,
+    backend.residentCache,
+  );
+  await started;
+  const controller = new AbortController();
+  const first = run(controller.signal);
+  const survivor = run();
+  await new Promise((resolve) => setImmediate(resolve));
+  const queued = run();
+  controller.abort();
+  await assert.rejects(first, { name: "AbortError" });
+  assert.equal(open.mock.callCount(), 0);
+  release();
+  await blocker;
+  const results = await Promise.all([survivor, queued]);
+  assert.equal(open.mock.callCount(), 1);
+  for (const result of results) assert.deepEqual(result.results, expected);
+  const broken = reader.search(
+    "garden",
+    {
+      evaluationTrace: () => {
+        throw new Error("trace failed");
+      },
+    },
+    query,
+  );
+  const healthy = run();
+  await assert.rejects(broken, /trace failed/);
+  assert.deepEqual((await healthy).results, expected);
+  assert.equal(open.mock.callCount(), 2);
+  const low = new MemoryEngine(backend, undefined, {
+    scheduler: new UnifiedRuntimeScheduler({ residentMemory: new ResidentMemoryBudget(0) }),
+  });
+  await Promise.all([low.search("garden", {}, query), low.search("garden", {}, query)]);
+  assert.equal(open.mock.callCount(), 4);
+  let late: ReturnType<typeof run> | undefined;
+  const original = reader.search(
+    "garden",
+    {
+      evaluationTrace: (phase) => {
+        if (phase === "snapshot.openMs") late = run();
+      },
+    },
+    query,
+  );
+  await original;
+  assert.ok(late);
+  assert.deepEqual((await late).results, expected);
+  assert.equal(open.mock.callCount(), 6);
+});
+
+test("shared scan reservations shrink competing batches and recover after failure", async () => {
+  const budget = new ResidentMemoryBudget(300);
+  await assert.rejects(
+    budget.withScanWidth(9, 100, async (width) => {
+      assert.equal(width, 4);
+      assert.equal(budget.scanCapacity(9, 100), 1);
+      throw new Error("scan failed");
+    }),
+    /scan failed/,
+  );
+  assert.equal(budget.scanCapacity(9, 100), 4);
+  assert.equal(budget.scanCapacity(3, 100), 2);
+  assert.equal(budget.scanCapacity(9, 151), 2);
+  assert.equal(budget.scanCapacity(9, 301), 1);
+});
+
 test("engine snapshot reads reclaim live SQL projections and reconstruct identical results", async (t) => {
   const { backend, engine } = setup(t);
   const { memory } = await engine.remember({ statement: "budget signal", nodeName: "one" });

@@ -20,6 +20,11 @@ export interface CrossSessionEdgeQuery extends VectorEdgeQuery {
   readonly sessionId: string | null;
 }
 
+export interface ScanColumn {
+  readonly queries: readonly VectorEdgeQuery[];
+  readonly out: Float64Array;
+}
+
 export interface SoaSegmentBucket {
   readonly segIdx: number;
   readonly candIdx: Int32Array;
@@ -77,6 +82,43 @@ function dotStrided(
   return a + b + (c + d);
 }
 
+// Two to four queries share each feature load. Match dotStrided's reduction tree.
+function scoreVectorTile(
+  flat: Float32Array,
+  offset: number,
+  dims: number,
+  columns: readonly ScanColumn[],
+  index: number,
+  sums: Float64Array,
+) {
+  const u = columns[0]!.queries[0]!.u,
+    v = columns[1]!.queries[0]!.u;
+  const w = columns[2]?.queries[0]!.u,
+    z = columns[3]?.queries[0]!.u;
+  for (let lane = 0; lane < 4; lane++) {
+    let a = 0,
+      b = 0,
+      c = 0,
+      d = 0;
+    for (let k = lane; k < dims; k += 4) {
+      const x = flat[offset + k]!;
+      a += x * u[k]!;
+      b += x * v[k]!;
+      if (w) c += x * w[k]!;
+      if (z) d += x * z[k]!;
+    }
+    sums[lane] = a;
+    sums[lane + 4] = b;
+    sums[lane + 8] = c;
+    sums[lane + 12] = d;
+  }
+  for (let i = 0; i < columns.length; i++) {
+    const j = i * 4;
+    columns[i]!.out[index] =
+      sums[j]! + sums[j + 1]! + (sums[j + 2]! + sums[j + 3]!) - columns[i]!.queries[0]!.muDot;
+  }
+}
+
 function dotStridedPair(
   flatA: Float32Array,
   offA: number,
@@ -97,6 +139,24 @@ function dotStridedPair(
   }
   for (; k < dimensions; k++) a += flatA[offA + k]! * flatB[offB + k]!;
   return a + b + (c + d);
+}
+
+function prepareScan(lookup: SoaIdLookup, columns: readonly ScanColumn[], dims: number) {
+  for (const { queries, out } of columns) {
+    if (
+      out.length !== lookup.count ||
+      !(queries.length === 1 || (queries.length === 5 && dims % 4 === 0))
+    )
+      throw new RangeError("Invalid shared score shape");
+    validateEdgeDimensions(queries, dims);
+    out.fill(0);
+  }
+  return (
+    columns.length >= 2 &&
+    columns.length <= 4 &&
+    dims % 4 === 0 &&
+    columns.every((c) => c.queries.length === 1)
+  );
 }
 
 function validateEdgeDimensions(edges: readonly VectorEdgeQuery[], dimensions: number): void {
@@ -505,6 +565,40 @@ export class SegmentedVectorSoa {
     }
   }
 
+  /** One physical row traversal. A column is either a query or its five anchors. */
+  scoreShared(lookup: SoaIdLookup, columns: readonly ScanColumn[]): void {
+    const dims = this.dimensions;
+    const vectorTile = prepareScan(lookup, columns, dims);
+    const sums = new Float64Array(20);
+    let scratch: Float64Array | undefined;
+    for (const bucket of lookup.buckets) {
+      const seg = this.#segments[bucket.segIdx]!;
+      if (seg.packed && bucket.count >= seg.count * DENSE_GATHER_SHARE) {
+        if (!scratch) this.#touchPacking();
+        const next = scratchSlice(scratch, seg.packed.rows);
+        scratch = next.backing;
+        for (const { queries, out } of columns)
+          this.#scoreSegmentEdgesPacked(seg.packed, queries, bucket, next.view, out);
+        continue;
+      }
+      for (let j = 0; j < bucket.count; j++) {
+        const offset = bucket.slots[j]! * dims;
+        const index = bucket.candIdx[j]!;
+        if (vectorTile) {
+          scoreVectorTile(seg.flat, offset, dims, columns, index, sums);
+          continue;
+        }
+        for (let k = 0; k < columns.length; k++) {
+          const { queries, out } = columns[k]!;
+          out[index] =
+            queries.length === 1
+              ? dotStrided(seg.flat, offset, queries[0]!.u, dims) - queries[0]!.muDot
+              : this.#fiveAnchorMax(seg.flat, offset, queries, sums);
+        }
+      }
+    }
+  }
+
   scoreEdgesMax(
     edges: readonly VectorEdgeQuery[],
     ids: readonly string[],
@@ -536,7 +630,15 @@ export class SegmentedVectorSoa {
         scratch = next.backing;
         this.#scoreSegmentEdgesPacked(seg.packed, edges, bucket, next.view, out);
       } else if (edges.length === 5 && this.dimensions % 4 === 0) {
-        this.#scoreFiveAnchors(seg.flat, edges, bucket, out);
+        const sums = new Float64Array(20);
+        for (let j = 0; j < bucket.count; j++) {
+          out[bucket.candIdx[j]!] = this.#fiveAnchorMax(
+            seg.flat,
+            bucket.slots[j]! * this.dimensions,
+            edges,
+            sums,
+          );
+        }
       } else {
         this.#scoreSegmentEdgesScalar(seg.flat, edges, bucket, out);
       }
@@ -769,50 +871,45 @@ export class SegmentedVectorSoa {
 
   // Fuse nd,ed->ne for the five hypergraph anchors. Keep dotStrided's four
   // reduction lanes and fold each row into its max before advancing.
-  #scoreFiveAnchors(
+  #fiveAnchorMax(
     flat: Float32Array,
+    offset: number,
     edges: readonly VectorEdgeQuery[],
-    bucket: SoaSegmentBucket,
-    out: Float64Array,
-  ): void {
-    const { candIdx, slots, count } = bucket;
+    sums: Float64Array,
+  ): number {
     const dims = this.dimensions;
     const u0 = edges[0]!.u,
       u1 = edges[1]!.u,
       u2 = edges[2]!.u,
       u3 = edges[3]!.u,
       u4 = edges[4]!.u;
-    const sums = new Float64Array(20);
-    for (let j = 0; j < count; j++) {
-      const offset = slots[j]! * dims;
-      for (let lane = 0; lane < 4; lane++) {
-        let a = 0,
-          b = 0,
-          c = 0,
-          d = 0,
-          e = 0;
-        for (let k = lane; k < dims; k += 4) {
-          const x = flat[offset + k]!;
-          a += x * u0[k]!;
-          b += x * u1[k]!;
-          c += x * u2[k]!;
-          d += x * u3[k]!;
-          e += x * u4[k]!;
-        }
-        sums[lane] = a;
-        sums[4 + lane] = b;
-        sums[8 + lane] = c;
-        sums[12 + lane] = d;
-        sums[16 + lane] = e;
+    for (let lane = 0; lane < 4; lane++) {
+      let a = 0,
+        b = 0,
+        c = 0,
+        d = 0,
+        e = 0;
+      for (let k = lane; k < dims; k += 4) {
+        const x = flat[offset + k]!;
+        a += x * u0[k]!;
+        b += x * u1[k]!;
+        c += x * u2[k]!;
+        d += x * u3[k]!;
+        e += x * u4[k]!;
       }
-      let best = -Infinity;
-      for (let edge = 0; edge < 5; edge++) {
-        const i = edge * 4;
-        const sim = sums[i]! + sums[i + 1]! + (sums[i + 2]! + sums[i + 3]!) - edges[edge]!.muDot;
-        if (sim > best) best = sim;
-      }
-      out[candIdx[j]!] = best;
+      sums[lane] = a;
+      sums[4 + lane] = b;
+      sums[8 + lane] = c;
+      sums[12 + lane] = d;
+      sums[16 + lane] = e;
     }
+    let best = -Infinity;
+    for (let edge = 0; edge < 5; edge++) {
+      const i = edge * 4;
+      const sim = sums[i]! + sums[i + 1]! + (sums[i + 2]! + sums[i + 3]!) - edges[edge]!.muDot;
+      if (sim > best) best = sim;
+    }
+    return best;
   }
 
   #scoreSegmentEdgesScalar(

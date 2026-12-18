@@ -1,3 +1,4 @@
+import { currentScan } from "../../compute/runtime/scheduler.ts";
 import type { EvaluationTrace } from "../../compute/evaluation-timing.ts";
 import type { DatabaseSync } from "node:sqlite";
 import { cosineScorerWithNorm } from "../../compute/vector.ts";
@@ -1027,8 +1028,10 @@ function scoreWithSoaProjection(
     return scores;
   }
   const scores = new Map<string, number>();
-  const primaryScores = new Float64Array(ids.length);
-  soa.scoreIds(queryUnit, ids, primaryScores);
+  const shared = currentScan()?.vector(soa, ids, semantic.vector);
+  const primaryScores = shared?.scores ?? new Float64Array(ids.length);
+  if (shared) trace?.count?.("sharedVectorWidth", shared.width);
+  else soa.scoreIds(queryUnit, ids, primaryScores);
   for (let i = 0; i < ids.length; i++) {
     const id = ids[i]!;
     if (!soa.has(id)) continue;

@@ -40,6 +40,8 @@ import { searchableMemory, unboundMemoryNode } from "./model.ts";
 import type { ImplicitCfNeighbor } from "./operators/implicit-cf-graph.ts";
 
 export interface MemoryQueryOptions {
+  /** Cancel a search without aborting other readers of the same snapshot. */
+  signal?: AbortSignal;
   scope?: MemoryScope;
   excludeScope?: MemoryScope;
   includeProfileEvidence?: boolean;

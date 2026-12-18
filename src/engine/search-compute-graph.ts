@@ -1548,6 +1548,7 @@ export function executeEngineSearchGraph(
       ...planOptions,
     },
     profile?.diagnostics,
+    input.options.signal ? { signal: input.options.signal } : undefined,
   );
   return profile ? result.finally(profile.report) : result;
 }

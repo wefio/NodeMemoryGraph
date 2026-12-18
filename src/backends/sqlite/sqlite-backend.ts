@@ -836,6 +836,10 @@ export class SqliteMemoryBackend implements MemoryBackend {
     return { status: "committed", receipt };
   }
 
+  get sharedScanRows() {
+    return this.requestScoped ? undefined : (this.liveCandidates?.records.length ?? 0);
+  }
+
   get residentCache(): import("../../compute/runtime/resident-memory.ts").ResidentCache {
     return this;
   }
