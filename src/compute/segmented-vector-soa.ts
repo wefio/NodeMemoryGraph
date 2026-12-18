@@ -535,6 +535,8 @@ export class SegmentedVectorSoa {
         const next = scratchSlice(scratch, seg.packed.rows);
         scratch = next.backing;
         this.#scoreSegmentEdgesPacked(seg.packed, edges, bucket, next.view, out);
+      } else if (edges.length === 5 && this.dimensions % 4 === 0) {
+        this.#scoreFiveAnchors(seg.flat, edges, bucket, out);
       } else {
         this.#scoreSegmentEdgesScalar(seg.flat, edges, bucket, out);
       }
@@ -762,6 +764,54 @@ export class SegmentedVectorSoa {
         const sim = buf[slots[j]!]! - muDot;
         if (sim > out[k]!) out[k] = sim;
       }
+    }
+  }
+
+  // Fuse nd,ed->ne for the five hypergraph anchors. Keep dotStrided's four
+  // reduction lanes and fold each row into its max before advancing.
+  #scoreFiveAnchors(
+    flat: Float32Array,
+    edges: readonly VectorEdgeQuery[],
+    bucket: SoaSegmentBucket,
+    out: Float64Array,
+  ): void {
+    const { candIdx, slots, count } = bucket;
+    const dims = this.dimensions;
+    const u0 = edges[0]!.u,
+      u1 = edges[1]!.u,
+      u2 = edges[2]!.u,
+      u3 = edges[3]!.u,
+      u4 = edges[4]!.u;
+    const sums = new Float64Array(20);
+    for (let j = 0; j < count; j++) {
+      const offset = slots[j]! * dims;
+      for (let lane = 0; lane < 4; lane++) {
+        let a = 0,
+          b = 0,
+          c = 0,
+          d = 0,
+          e = 0;
+        for (let k = lane; k < dims; k += 4) {
+          const x = flat[offset + k]!;
+          a += x * u0[k]!;
+          b += x * u1[k]!;
+          c += x * u2[k]!;
+          d += x * u3[k]!;
+          e += x * u4[k]!;
+        }
+        sums[lane] = a;
+        sums[4 + lane] = b;
+        sums[8 + lane] = c;
+        sums[12 + lane] = d;
+        sums[16 + lane] = e;
+      }
+      let best = -Infinity;
+      for (let edge = 0; edge < 5; edge++) {
+        const i = edge * 4;
+        const sim = sums[i]! + sums[i + 1]! + (sums[i + 2]! + sums[i + 3]!) - edges[edge]!.muDot;
+        if (sim > best) best = sim;
+      }
+      out[candIdx[j]!] = best;
     }
   }
 

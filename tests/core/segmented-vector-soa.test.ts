@@ -454,3 +454,23 @@ test("budget pressure compacts holes during churn, including overwrites at exact
   assert.equal(soa.upsert("overflow", seededVector(10, dimensions)), false);
   assert.equal(soa.aliveCount, 24);
 });
+
+test("five scalar anchors preserve each dot reduction and candidate order", () => {
+  for (const dimensions of [128, 131, 384, 1024]) {
+    const soa = new SegmentedVectorSoa({ dimensions, segmentCapacity: 512 });
+    for (let i = 0; i < 11; i++) soa.upsert(String(i), seededVector(i, dimensions));
+    const lookup = soa.resolveIds(["9", "2", "missing", "10", "2", "0"]);
+    const edges = Array.from({ length: 5 }, (_, i) => ({
+      u: normalizeF32(seededVector(41 + i, dimensions)),
+      muDot: i === 2 ? NaN : 1 + i / 100,
+    }));
+    const expected = new Float64Array(lookup.count).fill(-Infinity);
+    const out = new Float64Array(lookup.count);
+    for (const edge of edges) {
+      soa.scoreEdgesMaxResolved([edge], lookup, out);
+      for (let i = 0; i < out.length; i++) if (out[i]! > expected[i]!) expected[i] = out[i]!;
+    }
+    soa.scoreEdgesMaxResolved(edges, lookup, out);
+    assert.deepEqual(out, expected);
+  }
+});

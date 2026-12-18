@@ -397,7 +397,9 @@ Raw 保留命中中 443 条前移、427 条后移，多证据新增完整 33 题
 
 ### 变量消元与实测成本
 
-[HyperGraphRAG](https://arxiv.org/abs/2503.21322) 提供多元事实检索的参照。本实验仅使用已观测到的关系，词项和稠密轴是需求的近似。[欧几里得张量几何](https://github.com/openai/math/tree/main/preprints/Euclidean-geometry-in-the-asymptotic-spectrum-of-tensors-November-24-2026)与本仓库分析器适用于多线性系数张量。[算术张量几何](https://github.com/openai/math/tree/main/preprints/Arithmetic-tensor-geometry-December-11-2026)涉及含整除条件的渐近误差模型，二者均不提供检索剪枝或实际耗时证明。
+[HyperGraphRAG](https://arxiv.org/abs/2503.21322) 提供多元事实检索的参照。本实验仅使用已观测到的关系，词项和稠密轴是需求的近似。[欧几里得张量几何](https://github.com/openai/math/tree/main/preprints/Euclidean-geometry-in-the-asymptotic-spectrum-of-tensors-November-24-2026)与本仓库分析器适用于多线性系数张量。[算术张量几何](https://github.com/openai/math/tree/main/preprints/Arithmetic-tensor-geometry-December-11-2026)还给出了共享索引的有限规模割秩下界。两篇论文均不提供检索剪枝或实际耗时证明。
+
+`evals/retrieval/tensor-geometry.mts` 的可选 `arithmetic` 参数为 `denominatorBits`（$b$）、`congruenceBits`（$q$）和 `relativeError`（$ε$）。假定系数张量 $Y=Z+G+E$，其中 $Z$ 和 $G$ 的元素分别为 $2^{-b}$ 和 $2^q$ 的整数倍，$E$ 的 Frobenius 范数不超过 $Y$ 的 $ε$ 倍。最强割秩乘以 `arithmetic.factorEstimate` 可估算 $Z$ 在同一割上的秩下界。范数误差为零时，`arithmetic.rankLower` 用整数精确向上取整。对 57,598 行、1,024 维、5 个锚点的 `nd,ed->ne`，隔离记忆向量输入的割秩为 58,980,352。示例参数 $(1,2,0)$ 得到 39,320,235。该假设不描述 Float32 舍入或后续取最大值操作。
 
 合成 1024 行，64 个互不相交的 16 行组，32 个轴。三行见证收缩 `ej,ek,jb,kc,ib,ic,jk,bc->ei` 的因子依次为两份成员关系、两个支持、两个补集及提供行互异和轴互异掩码。把因子视为独立稠密输入时，两种左深顺序预测加乘 281545977823232 和 4567531520 次，峰值临时元素 140737488355328 和 4194304。该模型不含非线性读出。实际支持、补集和掩码有依赖，内核从不分配该稠密网络。
 
