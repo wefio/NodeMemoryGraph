@@ -502,3 +502,34 @@ test("shared vector and anchor scans preserve packed, sparse and missing row sco
       }
   }
 });
+
+test("dense query packing reuses flat rows without growing resident storage", () => {
+  const dimensions = 1024;
+  const soa = new SegmentedVectorSoa({
+    dimensions,
+    segmentCapacity: 512,
+    maxBytes: 7 * 1024 * 1024,
+  });
+  const ids = Array.from({ length: 1043 }, (_, i) => String(i));
+  ids.forEach((id, i) => assert.ok(soa.upsert(id, seededVector(i, dimensions))));
+  const selected = [...ids.reverse(), "missing", "33"];
+  const lookup = soa.resolveIds(selected);
+  const before = soa.residentBytes();
+  for (const width of [2, 4])
+    for (const size of [1, 5]) {
+      const columns = Array.from({ length: width }, (_, i) => ({
+        queries: Array.from({ length: size }, (_, j) => ({
+          u: normalizeF32(seededVector(i * size + j, dimensions)),
+          muDot: j === 3 ? NaN : j / 13,
+        })),
+        out: new Float64Array(selected.length),
+      }));
+      soa.scoreShared(lookup, columns);
+      for (const { queries, out } of columns) {
+        const expected = new Float64Array(out.length);
+        soa.scoreEdgesMaxResolved(queries, lookup, expected);
+        for (let i = 0; i < out.length; i++) assert.ok(Math.abs(out[i]! - expected[i]!) < 1e-12);
+      }
+    }
+  assert.deepEqual(soa.residentBytes(), before);
+});

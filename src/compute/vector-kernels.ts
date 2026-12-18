@@ -17,7 +17,7 @@ interface NumKong {
     query: Float32Array,
     packed: ArrayBuffer,
     out: Float64Array,
-    queryRows: 1,
+    queryRows: number,
     rows: number,
     dimensions: number,
     queryStride: number,
@@ -131,7 +131,8 @@ export class PackedVectorMatrix {
     this.rows = rows;
     this.#dimensions = dimensions;
     const baseBytes = values.byteLength + rows * 8;
-    this.#packed = packRows(values, rows, dimensions, maxBytes - baseBytes);
+    if (rows >= SIMD_MIN_ROWS)
+      this.#packed = packRows(values, rows, dimensions, maxBytes - baseBytes);
     this.byteLength = baseBytes + (this.#packed?.buffer.byteLength ?? 0);
   }
 
@@ -227,7 +228,6 @@ export class PackedVectorMatrix {
 
 function packRows(values: Float32Array, rows: number, dimensions: number, maxBytes: number) {
   if (
-    rows < SIMD_MIN_ROWS ||
     dimensions < SIMD_MIN_DIMENSIONS ||
     values.byteLength > MAX_NATIVE_BYTES ||
     rows * 8 > MAX_NATIVE_BYTES
@@ -243,4 +243,60 @@ function packRows(values: Float32Array, rows: number, dimensions: number, maxByt
   } catch {
     // Unsupported kernels and failed packing leave the original rows usable.
   }
+}
+
+/** X Q^T: pack the small query bank once, then stream contiguous X segments. */
+export function packQueryBank(
+  queries: readonly Float32Array[],
+  dimensions: number,
+  capacity: number,
+) {
+  const width = queries.length;
+  // Keep query packing and the row-major score tile bounded. Smaller
+  // banks do not amortize the cost of reversing the operands.
+  if (
+    !Number.isSafeInteger(dimensions) ||
+    !Number.isSafeInteger(capacity) ||
+    width < 4 ||
+    width > 20 ||
+    dimensions < 512 ||
+    dimensions > 4096 ||
+    capacity > 512 ||
+    capacity < SIMD_MIN_ROWS ||
+    !nativeAddon()
+  )
+    return;
+  const values = new Float32Array(width * dimensions);
+  for (let i = 0; i < width; i++) {
+    if (queries[i]!.length !== dimensions) return;
+    values.set(queries[i]!, i * dimensions);
+  }
+  const packed = packRows(values, width, dimensions, 2 * values.byteLength);
+  if (!packed) return;
+  const scores = new Float64Array(capacity * width);
+  return (flat: Float32Array, rows: number) => {
+    if (
+      !Number.isSafeInteger(rows) ||
+      rows < SIMD_MIN_ROWS ||
+      rows > capacity ||
+      flat.length < rows * dimensions
+    )
+      return;
+    try {
+      packed.native.dotsPacked(
+        flat,
+        packed.buffer,
+        scores,
+        rows,
+        width,
+        dimensions,
+        dimensions * 4,
+        width * 8,
+        "f32",
+      );
+      return scores;
+    } catch {
+      return undefined;
+    }
+  };
 }

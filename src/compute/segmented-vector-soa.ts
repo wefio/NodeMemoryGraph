@@ -1,4 +1,9 @@
-import { PackedVectorMatrix, SIMD_MIN_DIMENSIONS, squaredL2Norm } from "./vector-kernels.ts";
+import {
+  packQueryBank,
+  PackedVectorMatrix,
+  SIMD_MIN_DIMENSIONS,
+  squaredL2Norm,
+} from "./vector-kernels.ts";
 
 export const DEFAULT_SEGMENT_CAPACITY = 512;
 export const DEFAULT_SOA_MAX_BYTES = 256 * 1024 * 1024;
@@ -139,6 +144,45 @@ function dotStridedPair(
   }
   for (; k < dimensions; k++) a += flatA[offA + k]! * flatB[offB + k]!;
   return a + b + (c + d);
+}
+
+function queryBank(
+  lookup: SoaIdLookup,
+  columns: readonly ScanColumn[],
+  dims: number,
+  capacity: number,
+) {
+  if (lookup.resolvedCount < DEFAULT_SEGMENT_CAPACITY || columns.length < 2 || columns.length > 4)
+    return;
+  const bank = columns.flatMap((column) => column.queries.map((q) => q.u));
+  const score = packQueryBank(bank, dims, capacity);
+  if (!score) return;
+  return (seg: VectorSegment, bucket: SoaSegmentBucket) => {
+    const scores = score(seg.flat, seg.count);
+    if (!scores) return false;
+    scatterBank(scores, bucket, columns, bank.length);
+    return true;
+  };
+}
+
+function scatterBank(
+  scores: Float64Array,
+  bucket: SoaSegmentBucket,
+  columns: readonly ScanColumn[],
+  width: number,
+) {
+  for (let j = 0; j < bucket.count; j++) {
+    let offset = bucket.slots[j]! * width;
+    const index = bucket.candIdx[j]!;
+    for (const { queries, out } of columns) {
+      let best = -Infinity;
+      for (const { muDot } of queries) {
+        const score = scores[offset++]! - muDot;
+        if (score > best) best = score;
+      }
+      out[index] = best;
+    }
+  }
 }
 
 function prepareScan(lookup: SoaIdLookup, columns: readonly ScanColumn[], dims: number) {
@@ -569,11 +613,14 @@ export class SegmentedVectorSoa {
   scoreShared(lookup: SoaIdLookup, columns: readonly ScanColumn[]): void {
     const dims = this.dimensions;
     const vectorTile = prepareScan(lookup, columns, dims);
+    const scoreBank = queryBank(lookup, columns, dims, this.segmentCapacity);
     const sums = new Float64Array(20);
     let scratch: Float64Array | undefined;
     for (const bucket of lookup.buckets) {
       const seg = this.#segments[bucket.segIdx]!;
-      if (seg.packed && bucket.count >= seg.count * DENSE_GATHER_SHARE) {
+      const dense = bucket.count >= seg.count * DENSE_GATHER_SHARE;
+      if (dense && scoreBank?.(seg, bucket)) continue;
+      if (seg.packed && dense) {
         if (!scratch) this.#touchPacking();
         const next = scratchSlice(scratch, seg.packed.rows);
         scratch = next.backing;
