@@ -409,29 +409,55 @@ test("shared scan reservations shrink competing batches and recover after failur
   assert.equal(budget.scanCapacity(9, 301), 1);
 });
 
-test("engine snapshot reads reclaim live SQL projections and reconstruct identical results", async (t) => {
+test("SQLite retains the candidate projection exactly when flat vectors and candidates fit", async (t) => {
   const { backend, engine } = setup(t);
-  const { memory } = await engine.remember({ statement: "budget signal", nodeName: "one" });
-  const vector = Array(128).fill(1);
-  backend.vectorIndex.save(model, [doc(memory), doc(memory, 0)], [vector, vector]);
+  // Cross the native packing threshold and leave a partially occupied tail.
+  const rows = await engine.rememberMany(
+    Array.from({ length: 33 }, (_, i) => ({ statement: "budget signal " + i, nodeName: "budget" })),
+  );
+  const dimensions = 128;
+  const vector = Array(dimensions).fill(1);
+  const docs = [...rows.map(({ memory }) => doc(memory)), doc(rows[0]!.memory, 0)];
+  backend.vectorIndex.save(
+    model,
+    docs,
+    docs.map(() => vector),
+  );
   const q = { ...semantic, vector };
   const warm = await engine.search("signal", { limit: 1 }, q);
-  const hot = backend.residentBytes();
-  assert.ok(hot.candidates > 0);
-  const view = await backend.openRead();
-  try {
-    const { vectorSoa } = backend.vectorIndex.scoresWithSoa(view, [memory.id], q);
-    assert.equal(hot.vectors + hot.packing, vectorSoa!.byteLength + 128 * 4);
-  } finally {
-    await backend.closeRead(view);
+  const { candidates } = backend.residentBytes();
+  assert.ok(candidates > 0);
+
+  // Derive the budget from the fixture, independently of the vector accounting.
+  // One 64-row Float32 tail, one chunk, 512 alive flags and timestamps, one sum per dimension.
+  const vectors = (64 + 1) * dimensions * 4 + 512 * (1 + 8) + dimensions * 8;
+  const pages = t.mock.method(backend, "allHybridCandidates");
+  for (const slack of [0, 1, -1]) {
+    const budget = new ResidentMemoryBudget(candidates + vectors + slack);
+    const reader = new MemoryEngine(backend, undefined, {
+      scheduler: new UnifiedRuntimeScheduler({ residentMemory: budget }),
+    });
+    pages.mock.resetCalls();
+    for (let i = 0; i < 2; i++) {
+      const result = await reader.search("signal", { limit: 1 }, q);
+      assert.deepEqual(result.results, warm.results);
+    }
+    const [first, second] = pages.mock.calls.map((call) => call.result!);
+    assert.ok(first?.normalizedStatements && second?.normalizedStatements);
+    assert.ok(first.vectorSoa);
+    assert.equal(first.vectorSoa, second.vectorSoa);
+    assert.equal(
+      first.normalizedStatements === second.normalizedStatements,
+      slack >= 0,
+      "candidate projection reuse with " + slack + " bytes of headroom",
+    );
+    assert.deepEqual(backend.residentBytes(), {
+      packing: 0,
+      vectors,
+      candidates: slack >= 0 ? candidates : 0,
+    });
+    assert.equal(budget.snapshot().total, vectors + (slack >= 0 ? candidates : 0));
   }
-  const budget = new ResidentMemoryBudget(hot.vectors + hot.candidates);
-  const scorer = new MemoryEngine(backend, undefined, {
-    scheduler: new UnifiedRuntimeScheduler({ residentMemory: budget }),
-  });
-  assert.deepEqual((await scorer.search("signal", { limit: 1 }, q)).results, warm.results);
-  assert.equal(budget.snapshot().packing, 0);
-  assert.equal(budget.snapshot().total, hot.candidates + hot.vectors);
   const tiny = new ResidentMemoryBudget(0);
   const cold = new MemoryEngine(backend, undefined, {
     scheduler: new UnifiedRuntimeScheduler({ residentMemory: tiny }),
