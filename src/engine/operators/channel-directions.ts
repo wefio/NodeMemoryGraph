@@ -1,6 +1,10 @@
 import type { ComputeOperator } from "../../compute/compute-graph.ts";
 import { matchQueryNeeds } from "./query-coverage.ts";
-import { fitTensorIdfColumn, responseScale, standardizeResponse } from "./response-readout.ts";
+import {
+  fitTensorIdfColumn,
+  responseMean,
+  standardizeResponseInPlace,
+} from "./response-readout.ts";
 import type { RerankContext } from "./rerank-types.ts";
 
 type Columns = readonly Float64Array[];
@@ -38,8 +42,8 @@ function orthogonalUnit(direction: Float64Array, against: Float64Array): Float64
   return unit(direction.map((value, i) => value - projection * against[i]!));
 }
 
-function poolWeights(scores: Float64Array, sign: number): Float64Array {
-  const logits = standardizeResponse(scores).map((value) => 2 * sign * value);
+function poolWeights(z: Float64Array, sign: number): Float64Array {
+  const logits = z.map((value) => 2 * sign * value);
   const max = logits.reduce((best, value) => Math.max(best, value), -Infinity);
   const weights = logits.map((value) => Math.exp(value - max));
   const mass = weights.reduce((sum, value) => sum + value, 0);
@@ -92,13 +96,16 @@ function reverseTarget(
 export const channelBidirOperator: ComputeOperator<RerankContext> = (inputs): ChannelDirection => {
   const { frame } = inputs.default as ChannelDirection;
   const base = projectColumns(frame.columns, frame.direction);
-  return { frame, weights: bidirectionalWeights(frame, base, frame.direction) };
+  return {
+    frame,
+    weights: bidirectionalWeights(frame, standardizeResponseInPlace(base), frame.direction),
+  };
 };
 
-function bidirectionalWeights(frame: PooledFrame, prior: Float64Array, axis: Float64Array) {
+function bidirectionalWeights(frame: PooledFrame, z: Float64Array, axis: Float64Array) {
   const { columns, idf } = frame;
-  const top = poolWeights(prior, 1);
-  const low = poolWeights(prior, -1);
+  const top = poolWeights(z, 1);
+  const low = poolWeights(z, -1);
   const center = moments(columns, top);
   const lower = moments(columns, low);
   const forward = orthogonalUnit(
@@ -106,23 +113,22 @@ function bidirectionalWeights(frame: PooledFrame, prior: Float64Array, axis: Flo
     axis,
   );
   const reverse = reverseTarget(columns, top, low, center);
-  const back = orthogonalUnit(moments(columns, standardizeResponse(reverse)), axis);
+  const back = orthogonalUnit(moments(columns, standardizeResponseInPlace(reverse)), axis);
   return axis.map((value, j) => value + 0.25 * (forward[j]! + back[j]!));
 }
 
 /** Observe the field from a live prior and return only its projected, orthogonal correction. */
-export function anchoredChannelCorrection(
+export function standardizedPriorCorrection(
   { frame }: ChannelDirection,
-  prior: Float64Array,
+  z: Float64Array,
 ): Float64Array {
-  const z = standardizeResponse(prior);
   const axis = unit(moments(frame.columns, z));
-  const direction = bidirectionalWeights(frame, prior, axis);
+  const direction = bidirectionalWeights(frame, z, axis);
   const correction = projectColumns(
     frame.columns,
     direction.map((value, i) => value - axis[i]!),
   );
-  const { mean } = responseScale(correction);
+  const mean = responseMean(correction);
   const centered = correction.map((value) => value - mean);
   const mass = dot(z, z);
   const overlap = mass > 0 ? dot(centered, z) / mass : 0;
@@ -174,12 +180,12 @@ export const channelQueryResidualOperator: ComputeOperator<RerankContext> = (
   { queryText, candidates },
 ): ChannelDirection => {
   const { frame, weights } = inputs.default as ChannelDirection;
-  const pool = poolWeights(projectColumns(frame.columns, weights), 1);
+  const pool = poolWeights(standardizeResponseInPlace(projectColumns(frame.columns, weights)), 1);
   const { needs, count } = matchQueryNeeds(
     candidates.map(({ statement }) => statement),
     queryText,
   );
-  const demand = standardizeResponse(lexicalDemand(needs, count, pool));
+  const demand = standardizeResponseInPlace(lexicalDemand(needs, count, pool));
   const correction = orthogonalUnit(moments(frame.columns, demand), unit(weights));
   return { frame, weights: weights.map((value, i) => value + 0.25 * correction[i]!) };
 };

@@ -14,13 +14,17 @@ function reduceBlocks<S>(
   return state;
 }
 
-/** Population statistics, with a separate centered pass for numerical stability. */
-export function responseScale(values: ArrayLike<number>) {
+export function responseMean(values: ArrayLike<number>) {
   const sum = reduceBlocks(values.length, 0, (total, start, end) => {
     for (let i = start; i < end; i++) total += values[i]!;
     return total;
   });
-  const mean = values.length ? sum / values.length : 0;
+  return values.length ? sum / values.length : 0;
+}
+
+/** Population statistics, with a separate centered pass for numerical stability. */
+export function responseScale(values: ArrayLike<number>) {
+  const mean = responseMean(values);
   const squared = reduceBlocks(values.length, 0, (total, start, end) => {
     for (let i = start; i < end; i++) total += (values[i]! - mean) ** 2;
     return total;
@@ -37,8 +41,16 @@ export function standardizeResponseInPlace(values: Float64Array): Float64Array {
   return writeStandardized(values, values);
 }
 
-function writeStandardized(values: ArrayLike<number>, out: Float64Array): Float64Array {
-  const { mean, std } = responseScale(values);
+export function standardizeWithScale(values: Float64Array) {
+  const scale = responseScale(values);
+  return { z: writeStandardized(values, new Float64Array(values.length), scale), std: scale.std };
+}
+
+function writeStandardized(
+  values: ArrayLike<number>,
+  out: Float64Array,
+  { mean, std } = responseScale(values),
+): Float64Array {
   const n = values.length;
   const denom = Math.max(1e-6, std);
   for (let i = 0; i < n; i++) out[i] = (values[i]! - mean) / denom;
@@ -53,7 +65,7 @@ function snapshotReciprocalRank(
   if (!active) return sums.slice();
   const combined = new Float64Array(sums.length);
   for (let i = 0; i < sums.length; i++) combined[i] = sums[i]! / active + 0.5 * maxima[i]!;
-  return standardizeResponse(combined);
+  return standardizeResponseInPlace(combined);
 }
 
 function insertionSortDesc(order: Int32Array, lo: number, hi: number, column: Float64Array): void {

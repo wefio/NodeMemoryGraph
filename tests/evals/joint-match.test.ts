@@ -165,9 +165,9 @@ test("bipartite_bridge links cross-session second hop with zero MLP feature shif
   assert.ok(bridge[1]! > 0); // cross-session hop2 bridged via "osaka"
 
   // Feature invariance & bounded parity
-  const baseMatrix = materializeConverged(evaluateConvergedColumns(context, match, turns, false));
+  const baseMatrix = materializeConverged(evaluateConvergedColumns(context, match, turns));
   const readoutMatrix = materializeConverged(
-    evaluateConvergedColumns(context, match, turns, false, {
+    evaluateConvergedColumns(context, match, turns, {
       relation: "session",
       mode: "bipartite_bridge",
       placement: "readout",

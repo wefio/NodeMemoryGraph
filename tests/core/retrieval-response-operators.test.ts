@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  anchoredChannelCorrection,
+  standardizedPriorCorrection,
   channelPoolOperator,
   channelProfileMixOperator,
   projectChannelDirection,
@@ -127,10 +127,10 @@ test("anchored Bidir is centered and perpendicular to the score prior", () => {
   const columns = [channel([0, 1, 0, 3]), channel([0, 0, 1, 2]), channel([1, 1, 0, 1])];
   const context = { queryText: "", candidates: [] };
   const base = channelPoolOperator({ default: columns }, context, {}) as Parameters<
-    typeof anchoredChannelCorrection
+    typeof standardizedPriorCorrection
   >[0];
   const prior = channel([0.2, -0.3, 0.5, 1]);
-  const delta = anchoredChannelCorrection(base, prior);
+  const delta = standardizedPriorCorrection(base, standardizeResponse(prior));
   assert.ok(Math.hypot(...delta) > 1e-6);
   assert.ok(Math.abs(delta.reduce((sum, value, i) => sum + value * prior[i]!, 0)) < 1e-12);
   assert.ok(Math.abs(delta.reduce((sum, value) => sum + value, 0)) < 1e-12);

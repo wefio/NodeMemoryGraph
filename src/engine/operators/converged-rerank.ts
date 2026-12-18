@@ -312,7 +312,6 @@ export const {
         context,
         match,
         turns,
-        false,
         joint,
         smoothOpt?.mode,
         !!smoothOpt?.selection?.unmetTailSlots,

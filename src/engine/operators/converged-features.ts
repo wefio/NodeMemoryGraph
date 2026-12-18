@@ -12,6 +12,7 @@ import {
 import { getRerankCandidateIndex, type RerankContext } from "./rerank-types.ts";
 import {
   reciprocalRankResponse,
+  responseScale,
   standardizeResponse,
   standardizeResponseInPlace,
   tensorIdfResponse,
@@ -138,18 +139,28 @@ function relatedDense(candidates: RerankContext["candidates"], zVec: Float64Arra
   };
 }
 
-function queryMarginStats(zF0: Float64Array): { gap20: number; headStd: number } {
-  const n = zF0.length;
-  if (n === 0) return { gap20: 0, headStd: 0 };
-  const sorted = Float64Array.from(zF0).sort((a, b) => b - a);
-  const gap20 = n > 20 ? sorted[19]! - sorted[20]! : 0;
-  const headLen = Math.min(20, n);
-  let mean = 0;
-  for (let i = 0; i < headLen; i++) mean += sorted[i]!;
-  mean /= headLen;
-  let sq = 0;
-  for (let i = 0; i < headLen; i++) sq += (sorted[i]! - mean) ** 2;
-  return { gap20, headStd: Math.sqrt(sq / headLen) };
+// Keep one challenger beyond the first 20. Equal scores retain input order.
+function marginHead(values: Float64Array) {
+  const head = new Float64Array(Math.min(values.length, 21));
+  for (let i = 0; i < values.length; i++) {
+    const value = values[i]!;
+    // NaN makes the original comparator non-transitive. Preserve its sort behavior.
+    if (Number.isNaN(value)) return values.slice().sort((a, b) => b - a);
+    if (i >= head.length && value <= head[head.length - 1]!) continue;
+    let j = Math.min(i, head.length - 1);
+    while (j > 0 && value > head[j - 1]!) {
+      head[j] = head[j - 1]!;
+      j--;
+    }
+    head[j] = value;
+  }
+  return head;
+}
+
+function queryMarginStats(zF0: Float64Array) {
+  const head = marginHead(zF0);
+  const gap20 = head.length > 20 ? head[19]! - head[20]! : 0;
+  return { gap20, headStd: responseScale(head.subarray(0, 20)).std };
 }
 
 /**
@@ -187,30 +198,21 @@ function createCandidateColumns(
   return { bm25, vec, f0, logLenRaw, recencyRaw, hasAnyTimestamp, hasAnyTurn };
 }
 
-function buildTopologyColumns(
-  bm25: Float64Array,
-  vec: Float64Array,
-  offsetCols: Float64Array[],
-  shareRanks: boolean,
-) {
+function buildTopologyColumns(bm25: Float64Array, vec: Float64Array, offsetCols: Float64Array[]) {
   const frame10 = [bm25, vec, ...offsetCols];
-  let firstPair: Float64Array | undefined;
-  const topoBRank = reciprocalRankResponse(
-    frame10,
-    shareRanks
-      ? {
-          length: 2,
-          write: (values) => {
-            firstPair = values;
-          },
-        }
-      : undefined,
-  );
+  // The first two columns are always BM25 and vector, even when constant.
+  let rrf2!: Float64Array;
+  const topoBRank = reciprocalRankResponse(frame10, {
+    length: 2,
+    write: (prefix) => {
+      rrf2 = prefix;
+    },
+  });
   // Both readouts need raw offsets. Reuse their storage only after pooling.
   const topoBTidf = standardizeResponseInPlace(tensorIdfResponse(frame10));
   for (const col of offsetCols) standardizeResponseInPlace(col);
   return {
-    rrf2: firstPair ?? reciprocalRankResponse([bm25, vec]),
+    rrf2,
     zOffsets: offsetCols,
     topoBTidf,
     topoBRank,
@@ -572,7 +574,7 @@ export function evaluateConvergedResponses(
       featureNames: CONVERGED_FEATURE_NAMES,
       data: new Float64Array(),
     };
-  return materializeConverged(evaluateConvergedColumns(context, match, turns, false));
+  return materializeConverged(evaluateConvergedColumns(context, match, turns));
 }
 
 export type ConvergedColumns = ReturnType<typeof evaluateConvergedColumns> & {
@@ -603,7 +605,6 @@ export function evaluateConvergedColumns(
   context: RerankContext,
   { channels: base, normalizedStatements, queryText }: ConvergedMatchResponses,
   turns: ReturnType<typeof addressConvergedResponses>,
-  shareRanks = true,
   joint?: JointMatch,
   smoothMode?: SmoothHypergraphMode,
   collectRare = false,
@@ -614,7 +615,7 @@ export function evaluateConvergedColumns(
   const zVec = standardizeResponse(vec);
   const zF0 = standardizeResponse(f0);
   const offsets = standardizedOffsetColumns(zBm25, zVec, turns.runs);
-  const topology = buildTopologyColumns(bm25, vec, offsets, shareRanks);
+  const topology = buildTopologyColumns(bm25, vec, offsets);
   const supports = joint ? new Array<number[]>(candidates.length) : undefined;
   const rareTerms: RareTerm[] | undefined = collectRare ? [] : undefined;
   const literal = buildLiteralColumns(

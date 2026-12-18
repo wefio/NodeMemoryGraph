@@ -374,8 +374,8 @@ test("readout joint placement preserves 32-feature distribution and exact bounde
   const context: RerankContext = { queryText: "oak pine elm", candidates };
   const match = matchConvergedResponses(context);
   const turns = addressConvergedResponses(context);
-  const baseMatrix = materializeConverged(evaluateConvergedColumns(context, match, turns, false));
-  const readoutCols = evaluateConvergedColumns(context, match, turns, false, {
+  const baseMatrix = materializeConverged(evaluateConvergedColumns(context, match, turns));
+  const readoutCols = evaluateConvergedColumns(context, match, turns, {
     relation: "session",
     mode: "triple",
     placement: "readout",
@@ -755,7 +755,6 @@ function marginalFixture(n = 100) {
         context,
         matchConvergedResponses(context),
         addressConvergedResponses(context),
-        false,
         undefined,
         undefined,
         capture,
@@ -1492,6 +1491,32 @@ test("bounded feedback honors stable ties, at most one MLP per row, and full-dem
   assert.ok(counts.get("mlp")! <= 300);
 });
 
+test("query margins match full descending sort at the cutoff, ties and nonfinite inputs", () => {
+  for (const n of [1, 19, 20, 21, 22, 513]) {
+    for (const score of [
+      (i: number) => i,
+      (i: number) => (i * 13) % 7,
+      (i: number) => (i === 2 ? Infinity : -i),
+    ]) {
+      const candidates = Array.from({ length: n }, (_, i) =>
+        makeCandidate(String(i), "red", score(i)),
+      );
+      const matrix = extractConvergedFeatureMatrix({ candidates, queryText: "red" });
+      const values = standardizeResponse(candidates.map((c) => c.combinedScore)).sort(
+        (a, b) => b - a,
+      );
+      const top = values.slice(0, 20);
+      const mean = top.reduce((sum, x) => sum + x, 0) / top.length;
+      const std = Math.sqrt(top.reduce((sum, x) => sum + (x - mean) ** 2, 0) / top.length);
+      assert.equal(matrix.data[matrix.featureNames.indexOf("qHeadStd")], std);
+      assert.equal(
+        matrix.data[matrix.featureNames.indexOf("qGap20")],
+        n > 20 ? values[19]! - values[20]! : 0,
+      );
+    }
+  }
+});
+
 test("reciprocalRankResponse sparse and dense fast paths match reference competition ranks", () => {
   const referenceRR = (cols: readonly Float64Array[]) => {
     const size = cols[0]?.length ?? 0;
@@ -1528,7 +1553,14 @@ test("reciprocalRankResponse sparse and dense fast paths match reference competi
   const denseWithNeg = Float64Array.from({ length: n }, (_, i) => Math.sin(i * 0.7) * 3);
   const cols = [sparse, constant, denseWithNeg];
   const expected = referenceRR(cols);
-  const actual = reciprocalRankResponse(cols);
+  let prefix: Float64Array | undefined;
+  const actual = reciprocalRankResponse(cols, {
+    length: 2,
+    write: (value) => {
+      prefix = value;
+    },
+  });
+  assert.deepEqual(prefix, referenceRR(cols.slice(0, 2)));
   for (let i = 0; i < n; i++) {
     assert.ok(Math.abs(actual[i]! - expected[i]!) < 1e-12, `mismatch at ${i}`);
   }
