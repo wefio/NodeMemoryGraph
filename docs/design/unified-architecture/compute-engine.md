@@ -48,7 +48,7 @@ Node daemon and portable RPC paths resolve L1 from `NMG_CONFIG_PATH` or the serv
 | `runtime.objective` | Chooses the EFT margin for responding inline versus dispatching to the selected Worker. |
 | `runtime.maxWorkers` | Local cap, zero for auto. Lazy threads retire when idle. |
 | `runtime.hostPartitions` | Divide host Worker allowance by process count, rounding down. Default 1. |
-| `runtime.maxConcurrentReads` | Root snapshot cap per scheduler, zero for unrestricted. Descendants share admission. |
+| `runtime.maxConcurrentReads` | Global read cap (0 uncapped). One root read per projection owner. Descendants share admission. |
 | `runtime.minOffloadCpuMs` | Rejects transfer for an operator and input-size bucket below the CPU estimate floor. |
 | `runtime.maxConcurrentBackground` | Caps admitted background operations, including outstanding provider I/O. Foreground work can reduce the cap to one. |
 | `runtime.backgroundCpuBudgetMs` | Caps the profile CPU allowance per 100 ms admission window. Inline slices and measured Worker CPU charge the budget. Worker admission reserves estimated CPU until settlement. |

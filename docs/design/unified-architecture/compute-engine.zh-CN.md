@@ -48,7 +48,7 @@ Node daemon、portable RPC 和项目 STG 用同一解析器从 `NMG_CONFIG_PATH`
 | `runtime.objective` | 选择内联与 Worker 之间的最早完成时间比较裕量。 |
 | `runtime.maxWorkers` | 本地上限，零为自动。线程按需创建，空闲回收。 |
 | `runtime.hostPartitions` | 主机 Worker 额度按独立进程数整除，默认 1。 |
-| `runtime.maxConcurrentReads` | 调度器根快照并发上限，零不限。子图共享额度。 |
+| `runtime.maxConcurrentReads` | 总上限，零不限。每个投影实例单读，子图共享。 |
 | `runtime.minOffloadCpuMs` | 算子在当前输入规模分桶的 CPU 估计低于该值时，保持内联。 |
 | `runtime.maxConcurrentBackground` | 限制已准入的后台操作数，包含仍在等待服务 I/O 的操作。前台活跃时可将其收紧到一。 |
 | `runtime.backgroundCpuBudgetMs` | 限制每 100 ms 准入窗口的后台 CPU 毫秒。纯同步片段和 Worker CPU 实测计费，Worker 准入到完成之间保留估计额度。 |

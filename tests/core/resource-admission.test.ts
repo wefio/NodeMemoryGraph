@@ -155,3 +155,80 @@ test("snapshot scheduling trims idle packing across namespaces before LRU projec
   await assert.rejects(active, /failed read/);
   assert.equal(budget.snapshot().total, 0);
 });
+
+function emptyCache() {
+  return { residentBytes: () => ({ packing: 0, vectors: 0, candidates: 0 }), releaseResident() {} };
+}
+
+test("16 independent snapshot owners can read at once and still respect a smaller global cap", async () => {
+  for (const limit of [0, 4]) {
+    const scheduler = new UnifiedRuntimeScheduler({ maxConcurrentReads: limit });
+    let peak = 0;
+    try {
+      await Promise.all(
+        Array.from({ length: 16 }, () =>
+          scheduler.runRead(
+            async () => {
+              peak = Math.max(peak, scheduler.activeCounts.activeReads);
+              await new Promise<void>((resolve) => setImmediate(resolve));
+            },
+            undefined,
+            emptyCache(),
+          ),
+        ),
+      );
+      assert.equal(peak, limit || 16);
+    } finally {
+      await scheduler.close();
+    }
+  }
+});
+
+test("busy snapshot owners do not block other backends, descendants or error recovery", async () => {
+  const scheduler = new UnifiedRuntimeScheduler({ maxConcurrentReads: 2 });
+  const a = emptyCache(),
+    b = emptyCache();
+  const started = latch(),
+    release = latch();
+  let queued = false,
+    waited = -1;
+  const first = scheduler.runRead(
+    async () => {
+      await scheduler.runRead(async () => {}, undefined, a);
+      await scheduler.runTask(() => {}, { resources: { reads: ["child"] } });
+      started.resolve();
+      await release.promise;
+      throw new Error("reader failed");
+    },
+    undefined,
+    a,
+  );
+  try {
+    await started.promise;
+    const second = scheduler.runRead(
+      async () => {
+        queued = true;
+      },
+      (ms) => {
+        waited = ms;
+      },
+      a,
+    );
+    await scheduler.runRead(
+      async () => {
+        assert.equal(scheduler.activeCounts.activeReads, 2);
+      },
+      undefined,
+      b,
+    );
+    const before = queued;
+    release.resolve();
+    await assert.rejects(first, /reader failed/);
+    await second;
+    assert.equal(before, false);
+    assert.ok(queued && waited > 0);
+  } finally {
+    release.resolve();
+    await scheduler.close();
+  }
+});

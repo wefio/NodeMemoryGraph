@@ -219,6 +219,39 @@ test("cached snapshot rehydrates isolated records and respects filters and old v
   await backend.closeRead(fresh);
 });
 
+test("16 simultaneous searches reuse one reader projection and keep distinct results", async (t) => {
+  const { backend, engine } = setup(t);
+  const records = await Promise.all(
+    ["orchard", "winter"].map(
+      async (term) =>
+        (await engine.remember({ statement: term + " signal", nodeName: term })).memory,
+    ),
+  );
+  const directions = [Array(128).fill(1), Array(128).fill(-1)];
+  backend.vectorIndex.save(
+    model,
+    records.map((r) => doc(r)),
+    directions,
+  );
+  const search = (i: number) =>
+    engine.search(
+      i % 2 ? "winter" : "orchard",
+      { limit: 1 },
+      { ...semantic, vector: directions[i % 2]! },
+    );
+  const expected = [(await search(0)).results, (await search(1)).results];
+  assert.notEqual(expected[0]![0]!.memory.id, expected[1]![0]!.memory.id);
+  const pages = t.mock.method(backend, "allHybridCandidates");
+  const results = await Promise.all(Array.from({ length: 16 }, (_, i) => search(i)));
+  const views = pages.mock.calls.map((call) => call.result!);
+  assert.equal(views.length, 16);
+  assert.ok(views[0]!.vectorSoa);
+  assert.equal(new Set(views.map((page) => page.vectorSoa)).size, 1);
+  assert.equal(new Set(views.map((page) => page.candidates[0]!.entity.value)).size, 1);
+  results.forEach((result, i) => assert.deepEqual(result.results, expected[i % 2]));
+  assert.notEqual(results[0]!.results[0]!.memory, results[2]!.results[0]!.memory);
+});
+
 test("engine snapshot reads reclaim live SQL projections and reconstruct identical results", async (t) => {
   const { backend, engine } = setup(t);
   const { memory } = await engine.remember({ statement: "budget signal", nodeName: "one" });

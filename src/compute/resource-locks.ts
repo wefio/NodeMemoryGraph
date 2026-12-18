@@ -29,6 +29,9 @@ export function hasNamedResources(profile: ComputeResourceProfile | undefined): 
 /** Atomically acquires a node's whole resource set. Waiting owns no partial lock. */
 export class ResourceLockManager {
   private readonly locks = new Map<string, LockState>();
+  // Connection-bound projections have a single reusable reader per backend.
+  // Identity avoids collisions between unrelated stores with the same namespace.
+  private readonly snapshotOwners = new WeakSet<object>();
   private readonly retired = new Set<string>();
   private readonly maxReaders = new Map<string, number>();
   private readonly listeners = new Set<() => void>();
@@ -66,7 +69,10 @@ export class ResourceLockManager {
     return { status: "OK" };
   }
 
-  tryAcquireWithStatus(profile: ComputeResourceProfile | undefined): ResourceAcquireResult {
+  tryAcquireWithStatus(
+    profile: ComputeResourceProfile | undefined,
+    snapshotOwner?: object,
+  ): ResourceAcquireResult {
     const keys = resourceKeys(profile);
     for (const [key, exclusive] of keys) {
       const verdict = this.checkKeyAdmission(key, exclusive);
@@ -77,13 +83,18 @@ export class ResourceLockManager {
         return { status: "LATER", blockedBy: key };
       }
     }
+    if (snapshotOwner) {
+      if (this.snapshotOwners.has(snapshotOwner))
+        return { status: "LATER", blockedBy: "snapshot_owner" };
+      this.snapshotOwners.add(snapshotOwner);
+    }
     for (const [key, exclusive] of keys) {
       const state = this.locks.get(key) ?? { readers: 0, writer: false };
       if (exclusive) state.writer = true;
       else state.readers += 1;
       this.locks.set(key, state);
     }
-    return { status: "OK", release: () => this.release(keys) };
+    return { status: "OK", release: () => this.release(keys, snapshotOwner) };
   }
 
   tryAcquire(profile: ComputeResourceProfile | undefined): (() => void) | undefined {
@@ -141,14 +152,15 @@ export class ResourceLockManager {
     return { status: "OK" };
   }
 
-  private release(keys: ReadonlyMap<string, boolean>): void {
+  private release(keys: ReadonlyMap<string, boolean>, snapshotOwner?: object): void {
+    if (snapshotOwner) this.snapshotOwners.delete(snapshotOwner);
     for (const [key, exclusive] of keys) {
       const state = this.locks.get(key)!;
       if (exclusive) state.writer = false;
       else state.readers -= 1;
       if (!state.writer && state.readers === 0) this.locks.delete(key);
     }
-    if (keys.size > 0) this.notifyListeners();
+    if (snapshotOwner || keys.size > 0) this.notifyListeners();
   }
 
   private notifyListeners(): void {

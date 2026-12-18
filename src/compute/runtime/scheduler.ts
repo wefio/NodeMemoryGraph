@@ -70,7 +70,8 @@ export interface ScheduledTaskOptions {
   readonly retryPolicy?: RetryPolicy;
   readonly upwardRankMs?: number;
   readonly label?: string;
-  readonly snapshotRead?: boolean;
+  /** A cache identifies the single projection owner for a root snapshot. */
+  readonly snapshotRead?: boolean | ResidentCache;
   readonly onAdmission?: (queueMs: number, resourceWaitMs: number) => void;
 }
 
@@ -151,7 +152,11 @@ interface RuntimeScope {
   readonly scheduler?: UnifiedRuntimeScheduler;
   readonly priority?: TaskPriority;
   readonly signal?: AbortSignal;
-  readonly readPermit?: { active: boolean; owner: UnifiedRuntimeScheduler };
+  readonly readPermit?: {
+    active: boolean;
+    owner: UnifiedRuntimeScheduler;
+    snapshot: ScheduledTaskOptions["snapshotRead"];
+  };
   readonly admission?: { active: boolean; locked: boolean; priority?: TaskPriority };
 }
 
@@ -329,14 +334,20 @@ export class UnifiedRuntimeScheduler {
     const run = cache ? () => this.residentMemory.use(cache, read) : read;
     const parent = scope.getStore();
     const limit = (parent?.policy ?? this.policy).maxConcurrentReads;
-    if (!limit || (parent?.readPermit?.active && parent.readPermit.owner === this)) return run();
+    if (!limit && !cache) return run();
+    const permit = parent?.readPermit;
+    if (permit?.active && (permit.owner === this || permit.snapshot === cache)) return run();
     // Waiting while holding a resource could block the very reader that
     // must finish to free capacity.
     if (holdsNamedResources(parent))
       return Promise.reject(
         new Error("Cannot queue a snapshot read while holding named resources"),
       );
-    return this.runTask(run, { snapshotRead: true, onAdmission });
+    return this.runTask(run, {
+      snapshotRead: cache ?? true,
+      onAdmission:
+        onAdmission && ((queueMs, resourceWaitMs) => onAdmission(queueMs + resourceWaitMs)),
+    });
   }
 
   runTask<T>(
@@ -459,10 +470,12 @@ export class UnifiedRuntimeScheduler {
   }
 
   private acquireWithStatus(entry: QueuedEntry): ResourceAcquireResult {
-    if (!hasNamedResources(entry.options.resources)) {
+    const { snapshotRead, resources } = entry.options;
+    const owner = typeof snapshotRead === "object" ? snapshotRead : undefined;
+    if (!owner && !hasNamedResources(resources)) {
       return { status: "OK", release: NO_RELEASE };
     }
-    const result = this.locks.tryAcquireWithStatus(entry.options.resources);
+    const result = this.locks.tryAcquireWithStatus(resources, owner);
     if (result.status === "LATER") {
       entry.resourceWaitStarted ??= performance.now();
       this.stopWatchingLocks ??= this.locks.onRelease(() => this.requestPump());
@@ -541,10 +554,12 @@ export class UnifiedRuntimeScheduler {
     const admission = {
       active: true,
       priority,
-      locked: release !== NO_RELEASE || Boolean(parent?.active && parent.locked),
+      // Snapshot admission alone must allow child operators to acquire named resources.
+      locked:
+        hasNamedResources(entry.options.resources) || Boolean(parent?.active && parent.locked),
     };
     const readPermit = entry.options.snapshotRead
-      ? { active: true, owner: this }
+      ? { active: true, owner: this, snapshot: entry.options.snapshotRead }
       : entry.lifetime.readPermit;
     if (entry.options.snapshotRead) this.activeReads++;
     const run = () =>
