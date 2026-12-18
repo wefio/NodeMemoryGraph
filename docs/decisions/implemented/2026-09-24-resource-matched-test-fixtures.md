@@ -32,6 +32,13 @@ whether a check distinguishes the relevant outcomes. Keeping layers for
 execution avoids maintaining the same case matrix at every layer or adding
 another set of labels.
 
+[Cumulative local runs](../../design/ci-cd-and-quality/verification-tracks.md#when-to-run-tests)
+reuse the product scope, route declarations and layer classifier. Separate
+runner invocations cost a startup per populated layer but preserve unit isolation
+and allow early exit. Depth affects local feedback only. Issuing a full receipt
+for a partial run would overstate its evidence. Repeating cumulative suites in
+each Git hook would add waiting time.
+
 ## Alternatives considered
 
 - Treat the classes as fixed Node worker partitions. Rejected: the measured

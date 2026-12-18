@@ -64,6 +64,8 @@ exit_criteria: Replace with a stable contract test or remove after the redesign 
 
 ## 测试分层
 
+按[验证时机](ci-cd-and-quality/verification-tracks.zh-CN.md#何时运行测试)选择累计运行的深度和路由。
+
 分层用于调度和隔离运行环境，各层没有数量配额。按[验证目标选择检查](../../skills/verification-traceability/SKILL.zh-CN.md#选择实际能失败的最低成本类别)，再用 `npm run test:layers` 查看当前文件分布。
 
 | 层级 | 测试文件跨过的边界 | 运行命令 |
@@ -93,7 +95,7 @@ exit_criteria: Replace with a stable contract test or remove after the redesign 
 - `tests`：Node 24 产品测试和覆盖率；
 - `research-tests`：研究/benchmark adapter 表征，**非阻塞但可见**：它不进入 `all-checks-passed`，因此失败不阻塞合并；但它未设置 `continue-on-error`，所以失败会以红色 check 出现在 PR 上，而不是永远显示绿色（决策：`docs/decisions/implemented/2026-09-12-visible-non-blocking-research-track.md`）。
 - `node-compat`：最低支持版本 Node 24 的 build/package；
-- `chaos`：Windows 上的资源与 daemon 故障注入，仅在推送到 `main` 时运行（该决策的历史样本为 145 次 CI 运行、1 次失败且在 `main` 上；见[决策](../decisions/implemented/2026-09-09-chaos-tests-on-main-pushes.md)）；
+- `chaos`：Windows 上的资源与 daemon 故障注入，在推送到 `main` 或 PR 命中工作流的 `store` 过滤条件时运行，见[工作流](../../.github/workflows/ci.yml)；
 - `all-checks-passed`：只聚合阻塞轨道。
 - `static` 内的 `ci:uncovered-tests`：从 job 调用的 glob 推导未覆盖的 tracked 测试；全部未覆盖文件仍在 inventory 中可见，未认领的文件失败关闭。认领根注明能否直接运行：`evals/` 的独立 harness 可运行；更具体的 `evals/ooo-execution/fixtures/` 是填入候选后执行的冻结检查，`docs/experiments/execution/archive/` 是历史证据，均不可直接运行。具体根优先，不按泛化的 `fixtures` 名称过滤其他测试。
 - `.github/workflows/on-demand-suites.yml`（仅 `workflow_dispatch`）：工具的 `--list` 只输出可直接运行的未覆盖文件；Linux／Windows 以 `--test-concurrency=1` 跑清单，保留每个路径参数与 Node 失败退出码，并上传 TAP。空清单写 `1..0 # SKIP`，不启动无文件参数的 Node 自动发现；该轨仍不是必需检查。

@@ -10,6 +10,26 @@
 运行了某条轨道，也不表示其他轨道已经运行。表中列出用途，精确命令集合由
 `package.json` 拥有；CI 的触发与聚合条件见[CI 契约](../ci-cd-and-quality.zh-CN.md#ci-契约)。
 
+### 何时运行测试
+
+| 时机 | 选择 |
+| --- | --- |
+| 开发中 | 先运行能区分目标行为的最小用例。需要检查多个组件时，用下方命令逐层扩大范围。 |
+| Agent 完成变更、提交前 | 按[开发流程](../../../skills/repo-development/SKILL.zh-CN.md#测试分类)执行定向测试和 `npm run agent:verify`，让路由决定验证门槛。 |
+| 本地提交与推送 | [启用钩子](../../../skills/repo-development/references/builds.zh-CN.md)后，提交时格式化暂存范围内的 TypeScript 文件，推送更新时运行 `check` 和 `check:tests`。纯删除跳过推送检查。 |
+| 向 main 提交 PR 或推送到 main | [CI](../ci-cd-and-quality.zh-CN.md#ci-契约)根据变更范围独立验证检出版本。性能、内存和真实数据集结论需单独运行相应基准。 |
+
+开发时用 `npm run test:through -- <层级> [路由名 ...]`。省略路由名时，从 `test:product` 的全部文件中选择。指定路由时，取 [agent-context.yaml](../../../agent-context.yaml) 中对应 `tests` 的并集，与产品范围相交并去重。层级依次为 `unit`、`integration`、`e2e`，运行到指定层为止，单元层保留隔离检查。只运行有匹配文件的层，某层失败就停止。未知路由或任一路由在指定深度内无产品测试时，命令在执行前报错。
+
+```sh
+npm run test:through -- unit core-store
+npm run test:through -- integration core-store board-coordination
+npm run build
+npm run test:through -- e2e daemon-cli
+```
+
+运行端到端测试前先构建。命令只提供本地反馈，不签发 RCP 回执，也不替代提交前验证。单独重跑某一层时使用[单层命令](../ci-cd-and-quality.zh-CN.md#测试分层)。
+
 ### 选择测试或组合验证入口
 
 | 命令 | 内容 | 用途 |

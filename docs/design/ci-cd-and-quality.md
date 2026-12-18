@@ -87,6 +87,8 @@ Contract coverage.
 
 ## Test layers
 
+See [when to run tests](ci-cd-and-quality/verification-tracks.md#when-to-run-tests) for cumulative runs by route and depth.
+
 Layers schedule execution and isolate dependencies. They have no target ratios.
 [Choose a check for the claim](../../skills/verification-traceability/SKILL.md#choose-the-cheapest-kind-that-can-actually-fail)
 and run `npm run test:layers` for the current file distribution.
@@ -135,9 +137,8 @@ of copying command lists into every job. Local and CI execution share owners:
   `continue-on-error` hides it, so the PR check is red on failure. See
   [the decision](../decisions/implemented/2026-09-12-visible-non-blocking-research-track.md).
 - `node-compat`: build/package on minimum supported Node 24.
-- `chaos`: Windows resource/daemon fault injection on pushes to `main` only.
-  The [decision](../decisions/implemented/2026-09-09-chaos-tests-on-main-pushes.md)
-  records the historical one failure in 145 CI runs, on `main`.
+- `chaos`: Windows resource and daemon fault injection on pushes to `main` and
+  PRs matching the [workflow's `store` filter](../../.github/workflows/ci.yml).
 - `all-checks-passed`: aggregates blocking tracks only.
 - `ci:uncovered-tests` within `static`: derives uncovered tracked tests from called
   globs. All uncovered files remain in inventory; unacknowledged files fail closed.

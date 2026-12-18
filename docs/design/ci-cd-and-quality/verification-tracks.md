@@ -11,6 +11,34 @@ characterization and fault injection are not interchangeable evidence. Running
 one track does not imply the others ran. `package.json` owns exact command sets;
 [the CI contract](../ci-cd-and-quality.md#ci-contract) owns triggering and aggregation.
 
+### When to run tests
+
+| Stage | What to run |
+| --- | --- |
+| During development | Start with the smallest case that distinguishes the outcomes. Use the cumulative command below for broader feedback. |
+| Agent completion before commit | Follow the [development workflow](../../../skills/repo-development/SKILL.md#classify-tests) for targeted tests and `npm run agent:verify`. Routes determine the applicable gate. |
+| Local commit and push | With [hooks enabled](../../../skills/repo-development/references/builds.md), commits format staged TypeScript in scope. Pushes run `check` and `check:tests` unless all refs are deletions. |
+| PRs targeting main and pushes to main | [CI](../ci-cd-and-quality.md#ci-contract) verifies the checkout independently by change scope. Performance, memory and dataset claims require their own benchmarks. |
+
+Use `npm run test:through -- <layer> [route ...]` during development. With no
+route, selection starts from all `test:product` files. Route names select the
+union of their `tests` patterns in [agent-context.yaml](../../../agent-context.yaml),
+intersected with the product files and deduplicated. The runner visits `unit`,
+`integration` and `e2e` up to the requested layer, preserving unit isolation.
+It skips empty layers and stops on the first failed layer. An unknown route or
+any named route with no product files within the requested depth fails before execution.
+
+```sh
+npm run test:through -- unit core-store
+npm run test:through -- integration core-store board-coordination
+npm run build
+npm run test:through -- e2e daemon-cli
+```
+
+Build before end-to-end runs. This command provides local feedback only. It
+issues no RCP receipt and cannot satisfy the pre-commit verification gate.
+For a single layer use the [individual commands](../ci-cd-and-quality.md#test-layers).
+
 ### Choose a test or combined verification entry
 
 | Command | Surface | Purpose |

@@ -127,6 +127,7 @@
     "test:unit": "node --experimental-strip-types scripts/ci/test-layers.ts --run unit",
     "test:integration": "node --experimental-strip-types scripts/ci/test-layers.ts --run integration",
     "test:e2e": "node --experimental-strip-types scripts/ci/test-layers.ts --run e2e",
+    "test:through": "node --experimental-strip-types scripts/ci/test-layers.ts --through",
     "test:layers": "node --experimental-strip-types scripts/ci/test-layers.ts --stats",
     "test:flake": "node --experimental-strip-types scripts/ci/test-flake.ts",
     "test:cg": "node --experimental-strip-types --test tests/core/autodiff.test.ts tests/core/differentiable-controller.test.ts tests/core/hierarchical-activation.test.ts tests/core/memory-graph-reasoner.test.ts tests/core/fork-merge.test.ts tests/core/robustness.test.ts",

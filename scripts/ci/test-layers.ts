@@ -15,6 +15,7 @@
 // Modes:
 //   --list <layer>   print that layer's files, one per line
 //   --stats          files and share per layer
+//   --through <layer> [route ...]  local product feedback through this layer
 //   --run <layer>    run the layer through `node --test`; other flags after the layer are
 //                    forwarded, so `--run unit --watch` is the inner loop
 //   --run <layer> --coverage
@@ -26,9 +27,11 @@ import { spawn } from "node:child_process";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 
+import { productTestFiles } from "./ci-uncovered-tests.ts";
+
 export type TestLayer = "unit" | "integration" | "e2e";
 
-/** Cheapest first: this is the order the pyramid asks a developer to run. */
+/** Execution order for cumulative local runs. */
 export const LAYERS: readonly TestLayer[] = ["unit", "integration", "e2e"];
 
 /**
@@ -136,11 +139,12 @@ export interface LayerReport {
 export function partitionTests(
   root = process.cwd(),
   overrides: ReadonlyMap<string, { layer: TestLayer; reason: string }> = OVERRIDES,
+  files = collectTestFiles(root),
 ): Map<TestLayer, LayerReport> {
   const report = new Map<TestLayer, LayerReport>(
     LAYERS.map((layer) => [layer, { files: [], evidence: new Map() }]),
   );
-  for (const file of collectTestFiles(root)) {
+  for (const file of files) {
     const source = readFileSync(join(root, file), "utf8");
     const layer = classifyTest(file, source, overrides);
     const bucket = report.get(layer)!;
@@ -201,9 +205,12 @@ function printStats(root: string): void {
   console.log(`${"total".padEnd(12)} ${String(total).padStart(5)}`);
 }
 
-function runLayer(root: string, layer: TestLayer, forwarded: string[]): Promise<number> {
-  const report = partitionTests(root);
-  const files = report.get(layer)!.files;
+function runLayer(
+  root: string,
+  layer: TestLayer,
+  forwarded: string[],
+  files = partitionTests(root).get(layer)!.files,
+): Promise<number> {
   if (files.length === 0) {
     console.error(`no test files classified as ${layer}`);
     return Promise.resolve(1);
@@ -397,6 +404,48 @@ function whyCommand(root: string, argument: string): number {
   return 1;
 }
 
+/** Local feedback only. Route globs may also name helpers or advisory suites. */
+export async function throughPlan(root: string, depth: TestLayer, routeIds: string[]) {
+  const products = productTestFiles(root, new Set(collectTestFiles(root)));
+  const layers = LAYERS.slice(0, LAYERS.indexOf(depth) + 1);
+  const report = partitionTests(root, OVERRIDES, [...products].sort());
+  const selected = new Set<string>();
+  if (routeIds.length) {
+    const { readRouteDeclarations } = await import("../../src/rcp/planner.ts");
+    const { resolveRouteTestFiles } = await import("../../src/rcp/providers.ts");
+    const routes = readRouteDeclarations(root);
+    for (const id of new Set(routeIds)) {
+      const route = routes.find((r) => r.id === id);
+      if (!route) throw new Error(`unknown route: ${id}`);
+      const matches = new Set(resolveRouteTestFiles(root, route.tests));
+      const files = layers.flatMap((layer) =>
+        report.get(layer)!.files.filter((file) => matches.has(file)),
+      );
+      if (!files.length) throw new Error(`no product tests through ${depth} for route: ${id}`);
+      for (const file of files) selected.add(file);
+    }
+  }
+  return layers
+    .map((layer) => ({
+      layer,
+      files: report.get(layer)!.files.filter((file) => !routeIds.length || selected.has(file)),
+    }))
+    .filter((group) => group.files.length);
+}
+
+async function throughCommand({ root, argument, rest }: Invocation) {
+  const depth = readLayer("--through", argument);
+  if (!depth) return 1;
+  const plan = await throughPlan(root, depth, rest);
+  if (!plan.length) throw new Error(`no product tests through ${depth}`);
+  for (const { layer, files } of plan) {
+    console.log(`Local product tests: ${layer} (${files.length} files)`);
+    const code = await runLayer(root, layer, [], files);
+    if (code) return code;
+  }
+  return 0;
+}
+
 async function runCommand(root: string, argument: string, rest: string[]): Promise<number> {
   const layer = readLayer("--run", argument);
   if (!layer) return 1;
@@ -415,12 +464,13 @@ const COMMANDS: Record<string, Command> = {
   "--check": async ({ root }) => checkCommand(root),
   "--list": async ({ root, argument }) => listCommand(root, argument),
   "--why": async ({ root, argument }) => whyCommand(root, argument),
+  "--through": throughCommand,
   "--run": async ({ root, argument, rest }) => runCommand(root, argument, rest),
 };
 
 const USAGE =
   "usage: test-layers.ts --list <layer> | --run <layer> [--coverage] [node --test flags] | " +
-  "--stats | --check | --why <file>";
+  "--through <layer> [route ...] | --stats | --check | --why <file>";
 
 async function main(argv: string[]): Promise<number> {
   const [flag, argument = "", ...rest] = argv;
@@ -434,5 +484,10 @@ async function main(argv: string[]): Promise<number> {
 
 // Only run when invoked as a program, so the guard test can import the classifier.
 if (process.argv[1]?.replace(/\\/g, "/").endsWith("scripts/ci/test-layers.ts")) {
-  process.exit(await main(process.argv.slice(2)));
+  process.exit(
+    await main(process.argv.slice(2)).catch((error: unknown) => {
+      console.error(error instanceof Error ? error.message : String(error));
+      return 1;
+    }),
+  );
 }
