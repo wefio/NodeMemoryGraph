@@ -160,9 +160,13 @@ function emptyCache() {
   return { residentBytes: () => ({ packing: 0, vectors: 0, candidates: 0 }), releaseResident() {} };
 }
 
-test("16 independent snapshot owners can read at once and still respect a smaller global cap", async () => {
-  for (const limit of [0, 4]) {
-    const scheduler = new UnifiedRuntimeScheduler({ maxConcurrentReads: limit });
+test("16 independent reads default to four active snapshots and respect explicit overrides", async () => {
+  for (const [options, expected] of [
+    [{}, 4],
+    [{ maxConcurrentReads: 0 }, 16],
+    [{ maxConcurrentReads: 2 }, 2],
+  ] as const) {
+    const scheduler = new UnifiedRuntimeScheduler(options);
     let peak = 0;
     try {
       await Promise.all(
@@ -177,7 +181,7 @@ test("16 independent snapshot owners can read at once and still respect a smalle
           ),
         ),
       );
-      assert.equal(peak, limit || 16);
+      assert.equal(peak, expected);
     } finally {
       await scheduler.close();
     }

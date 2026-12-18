@@ -357,7 +357,7 @@ export const L0_PARAMETER_SCHEMA: readonly ParameterSchemaEntry[] = [
   {
     path: "runtime.maxConcurrentReads",
     kind: "integer",
-    default: 0,
+    default: 4,
     min: 0,
     max: 1024,
     affectsResult: false,
