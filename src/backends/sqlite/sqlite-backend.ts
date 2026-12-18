@@ -53,6 +53,7 @@ import {
 import {
   buildLiveCandidateProjection,
   canProjectCandidateQuery,
+  estimateCandidateBytes,
   filterLiveCandidateProjection,
   type LiveCandidateProjection,
 } from "./sqlite-candidate-projection.ts";
@@ -146,6 +147,7 @@ export class SqliteMemoryBackend implements MemoryBackend {
   readonly secretStore: SqliteSecretStore;
   private readonly requestScoped: boolean;
   private snapshot?: {
+    estimatedBytes: number;
     db: DatabaseSync;
     version: number;
     revision: number;
@@ -589,6 +591,7 @@ export class SqliteMemoryBackend implements MemoryBackend {
           records.map((r) => r.evidenceId),
         );
         snapshot = this.snapshot = {
+          estimatedBytes: estimateCandidateBytes(rows),
           db,
           version,
           revision: view.revision,
@@ -831,6 +834,24 @@ export class SqliteMemoryBackend implements MemoryBackend {
       .prepare("UPDATE nmg_memory_head SET revision=? WHERE namespace=?")
       .run(receipt.revision, this.namespace);
     return { status: "committed", receipt };
+  }
+
+  get residentCache(): import("../../compute/runtime/resident-memory.ts").ResidentCache {
+    return this;
+  }
+
+  residentBytes() {
+    const candidates =
+      (this.liveCandidates?.estimatedBytes ?? 0) + (this.snapshot?.estimatedBytes ?? 0);
+    return { ...this.vectorIndex.residentBytes(), candidates };
+  }
+
+  releaseResident(tier: "packing" | "candidates" | "vectors"): void {
+    if (tier === "packing") this.vectorIndex.releasePacking();
+    else if (tier === "candidates") {
+      this.snapshot = undefined;
+      this.liveCandidates = undefined;
+    } else this.vectorIndex.clearSnapshot();
   }
 
   async close(): Promise<void> {

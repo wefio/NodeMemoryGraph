@@ -12,7 +12,21 @@ import {
 } from "./sqlite-relational.ts";
 import { INDEXABLE_MEMORY } from "./sqlite-vec-index.ts";
 
+// Approximate JS row, array and index overhead plus UTF-16 text. Compute once
+// at publication, never by walking records on every scheduler admission.
+export function estimateCandidateBytes(rows: readonly Record<string, unknown>[]): number {
+  let bytes = 0;
+  for (const row of rows) {
+    bytes +=
+      1792 +
+      4 * String(row.statement).length +
+      2 * (String(row.ext_json).length + String(row.scope).length);
+  }
+  return bytes;
+}
+
 export interface LiveCandidateProjection {
+  readonly estimatedBytes: number;
   readonly db: DatabaseSync;
   readonly version: number;
   readonly changes: number;
@@ -244,7 +258,10 @@ export function buildLiveCandidateProjection(
     rawSupersedesId[i] = rawStrOrNull(row.supersedes_id);
   }
   const cjkPostings = buildCjkBigramPostings(records, normalizedStatements);
+  let estimatedBytes = estimateCandidateBytes(rows);
+  for (const list of cjkPostings.postings.values()) estimatedBytes += list.byteLength + 128;
   return {
+    estimatedBytes,
     db,
     version,
     changes,

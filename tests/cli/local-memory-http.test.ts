@@ -6,6 +6,11 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
+import {
+  ResidentMemoryBudget,
+  UnifiedRuntimeScheduler,
+  withRuntimePolicy,
+} from "../../src/compute/runtime/index.ts";
 import { LocalBackendPool } from "../../src/host/http/local-memory-http.ts";
 import { MemoryEngine } from "../../src/engine/engine.ts";
 import { removeTempDirectory } from "../helpers/temp-directory.ts";
@@ -699,4 +704,42 @@ test("local HTTP search defaults to session-chronological order and validates pr
   } finally {
     await active.stop();
   }
+});
+
+test("HTTP pool pins evicted active projections and shares the scheduler budget", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "nmg-pool-budget-"));
+  const pool = new LocalBackendPool(join(dir, "memory.sqlite"), 1);
+  t.after(async () => {
+    await pool.closeAll();
+    removeTempDirectory(dir);
+  });
+  const budget = new ResidentMemoryBudget(1);
+  const scheduler = new UnifiedRuntimeScheduler({ residentMemory: budget });
+  await withRuntimePolicy(
+    undefined,
+    () =>
+      pool.withBackend("one", async (backend) => {
+        const engine = new MemoryEngine(backend);
+        const { memory } = await engine.remember({ statement: "budget signal", nodeName: "one" });
+        const vector = Array(128).fill(1);
+        await backend.vectorIndex!.save(
+          "budget",
+          [{ id: memory.id, statement: memory.statement, text: memory.statement }],
+          [vector],
+        );
+        const search = () =>
+          engine.search("signal", { limit: 1 }, { mode: "hybrid", indexId: "budget", vector });
+        const first = await search();
+        assert.equal(first.results.length, 1);
+        const hot = budget.snapshot();
+        assert.ok(hot.candidates > 0 && hot.vectors >= 512);
+        assert.equal(hot.pinned, hot.total);
+        await pool.withBackend("two", async () => {
+          assert.equal(budget.snapshot().total, hot.total);
+        });
+        assert.deepEqual((await search()).results, first.results);
+      }),
+    scheduler,
+  );
+  assert.equal(budget.snapshot().total, 0);
 });

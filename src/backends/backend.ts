@@ -241,6 +241,7 @@ export interface PrecomputedLexicalHits {
 }
 
 export interface MemoryBackend {
+  readonly residentCache?: import("../compute/runtime/resident-memory.ts").ResidentCache;
   readonly namespace: string;
   readonly kind: "sqlite" | "lancedb";
   readonly vectorIndex?: MemoryVectorIndex;

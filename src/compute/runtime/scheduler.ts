@@ -1,3 +1,4 @@
+import { ResidentMemoryBudget, type ResidentCache } from "./resident-memory.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { performance } from "node:perf_hooks";
 import { setTimeout as delay } from "node:timers/promises";
@@ -155,6 +156,7 @@ interface RuntimeScope {
 }
 
 const scope = new AsyncLocalStorage<RuntimeScope>();
+const sharedResidentMemory = new ResidentMemoryBudget();
 const sharedLocks = new ResourceLockManager();
 const defaults = resolveLayeredConfig({}).values.runtime as RuntimePolicy;
 const NO_RELEASE = () => {};
@@ -206,6 +208,7 @@ export interface RuntimeGraphOptions<TContext = unknown> {
 }
 
 type SchedulerOptions = Partial<RuntimePolicy> & {
+  readonly residentMemory?: ResidentMemoryBudget;
   readonly costModel?: ComputeCostModel;
   readonly governor?: HostLoadGovernor;
   readonly domain?: SchedulingDomain;
@@ -228,6 +231,7 @@ interface GraphState<TContext> {
 }
 
 export class UnifiedRuntimeScheduler {
+  readonly residentMemory: ResidentMemoryBudget;
   readonly costModel: ComputeCostModel;
   readonly governor: HostLoadGovernor;
   readonly domain: SchedulingDomain;
@@ -264,6 +268,7 @@ export class UnifiedRuntimeScheduler {
     this.policy = { ...defaults, ...options };
     this.backgroundWatermark = Math.max(0.1, Math.min(1, options.backgroundWatermark ?? 0.9));
     this.backgroundAnyInterval = Math.max(1, options.backgroundAnyInterval ?? 8);
+    this.residentMemory = options.residentMemory ?? sharedResidentMemory;
     this.locks = options.locks ?? sharedLocks;
     this.costModel = options.costModel ?? new ComputeCostModel();
     this.governor = options.governor ?? new HostLoadGovernor({ profile: this.policy.profile });
@@ -316,7 +321,12 @@ export class UnifiedRuntimeScheduler {
 
   // A root read reserves capacity before opening its transaction. Descendant
   // plans share the permit and can still drain when every slot is occupied.
-  runRead<T>(run: () => Promise<T>, onAdmission?: (ms: number) => void): Promise<T> {
+  runRead<T>(
+    read: () => Promise<T>,
+    onAdmission?: (ms: number) => void,
+    cache?: ResidentCache,
+  ): Promise<T> {
+    const run = cache ? () => this.residentMemory.use(cache, read) : read;
     const parent = scope.getStore();
     const limit = (parent?.policy ?? this.policy).maxConcurrentReads;
     if (!limit || (parent?.readPermit?.active && parent.readPermit.owner === this)) return run();

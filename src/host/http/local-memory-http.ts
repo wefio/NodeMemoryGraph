@@ -4,6 +4,7 @@ import { dirname } from "node:path";
 
 import { createEmbeddingClientFromEnv } from "../../providers/embedding-provider.ts";
 import { MemoryOperationConflict, type MemoryBackend } from "../../backends/backend.ts";
+import { getRuntimeScheduler } from "../../compute/runtime/scheduler.ts";
 import { MemoryEngine } from "../../engine/engine.ts";
 import { openMemoryBackend } from "../../backends/open.ts";
 import { MemoryWriteRejected } from "../../engine/write-policy.ts";
@@ -73,7 +74,12 @@ export class LocalBackendPool {
     try {
       const backend = await entry.promise;
       entry.service ??= this.createService(backend);
-      return await fn(backend, entry.service);
+      const service = entry.service;
+      // A lease outlives individual reads and can outlive removal from entries.
+      const run = () => fn(backend, service);
+      return backend.residentCache
+        ? await getRuntimeScheduler().residentMemory.use(backend.residentCache, run)
+        : await run();
     } finally {
       entry.active -= 1;
       if (entry.closing && entry.active === 0) await this.trackClose(entry);

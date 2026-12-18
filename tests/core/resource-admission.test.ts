@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  ResidentMemoryBudget,
   ResourceLockManager,
   ResourceUnavailableError,
   UnifiedRuntimeScheduler,
@@ -94,4 +95,63 @@ test("UnifiedRuntimeScheduler fast-fails runTask immediately on NEVER without wa
   } finally {
     await scheduler.close();
   }
+});
+
+test("snapshot scheduling trims idle packing across namespaces before LRU projections", async () => {
+  const budget = new ResidentMemoryBudget(100);
+  const scheduler = new UnifiedRuntimeScheduler({ residentMemory: budget, maxConcurrentReads: 2 });
+  const dropped: string[] = [];
+  function cache(id: string) {
+    const usage = { packing: 0, candidates: 0, vectors: 0 };
+    return {
+      usage,
+      residentBytes: () => ({ ...usage }),
+      releaseResident(tier: keyof typeof usage) {
+        dropped.push(id + "." + tier);
+        usage[tier] = 0;
+      },
+    };
+  }
+  const a = cache("a"),
+    b = cache("b"),
+    c = cache("c");
+  const load = (entry: typeof a) =>
+    scheduler.runRead(
+      async () => {
+        Object.assign(entry.usage, { packing: 10, candidates: 15, vectors: 25 });
+      },
+      undefined,
+      entry,
+    );
+  await load(a);
+  await load(b);
+  await scheduler.runRead(async () => {}, undefined, a);
+  await load(c);
+  assert.deepEqual(dropped, [
+    "b.packing",
+    "a.packing",
+    "c.packing",
+    "b.candidates",
+    "a.candidates",
+  ]);
+  assert.equal(budget.snapshot().total, 90);
+  const gate = latch(),
+    started = latch();
+  const active = scheduler.runRead(
+    async () => {
+      a.usage.vectors = 150;
+      started.resolve();
+      await gate.promise;
+      throw new Error("failed read");
+    },
+    undefined,
+    a,
+  );
+  await started.promise;
+  await scheduler.runRead(async () => {}, undefined, c);
+  assert.equal(budget.snapshot().pinned, 150);
+  assert.equal(a.usage.vectors, 150);
+  gate.resolve();
+  await assert.rejects(active, /failed read/);
+  assert.equal(budget.snapshot().total, 0);
 });

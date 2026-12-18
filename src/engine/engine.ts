@@ -825,6 +825,7 @@ export class MemoryEngine {
             }
           },
           trace && ((ms) => trace("snapshot.queueMs", ms)),
+          this.backend.residentCache,
         ),
       graphs.scheduler,
     );

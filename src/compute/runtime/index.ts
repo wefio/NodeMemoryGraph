@@ -1,3 +1,4 @@
+export { ResidentMemoryBudget, type ResidentCache, type ResidentBytes } from "./resident-memory.ts";
 export {
   ComputeCostModel,
   ResidualSlopeEstimator,

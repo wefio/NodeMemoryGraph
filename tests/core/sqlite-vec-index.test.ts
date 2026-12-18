@@ -13,6 +13,7 @@ import type {
 } from "../../src/backends/backend.ts";
 import { SqliteMemoryBackend } from "../../src/backends/sqlite/sqlite-backend.ts";
 import { SqliteMemoryVectors } from "../../src/backends/sqlite/sqlite-vectors.ts";
+import { ResidentMemoryBudget, UnifiedRuntimeScheduler } from "../../src/compute/runtime/index.ts";
 import { MemoryEngine } from "../../src/engine/engine.ts";
 import type { MemoryRecord } from "../../src/engine/types.ts";
 import { removeTempDirectory } from "../helpers/temp-directory.ts";
@@ -216,6 +217,39 @@ test("cached snapshot rehydrates isolated records and respects filters and old v
   const fresh = await backend.openRead();
   assert.equal(read(fresh).length, 2);
   await backend.closeRead(fresh);
+});
+
+test("engine snapshot reads reclaim live SQL projections and reconstruct identical results", async (t) => {
+  const { backend, engine } = setup(t);
+  const { memory } = await engine.remember({ statement: "budget signal", nodeName: "one" });
+  const vector = Array(128).fill(1);
+  backend.vectorIndex.save(model, [doc(memory), doc(memory, 0)], [vector, vector]);
+  const q = { ...semantic, vector };
+  const warm = await engine.search("signal", { limit: 1 }, q);
+  const hot = backend.residentBytes();
+  assert.ok(hot.candidates > 0);
+  const view = await backend.openRead();
+  try {
+    const { vectorSoa } = backend.vectorIndex.scoresWithSoa(view, [memory.id], q);
+    assert.equal(hot.vectors + hot.packing, vectorSoa!.byteLength + 128 * 4);
+  } finally {
+    await backend.closeRead(view);
+  }
+  const budget = new ResidentMemoryBudget(hot.vectors + hot.candidates);
+  const scorer = new MemoryEngine(backend, undefined, {
+    scheduler: new UnifiedRuntimeScheduler({ residentMemory: budget }),
+  });
+  assert.deepEqual((await scorer.search("signal", { limit: 1 }, q)).results, warm.results);
+  assert.equal(budget.snapshot().packing, 0);
+  assert.equal(budget.snapshot().total, hot.candidates + hot.vectors);
+  const tiny = new ResidentMemoryBudget(0);
+  const cold = new MemoryEngine(backend, undefined, {
+    scheduler: new UnifiedRuntimeScheduler({ residentMemory: tiny }),
+  });
+  for (let i = 0; i < 2; i++) {
+    assert.deepEqual((await cold.search("signal", { limit: 1 }, q)).results, warm.results);
+    assert.deepEqual(backend.residentBytes(), { packing: 0, candidates: 0, vectors: 0 });
+  }
 });
 
 test("exact snapshot cache preserves chunks, isolates filters and sees vector-only commits", async (t) => {

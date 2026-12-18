@@ -56,7 +56,12 @@ interface SoaKey {
 type SoaState = SoaKey &
   (
     | { readonly ok: false }
-    | { readonly ok: true; soa: SegmentedVectorSoa; chunks: Map<string, Float32Array[]> }
+    | {
+        readonly ok: true;
+        soa: SegmentedVectorSoa;
+        chunks: Map<string, Float32Array[]>;
+        chunkBytes: number;
+      }
   );
 
 function soaKey(db: DatabaseSync, model: string, dimensions: number): SoaKey {
@@ -241,6 +246,7 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
       return;
     }
     cur.soa.delete(memoryId);
+    for (const chunk of cur.chunks.get(memoryId) ?? []) cur.chunkBytes -= chunk?.byteLength ?? 0;
     cur.chunks.delete(memoryId);
     this.refreshSoaAfterWrite(cur);
   }
@@ -483,6 +489,18 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
     );
   }
 
+  residentBytes() {
+    const cached = this.snapshot?.copy.allocatedBytes() ?? 0;
+    const state = this.soaState;
+    if (!state?.ok) return { packing: 0, vectors: cached };
+    const { total, packing } = state.soa.residentBytes();
+    return { packing, vectors: cached + total - packing + state.chunkBytes };
+  }
+
+  releasePacking() {
+    if (this.soaState?.ok) this.soaState.soa.releasePacking();
+  }
+
   clearSnapshot() {
     this.snapshot = undefined;
     this.soaState = undefined;
@@ -568,9 +586,7 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
           return;
         }
       } else {
-        const list = cur.chunks.get(doc.id) ?? [];
-        list[doc.chunkIndex] = normalizeF32(f32);
-        cur.chunks.set(doc.id, list);
+        cur.chunkBytes += storeChunk(cur.chunks, doc.id, f32, doc.chunkIndex);
       }
     }
     this.refreshSoaAfterWrite(cur);
@@ -754,10 +770,12 @@ function vectorPageWriter(dimensions: number, remaining: number, records: number
   const pageRows = Math.min(records, Math.max(1, Math.floor(1024 ** 2 / (4 * dimensions))));
   let page = new Float32Array(0);
   let offset = 0;
-  return (source: Float32Array) => {
+  let bytes = 0;
+  const copy = (source: Float32Array) => {
     if (offset === page.length) {
       const count = Math.min(remaining, pageRows);
       page = new Float32Array(count * dimensions);
+      bytes += page.byteLength;
       remaining -= count;
       offset = 0;
     }
@@ -766,6 +784,7 @@ function vectorPageWriter(dimensions: number, remaining: number, records: number
     offset += dimensions;
     return row;
   };
+  return Object.assign(copy, { allocatedBytes: () => bytes });
 }
 
 function recordResponse(max: number, sum: number, count: number) {
@@ -906,13 +925,30 @@ function topRecordScores(scores: ReadonlyMap<string, number>, limit: number): Sc
     .slice(0, limit);
 }
 
+// Initial loading appends in SQLite order. Incremental writes replace a slot
+// and charge only its size delta.
+function storeChunk(
+  chunks: Map<string, Float32Array[]>,
+  id: string,
+  vector: ArrayLike<number>,
+  index?: number,
+): number {
+  const list = chunks.get(id) ?? [];
+  const slot = index ?? list.length;
+  const previous = list[slot]?.byteLength ?? 0;
+  const chunk = normalizeF32(vector);
+  list[slot] = chunk;
+  chunks.set(id, list);
+  return chunk.byteLength - previous;
+}
+
 function buildSoaFromSqlite(
   db: DatabaseSync,
   namespace: string,
   model: string,
   dimensions: number,
   maxBytes?: number,
-): { readonly soa: SegmentedVectorSoa; readonly chunks: Map<string, Float32Array[]> } | undefined {
+) {
   const soa = new SegmentedVectorSoa({ dimensions, maxBytes });
   const primaryRows = db
     .prepare(
@@ -930,6 +966,7 @@ function buildSoaFromSqlite(
   }
   soa.seal();
   const chunks = new Map<string, Float32Array[]>();
+  let chunkBytes = 0;
   const chunkRows = db
     .prepare(
       `SELECT id, vector FROM nmg_memory_vector_chunks
@@ -937,13 +974,9 @@ function buildSoaFromSqlite(
     )
     .iterate(namespace, model, dimensions) as Iterable<StoreRow>;
   for (const row of chunkRows) {
-    const raw = scoringVector(row);
-    const id = String(row.id);
-    const list = chunks.get(id) ?? [];
-    list.push(normalizeF32(raw));
-    chunks.set(id, list);
+    chunkBytes += storeChunk(chunks, String(row.id), scoringVector(row));
   }
-  return { soa, chunks };
+  return { soa, chunks, chunkBytes };
 }
 
 function combineSoaRecordScore(

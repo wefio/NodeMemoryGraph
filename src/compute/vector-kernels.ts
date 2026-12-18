@@ -152,6 +152,10 @@ export class PackedVectorMatrix {
     return new PackedVectorMatrix(values, rows, dimensions, maxBytes);
   }
 
+  get packingBytes(): number {
+    return this.#packed?.buffer.byteLength ?? 0;
+  }
+
   get releasedBytes(): number {
     return this.#packed === null ? this.byteLength - this.#values.byteLength - this.rows * 8 : 0;
   }

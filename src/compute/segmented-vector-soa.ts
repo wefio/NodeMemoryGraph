@@ -238,13 +238,21 @@ export class SegmentedVectorSoa {
   }
 
   get byteLength(): number {
+    return this.residentBytes().total;
+  }
+
+  residentBytes() {
     // Admission reserves a whole page so growing a sealed tail cannot evict
     // another kernel. Report only the storage actually held.
     const tail = this.#segments[this.#tailSegIdx];
     let bytes = this.#reservedBytes;
     if (tail) bytes -= (tail.capacity * this.dimensions - tail.flat.length) * 4;
-    for (const seg of this.#segments) bytes -= seg?.packed?.releasedBytes ?? 0;
-    return bytes;
+    let packing = 0;
+    for (const seg of this.#segments) {
+      bytes -= seg?.packed?.releasedBytes ?? 0;
+      packing += seg?.packed?.packingBytes ?? 0;
+    }
+    return { total: bytes, packing };
   }
 
   has(id: string): boolean {
@@ -686,8 +694,13 @@ export class SegmentedVectorSoa {
   static #expirePacking(ref: WeakRef<SegmentedVectorSoa>): void {
     const soa = ref.deref();
     if (!soa) return;
-    soa.#idleTimer = undefined;
-    for (const seg of soa.#segments) seg?.packed?.releasePacking();
+    soa.releasePacking();
+  }
+
+  releasePacking(): void {
+    clearTimeout(this.#idleTimer);
+    this.#idleTimer = undefined;
+    for (const seg of this.#segments) seg?.packed?.releasePacking();
   }
 
   #touchPacking(): void {
