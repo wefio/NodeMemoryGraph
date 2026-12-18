@@ -13,6 +13,7 @@ import {
 } from "../../src/engine/operators/channel-properties.ts";
 import { selectMmr, selectExpectedCoverage } from "../../src/engine/operators/expected-coverage.ts";
 import {
+  standardizedOffsetColumns,
   offsetResponseColumns,
   offsetResponseOperator,
 } from "../../src/engine/operators/offset-response.ts";
@@ -20,6 +21,7 @@ import {
   lengthAwareSelection,
   reciprocalRankResponse,
   standardizeResponse,
+  tensorIdfStats,
   tensorIdfResponse,
 } from "../../src/engine/operators/response-readout.ts";
 import { RetrievalVocabulary } from "../../src/engine/operators/retrieval-vocabulary.ts";
@@ -109,12 +111,72 @@ test("TensorIDF preserves global weights and accumulation order across partial b
   assert.deepEqual(columns, original);
 });
 
+test("TensorIDF fits only observed rows across segment boundaries", () => {
+  const values = new Float64Array(1025).fill(NaN);
+  const mask = new Uint8Array(values.length);
+  assert.equal(tensorIdfStats(values, mask), undefined);
+  for (const [i, value] of [
+    [0, 2],
+    [511, 4],
+    [512, 6],
+    [1024, 10],
+  ] as const) {
+    mask[i] = 1;
+    values[i] = value;
+  }
+  assert.deepEqual(tensorIdfStats(values, mask), { min: 2, span: 8, weight: Math.log(5 / 2.75) });
+});
+
+// Keep the constructor probe synchronous and exclude fixtures from the count.
+function float64Scratch(run: () => Float64Array[]) {
+  const Native = globalThis.Float64Array;
+  const allocated: Float64Array[] = [];
+  globalThis.Float64Array = new Proxy(Native, {
+    construct(target, args) {
+      const array = Reflect.construct(target, args) as Float64Array;
+      allocated.push(array);
+      return array;
+    },
+  });
+  try {
+    const outputs = run();
+    const scratch = allocated.filter((a) => !outputs.includes(a));
+    return { outputs, words: scratch.reduce((sum, a) => sum + a.length, 0) };
+  } finally {
+    globalThis.Float64Array = Native;
+  }
+}
+
+test("TensorIDF avoids full normalized columns", () => {
+  const length = 4097;
+  const columns = Array.from({ length: 10 }, (_, j) =>
+    Float64Array.from({ length }, (_, i) => Math.sin(i + j)),
+  );
+  const tensor = float64Scratch(() => [tensorIdfResponse(columns)]);
+  assert.ok(tensor.outputs[0]!.some((x) => x > 0));
+  assert.ok(tensor.words < length);
+});
+
+test("offset scratch stays within three blocks for a long session", () => {
+  const length = 4097;
+  const lexical = Float64Array.from({ length }, (_, i) => Math.sin(i));
+  const semantic = Float64Array.from({ length }, (_, i) => Math.cos(i));
+  const run = Array.from({ length }, (_, index) => ({ index, turn: index }));
+  const offsets = float64Scratch(() => standardizedOffsetColumns(lexical, semantic, [run]));
+  assert.equal(new Set(offsets.outputs).size, 8);
+  assert.ok(offsets.outputs.some((col) => col.some((x) => x > 0)));
+  assert.ok(offsets.words <= 3 * 512);
+});
+
 test("PoolA projects TensorIDF and the folded family mix preserves direction norm", () => {
   const columns = [channel([0, 1, 0]), channel([0, 0, 1]), channel([1, 1, 0])];
   const context = { queryText: "", candidates: [] };
   type Direction = Parameters<typeof projectChannelDirection>[0];
   const base = channelPoolOperator({ default: columns }, context, {}) as Direction;
-  const expected = tensorIdfResponse(columns);
+  const rare = Math.log(2);
+  const common = Math.log(4 / 3);
+  const norm = Math.hypot(rare, rare, common);
+  const expected = [common, rare + common, rare].map((x) => x / norm);
   assert.ok(
     projectChannelDirection(base).every((score, i) => Math.abs(score - expected[i]!) < 1e-12),
   );

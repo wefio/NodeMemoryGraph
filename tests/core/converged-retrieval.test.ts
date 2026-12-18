@@ -1512,6 +1512,21 @@ test("bounded feedback honors stable ties, at most one MLP per row, and full-dem
   assert.ok(counts.get("mlp")! <= 300);
 });
 
+test("finite query margins avoid sorting the full response", (t) => {
+  const candidates = Array.from({ length: 1025 }, (_, i) =>
+    makeCandidate(String(i), "red", (i * 13) % 127),
+  );
+  const sorts = t.mock.method(Float64Array.prototype, "sort");
+  const matrix = extractConvergedFeatureMatrix({ candidates, queryText: "red" });
+  sorts.mock.restore();
+  assert.ok(matrix.data[matrix.featureNames.indexOf("qHeadStd")]! > 0);
+  assert.equal(
+    sorts.mock.calls.filter((call) => (call.this as Float64Array).length >= candidates.length)
+      .length,
+    0,
+  );
+});
+
 test("query margins match full descending sort at the cutoff, ties and nonfinite inputs", () => {
   for (const n of [1, 19, 20, 21, 22, 513]) {
     for (const score of [

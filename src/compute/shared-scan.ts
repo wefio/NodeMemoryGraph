@@ -20,6 +20,8 @@ function permutation(first: Anchors, other: Anchors) {
   const { soa, lookup } = first;
   const next = other.lookup;
   if (
+    !lookup.allPresent ||
+    !next.allPresent ||
     soa !== other.soa ||
     lookup.count !== next.count ||
     lookup.buckets.length !== next.buckets.length

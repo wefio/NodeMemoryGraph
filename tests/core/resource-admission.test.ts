@@ -168,19 +168,22 @@ test("16 independent reads default to four active snapshots and respect explicit
   ] as const) {
     const scheduler = new UnifiedRuntimeScheduler(options);
     let peak = 0;
+    let running = 0;
     try {
       await Promise.all(
         Array.from({ length: 16 }, () =>
           scheduler.runRead(
             async () => {
-              peak = Math.max(peak, scheduler.activeCounts.activeReads);
+              peak = Math.max(peak, ++running);
               await new Promise<void>((resolve) => setImmediate(resolve));
+              running--;
             },
             undefined,
             emptyCache(),
           ),
         ),
       );
+      assert.equal(running, 0);
       assert.equal(peak, expected);
     } finally {
       await scheduler.close();

@@ -4,6 +4,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
+import { SegmentedVectorSoa } from "../../src/compute/segmented-vector-soa.ts";
 import test, { type TestContext } from "node:test";
 import { load } from "sqlite-vec";
 import type {
@@ -140,13 +141,20 @@ test("live projection isolates direct reads and copies only matching scan pages"
     const copies = t.mock.method(globalThis, "structuredClone");
     const page = scan(1, 1);
     assert.equal(copies.mock.callCount(), 1);
+    for (const [offset, limit] of [
+      [0, 0],
+      [4, 1],
+      [2, 8],
+    ] as const) {
+      copies.mock.resetCalls();
+      const rows = scan(offset, limit);
+      assert.equal(copies.mock.callCount(), rows.length);
+      assert.deepEqual(rows, expected.slice(1 + offset, 1 + offset + limit));
+    }
     copies.mock.restore();
     assert.deepEqual(page, [expected[2]]);
     page[0]!.scope.group = "changed";
     assert.deepEqual(scan(1, 1), [expected[2]]);
-    assert.deepEqual(scan(0, 0), []);
-    assert.deepEqual(scan(4, 1), []);
-    assert.deepEqual(scan(2, 8), expected.slice(3));
   } finally {
     await backend.closeRead(view);
   }
@@ -280,7 +288,30 @@ test("queued hybrid queries share admission, vector and anchor scans without mix
   const expected: Awaited<ReturnType<typeof search>>["results"][] = [];
   for (let i = 0; i < 4; i++) expected.push((await search(i)).results);
   const opened = t.mock.method(backend, "openRead");
+  const shared = t.mock.method(SegmentedVectorSoa.prototype, "scoreShared");
+  const vectorsSolo = t.mock.method(SegmentedVectorSoa.prototype, "scoreIdsResolved");
+  const anchorsSolo = t.mock.method(SegmentedVectorSoa.prototype, "scoreEdgesMaxResolved");
+  function checkScans(tiles: readonly number[]) {
+    const widths = tiles.filter((w) => w > 1);
+    assert.deepEqual(
+      shared.mock.calls.map(({ arguments: [lookup, columns] }) => [
+        lookup.count,
+        columns.length,
+        columns.reduce((n, c) => n + c.queries.length, 0),
+      ]),
+      widths.flatMap((w) => [
+        [rows.length, w, w],
+        [rows.length, w, 5 * w],
+      ]),
+    );
+    assert.equal(vectorsSolo.mock.callCount(), tiles.length - widths.length);
+    assert.equal(anchorsSolo.mock.callCount(), tiles.length - widths.length);
+    shared.mock.resetCalls();
+    vectorsSolo.mock.resetCalls();
+    anchorsSolo.mock.resetCalls();
+  }
   const actual = await Promise.all(expected.map((_, i) => search(i, true)));
+  checkScans([4]);
   assert.deepEqual(
     actual.map((value) => value.results),
     expected,
@@ -299,6 +330,7 @@ test("queued hybrid queries share admission, vector and anchor scans without mix
       widths.scanWidth,
       tiles.flatMap((width) => Array(width).fill(width)),
     );
+    checkScans(tiles);
     results.forEach((r, i) => assert.deepEqual(r.results, expected[i % 4]));
   }
   const before = opened.mock.callCount();
