@@ -429,36 +429,6 @@ test("a queued leader can be cancelled without cancelling later readers or accep
   assert.equal(open.mock.callCount(), 6);
 });
 
-test("scan reservations admit two and four lanes at exact byte thresholds", async () => {
-  // The first lane is free. Each additional lane costs 100 bytes.
-  for (const bytes of boundaries(1, 100, 200, 300)) {
-    const expected = bytes < 100 ? 1 : bytes < 300 ? 2 : 4;
-    const remainingWidth = bytes >= 200 && bytes < 300 ? 2 : 1;
-    const budget = new ResidentMemoryBudget(bytes);
-    await budget.withScanWidth(4, 100, async (width) => {
-      assert.equal(width, expected, `budget ${bytes}`);
-      assert.equal(budget.scanCapacity(4, 100), remainingWidth);
-    });
-    assert.equal(budget.scanCapacity(4, 100), expected);
-  }
-});
-
-test("shared scan reservations shrink competing batches and recover after failure", async () => {
-  const budget = new ResidentMemoryBudget(300);
-  await assert.rejects(
-    budget.withScanWidth(9, 100, async (width) => {
-      assert.equal(width, 4);
-      assert.equal(budget.scanCapacity(9, 100), 1);
-      throw new Error("scan failed");
-    }),
-    /scan failed/,
-  );
-  assert.equal(budget.scanCapacity(9, 100), 4);
-  assert.equal(budget.scanCapacity(3, 100), 2);
-  assert.equal(budget.scanCapacity(9, 151), 2);
-  assert.equal(budget.scanCapacity(9, 301), 1);
-});
-
 test("SQLite retains the candidate projection exactly when flat vectors and candidates fit", async (t) => {
   const { backend, engine } = setup(t);
   // Cross the native packing threshold and leave a partially occupied tail.

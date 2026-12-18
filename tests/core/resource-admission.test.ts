@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { boundaries } from "../helpers/boundaries.ts";
 import {
   ResidentMemoryBudget,
   ResourceLockManager,
@@ -97,8 +98,42 @@ test("UnifiedRuntimeScheduler fast-fails runTask immediately on NEVER without wa
   }
 });
 
+test("scan reservations admit two and four lanes at exact byte thresholds", async () => {
+  // The first lane is free. Each additional lane costs 100 bytes.
+  for (const bytes of boundaries(1, 100, 200, 300)) {
+    const expected = bytes < 100 ? 1 : bytes < 300 ? 2 : 4;
+    const remainingWidth = bytes >= 200 && bytes < 300 ? 2 : 1;
+    const budget = new ResidentMemoryBudget(bytes);
+    const request = () => budget.withScanWidth(4, 100, async (width) => width);
+    assert.equal(budget.scanCapacity(4, 100), expected);
+    await budget.withScanWidth(4, 100, async (width) => {
+      assert.equal(width, expected, `budget ${bytes}`);
+      assert.equal(await request(), remainingWidth, `competing request at ${bytes} bytes`);
+    });
+    assert.equal(await request(), expected, `after release at ${bytes} bytes`);
+  }
+});
+
+test("shared scan reservations shrink competing batches and recover after failure", async () => {
+  const budget = new ResidentMemoryBudget(300);
+  const request = () => budget.withScanWidth(9, 100, async (granted) => granted);
+  await assert.rejects(
+    budget.withScanWidth(9, 100, async (width) => {
+      assert.equal(width, 4);
+      assert.equal(await request(), 1);
+      throw new Error("scan failed");
+    }),
+    /scan failed/,
+  );
+  assert.equal(await request(), 4);
+  assert.equal(budget.scanCapacity(3, 100), 2);
+  assert.equal(budget.scanCapacity(9, 151), 2);
+  assert.equal(budget.scanCapacity(9, 301), 1);
+});
+
 test("snapshot scheduling trims idle packing across namespaces before LRU projections", async () => {
   const budget = new ResidentMemoryBudget(100);
+  const request = () => budget.withScanWidth(4, 10, async (width) => width);
   const scheduler = new UnifiedRuntimeScheduler({ residentMemory: budget, maxConcurrentReads: 2 });
   const dropped: string[] = [];
   function cache(id: string) {
@@ -135,6 +170,8 @@ test("snapshot scheduling trims idle packing across namespaces before LRU projec
     "a.candidates",
   ]);
   assert.equal(budget.snapshot().total, 90);
+  // Ten bytes remain after eviction. Only one extra lane fits.
+  assert.equal(await request(), 2);
   const gate = latch(),
     started = latch();
   const active = scheduler.runRead(
@@ -150,10 +187,12 @@ test("snapshot scheduling trims idle packing across namespaces before LRU projec
   await started.promise;
   await scheduler.runRead(async () => {}, undefined, c);
   assert.equal(budget.snapshot().pinned, 150);
+  assert.equal(await request(), 1);
   assert.equal(a.usage.vectors, 150);
   gate.resolve();
   await assert.rejects(active, /failed read/);
   assert.equal(budget.snapshot().total, 0);
+  assert.equal(await request(), 4);
 });
 
 function emptyCache() {
