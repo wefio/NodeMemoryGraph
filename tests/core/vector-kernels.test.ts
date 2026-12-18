@@ -103,3 +103,25 @@ test("query-side packing writes row-major results into reusable segment scratch"
   assert.equal(score(rows, 513), undefined);
   assert.equal(score(rows.subarray(0, dims), 32), undefined);
 });
+
+test("packing admission reserves bytes without allocating copies or unused Float64 scratch", () => {
+  const rows = 64,
+    dims = 128;
+  const flat = new Float32Array(rows * dims).fill(1);
+  const matrix = PackedVectorMatrix.fromNormalizedRows(flat, rows, dims);
+  const query = new Float32Array(dims).fill(1);
+  const resident = () => matrix.byteLength - matrix.unallocatedBytes;
+  assert.equal(resident(), flat.byteLength);
+  const scores = new Float64Array(rows);
+  matrix.scoreAll(query, scores);
+  assert.equal(scores[0], dims);
+  assert.equal(resident(), flat.byteLength + matrix.packingBytes);
+  matrix.scoreAll(query, new Float32Array(rows));
+  if (matrix.packingBytes)
+    assert.equal(resident(), flat.byteLength + matrix.packingBytes + rows * 8);
+  matrix.releasePacking();
+  assert.equal(resident(), flat.byteLength);
+  matrix.scoreAll(query, scores);
+  assert.equal(scores[rows - 1], dims);
+  assert.equal(resident(), flat.byteLength + matrix.packingBytes);
+});

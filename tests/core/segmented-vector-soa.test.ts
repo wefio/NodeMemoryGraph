@@ -109,7 +109,6 @@ test("idle packing releases only derived bytes and restores exact scores on reus
   const ids = Array.from({ length: 128 }, (_, i) => String(i));
   ids.forEach((id, i) => assert.ok(soa.upsert(id, seededVector(i, dimensions))));
   soa.seal();
-  const hot = soa.byteLength;
   const base = 2 * (64 * (dimensions * 4 + 9) + dimensions * 8);
   const q = normalizeF32(seededVector(333, dimensions));
   const score = () => {
@@ -117,13 +116,16 @@ test("idle packing releases only derived bytes and restores exact scores on reus
     soa.scoreIds(q, ids, result);
     return result;
   };
+  assert.deepEqual(soa.residentBytes(), { total: base, packing: 0 });
   t.mock.timers.tick(20_000);
   const expected = score();
+  const hot = soa.byteLength;
+  assert.equal(hot, base + soa.residentBytes().packing);
   t.mock.timers.tick(20_000);
   assert.equal(soa.byteLength, hot);
   t.mock.timers.tick(10_001);
   // The optional native kernel may be unavailable. Only its packed copy expires.
-  assert.equal(soa.byteLength, base + ids.length * 8);
+  assert.equal(soa.byteLength, base);
   assert.deepEqual(score(), expected);
   assert.equal(soa.byteLength, hot);
   t.mock.timers.tick(30_001);
@@ -351,12 +353,12 @@ test("flat rows displace packing under pressure without changing any score path"
     if (id !== "0") full.upsert(id, row);
     assert.ok(tight.upsert(id, row));
     assert.ok(tight.byteLength <= maxBytes);
-    if (id === "64") assert.ok(tight.byteLength > maxBytes / 2);
+    if (id === "64") assert.equal(tight.byteLength, maxBytes / 2);
   }
   tight.seal();
   full.seal();
   assert.equal(tight.byteLength, maxBytes);
-  assert.ok(full.byteLength > maxBytes);
+  assert.equal(full.byteLength, maxBytes);
   assertNear(tight.computeMean(), full.computeMean(), 1e-12);
   const q = normalizeF32(seededVector(551, dimensions));
   const edges = [
@@ -380,14 +382,44 @@ test("flat rows displace packing under pressure without changing any score path"
   assertNear(a, b);
 });
 
+test("page pressure drops partial packing even when a few copies would fit", () => {
+  const dimensions = 1024,
+    segmentCapacity = 512;
+  const page = segmentCapacity * (dimensions * 4 + 9) + dimensions * 8;
+  const soa = new SegmentedVectorSoa({
+    dimensions,
+    segmentCapacity,
+    maxBytes: 5 * page + page / 2,
+  });
+  const ids = Array.from({ length: 4 * segmentCapacity }, (_, i) => String(i));
+  const q = normalizeF32(seededVector(100, dimensions));
+  ids.forEach((id, i) => {
+    assert.ok(soa.upsert(id, seededVector(i, dimensions)));
+    if (i === segmentCapacity * 2 - 1) {
+      soa.seal();
+      soa.scoreIds(q, ids.slice(0, i + 1), new Float64Array(i + 1));
+    }
+  });
+  soa.seal();
+  const scores = new Float64Array(ids.length);
+  soa.scoreIds(q, ids, scores);
+  assert.deepEqual(soa.residentBytes(), { total: 4 * page, packing: 0 });
+  assert.ok(Math.abs(scores[100]! - 1) < 1e-5);
+  soa.releasePacking();
+  soa.seal();
+  soa.scoreIds(q, ids, scores);
+  assert.equal(soa.byteLength, 4 * page);
+});
+
 test("empty pages release base and packed bytes and reuse indices without moving survivors", () => {
   const soa = new SegmentedVectorSoa({ dimensions: 128, segmentCapacity: 32 });
   const ids = Array.from({ length: 64 }, (_, i) => String(i));
   for (const id of ids) soa.upsert(id, seededVector(Number(id), 128), Number(id));
   soa.seal();
-  const before = soa.byteLength;
   assert.equal(soa.segmentCount, 2);
   const q = normalizeF32(seededVector(42, 128));
+  soa.scoreIds(q, ids, new Float64Array(ids.length));
+  const before = soa.byteLength;
   const kept = ids.slice(32);
   const scores = new Float64Array(32);
   soa.scoreIds(q, kept, scores);

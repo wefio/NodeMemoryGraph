@@ -117,8 +117,10 @@ export function dotF32(left: Float32Array, right: Float32Array): number {
 
 /** Owns the input rows for sparse scoring. Callers pass their normalized matrix by ownership. */
 export class PackedVectorMatrix {
+  /** Admission reservation, including possible per-row scratch and native storage. */
   readonly byteLength: number;
-  // null means a previously successful pack was released while idle.
+  readonly reservedPackingBytes: number;
+  // null reserves a supported pack until dense scoring first needs it or after idle release.
   // undefined keeps the scalar fallback for unsupported or failed kernels.
   #packed?: { native: NumKong; buffer: ArrayBuffer } | null;
   #scratch?: Float64Array;
@@ -131,9 +133,10 @@ export class PackedVectorMatrix {
     this.rows = rows;
     this.#dimensions = dimensions;
     const baseBytes = values.byteLength + rows * 8;
-    if (rows >= SIMD_MIN_ROWS)
-      this.#packed = packRows(values, rows, dimensions, maxBytes - baseBytes);
-    this.byteLength = baseBytes + (this.#packed?.buffer.byteLength ?? 0);
+    const bytes = rows >= SIMD_MIN_ROWS ? packingSize(rows, dimensions) : 0;
+    this.reservedPackingBytes = baseBytes + bytes <= maxBytes ? bytes : 0;
+    if (this.reservedPackingBytes) this.#packed = null;
+    this.byteLength = baseBytes + this.reservedPackingBytes;
   }
 
   static fromNormalizedRows(
@@ -157,17 +160,23 @@ export class PackedVectorMatrix {
     return this.#packed?.buffer.byteLength ?? 0;
   }
 
-  get releasedBytes(): number {
-    return this.#packed === null ? this.byteLength - this.#values.byteLength - this.rows * 8 : 0;
+  get unallocatedBytes(): number {
+    return (
+      this.byteLength -
+      this.#values.byteLength -
+      this.packingBytes -
+      (this.#scratch?.byteLength ?? 0)
+    );
   }
 
   releasePacking(): void {
+    this.#scratch = undefined;
     if (this.#packed) this.#packed = null;
   }
 
   #ensurePacking(): boolean {
     if (this.#packed === null) {
-      this.#packed = packRows(this.#values, this.rows, this.#dimensions, this.releasedBytes);
+      this.#packed = packRows(this.#values, this.rows, this.#dimensions, this.reservedPackingBytes);
     }
     return !!this.#packed;
   }
@@ -226,18 +235,27 @@ export class PackedVectorMatrix {
   }
 }
 
-function packRows(values: Float32Array, rows: number, dimensions: number, maxBytes: number) {
+function packingSize(rows: number, dimensions: number) {
   if (
     dimensions < SIMD_MIN_DIMENSIONS ||
-    values.byteLength > MAX_NATIVE_BYTES ||
+    rows * dimensions * 4 > MAX_NATIVE_BYTES ||
     rows * 8 > MAX_NATIVE_BYTES
   )
-    return;
+    return 0;
+  try {
+    const bytes = nativeAddon()?.dotsPackedSize(rows, dimensions, "f32") ?? 0;
+    return bytes > 0 && bytes <= MAX_NATIVE_BYTES ? bytes : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function packRows(values: Float32Array, rows: number, dimensions: number, maxBytes: number) {
   const native = nativeAddon();
   if (!native) return;
   try {
-    const bytes = native.dotsPackedSize(rows, dimensions, "f32");
-    if (bytes <= 0 || bytes > maxBytes || bytes > MAX_NATIVE_BYTES) return;
+    const bytes = packingSize(rows, dimensions);
+    if (!bytes || bytes > maxBytes) return;
     const { buffer } = native.dotsPack(values, rows, dimensions, dimensions * 4, "f32");
     if (buffer instanceof ArrayBuffer && buffer.byteLength === bytes) return { native, buffer };
   } catch {

@@ -353,7 +353,7 @@ export class SegmentedVectorSoa {
     if (tail) bytes -= (tail.capacity * this.dimensions - tail.flat.length) * 4;
     let packing = 0;
     for (const seg of this.#segments) {
-      bytes -= seg?.packed?.releasedBytes ?? 0;
+      bytes -= seg?.packed?.unallocatedBytes ?? 0;
       packing += seg?.packed?.packingBytes ?? 0;
     }
     return { total: bytes, packing };
@@ -816,11 +816,8 @@ export class SegmentedVectorSoa {
   #ensureWritableTailSegment(): number {
     const tail = this.#segments[this.#tailSegIdx];
     if (tail && tail.count < tail.capacity) return this.#tailSegIdx;
-    if (
-      this.#reservedBytes + this.#pageBytes > this.maxBytes &&
-      !this.#evictPackedFor(this.#pageBytes)
-    )
-      return -1;
+    if (this.#reservedBytes + this.#pageBytes > this.maxBytes) this.#dropPacking();
+    if (this.#reservedBytes + this.#pageBytes > this.maxBytes) return -1;
     const segment = createSegment(this.segmentCapacity, this.dimensions, this.#pageBytes);
     const idx = this.#freeSegIds.pop() ?? this.#segments.length;
     this.#segments[idx] = segment;
@@ -831,14 +828,14 @@ export class SegmentedVectorSoa {
     return idx;
   }
 
-  #evictPackedFor(neededBytes: number): boolean {
-    for (const seg of this.#segments) {
-      if (!seg?.packed) continue;
-      this.#packedEvicted = true;
-      this.#clearSegmentPacked(seg);
-      if (this.#reservedBytes + neededBytes <= this.maxBytes) return true;
-    }
-    return false;
+  // A partial cache competes with the authoritative flat rows. Stop reserving
+  // copies until compaction or a complete drain changes the projection shape.
+  #dropPacking(): void {
+    if (this.#packedEvicted) return;
+    this.#packedEvicted = true;
+    clearTimeout(this.#idleTimer);
+    this.#idleTimer = undefined;
+    for (const seg of this.#segments) if (seg?.packed) this.#clearSegmentPacked(seg);
   }
 
   // A timer must not own a discarded projection or keep the process alive.
@@ -873,9 +870,9 @@ export class SegmentedVectorSoa {
     )
       return;
     const available = this.maxBytes - this.#reservedBytes;
-    if (available < seg.count * 8) return;
+    if (available <= 0) return this.#dropPacking();
     const activeView = seg.flat.subarray(0, seg.count * this.dimensions);
-    // The matrix shares its input view. Limit native packing before it allocates.
+    // Reserve against the whole projection before any dense scan allocates a copy.
     const packed = PackedVectorMatrix.fromNormalizedRows(
       activeView,
       seg.count,
@@ -883,10 +880,9 @@ export class SegmentedVectorSoa {
       activeView.byteLength + available,
     );
     const extraBytes = packed.byteLength - activeView.byteLength;
-    if (extraBytes > 0 && this.#reservedBytes + extraBytes > this.maxBytes) return;
+    if (!packed.reservedPackingBytes) return this.#dropPacking();
     seg.packed = packed;
-    if (!this.#idleTimer && extraBytes > seg.count * 8) this.#touchPacking();
-    if (extraBytes > 0) this.#reservedBytes += extraBytes;
+    this.#reservedBytes += extraBytes;
   }
 
   #clearSegmentPacked(seg: VectorSegment): void {
