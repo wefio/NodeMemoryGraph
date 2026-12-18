@@ -478,12 +478,7 @@ routes:
     owners:
       - docs/design/design.md
       - docs/design/tiered-disclosure-design.md
-    tests:
-      [
-        tests/integration/leaf-summarizer.test.ts,
-        tests/integration/summary-drain.test.ts,
-        tests/core/store/node-summaries.test.ts,
-      ]
+    tests: [tests/core/unified-runtime-scheduler.test.ts]
     verify:
       blocking: [check, test:product, build]
       advisory: []
