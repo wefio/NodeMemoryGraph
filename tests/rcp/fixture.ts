@@ -36,21 +36,23 @@ export function repositoryFixture(options: { git?: boolean } = {}): string {
     mkdirSync(join(path, ".."), { recursive: true });
     writeFileSync(path, content);
   }
-  if (options.git !== false) {
-    git(root, ["init", "--quiet"]);
-    git(root, ["add", "."]);
-    git(root, [
-      "-c",
-      "user.email=rcp@example.invalid",
-      "-c",
-      "user.name=RCP Test",
-      "commit",
-      "--quiet",
-      "-m",
-      "fixture",
-    ]);
-  }
+  if (options.git !== false) commitFixture(root);
   return root;
+}
+
+export function commitFixture(root: string): void {
+  git(root, ["init", "--quiet"]);
+  git(root, ["add", "."]);
+  git(root, [
+    "-c",
+    "user.email=rcp@example.invalid",
+    "-c",
+    "user.name=RCP Test",
+    "commit",
+    "--quiet",
+    "-m",
+    "fixture",
+  ]);
 }
 
 export function git(root: string, args: string[]): string {
