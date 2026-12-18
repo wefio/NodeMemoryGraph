@@ -175,27 +175,27 @@ function createCandidateColumns(
   const bm25 = new Float64Array(n);
   const vec = new Float64Array(n);
   const f0 = new Float64Array(n);
-  const logLenRaw = new Float64Array(n);
-  const recencyRaw = new Float64Array(n);
-  let hasAnyTimestamp = false;
-  let hasAnyTurn = false;
+  const logLen = new Float64Array(n);
+  const recencyNorm = new Float64Array(n);
 
   for (let i = 0; i < n; i++) {
     const c = candidates[i]!;
     bm25[i] = c.bm25 ?? 0;
     vec[i] = c.vectorScore ?? 0;
     f0[i] = c.combinedScore;
-    logLenRaw[i] = Math.log1p(c.statement.length);
+    logLen[i] = Math.log1p(c.statement.length);
     const ts = index.timestampMs.get(c.id) ?? null;
     if (ts !== null) {
-      recencyRaw[i] = ts;
-      hasAnyTimestamp = true;
+      recencyNorm[i] = ts;
     } else if (typeof c.turnOrdinal === "number" && Number.isFinite(c.turnOrdinal)) {
-      recencyRaw[i] = c.turnOrdinal;
-      hasAnyTurn = true;
+      recencyNorm[i] = c.turnOrdinal;
     }
   }
-  return { bm25, vec, f0, logLenRaw, recencyRaw, hasAnyTimestamp, hasAnyTurn };
+  // Normalize before publishing the shared match. Repeated readouts must
+  // never modify these columns. An entirely missing recency column stays zero.
+  standardizeResponseInPlace(logLen);
+  standardizeResponseInPlace(recencyNorm);
+  return { bm25, vec, f0, logLen, recencyNorm };
 }
 
 function buildTopologyColumns(bm25: Float64Array, vec: Float64Array, offsetCols: Float64Array[]) {
@@ -234,14 +234,15 @@ function recordTermHit(
   candIdx: number,
   text: string,
   term: string,
-  dlNorm: Float64Array,
+  avgLen: number,
   litFracRaw: Float64Array,
   supports?: number[][],
   axis = 0,
 ): void {
   litFracRaw[candIdx] = litFracRaw[candIdx]! + 1;
   if (supports) (supports[candIdx] ??= []).push(axis);
-  const sat = bm25TfFraction(countOccurrences(text, term), 1.5 * dlNorm[candIdx]!);
+  const lengthNorm = 0.25 + 0.75 * (text.length / avgLen);
+  const sat = bm25TfFraction(countOccurrences(text, term), 1.5 * lengthNorm);
   const h = acc.hitCount++;
   acc.hitIdx[h] = candIdx;
   acc.hitSat[h] = sat;
@@ -253,7 +254,7 @@ function scanTermHitsFull(
   acc: SparseHitAccumulator,
   term: string,
   normalizedStatements: readonly string[],
-  dlNorm: Float64Array,
+  avgLen: number,
   litFracRaw: Float64Array,
   supports?: number[][],
   axis = 0,
@@ -261,7 +262,7 @@ function scanTermHitsFull(
   for (let i = 0; i < normalizedStatements.length; i++) {
     const text = normalizedStatements[i]!;
     if (text.includes(term)) {
-      recordTermHit(acc, i, text, term, dlNorm, litFracRaw, supports, axis);
+      recordTermHit(acc, i, text, term, avgLen, litFracRaw, supports, axis);
     }
   }
 }
@@ -270,7 +271,7 @@ function scanTermHitsViaPostings(
   acc: SparseHitAccumulator,
   term: string,
   normalizedStatements: readonly string[],
-  dlNorm: Float64Array,
+  avgLen: number,
   picked: { readonly exactBigram: boolean; readonly list: Int32Array },
   candIdxOfProjRow: Int32Array,
   litFracRaw: Float64Array,
@@ -283,7 +284,7 @@ function scanTermHitsViaPostings(
     if (i < 0) continue;
     const text = normalizedStatements[i]!;
     if (!exactBigram && !text.includes(term)) continue;
-    recordTermHit(acc, i, text, term, dlNorm, litFracRaw, supports, axis);
+    recordTermHit(acc, i, text, term, avgLen, litFracRaw, supports, axis);
   }
 }
 
@@ -367,14 +368,10 @@ function normalizeTermAccumulator(values: Float64Array, normSq: number): void {
   for (let i = 0; i < values.length; i++) values[i] = values[i]! * inv;
 }
 
-function computeStatementDlNorm(normalizedStatements: readonly string[]): Float64Array {
-  const n = normalizedStatements.length;
+function averageStatementLength(normalizedStatements: readonly string[]): number {
   let totalLen = 0;
-  for (let i = 0; i < n; i++) totalLen += normalizedStatements[i]!.length;
-  const avgLen = Math.max(1e-6, totalLen / n);
-  const dlNorm = new Float64Array(n);
-  for (let i = 0; i < n; i++) dlNorm[i] = 0.25 + 0.75 * (normalizedStatements[i]!.length / avgLen);
-  return dlNorm;
+  for (const text of normalizedStatements) totalLen += text.length;
+  return Math.max(1e-6, totalLen / normalizedStatements.length);
 }
 
 export interface SelectionContext extends Pick<RerankContext, "candidates" | "cjkPostings"> {
@@ -417,7 +414,7 @@ function buildLiteralColumns(
   const litSatRaw = new Float64Array(n);
   const litFracRaw = new Float64Array(n);
   if (terms.length) {
-    const dlNorm = computeStatementDlNorm(normalizedStatements);
+    const avgLen = averageStatementLength(normalizedStatements);
     const candIdxOfProjRow = buildCandIdxOfProjRow(candidates, cjkPostings);
     const acc: SparseHitAccumulator = {
       hitIdx: new Int32Array(n),
@@ -441,7 +438,7 @@ function buildLiteralColumns(
           acc,
           term,
           normalizedStatements,
-          dlNorm,
+          avgLen,
           picked,
           candIdxOfProjRow,
           litFracRaw,
@@ -449,7 +446,7 @@ function buildLiteralColumns(
           axis,
         );
       } else {
-        scanTermHitsFull(acc, term, normalizedStatements, dlNorm, litFracRaw, supports, axis);
+        scanTermHitsFull(acc, term, normalizedStatements, avgLen, litFracRaw, supports, axis);
       }
       if (rareTerms) captureRareTerm(rareTerms, term, n, acc.hitIdx, acc.hitCount);
       accumulateSparseTermIdf(acc, n, litIdfRaw, litSatRaw, norms);
@@ -593,7 +590,12 @@ export function materializeConverged(input: ConvergedInput): ConvergedFeatureMat
     featureNames: CONVERGED_FEATURE_NAMES,
     data,
     ...(input.jointBonus ? { jointBonus: input.jointBonus } : {}),
-    ...(input.sparseBridge ? { sparseBridge: input.sparseBridge } : {}),
+    ...(input.sparseBridge !== undefined
+      ? {
+          sparseBridge:
+            input.sparseBridge === 0 ? new Float64Array(input.numCandidates) : input.sparseBridge,
+        }
+      : {}),
     ...(input.rareTerms ? { rareTerms: input.rareTerms } : {}),
     ...(input.smoothResidual ? { smoothResidual: input.smoothResidual } : {}),
   };
@@ -671,11 +673,6 @@ export function evaluateConvergedColumns(
     isDateQ: DATE_QUERY_RE.test(queryText),
     isNumQ: NUM_QUERY_RE.test(queryText),
     linkDense: relatedDense(candidates, zVec),
-    recencyNorm:
-      base.hasAnyTimestamp || base.hasAnyTurn
-        ? standardizeResponse(base.recencyRaw)
-        : new Float64Array(candidates.length),
-    logLen: standardizeResponse(base.logLenRaw),
     ...queryMarginStats(zF0),
     qNumTerms: Math.log1p(literal.terms.length),
   };
@@ -685,7 +682,7 @@ export function evaluateConvergedColumns(
     zF0,
     topoBTidf: topology.topoBTidf,
     ...(jointBonus ? { jointBonus } : {}),
-    ...(sparseBridge ? { sparseBridge } : {}),
+    ...(sparseBridge !== undefined ? { sparseBridge } : {}),
     ...(rareTerms ? { rareTerms } : {}),
     write: (index: number, data: Float64Array, base: number, skipRaw = false) =>
       writeFeatureRow(data, base, index, candidates, columns, skipRaw),

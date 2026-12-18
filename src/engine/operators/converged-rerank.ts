@@ -188,7 +188,11 @@ function runMatrixReadout(
   setOptions: SetHypergraphOptions | undefined,
   smoothOptions: SmoothHypergraphOptions | undefined,
 ): ScoredRanking {
-  if (smoothOptions && matrix.sparseBridge && context.candidates.length >= TINY_POOL_THRESHOLD) {
+  if (
+    smoothOptions &&
+    matrix.sparseBridge !== undefined &&
+    context.candidates.length >= TINY_POOL_THRESHOLD
+  ) {
     return scoreSmoothHypergraphPrefix(
       matrix,
       matrix.sparseBridge,

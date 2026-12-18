@@ -4,7 +4,7 @@ import { normalize } from "../memory-normalization.ts";
 import type { TurnRuns } from "./match-response.ts";
 import type { MarginalSelectionOptions } from "./marginal-selection.ts";
 import type { RerankCandidate, RerankContext, ScoredRanking } from "./rerank-types.ts";
-import { standardizeResponse } from "./response-readout.ts";
+import { standardizeResponse, standardizeResponseInPlace } from "./response-readout.ts";
 
 export type HypergraphMode = "gap_idf" | "bipartite_bridge" | "gap_bridge" | "sparse_bridge";
 export type JointEdgeRelation = "turn" | "session" | "day" | "mixed";
@@ -850,10 +850,9 @@ function computeRawEdgeSimilarity(
 }
 
 function finalizeSemanticScores(raw: Float64Array, anchorSet: ReadonlySet<number>): Float64Array {
-  const zSem = standardizeResponse(raw);
-  const out = new Float64Array(raw.length);
+  const out = standardizeResponseInPlace(raw);
   for (let i = 0; i < raw.length; i++) {
-    if (!anchorSet.has(i)) out[i] = Math.max(0, Math.min(3, zSem[i]!)) / 3;
+    out[i] = anchorSet.has(i) ? 0 : Math.max(0, Math.min(3, out[i]!)) / 3;
   }
   return out;
 }
@@ -1194,13 +1193,16 @@ function mergeTailWithCrossRaw(
   anchorSet: ReadonlySet<number>,
   softScale: number,
 ): Float64Array {
-  const zBase = standardizeResponse(tailRaw);
-  const zCross = standardizeResponse(crossRaw);
-  const out = new Float64Array(tailRaw.length);
+  // Both tail buffers are local to this evaluation and have no raw readers left.
+  const out = standardizeResponseInPlace(tailRaw);
+  const zCross = standardizeResponseInPlace(crossRaw);
   for (let i = 0; i < out.length; i++) {
-    if (anchorSet.has(i)) continue;
+    if (anchorSet.has(i)) {
+      out[i] = 0;
+      continue;
+    }
     const crossContrib = hasCross[i] ? CROSS_TAIL_DECAY * zCross[i]! : -Infinity;
-    const zVal = Math.max(zBase[i]!, crossContrib);
+    const zVal = Math.max(out[i]!, crossContrib);
     out[i] = (softScale * Math.max(0, Math.min(3, zVal))) / 3;
   }
   return out;
@@ -1374,7 +1376,7 @@ function computeConstrainedBidirTailSoa(
   zF0: Float64Array,
   crossSession: boolean,
   marginDampened: boolean,
-): Float64Array | undefined {
+): Float64Array | 0 | undefined {
   const n = context.candidates.length;
   const ids = context.candidates.map((c) => c.id);
   const lookup = soa.resolveIds(ids);
@@ -1382,7 +1384,7 @@ function computeConstrainedBidirTailSoa(
   const mean = soa.aliveCount === n ? soa.computeMean() : soa.computeMeanResolved(lookup);
   const qHat = normalizeQueryDirection(context.queryVector, soa.dimensions);
   const edges = buildAnchorEdgesFromSoa(anchors, ids, soa, mean, qHat);
-  if (edges.length === 0) return new Float64Array(n);
+  if (edges.length === 0) return 0;
 
   const { allTerms, unmetTerms } = collectQueryGapTerms(
     queryText,
@@ -1439,16 +1441,16 @@ function computeConstrainedBidirTailPool(
   zF0: Float64Array,
   crossSession: boolean,
   marginDampened: boolean,
-): Float64Array {
+): Float64Array | 0 {
   const n = context.candidates.length;
   if (!context.feedbackVectors || context.feedbackVectors.size < n) {
-    return new Float64Array(n);
+    return 0;
   }
   const pool = loadNormalizedVectors(context.candidates, context.feedbackVectors);
-  if (!pool) return new Float64Array(n);
+  if (!pool) return 0;
   const qHat = normalizeQueryDirection(context.queryVector, pool.dimensions);
   const edges = buildOrthogonalHyperedges(anchors, pool, qHat, true);
-  if (edges.length === 0) return new Float64Array(n);
+  if (edges.length === 0) return 0;
 
   const { allTerms, unmetTerms } = collectQueryGapTerms(
     queryText,
@@ -1499,8 +1501,10 @@ function computeConstrainedBidirTailPool(
 /**
  * Constrained bidirectional tail-to-tail meeting with semantic/lexical propagation checks
  * and optional cross-session second-stage tail bridging (`crossSession = true`).
+ * Zero keeps smooth selection active even when the bridge has no signal.
+ * Undefined from the SoA path alone requests fallback to the vector pool.
  */
-export function computeConstrainedBidirTailResponse(
+function constrainedBridge(
   context: RerankContext,
   normalizedStatements: readonly string[],
   queryText: string,
@@ -1508,11 +1512,11 @@ export function computeConstrainedBidirTailResponse(
   topoBTidf: Float64Array,
   crossSession: boolean,
   marginDampened = false,
-): Float64Array {
+): Float64Array | 0 {
   const n = context.candidates.length;
-  if (n < 8) return new Float64Array(n);
+  if (n < 8) return 0;
   const anchors = selectTopAnchors(context.candidates, zF0, topoBTidf);
-  if (anchors.length === 0) return new Float64Array(n);
+  if (anchors.length === 0) return 0;
   if (context.vectorSoa) {
     const soaOut = computeConstrainedBidirTailSoa(
       context,
@@ -1524,7 +1528,7 @@ export function computeConstrainedBidirTailResponse(
       crossSession,
       marginDampened,
     );
-    if (soaOut) return soaOut;
+    if (soaOut !== undefined) return soaOut;
   }
   return computeConstrainedBidirTailPool(
     context,
@@ -1535,6 +1539,13 @@ export function computeConstrainedBidirTailResponse(
     crossSession,
     marginDampened,
   );
+}
+
+export function computeConstrainedBidirTailResponse(
+  ...args: Parameters<typeof constrainedBridge>
+): Float64Array {
+  const signal = constrainedBridge(...args);
+  return signal === 0 ? new Float64Array(args[0].candidates.length) : signal;
 }
 
 /**
@@ -1635,7 +1646,7 @@ function scorePoolWithState(pool: NormalizedVectorPool, state: KdaState): Float6
   for (let i = 0; i < n; i++) {
     raw[i] = dotF32(pool.rows[i]!, state.q32) * pool.invNorm[i]! - state.muDot;
   }
-  return standardizeResponse(raw);
+  return standardizeResponseInPlace(raw);
 }
 
 function pickKdaBridgeNode(
@@ -2046,7 +2057,7 @@ export function computeSmoothBridgeSignal(
   zF0: Float64Array,
   zVec: Float64Array,
   topoBTidf: Float64Array,
-): Float64Array {
+): Float64Array | 0 {
   if (mode === "sparse") {
     return computeSparseBridgeResponse(
       context,
@@ -2076,7 +2087,7 @@ export function computeSmoothBridgeSignal(
     mode === "bidir_cross" ||
     mode === "bidir_cross_margin"
   ) {
-    return computeConstrainedBidirTailResponse(
+    return constrainedBridge(
       context,
       normalizedStatements,
       queryText,

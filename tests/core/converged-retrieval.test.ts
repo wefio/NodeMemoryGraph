@@ -996,6 +996,27 @@ test("v2 substitutes the raw Offset3 value only inside the smooth residual", () 
   assert.notDeepEqual(run(matrix, false), expected);
 });
 
+test("zero bridge keeps smooth selection and materializes as an independent dense signal", () => {
+  const { candidates } = marginalFixture();
+  const context = { candidates, queryText: "ordinary" };
+  const match = matchConvergedResponses(context);
+  const turns = addressConvergedResponses(context);
+  const columns = evaluateConvergedColumns(context, match, turns, undefined, "bidir_cross");
+  const dense = materializeConverged(columns);
+  const zeros = new Float64Array(candidates.length);
+  assert.deepEqual(dense.sparseBridge, zeros);
+  const opt = { lambda: 1.5, onsetK: 6, tau: 2, selection: { sessionDecay: 0.04 } };
+  const run = (signal: Float64Array | 0) =>
+    scoreSmoothHypergraphPrefix(columns, signal, candidates, 20, 1, opt, undefined, context);
+  assert.deepEqual(run(0), run(zeros));
+  const invalid = Float64Array.from(candidates, (_, i) => [-1, NaN, Infinity, -Infinity][i % 4]!);
+  const before = invalid.slice();
+  assert.deepEqual(run(invalid), run(zeros));
+  assert.deepEqual(invalid, before);
+  dense.sparseBridge![0] = 10;
+  assert.deepEqual(materializeConverged(columns).sparseBridge, zeros);
+});
+
 test("alternate smooth residuals obey the pruning radius and survive materialization", () => {
   const { candidates } = marginalFixture();
   const context = { candidates, queryText: "test" };
@@ -1561,6 +1582,7 @@ test("reciprocalRankResponse sparse and dense fast paths match reference competi
     },
   });
   assert.deepEqual(prefix, referenceRR(cols.slice(0, 2)));
+  assert.notEqual(prefix!.buffer, actual.buffer);
   for (let i = 0; i < n; i++) {
     assert.ok(Math.abs(actual[i]! - expected[i]!) < 1e-12, `mismatch at ${i}`);
   }

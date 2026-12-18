@@ -57,15 +57,14 @@ function writeStandardized(
   return out;
 }
 
-function snapshotReciprocalRank(
+function finishReciprocalRank(
   sums: Float64Array,
   maxima: Float64Array,
   active: number,
 ): Float64Array {
-  if (!active) return sums.slice();
-  const combined = new Float64Array(sums.length);
-  for (let i = 0; i < sums.length; i++) combined[i] = sums[i]! / active + 0.5 * maxima[i]!;
-  return standardizeResponseInPlace(combined);
+  if (!active) return sums;
+  for (let i = 0; i < sums.length; i++) sums[i] = sums[i]! / active + 0.5 * maxima[i]!;
+  return standardizeResponseInPlace(sums);
 }
 
 function insertionSortDesc(order: Int32Array, lo: number, hi: number, column: Float64Array): void {
@@ -231,7 +230,7 @@ export function reciprocalRankResponse(
   let active = 0;
   const order = new Int32Array(size);
   for (let colIdx = 0; colIdx < columns.length; colIdx++) {
-    if (colIdx === prefix?.length) prefix.write(snapshotReciprocalRank(sums, maxima, active));
+    if (colIdx === prefix?.length) prefix.write(finishReciprocalRank(sums.slice(), maxima, active));
     const column = columns[colIdx]!;
     if (size === 0) continue;
     const { min, max, nonZero } = scanColumnRange(column, size);
@@ -243,7 +242,7 @@ export function reciprocalRankResponse(
       accumulateDenseColumn(column, order, sums, maxima);
     }
   }
-  const result = snapshotReciprocalRank(sums, maxima, active);
+  const result = finishReciprocalRank(sums, maxima, active);
   if (prefix?.length === columns.length) prefix.write(result.slice());
   return result;
 }
