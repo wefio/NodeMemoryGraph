@@ -136,13 +136,22 @@ function matchesProjectionRow(
   );
 }
 
-function cloneProjectedMemory(rec: MemoryRecord): MemoryRecord {
-  return {
-    ...rec,
-    evidenceIds: rec.evidenceIds.slice(),
-    relatedMemoryIds: rec.relatedMemoryIds.slice(),
-    ...(rec.markers.length ? { markers: structuredClone(rec.markers) } : {}),
-  };
+// Freeze once when building the live projection. Scoring borrows these records
+// across awaits. Only detached copies may escape as mutable search results.
+function freezeProjectedMemory(rec: MemoryRecord): void {
+  Object.freeze(rec.scope);
+  Object.freeze(rec.evidenceIds);
+  Object.freeze(rec.relatedMemoryIds);
+  for (const marker of rec.markers) {
+    if (marker.attributes) Object.freeze(marker.attributes);
+    Object.freeze(marker);
+  }
+  Object.freeze(rec.markers);
+  if (rec.claims) {
+    for (const claim of rec.claims) Object.freeze(claim);
+    Object.freeze(rec.claims);
+  }
+  Object.freeze(rec);
 }
 
 export function canProjectCandidateQuery(query: Partial<MemoryEntityQuery>): boolean {
@@ -224,6 +233,7 @@ export function buildLiveCandidateProjection(
   for (let i = 0; i < rows.length; i++) {
     const row = rows[i]!;
     const rec = records[i]!;
+    freezeProjectedMemory(rec);
     normalizedStatements.set(rec.id, normalize(rec.statement));
     const et = rawStrOrNull(row.event_time);
     rawEventTime[i] = et;
@@ -256,13 +266,18 @@ export function buildLiveCandidateProjection(
 export function filterLiveCandidateProjection(
   proj: LiveCandidateProjection,
   query: Partial<MemoryEntityQuery>,
+  offset = 0,
+  limit = Infinity,
 ): MemoryRecord[] {
   const spec = buildFilterSpec(query);
   const out: MemoryRecord[] = [];
-  for (let i = 0; i < proj.records.length; i++) {
-    if (matchesProjectionRow(proj, i, spec)) {
-      out.push(cloneProjectedMemory(proj.records[i]!));
+  for (let i = 0; i < proj.records.length && out.length < limit; i++) {
+    if (!matchesProjectionRow(proj, i, spec)) continue;
+    if (offset > 0) {
+      offset--;
+      continue;
     }
+    out.push(proj.records[i]!);
   }
   return out;
 }

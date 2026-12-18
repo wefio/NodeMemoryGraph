@@ -241,9 +241,10 @@ export class SqliteMemoryBackend implements MemoryBackend {
       if (proj) {
         const offset = query.offset ?? 0;
         const limit = query.limit ?? 100;
-        return filterLiveCandidateProjection(proj, query)
-          .slice(offset, offset + limit)
-          .map((value) => ({ kind: "memory", value }));
+        return filterLiveCandidateProjection(proj, query, offset, limit).map((record) => ({
+          kind: "memory",
+          value: structuredClone(record),
+        }));
       }
     }
     return scanRelational(db, this.namespace, query).filter(
@@ -542,8 +543,7 @@ export class SqliteMemoryBackend implements MemoryBackend {
     view: MemoryReadView,
     filter: ReturnType<typeof buildMemoryQueryFilter>,
     query: Partial<MemoryEntityQuery>,
-    vectorRead: SnapshotResponseExecution["vectorRead"],
-    trace: SnapshotResponseExecution["trace"],
+    { vectorRead, trace, borrowFrozenRecords }: SnapshotResponseExecution,
   ) {
     if (
       vectorRead !== "cached-exact" &&
@@ -552,9 +552,10 @@ export class SqliteMemoryBackend implements MemoryBackend {
     ) {
       const proj = this.ensureLiveCandidates(db, view, trace);
       if (proj) {
-        const memories = measureEvaluation(trace, "sqliteCandidateRows", () =>
-          filterLiveCandidateProjection(proj, query),
-        );
+        const memories = measureEvaluation(trace, "sqliteCandidateRows", () => {
+          const records = filterLiveCandidateProjection(proj, query);
+          return borrowFrozenRecords ? records : records.map((record) => structuredClone(record));
+        });
         trace?.count?.("readCandidateRows", memories.length);
         return {
           memories,
@@ -614,12 +615,13 @@ export class SqliteMemoryBackend implements MemoryBackend {
     query: MemoryEntityQuery & { text: string },
     semantic?: MemoryVectorQuery,
     channels: MemoryResponseChannels = "hybrid",
-    { vectorRead, termPostings, trace, retainPrimaryVectors }: SnapshotResponseExecution = {},
+    execution: SnapshotResponseExecution = {},
   ): MemoryHybridPage {
+    const { vectorRead, termPostings, trace, retainPrimaryVectors } = execution;
     const db = this.reader(view);
     const filter = buildMemoryQueryFilter(this.namespace, query, "m");
     const { memories, turns, ftsRowidToId, normalizedStatements, cjkPostings } =
-      this.snapshotRecords(db, view, filter, query, vectorRead, trace);
+      this.snapshotRecords(db, view, filter, query, execution);
     const ids = memories.map(({ id }) => id);
     const { matchOnly, matched, lexical } = this.resolveHybridChannels(
       db,

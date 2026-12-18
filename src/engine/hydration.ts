@@ -347,7 +347,14 @@ export async function attachEvidenceToCandidates(
     if (!evidence || !memory.evidenceIds.includes(evidence.id)) {
       throw new Error("Broken memory references");
     }
-    return { ...item, evidence, evidenceRecords };
+    // Snapshot scoring can borrow frozen cache rows. Detach only the selected
+    // records, including mutable fields such as scope, claims and marker attributes.
+    return {
+      ...item,
+      memory: Object.isFrozen(memory) ? structuredClone(memory) : memory,
+      evidence,
+      evidenceRecords,
+    };
   });
 }
 

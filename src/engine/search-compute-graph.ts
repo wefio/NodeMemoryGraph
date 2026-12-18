@@ -519,6 +519,7 @@ function readSnapshotExecution(
   trace: SnapshotResponseExecution["trace"],
 ): SnapshotResponseExecution {
   return {
+    borrowFrozenRecords: true,
     vectorRead:
       params.vectorRead === "eligible-scan" || params.vectorRead === "cached-exact"
         ? params.vectorRead

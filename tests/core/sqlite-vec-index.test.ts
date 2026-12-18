@@ -96,6 +96,92 @@ function bruteForce(docs: readonly MemoryVectorDocument[], vectors: readonly num
     .sort((a, b) => b.recordScore - a.recordScore || (a.id < b.id ? -1 : 1));
 }
 
+test("live projection isolates direct reads and copies only matching scan pages", async (t) => {
+  const { backend, engine } = setup(t);
+  for (let i = 0; i < 5; i++) {
+    await engine.remember({
+      statement: "signal " + i,
+      nodeName: "one",
+      scope: { group: "one" },
+      markers: i ? [{ kind: "tag", attributes: { tag: "original" } }] : [],
+      claims: [
+        {
+          text: "claim",
+          polarity: null,
+          predicateKey: null,
+          confidence: null,
+          extractMethod: "rule",
+        },
+      ],
+    });
+  }
+  const view = await backend.openRead();
+  try {
+    const read = () =>
+      backend
+        .allHybridCandidates(view, { ...query, text: "signal", limit: 1 })
+        .candidates.map((row) => row.entity.value);
+    const records = read();
+    assert.equal(records.length, 5);
+    const expected = structuredClone(records);
+    for (const rec of records) {
+      rec.scope.group = "changed";
+      rec.evidenceIds.push("extra");
+      rec.relatedMemoryIds.push("extra");
+      rec.claims![0]!.text = "changed";
+      if (rec.markers.length) rec.markers[0]!.attributes!.tag = "changed";
+      else rec.markers.push({ kind: "extra" });
+    }
+    assert.deepEqual(read(), expected);
+    const ids = expected.slice(1).map((row) => row.id);
+    const scan = (offset: number, limit: number) =>
+      backend.scanIndexableMemories(view, { ...query, ids, offset, limit }).map((row) => row.value);
+    const copies = t.mock.method(globalThis, "structuredClone");
+    const page = scan(1, 1);
+    assert.equal(copies.mock.callCount(), 1);
+    copies.mock.restore();
+    assert.deepEqual(page, [expected[2]]);
+    page[0]!.scope.group = "changed";
+    assert.deepEqual(scan(1, 1), [expected[2]]);
+    assert.deepEqual(scan(0, 0), []);
+    assert.deepEqual(scan(4, 1), []);
+    assert.deepEqual(scan(2, 8), expected.slice(3));
+  } finally {
+    await backend.closeRead(view);
+  }
+});
+
+test("projected search borrows frozen records but returns independent mutable results", async (t) => {
+  const { backend, engine } = setup(t);
+  for (let i = 0; i < 4; i++)
+    await engine.remember({ statement: "signal " + i, nodeName: "one", scope: { group: "one" } });
+  const pages = t.mock.method(backend, "allHybridCandidates");
+  const search = () => engine.search("signal", { limit: 1 }, semantic);
+  const copies = t.mock.method(globalThis, "structuredClone");
+  const first = await search();
+  copies.mock.restore();
+  const expected = structuredClone(first.results);
+  assert.equal(first.results.length, 1);
+  const rows = pages.mock.calls[0]!.result!.candidates;
+  assert.equal(rows.length, 4);
+  const borrowed = new Set<unknown>(rows.map((row) => row.entity.value));
+  assert.equal(copies.mock.calls.filter((call) => borrowed.has(call.arguments[0])).length, 1);
+  for (const {
+    entity: { value },
+  } of rows) {
+    assert.ok(
+      Object.isFrozen(value) && Object.isFrozen(value.scope) && Object.isFrozen(value.markers),
+    );
+  }
+  const rec = first.results[0]!.memory;
+  rec.statement = "changed";
+  rec.scope.group = "changed";
+  rec.markers.push({ kind: "extra" });
+  rec.evidenceIds.push("extra");
+  assert.deepEqual((await search()).results, expected);
+  assert.equal(pages.mock.calls[1]!.result!.candidates[0]!.entity.value, rows[0]!.entity.value);
+});
+
 test("cached snapshot rehydrates isolated records and respects filters and old views", async (t) => {
   const { backend, engine } = setup(t);
   const a = (
