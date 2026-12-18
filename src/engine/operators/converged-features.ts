@@ -3,7 +3,12 @@ import { boostJoint, computeJointResponse, type JointMatch } from "./joint-match
 import { normalize } from "../memory-normalization.ts";
 import { bm25TfFraction } from "./bm25-pool.ts";
 import type { TurnRuns } from "./match-response.ts";
-import { contiguousRuns, offsetResponseColumns } from "./offset-response.ts";
+import {
+  contiguousRuns,
+  offsetResponseColumns,
+  standardizedOffsetColumns,
+  visitTurnWindows,
+} from "./offset-response.ts";
 import { getRerankCandidateIndex, type RerankContext } from "./rerank-types.ts";
 import {
   reciprocalRankResponse,
@@ -84,18 +89,28 @@ function countOccurrences(text: string, term: string): number {
 
 // Missing, duplicate and isolated turns retain their own response. Walk
 // the sorted runs in the same order as the explicit PPR neighborhood.
-function propagateArray(values: Float64Array, { runs }: TurnRuns): Float64Array {
-  const out = values.slice();
+// Both term responses use the same three-turn window. Isolated rows keep
+// their own value, and the two inputs stay raw until propagation finishes.
+function propagateTerms(idf: Float64Array, sat: Float64Array, { runs }: TurnRuns) {
+  const litTurnProp = idf.slice();
+  const litSatTurnProp = sat.slice();
   for (const run of runs) {
-    for (let i = 0; i < run.length; i++) {
-      const start = Math.max(0, i - 1);
-      const end = Math.min(run.length, i + 2);
-      let sum = 0;
-      for (let k = start; k < end; k++) sum += values[run[k]!.index]!;
-      out[run[i]!.index] = sum / (end - start);
-    }
+    visitTurnWindows(run, 1, (target, start, end) => {
+      let binary = 0;
+      let saturated = 0;
+      for (let k = start; k < end; k++) {
+        const index = run[k]!.index;
+        binary += idf[index]!;
+        saturated += sat[index]!;
+      }
+      litTurnProp[target] = binary / (end - start);
+      litSatTurnProp[target] = saturated / (end - start);
+    });
   }
-  return out;
+  return {
+    litTurnProp: standardizeResponseInPlace(litTurnProp),
+    litSatTurnProp: standardizeResponseInPlace(litSatTurnProp),
+  };
 }
 
 function relatedDense(candidates: RerankContext["candidates"], zVec: Float64Array) {
@@ -173,13 +188,11 @@ function createCandidateColumns(
 }
 
 function buildTopologyColumns(
-  candidates: RerankContext["candidates"],
   bm25: Float64Array,
   vec: Float64Array,
-  turns: TurnRuns,
+  offsetCols: Float64Array[],
   shareRanks: boolean,
 ) {
-  const offsetCols = offsetResponseColumns(candidates, bm25, vec, turns.runs);
   const frame10 = [bm25, vec, ...offsetCols];
   let firstPair: Float64Array | undefined;
   const topoBRank = reciprocalRankResponse(
@@ -443,12 +456,12 @@ function buildLiteralColumns(
     normalizeTermAccumulator(litSatRaw, norms.satNormSq);
     for (let i = 0; i < n; i++) litFracRaw[i] = litFracRaw[i]! / terms.length;
   }
+  const propagated = propagateTerms(litIdfRaw, litSatRaw, turns);
   return {
-    litIdf: standardizeResponse(litIdfRaw),
-    litSat: standardizeResponse(litSatRaw),
-    litFrac: standardizeResponse(litFracRaw),
-    litTurnProp: standardizeResponse(propagateArray(litIdfRaw, turns)),
-    litSatTurnProp: standardizeResponse(propagateArray(litSatRaw, turns)),
+    litIdf: standardizeResponseInPlace(litIdfRaw),
+    litSat: standardizeResponseInPlace(litSatRaw),
+    litFrac: standardizeResponseInPlace(litFracRaw),
+    ...propagated,
     terms,
   };
 }
@@ -600,7 +613,8 @@ export function evaluateConvergedColumns(
   const zBm25 = standardizeResponse(bm25);
   const zVec = standardizeResponse(vec);
   const zF0 = standardizeResponse(f0);
-  const topology = buildTopologyColumns(candidates, bm25, vec, turns, shareRanks);
+  const offsets = standardizedOffsetColumns(zBm25, zVec, turns.runs);
+  const topology = buildTopologyColumns(bm25, vec, offsets, shareRanks);
   const supports = joint ? new Array<number[]>(candidates.length) : undefined;
   const rareTerms: RareTerm[] | undefined = collectRare ? [] : undefined;
   const literal = buildLiteralColumns(

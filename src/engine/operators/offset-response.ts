@@ -1,3 +1,4 @@
+import { DEFAULT_SEGMENT_CAPACITY } from "../../compute/segmented-vector-soa.ts";
 import type { ComputeOperator } from "../../compute/compute-graph.ts";
 import { standardizeResponse, standardizeResponseInPlace } from "./response-readout.ts";
 import type { RerankCandidate, RerankContext } from "./rerank-types.ts";
@@ -42,6 +43,19 @@ function prefixSums(values: Float64Array): Float64Array {
   return sums;
 }
 
+/** Emit one centered window at a time. Bounds use run order, while the
+ * destination index follows candidate order. The last windows drain at the
+ * run boundary and cannot see the next session or cross an ordinal gap. */
+export function visitTurnWindows(
+  run: readonly IndexedTurn[],
+  radius: number,
+  emit: (index: number, start: number, end: number, position: number) => void,
+): void {
+  for (let i = 0; i < run.length; i++) {
+    emit(run[i]!.index, Math.max(0, i - radius), Math.min(run.length, i + radius + 1), i);
+  }
+}
+
 const SIGNED_RADIUS = 16;
 
 // A signed window spans 33 turns, hence 34 prefix boundaries. Delay each
@@ -54,56 +68,73 @@ function writeWindowKernels(
   prefix: Float64Array,
 ) {
   const n = run.length;
-  const vectorTotal = semantic.reduce((sum, value) => sum + value, 0);
+  let vectorTotal = 0;
+  for (let i = 0; i < n; i++) vectorTotal += semantic[run[i]!.index]!;
   const size = prefix.length;
   prefix[0] = 0;
   let read = 0;
-  for (let i = 0; i < n; i++) {
-    const lo = Math.max(0, i - SIGNED_RADIUS);
-    const hi = Math.min(n, i + SIGNED_RADIUS + 1);
+  visitTurnWindows(run, SIGNED_RADIUS, (index, lo, hi, i) => {
     while (read < hi) {
-      prefix[(read + 1) % size] = prefix[read % size]! + lexical[read]!;
+      prefix[(read + 1) % size] = prefix[read % size]! + lexical[run[read]!.index]!;
       read++;
     }
     const before = Math.max(0, i - 8);
     const after = Math.min(n, i + 9);
     const left = prefix[i % size]!;
     const right = prefix[(i + 1) % size]!;
-    const index = run[i]!.index;
     columns[0]![index] = (left - prefix[before % size]!) / Math.max(1, i - before);
     columns[1]![index] = (prefix[after % size]! - right) / Math.max(1, after - i - 1);
     columns[5]![index] = (prefix[hi % size]! - right - (left - prefix[lo % size]!)) / (hi - lo - 1);
-    columns[6]![index] = (vectorTotal - semantic[i]!) / (n - 1);
-  }
+    columns[6]![index] = (vectorTotal - semantic[index]!) / (n - 1);
+  });
 }
 
-function accumulateExponential(
-  input: Float64Array,
-  sums: Float64Array,
-  masses: Float64Array,
-  decay: number,
-  step: 1 | -1,
-): void {
-  let sum = 0;
-  let mass = 0;
-  const start = step === 1 ? 0 : input.length - 1;
-  for (let i = start; i >= 0 && i < input.length; i += step) {
-    sums[i] = sums[i]! + sum;
-    masses[i] = masses[i]! + mass;
-    // Shift the window one turn. Every old coefficient gains a factor of decay.
-    sum = decay * (sum + input[i]!);
-    mass = decay * (mass + 1);
-  }
-}
-
-function exponentialKernel(past: Float64Array, future: Float64Array, scale: number): Float64Array {
-  const sums = new Float64Array(past.length);
-  const masses = new Float64Array(past.length);
+// Precompute both directions' masses up to the exact Float64 fixed point.
+// Once a step leaves mass unchanged, every later step has the same inputs.
+function exponentialKernel(scale: number) {
   const decay = Math.exp(-1 / scale);
-  accumulateExponential(past, sums, masses, decay, 1);
-  accumulateExponential(future, sums, masses, decay, -1);
-  for (let i = 0; i < sums.length; i++) sums[i] = sums[i]! / masses[i]!;
-  return sums;
+  const weights = [0];
+  let value = 0;
+  while (true) {
+    const next = decay * (value + 1);
+    if (next === value) break;
+    weights.push(next);
+    value = next;
+  }
+  const masses = Float64Array.from(weights);
+  return { decay, mass: (distance: number) => masses[Math.min(distance, masses.length - 1)]! };
+}
+
+const LEXICAL_DECAY = exponentialKernel(20);
+const CROSS_DECAY = exponentialKernel(8);
+
+function writeExponentialPair(
+  run: readonly IndexedTurn[],
+  words: Float64Array,
+  semantic: Float64Array,
+  columns: readonly Float64Array[],
+) {
+  const same = columns[4]!;
+  const mixed = columns[7]!;
+  let a = 0;
+  let b = 0;
+  for (let i = 0; i < run.length; i++) {
+    const index = run[i]!.index;
+    same[index] = a;
+    mixed[index] = b;
+    a = LEXICAL_DECAY.decay * (a + words[index]!);
+    b = CROSS_DECAY.decay * (b + words[index]!);
+  }
+  a = 0;
+  b = 0;
+  for (let i = run.length - 1; i >= 0; i--) {
+    const index = run[i]!.index;
+    const right = run.length - 1 - i;
+    same[index] = (same[index]! + a) / (LEXICAL_DECAY.mass(i) + LEXICAL_DECAY.mass(right));
+    mixed[index] = (mixed[index]! + b) / (CROSS_DECAY.mass(i) + CROSS_DECAY.mass(right));
+    a = LEXICAL_DECAY.decay * (a + words[index]!);
+    b = CROSS_DECAY.decay * (b + semantic[index]!);
+  }
 }
 
 function gaussianKernel(sigma: number) {
@@ -121,46 +152,72 @@ function gaussianKernel(sigma: number) {
 const GAUSSIAN_NARROW = gaussianKernel(3);
 const GAUSSIAN_WIDE = gaussianKernel(12);
 
-function symmetricConvolution(
+// Visit distances in the original order (left neighbor before right).
+// Keep each row's sum in a register instead of updating two scratch rows per tap.
+function writeGaussian(
+  run: readonly IndexedTurn[],
   values: Float64Array,
+  origin: number,
+  start: number,
+  end: number,
   { taps, masses }: ReturnType<typeof gaussianKernel>,
-): Float64Array {
-  const output = new Float64Array(values.length);
-  const radius = Math.min(taps.length - 1, values.length - 1);
-  for (let d = 1; d <= radius; d++) {
-    const weight = taps[d]!;
-    for (let left = 0; left < values.length - d; left++) {
-      const right = left + d;
-      output[left] = output[left]! + weight * values[right]!;
-      output[right] = output[right]! + weight * values[left]!;
+  output: Float64Array,
+): void {
+  const radius = taps.length - 1;
+  for (let i = start; i < end; i++) {
+    const center = i - origin;
+    const left = Math.min(i, radius);
+    const right = Math.min(run.length - 1 - i, radius);
+    const paired = Math.min(left, right);
+    let sum = 0;
+    for (let d = 1; d <= paired; d++) {
+      sum += taps[d]! * values[center - d]!;
+      sum += taps[d]! * values[center + d]!;
     }
+    for (let d = paired + 1; d <= left; d++) sum += taps[d]! * values[center - d]!;
+    for (let d = paired + 1; d <= right; d++) sum += taps[d]! * values[center + d]!;
+    output[run[i]!.index] = sum / (masses[left + 1]! + masses[right + 1]!);
   }
-  for (let i = 0; i < output.length; i++) {
-    const mass =
-      masses[Math.min(i, radius) + 1]! + masses[Math.min(values.length - i - 1, radius) + 1]!;
-    output[i] = output[i]! / mass;
-  }
-  return output;
 }
 
-function evaluateRun(
+const HALO = GAUSSIAN_WIDE.taps.length - 1;
+
+// Gather a contiguous tile with both halos. Boundaries clip at the run,
+// never at a tile boundary. Both kernels read the same local coordinates.
+function writeGaussianPair(
   run: readonly IndexedTurn[],
+  lexical: Float64Array,
   columns: readonly Float64Array[],
+  words: Float64Array,
+) {
+  for (let start = 0; start < run.length; start += DEFAULT_SEGMENT_CAPACITY) {
+    const end = Math.min(run.length, start + DEFAULT_SEGMENT_CAPACITY);
+    const origin = Math.max(0, start - HALO);
+    const limit = Math.min(run.length, end + HALO);
+    for (let i = origin; i < limit; i++) words[i - origin] = lexical[run[i]!.index]!;
+    writeGaussian(run, words, origin, start, end, GAUSSIAN_NARROW, columns[2]!);
+    writeGaussian(run, words, origin, start, end, GAUSSIAN_WIDE, columns[3]!);
+  }
+}
+
+/** Inputs are candidate-aligned z-scores. Scratch is private to this call,
+ * reused across runs, and only the current run's prefix is valid. */
+export function standardizedOffsetColumns(
   lexical: Float64Array,
   semantic: Float64Array,
-  prefix: Float64Array,
-): void {
-  const words = Float64Array.from(run, ({ index }) => lexical[index]!);
-  const vectors = Float64Array.from(run, ({ index }) => semantic[index]!);
-  writeWindowKernels(run, columns, words, vectors, prefix);
-  function scatter(k: number, values: Float64Array) {
-    const column = columns[k]!;
-    for (let i = 0; i < run.length; i++) column[run[i]!.index] = values[i]!;
+  runs: ReturnType<typeof contiguousRuns>,
+): Float64Array[] {
+  const columns = Array.from({ length: 8 }, () => new Float64Array(lexical.length));
+  if (!runs.length) return columns;
+  const longest = runs.reduce((n, run) => Math.max(n, run.length), 0);
+  const words = new Float64Array(Math.min(longest, DEFAULT_SEGMENT_CAPACITY + 2 * HALO));
+  const prefix = new Float64Array(2 * SIGNED_RADIUS + 2);
+  for (const run of runs) {
+    writeWindowKernels(run, columns, lexical, semantic, prefix);
+    writeExponentialPair(run, lexical, semantic, columns);
+    writeGaussianPair(run, lexical, columns, words);
   }
-  scatter(2, symmetricConvolution(words, GAUSSIAN_NARROW));
-  scatter(3, symmetricConvolution(words, GAUSSIAN_WIDE));
-  scatter(4, exponentialKernel(words, words, 20));
-  scatter(7, exponentialKernel(words, vectors, 8));
+  return columns;
 }
 
 /** Candidate-aligned offset coordinates before their scalar readout. */
@@ -170,12 +227,11 @@ export function offsetResponseColumns(
   rawSemantic: ArrayLike<number> = candidates.map(({ vectorScore }) => vectorScore ?? 0),
   runs = contiguousRuns(candidates),
 ): Float64Array[] {
-  const columns = Array.from({ length: 8 }, () => new Float64Array(candidates.length));
-  const lexical = standardizeResponse(rawLexical);
-  const semantic = standardizeResponse(rawSemantic);
-  const prefix = new Float64Array(2 * SIGNED_RADIUS + 2);
-  for (const run of runs) evaluateRun(run, columns, lexical, semantic, prefix);
-  return columns;
+  return standardizedOffsetColumns(
+    standardizeResponse(rawLexical),
+    standardizeResponse(rawSemantic),
+    runs,
+  );
 }
 
 /** Masked signed-offset bank on the live lexical and vector response channels. */

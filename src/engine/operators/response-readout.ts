@@ -1,12 +1,30 @@
 import { DEFAULT_SEGMENT_CAPACITY } from "../../compute/segmented-vector-soa.ts";
 
-/** Population standard deviation, with the same floor as the research readouts. */
+// The accumulator crosses block boundaries unchanged. Combining independent
+// floating-point partial sums would change ranking ties.
+function reduceBlocks<S>(
+  length: number,
+  initial: S,
+  consume: (state: S, start: number, end: number) => S,
+): S {
+  let state = initial;
+  for (let start = 0; start < length; start += DEFAULT_SEGMENT_CAPACITY) {
+    state = consume(state, start, Math.min(start + DEFAULT_SEGMENT_CAPACITY, length));
+  }
+  return state;
+}
+
+/** Population statistics, with a separate centered pass for numerical stability. */
 export function responseScale(values: ArrayLike<number>) {
-  let sum = 0;
-  for (let i = 0; i < values.length; i++) sum += values[i]!;
+  const sum = reduceBlocks(values.length, 0, (total, start, end) => {
+    for (let i = start; i < end; i++) total += values[i]!;
+    return total;
+  });
   const mean = values.length ? sum / values.length : 0;
-  let squared = 0;
-  for (let i = 0; i < values.length; i++) squared += (values[i]! - mean) ** 2;
+  const squared = reduceBlocks(values.length, 0, (total, start, end) => {
+    for (let i = start; i < end; i++) total += (values[i]! - mean) ** 2;
+    return total;
+  });
   return { mean, std: Math.sqrt(squared / Math.max(1, values.length)) };
 }
 
@@ -258,31 +276,52 @@ export function lengthAwarePriorities(
 
 /** Fit over the whole query frame. Keep the original summation order even across blocks. */
 function tensorIdfRange(column: Float64Array, observed?: Uint8Array) {
-  let min = Infinity;
-  let max = -Infinity;
-  let count = 0;
-  for (let i = 0; i < column.length; i++) {
-    if (observed && !observed[i]) continue;
-    const value = column[i]!;
-    if (value < min) min = value;
-    if (value > max) max = value;
-    count++;
-  }
+  const { min, max, count } = reduceBlocks(
+    column.length,
+    { min: Infinity, max: -Infinity, count: 0 },
+    (state, start, end) => {
+      let { min, max, count } = state;
+      for (let i = start; i < end; i++) {
+        if (observed && !observed[i]) continue;
+        const value = column[i]!;
+        if (value < min) min = value;
+        if (value > max) max = value;
+        count++;
+      }
+      state.min = min;
+      state.max = max;
+      state.count = count;
+      return state;
+    },
+  );
   const span = max - min;
   if (!count || span <= 1e-12) return undefined;
   return { min, span, count };
 }
 
+function tensorWeight(
+  column: Float64Array,
+  range: NonNullable<ReturnType<typeof tensorIdfRange>>,
+  observed?: Uint8Array,
+  normalized?: Float64Array,
+) {
+  const { min, span, count } = range;
+  const df = reduceBlocks(column.length, 0, (sum, start, end) => {
+    for (let i = start; i < end; i++) {
+      if (observed && !observed[i]) continue;
+      const value = (column[i]! - min) / span;
+      if (normalized) normalized[i] = value;
+      sum += value;
+    }
+    return sum;
+  });
+  return Math.log((count + 1) / (df + 1));
+}
+
 export function tensorIdfStats(column: Float64Array, observed?: Uint8Array) {
   const range = tensorIdfRange(column, observed);
   if (!range) return undefined;
-  const { min, span, count } = range;
-  let df = 0;
-  for (let i = 0; i < column.length; i++) {
-    if (observed && !observed[i]) continue;
-    df += (column[i]! - min) / span;
-  }
-  return { min, span, weight: Math.log((count + 1) / (df + 1)) };
+  return { min: range.min, span: range.span, weight: tensorWeight(column, range, observed) };
 }
 
 /** Only consumers that reuse individual coordinates need a normalized column. */
@@ -290,13 +329,7 @@ export function fitTensorIdfColumn(column: Float64Array) {
   const range = tensorIdfRange(column);
   if (!range) return undefined;
   const normalized = new Float64Array(column.length);
-  let df = 0;
-  for (let i = 0; i < column.length; i++) {
-    const value = (column[i]! - range.min) / range.span;
-    normalized[i] = value;
-    df += value;
-  }
-  return { normalized, weight: Math.log((column.length + 1) / (df + 1)) };
+  return { normalized, weight: tensorWeight(column, range, undefined, normalized) };
 }
 
 /** PoolA from continuous tensor IDF on the supplied response coordinates. */

@@ -272,6 +272,38 @@ test("anchor-only projection equals zero residual and skips feature rows for nor
   }
 });
 
+test("paired literal windows average the same neighbors before standardization", () => {
+  const candidates = ["red red blue", "red", "blue green", "red blue", "green"].map((text, i) =>
+    makeCandidate(String(i), text, 0, { sessionId: "s", turnOrdinal: [2, 1, 3, 5, 6][i]! }),
+  );
+  const matrix = extractConvergedFeatureMatrix({ candidates, queryText: "red blue" });
+  const column = (name: string) =>
+    Float64Array.from(
+      candidates,
+      (_, i) => matrix.data[i * matrix.numFeatures + matrix.featureNames.indexOf(name)]!,
+    );
+  const neighbors = [
+    [1, 0, 2],
+    [1, 0],
+    [0, 2],
+    [3, 4],
+    [3, 4],
+  ];
+  for (const [source, target] of [
+    ["litIdf", "litTurnProp"],
+    ["litSatTfIdf", "litSatTurnProp"],
+  ] as const) {
+    // Averaging commutes with the affine part of standardization.
+    const raw = column(source);
+    const expected = standardizeResponse(
+      neighbors.map((group) => group.reduce((sum, i) => sum + raw[i]!, 0) / group.length),
+    );
+    const actual = column(target);
+    assert.ok(expected.some((value) => value !== 0));
+    assert.ok(actual.every((value, i) => Math.abs(value - expected[i]!) < 1e-12));
+  }
+});
+
 test("joint QKV kernels keep non-terminal evidence and exact terminal scores", () => {
   const candidates = Array.from({ length: 256 }, (_, i) =>
     makeCandidate(String(i), ["oak", "pine", "elm", "sand"][i % 4]!, i % 17 === 0 ? 3 : 0, {

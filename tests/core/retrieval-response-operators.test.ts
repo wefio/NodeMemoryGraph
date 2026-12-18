@@ -12,7 +12,10 @@ import {
   selectChannelColumns,
 } from "../../src/engine/operators/channel-properties.ts";
 import { selectMmr, selectExpectedCoverage } from "../../src/engine/operators/expected-coverage.ts";
-import { offsetResponseOperator } from "../../src/engine/operators/offset-response.ts";
+import {
+  offsetResponseColumns,
+  offsetResponseOperator,
+} from "../../src/engine/operators/offset-response.ts";
 import {
   lengthAwareSelection,
   reciprocalRankResponse,
@@ -239,16 +242,18 @@ function directOffsetCoefficients(delta: number): readonly (readonly [number, nu
   ];
 }
 
-function directOffsetResponse(
+function directOffsetColumns(
   candidates: readonly RerankCandidate[],
   runs: readonly (readonly RerankCandidate[])[],
-): Float64Array {
+  positions?: ReadonlySet<number>,
+): Float64Array[] {
   const indices = new Map(candidates.map((candidate, i) => [candidate.id, i]));
   const columns = Array.from({ length: 8 }, () => new Float64Array(candidates.length));
   const words = standardizeResponse(candidates.map(({ bm25 }) => bm25 ?? 0));
   const vectors = standardizeResponse(candidates.map(({ vectorScore }) => vectorScore ?? 0));
   for (const run of runs) {
     for (const [i, target] of run.entries()) {
+      if (positions && !positions.has(i)) continue;
       const sums = new Float64Array(8);
       const masses = new Float64Array(8);
       for (const [j, source] of run.entries()) {
@@ -264,7 +269,32 @@ function directOffsetResponse(
       }
     }
   }
-  const normalized = columns.map(standardizeResponse);
+  return columns;
+}
+
+test("all offset channels preserve both halos and long-run decay across tiles", () => {
+  const run = Array.from({ length: 2051 }, (_, i) => ({
+    ...record(String(i), "", i, "long"),
+    bm25: Math.sin(i * 0.07),
+    vectorScore: (i % 23) / 23,
+  }));
+  const candidates = run.slice().reverse();
+  const positions = new Set([0, 1, 273, 463, 511, 512, 676, 1023, 1024, 1536, 2048, 2050]);
+  const expected = directOffsetColumns(candidates, [run], positions);
+  const actual = offsetResponseColumns(candidates);
+  for (const i of positions) {
+    const row = run.length - 1 - i;
+    for (const [k, column] of expected.entries()) {
+      assert.ok(Math.abs(column[row]! - actual[k]![row]!) < 1e-11, `offset ${k} at turn ${i}`);
+    }
+  }
+});
+
+function directOffsetResponse(
+  candidates: readonly RerankCandidate[],
+  runs: readonly (readonly RerankCandidate[])[],
+) {
+  const normalized = directOffsetColumns(candidates, runs).map(standardizeResponse);
   return standardizeResponse(
     candidates.map((_, i) => normalized.reduce((sum, col) => sum + Math.max(0, col[i]!), 0) / 8),
   );
