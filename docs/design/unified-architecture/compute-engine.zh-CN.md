@@ -38,7 +38,7 @@ flowchart TB
 
 ## 运行策略与资源所有权
 
-`runRead` 和 HTTP 租约共用 `scheduler.residentMemory`。
+`runRead` 和 HTTP 租约共用 `scheduler.residentMemory`。见[检索内存](../../decisions/implemented/2026-12-09-converged-retrieval-architecture.zh-CN.md#分块计算与查询临时内存)。
 
 Node daemon、portable RPC 和项目 STG 用同一解析器从 `NMG_CONFIG_PATH` 或服务数据目录读取 L1。本地 HTTP 从数据库目录读取 L1，并以该宿主配置的 `runtime` 或 `bindings` 作为 L2。Onlion 通过 `NMG_CAPABILITY_CONFIG` 接收同结构的 L1 JSON，在每个请求快照内建立空线程域的调度器，以维持 WASM SQLite 和嵌入句柄的请求生命周期。
 

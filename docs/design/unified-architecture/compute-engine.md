@@ -38,7 +38,7 @@ flowchart TB
 
 ## Runtime policy and resource ownership
 
-`runRead` and HTTP leases pin caches in the shared `scheduler.residentMemory` budget.
+`runRead` and HTTP leases pin caches in `scheduler.residentMemory`. See [retrieval memory](../../decisions/implemented/2026-12-09-converged-retrieval-architecture.md#block-processing-and-query-scratch-space).
 
 Node daemon and portable RPC paths resolve L1 from `NMG_CONFIG_PATH` or the service data directory. The project STG engines use that same resolver. Local HTTP uses the database directory for L1 and its own `runtime` or `bindings` overrides as L2. Onlion accepts the same L1 JSON through `NMG_CAPABILITY_CONFIG` and creates a scheduler with an empty local thread domain per request-scoped snapshot. This preserves the request lifetime for WASM SQLite and embedding handles.
 

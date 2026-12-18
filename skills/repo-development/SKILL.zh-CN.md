@@ -74,6 +74,8 @@ description: 安全地修改、测试并提交本仓库。用于任何 NMG 代�
 
 ## 测试分类
 
+先按要验证的行为[选择成本最低的可靠检查](../verification-traceability/SKILL.zh-CN.md#选择实际能失败的最低成本类别)，再确定测试的用途和阻塞级别。
+
 - **Safety：** 防止数据损坏、泄漏、不安全删除或安全回归。阻塞 CI 且长期保留。
 - **Contract：** 保护公共 API、协议、package、持久化或受支持的集成。阻塞 CI 且长期保留。
 - **Guardrail：** 在设计修复期间暂时阻止已知回归。放在 `tests/guardrails/<id>/`，并带 `guardrail.yaml`；记录 `reason`、`review_after` 和 `exit_criteria`。

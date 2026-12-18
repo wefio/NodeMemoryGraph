@@ -63,10 +63,24 @@ reason to start an unauthorized external workload.
 
 ## Choose the cheapest kind that can actually fail
 
+Name the outcomes the check must distinguish. Among reliable checks, prefer fast
+feedback with low setup and maintenance cost. Let the compiler enforce type
+constraints. Prefer black-box checks through public interfaces for behaviour.
+A competing request's granted width tests budget admission in process. Shared
+and separate scans can return identical scores, so count actual scan calls
+when the claim concerns reuse.
+
+Cover a property thoroughly at one suitable layer. Add higher-level cases for
+the wiring, persistence or process behaviour they alone exercise. Generate
+inputs with [boundary values and fixed seeds](../../tests/helpers/boundaries.ts).
+Use [pairwise combinations](../../tests/helpers/combinations.ts) for independent
+axes. Keep expectations independent of the implementation and retain explicit
+cases for critical multi-way interactions. See [test layers](../../docs/design/ci-cd-and-quality.md#test-layers).
+
 | Situation                                   | `kind`              | Why                                                            |
 | ------------------------------------------- | ------------------- | -------------------------------------------------------------- |
 | You can write the expected output           | `test`              | most direct                                                    |
-| A relation holds for all inputs             | `property`          | examples are a sample; properties are not                      |
+| A relation holds for all inputs             | `property`          | generated samples check only the inputs exercised                      |
 | The condition must hold while running       | `runtime-assertion` | design-by-contract; fails at the boundary, not only in a suite |
 | No expected output exists                   | `metamorphic`       | assert a relation between runs instead of a value              |
 | The claim is about structure, not behaviour | `coverage`          | statement, branch, MC/DC                                       |

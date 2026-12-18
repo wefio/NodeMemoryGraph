@@ -26,6 +26,12 @@ repository. That real-Git fixture still runs `init`, `add`, and `commit`, but
 supplies identity through `git -c` on the commit call instead of launching two
 separate configuration processes for every fixture.
 
+[Check selection](../../../skills/verification-traceability/SKILL.md#choose-the-cheapest-kind-that-can-actually-fail)
+weighs feedback time and maintenance cost. A fixed layer ratio cannot tell us
+whether a check distinguishes the relevant outcomes. Keeping layers for
+execution avoids maintaining the same case matrix at every layer or adding
+another set of labels.
+
 ## Alternatives considered
 
 - Treat the classes as fixed Node worker partitions. Rejected: the measured

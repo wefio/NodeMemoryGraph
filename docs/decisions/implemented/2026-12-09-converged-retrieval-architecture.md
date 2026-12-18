@@ -98,6 +98,37 @@ This changes ranking. A fixed Top-K cutoff would discard potential winners after
 
 The selected tail carries its reservation through hydration. Source expansion may fill only slots after the last reserved pick, preventing a second replacement of the same evidence. See the [paired evaluation](../../experiments/retrieval/converged-retrieval-integration-2026-12-09.md#conditional-tail-selection).
 
+### Block processing and query scratch space
+
+Separate per-query scratch, scans shared within a snapshot and projections
+retained across requests. The retention budget alone cannot predict RSS.
+
+Operators that need global statistics can reread inputs. Normalizing each block
+separately changes weights, and combining floating-point partial sums can change
+ties. Carry the accumulator across 512-row blocks in candidate order. Only the
+block size comes from the SoA layout. Physical row order can differ.
+
+- [TensorIDF readout](../../../src/engine/operators/response-readout.ts) fits global
+  ranges and weights per column, then accumulates normalized values directly
+  into the output by block. For N rows and D columns this uses O(D) statistics
+  and one O(N) output in place of an O(ND) normalized copy. Inputs remain live.
+  Callers that reuse individual coordinates can still materialize a normalized
+  column. Masked statistics count only observed rows.
+- [Offset convolution](../../../src/engine/operators/offset-response.ts) splits
+  each session into contiguous runs at gaps and duplicate ordinals. Fixed
+  windows keep rolling prefix sums, emit when the right edge arrives and drain
+  at the run end. Gaussian kernels stage one block plus neighbours on both
+  sides. Exponential kernels accumulate in both directions. This bounds scratch
+  space while retaining eight candidate-aligned outputs.
+- [Converged features](../../../src/engine/operators/converged-features.ts) capture
+  an independent two-column prefix during the ten-column reciprocal-rank
+  reduction to avoid repeated sorting. Query margins keep the first 20 scores
+  and one challenger, falling back to the original sort for NaN.
+
+[Operator boundary tests](../../../tests/core/retrieval-response-operators.test.ts)
+compare against full evaluation and direct convolution and check scratch
+allocations. Account separately for the retained caches and page copies below.
+
 ### Segmented SoA live vector projection
 
 - Queued root hybrid searches on one engine can share a SQLite transaction until admission. Group adjacent default searches with matching filters, runtime policy, vector index and dimensions. Freeze before opening the snapshot. Choose widths 4, 2 or 1 in order without waiting for more requests. A cold projection runs one search first. Reserve an estimated 2 KiB per row per additional search against the remaining resident budget and release it after each group. This soft estimate does not cap process RSS. Scalar queries share component loads. Five-anchor reductions share row traversal only for complete lookups over the same physical rows and restore each ranking order. Incomplete lookups score independently so missing rows retain zero. Dense shared scans can [pack the query bank](2026-12-03-numkong-vector-kernels.md). Other packed buckets keep independent SIMD calls. Search cancellation and failures are per request. The evaluation counters `scanWidth`, `sharedVectorWidth` and `sharedAnchorWidth` distinguish admission from actual reuse.
