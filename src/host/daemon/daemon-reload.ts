@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { resolve } from "node:path";
-import { daemonBuildProblem, parseDaemonHello } from "./daemon-client.ts";
+import { daemonBuildProblem, daemonLaunchArgs, parseDaemonHello } from "./daemon-client.ts";
 import { httpCall } from "./http-client.ts";
 import {
   acquireReloadLease,
@@ -58,7 +58,7 @@ function launchReplacement(
   return new Promise((ready, reject) => {
     const child = spawn(
       process.execPath,
-      [entrypoint, "daemon", "run", "--db", databasePath, "--reload-ticket", ticket],
+      [...daemonLaunchArgs(entrypoint, databasePath), "--reload-ticket", ticket],
       { detached: true, stdio: "ignore", windowsHide: true },
     );
     child.once("error", reject);

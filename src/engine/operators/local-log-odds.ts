@@ -1,26 +1,45 @@
 const VECTOR_WEIGHT = 0.75;
 
-function calibrate(scores: readonly number[]): (score: number) => number {
-  const positive = scores.filter((score) => score > 0).sort((a, b) => a - b);
-  if (!positive.length) return (score) => score;
-  const middle = Math.floor(positive.length / 2);
-  const median =
-    positive.length % 2 ? positive[middle]! : (positive[middle - 1]! + positive[middle]!) / 2;
-  if (positive[0] === positive.at(-1)) return (score) => score - median;
-  const mean = positive.reduce((sum, score) => sum + score, 0) / positive.length;
-  const variance = positive.reduce((sum, score) => sum + (score - mean) ** 2, 0) / positive.length;
-  const deviation = Math.sqrt(variance) || 1;
+interface ChannelScores {
+  id: string;
+  vectorScore: number;
+  bm25: number;
+}
+
+// Both channels reuse the same scratch. Only scalar statistics escape this pass.
+function calibrate(
+  scores: readonly ChannelScores[],
+  channel: "vectorScore" | "bm25",
+  scratch: Float64Array,
+): (score: number) => number {
+  let count = 0;
+  for (let i = 0; i < scores.length; i++) {
+    const value = scores[i]![channel];
+    if (value > 0) scratch[count++] = value;
+  }
+  if (!count) return (score) => score;
+  const positive = scratch.subarray(0, count).sort();
+  const middle = Math.floor(count / 2);
+  const median = count % 2 ? positive[middle]! : (positive[middle - 1]! + positive[middle]!) / 2;
+  if (positive[0] === positive[count - 1]) return (score) => score - median;
+  let sum = 0;
+  for (let i = 0; i < count; i++) sum += positive[i]!;
+  const mean = sum / count;
+  let squared = 0;
+  for (let i = 0; i < count; i++) squared += (positive[i]! - mean) ** 2;
+  const deviation = Math.sqrt(squared / count) || 1;
   return (score) => (score - median) / deviation;
 }
 
 /** Fuse raw scores from the authorized candidate union using a fixed 3:1 vector preference. */
 export function rankLocalLogOdds<T>(
   candidates: readonly T[],
-  scoresOf: (candidate: T) => { id: string; vectorScore: number; bm25: number },
+  scoresOf: (candidate: T) => ChannelScores,
 ): Array<{ candidate: T; score: number }> {
   const scores = candidates.map(scoresOf);
-  const vectorEvidence = calibrate(scores.map(({ vectorScore }) => vectorScore));
-  const lexicalEvidence = calibrate(scores.map(({ bm25 }) => bm25));
+  const scratch = new Float64Array(scores.length);
+  const vectorEvidence = calibrate(scores, "vectorScore", scratch);
+  const lexicalEvidence = calibrate(scores, "bm25", scratch);
   const ranked = scores.map(({ id, vectorScore, bm25 }, index) => {
     const vector = vectorEvidence(vectorScore);
     const score =

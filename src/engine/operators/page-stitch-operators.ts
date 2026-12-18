@@ -104,12 +104,9 @@ export function toRerankCandidateFromRecord(
   combinedScore: number,
   extra: Partial<Omit<RerankCandidate, "id" | "statement" | "combinedScore">> = {},
 ): RerankCandidate {
-  return {
+  const row: { -readonly [K in keyof RerankCandidate]: RerankCandidate[K] } = {
     id: memory.id,
     statement: memory.statement,
-    ...(extra.normalizedStatement !== undefined
-      ? { normalizedStatement: extra.normalizedStatement }
-      : {}),
     combinedScore,
     eventTime: memory.eventTime,
     createdAt: memory.createdAt,
@@ -119,13 +116,15 @@ export function toRerankCandidateFromRecord(
     turnOrdinal: extra.turnOrdinal,
     bm25: extra.bm25,
     vectorScore: extra.vectorScore,
-    ...(extra.matchedTerms ? { matchedTerms: extra.matchedTerms } : {}),
     markers: memory.markers,
     stateKey: memory.stateKey,
     predicateKey: memory.predicateKey,
     supersedesId: memory.supersedesId,
     relatedMemoryIds: memory.relatedMemoryIds,
   };
+  if (extra.normalizedStatement !== undefined) row.normalizedStatement = extra.normalizedStatement;
+  if (extra.matchedTerms) row.matchedTerms = extra.matchedTerms;
+  return row;
 }
 
 /** Fuse lexical and vector candidate lists via shared log-odds scoring into RerankCandidates. */

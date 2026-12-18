@@ -712,7 +712,9 @@ function normalizeQueryDirection(
   if (!queryVector || queryVector.length !== dimensions) return undefined;
   const norm = Math.sqrt(squaredL2Norm(queryVector));
   if (!Number.isFinite(norm) || norm <= 0) return undefined;
-  return Float64Array.from(queryVector, (x) => x / norm);
+  const direction = new Float64Array(dimensions);
+  for (let d = 0; d < dimensions; d++) direction[d] = queryVector[d]! / norm;
+  return direction;
 }
 
 function buildOrthogonalHyperedges(
@@ -740,7 +742,8 @@ function buildOrthogonalHyperedges(
     if (!Number.isFinite(uNorm) || uNorm <= 1e-8) continue;
     const w = weightAnchors ? Math.exp(-0.5 * Math.max(0, topScore - anchor.rawScore)) : 1;
     const scale = w / uNorm;
-    const u = Float32Array.from(v, (x) => x * scale);
+    const u = new Float32Array(dimensions);
+    for (let d = 0; d < dimensions; d++) u[d] = v[d]! * scale;
     let muDot = 0;
     for (let d = 0; d < dimensions; d++) muDot += mean[d]! * u[d]!;
     edges.push({ u, muDot });
@@ -1222,13 +1225,13 @@ function applyCrossSessionTailMeeting(
 
 function buildOrthoUnitEdge(
   row: Float32Array,
-  inv: number,
+  v: Float64Array,
   mean: Float64Array,
   qHat: Float64Array | undefined,
+  weight: number,
 ): UnitEdge | undefined {
   const dims = mean.length;
-  const v = new Float64Array(dims);
-  for (let d = 0; d < dims; d++) v[d] = row[d]! * inv - mean[d]!;
+  for (let d = 0; d < dims; d++) v[d] = row[d]! - mean[d]!;
   if (qHat) {
     let proj = 0;
     for (let d = 0; d < dims; d++) proj += v[d]! * qHat[d]!;
@@ -1238,9 +1241,17 @@ function buildOrthoUnitEdge(
   for (let d = 0; d < dims; d++) normSq += v[d]! * v[d]!;
   const uNorm = Math.sqrt(normSq);
   if (!Number.isFinite(uNorm) || uNorm <= 1e-8) return undefined;
-  const u = Float32Array.from(v, (x) => x / uNorm);
+  const u = new Float32Array(dims);
   let muDot = 0;
-  for (let d = 0; d < dims; d++) muDot += mean[d]! * u[d]!;
+  // Round the unit direction to Float32 before computing either weighted output.
+  for (let d = 0; d < dims; d++) {
+    u[d] = v[d]! / uNorm;
+    muDot += mean[d]! * u[d]!;
+  }
+  if (weight < 1 - 1e-12) {
+    for (let d = 0; d < dims; d++) u[d] = u[d]! * weight;
+    muDot *= weight;
+  }
   return { u, muDot };
 }
 
@@ -1320,19 +1331,14 @@ function buildCrossBridgeEdgesFromSoa(
 ): CrossBridgeEdge[] {
   const indices = pickCrossBridgeIndices(candidates, zRaw, anchorSet);
   const edges: CrossBridgeEdge[] = [];
+  const scratch = new Float64Array(mean.length);
   for (const idx of indices) {
     const row = soa.getNormalizedRow(ids[idx]!);
     if (!row) continue;
-    const edge = buildOrthoUnitEdge(row, 1, mean, qHat);
+    const edge = buildOrthoUnitEdge(row, scratch, mean, qHat, 1);
     if (edge) edges.push({ ...edge, sessionId: candidates[idx]!.sessionId ?? null });
   }
   return edges;
-}
-
-function scaleUnitEdge(edge: UnitEdge, weight: number): UnitEdge {
-  if (weight >= 1 - 1e-12) return edge;
-  const u = Float32Array.from(edge.u, (x) => x * weight);
-  return { u, muDot: edge.muDot * weight };
 }
 
 function buildAnchorEdgesFromSoa(
@@ -1344,13 +1350,13 @@ function buildAnchorEdgesFromSoa(
 ): UnitEdge[] {
   const edges: UnitEdge[] = [];
   const topScore = anchors[0]?.rawScore ?? 0;
+  const scratch = new Float64Array(mean.length);
   for (const anchor of anchors) {
     const row = soa.getNormalizedRow(ids[anchor.index]!);
     if (!row) continue;
-    const edge = buildOrthoUnitEdge(row, 1, mean, qHat);
-    if (!edge) continue;
     const w = Math.exp(-0.5 * Math.max(0, topScore - anchor.rawScore));
-    edges.push(scaleUnitEdge(edge, w));
+    const edge = buildOrthoUnitEdge(row, scratch, mean, qHat, w);
+    if (edge) edges.push(edge);
   }
   return edges;
 }

@@ -7,34 +7,33 @@ type IndexedTurn = { index: number; turn: number };
 
 export function contiguousRuns(candidates: readonly RerankCandidate[]): IndexedTurn[][] {
   const groups = new Map<string, IndexedTurn[]>();
-  for (const [index, candidate] of candidates.entries()) {
+  for (let index = 0; index < candidates.length; index++) {
+    const candidate = candidates[index]!;
     const turn = candidate.turnOrdinal;
     if (!candidate.sessionId || turn == null || !Number.isSafeInteger(turn)) continue;
-    const turns = groups.get(candidate.sessionId) ?? [];
-    turns.push({ index, turn });
-    groups.set(candidate.sessionId, turns);
+    const turns = groups.get(candidate.sessionId);
+    if (turns) turns.push({ index, turn });
+    else groups.set(candidate.sessionId, [{ index, turn }]);
   }
   const runs: IndexedTurn[][] = [];
   for (const turns of groups.values()) {
-    runs.push(...splitTurnsByGap(turns));
+    if (turns.length > 1) splitTurnsByGap(turns, runs);
   }
   return runs;
 }
 
-function splitTurnsByGap(turns: IndexedTurn[]): IndexedTurn[][] {
+function splitTurnsByGap(turns: IndexedTurn[], runs: IndexedTurn[][]): void {
   turns.sort((left, right) => left.turn - right.turn);
-  const runs: IndexedTurn[][] = [];
-  let run: IndexedTurn[] = [];
-  for (const [i, turn] of turns.entries()) {
-    const unique = turns[i - 1]?.turn !== turn.turn && turns[i + 1]?.turn !== turn.turn;
-    if (!unique || run.at(-1)?.turn !== turn.turn - 1) {
-      if (run.length > 1) runs.push(run);
-      run = [];
+  let start = 0;
+  for (let i = 0; i < turns.length; i++) {
+    const turn = turns[i]!.turn;
+    const duplicate = turns[i - 1]?.turn === turn || turns[i + 1]?.turn === turn;
+    if (duplicate || turns[i - 1]?.turn !== turn - 1) {
+      if (i - start > 1) runs.push(turns.slice(start, i));
+      start = duplicate ? i + 1 : i;
     }
-    if (unique) run.push(turn);
   }
-  if (run.length > 1) runs.push(run);
-  return runs;
+  if (turns.length - start > 1) runs.push(start === 0 ? turns : turns.slice(start));
 }
 
 function prefixSums(values: Float64Array): Float64Array {

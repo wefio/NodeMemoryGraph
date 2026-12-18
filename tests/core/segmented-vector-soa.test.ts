@@ -102,6 +102,62 @@ test("SegmentedVectorSoa incremental upsert/delete keeps mean, cosine, and alive
   assert.equal(soa.cosineBetween("row20", "row30"), 0);
 });
 
+test("idle packing releases only derived bytes and restores exact scores on reuse", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const dimensions = 128;
+  const soa = new SegmentedVectorSoa({ dimensions, segmentCapacity: 64 });
+  const ids = Array.from({ length: 128 }, (_, i) => String(i));
+  ids.forEach((id, i) => assert.ok(soa.upsert(id, seededVector(i, dimensions))));
+  soa.seal();
+  const hot = soa.byteLength;
+  const base = 2 * (64 * (dimensions * 4 + 9) + dimensions * 8);
+  const q = normalizeF32(seededVector(333, dimensions));
+  const score = () => {
+    const result = new Float64Array(ids.length);
+    soa.scoreIds(q, ids, result);
+    return result;
+  };
+  t.mock.timers.tick(20_000);
+  const expected = score();
+  t.mock.timers.tick(20_000);
+  assert.equal(soa.byteLength, hot);
+  t.mock.timers.tick(10_001);
+  // The optional native kernel may be unavailable. Only its packed copy expires.
+  assert.equal(soa.byteLength, base + ids.length * 8);
+  assert.deepEqual(score(), expected);
+  assert.equal(soa.byteLength, hot);
+  t.mock.timers.tick(30_001);
+  assert.ok(soa.delete("0"));
+  assert.ok(soa.upsert("next", q));
+  assert.equal(soa.aliveCount, ids.length);
+  assert.deepEqual(score().slice(1), expected.slice(1));
+});
+
+test("sealed tails trim flat storage without losing holes, scores or capacity on regrowth", () => {
+  const dimensions = 128;
+  const segmentCapacity = 130;
+  const maxBytes = segmentCapacity * (4 * dimensions + 9) + 8 * dimensions;
+  const soa = new SegmentedVectorSoa({ dimensions, segmentCapacity, maxBytes });
+  const ids = Array.from({ length: segmentCapacity }, (_, i) => String(i));
+  const append = (i: number) => assert.ok(soa.upsert(ids[i]!, seededVector(i, dimensions), i));
+  for (let i = 0; i < 63; i++) append(i);
+  soa.delete("1");
+  const before = soa.getNormalizedRow("62")!.slice();
+  soa.seal();
+  assert.equal(soa.byteLength, maxBytes - (segmentCapacity - 64) * dimensions * 4);
+  for (let i = 63; i < segmentCapacity; i++) {
+    append(i);
+    soa.seal();
+    assert.ok(soa.byteLength <= maxBytes);
+  }
+  assert.equal(soa.byteLength, maxBytes);
+  assert.deepEqual(soa.getNormalizedRow("62"), before);
+  assert.equal(soa.has("1"), false);
+  assert.ok(soa.upsert("new", seededVector(900, dimensions)));
+  assert.deepEqual(soa.getNormalizedRow("62"), before);
+  assert.equal(soa.upsert("overflow", seededVector(901, dimensions)), false);
+});
+
 test("SegmentedVectorSoa enforces maxBytes cleanly and preserves scores across explicit seal()", () => {
   const dims = 128;
   // One 64-row segment uses ~33 KiB; cap at 50 KiB allows 1 segment but refuses a 2nd.
