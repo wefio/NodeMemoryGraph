@@ -34,6 +34,20 @@ test("the launcher imports the built CLI the daemon client refuses to start with
   );
 });
 
+test("CLI version identifies the installed root without contacting a daemon", () => {
+  const result = runLauncher(["--version", "--json"]) as {
+    version: string;
+    runtime: string;
+    revision: string | null;
+  };
+  assert.equal(result.runtime, root);
+  assert.equal(
+    result.version,
+    JSON.parse(readFileSync(join(root, "package.json"), "utf8")).version,
+  );
+  assert.equal(result.revision, null);
+});
+
 test("search compact JSON exposes bounded headers without exact evidence", () => {
   const directory = mkdtempSync(resolve(tmpdir(), "nmg-cli-compact-"));
   const statement = `Durable detail ${"x".repeat(420)}`;

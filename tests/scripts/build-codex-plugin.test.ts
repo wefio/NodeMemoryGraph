@@ -22,6 +22,8 @@ test("Codex distribution runs its MCP client without source dependencies and inc
   assert.equal(mcp.mcpServers.nmg.cwd, ".");
   assert.deepEqual(mcp.mcpServers.nmg.env_vars, ["NMG_DATA_DIR", "NMG_ENABLE_COORDINATION"]);
   const hooks = JSON.parse(await readFile(join(result.directory, "hooks/hooks.json"), "utf8"));
+  assert.equal(hooks.hooks.PostCompact, undefined);
+  assert.equal(hooks.hooks.SessionStart[0].hooks[0].additionalContextLimit, 0);
   assert.equal(
     hooks.hooks.UserPromptSubmit[0].hooks[0].command,
     'node "${PLUGIN_ROOT}/scripts/nmg.mjs" hook',

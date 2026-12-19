@@ -13,6 +13,16 @@ this entire skill every turn.
 
 ## Setup and connections
 
+Use the same steps for global CLI installs and upgrades. For HTTP alone, follow [HTTP startup](../../onlion/README.md#local-memory-http).
+
+1. Confirm authorization and the intended commit. Check Node.js 24+ with `node -v` and run `npm prefix -g`. Find existing launchers with `Get-Command nmg -All` in PowerShell or `command -v nmg` in a POSIX shell. If the launcher and prefix disagree, check PATH and the active Node version before installing a second copy.
+2. Run `npm ci` at the root of a clean checkout. For initial Codex setup, set `NMG_DEPLOY_CODEX=1` for the deployment command only. Deployments update the managed plugin source at `~/.local/share/nmg/codex/plugin`. Follow adapter instructions for other hosts.
+3. If the default daemon is running, coordinate handover first. Set `NMG_DEPLOY_RELOAD=1` for the deployment command only after authorization. Controlled reload clears transient AG and writer leases. A stopped daemon stays stopped.
+4. Run `npm run deploy:local`. npm installs the packed commit globally. Compare `revision` and `runtime` from `nmg --version --json` with `git rev-parse HEAD` and `npm root -g`. Switching Node or npm prefixes may require reinstalling.
+5. Run `nmg daemon status --json`. If the host needs a daemon and none is running, follow the startup instructions below. Have the Codex user review new or modified hooks in `/hooks`, then verify tools in a fresh session. Leave trust decisions to the user.
+
+Keep databases and configuration outside the package. Leave legacy linked directories intact until all consumers have migrated.
+
 For a persistent local checkout, prefer linking (or creating a directory junction
 on Windows) this entire skill folder into the Agent's skills directory so it
 stays in sync without copy scripts. Ask before overwriting an existing install

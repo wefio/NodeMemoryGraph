@@ -106,7 +106,6 @@ export class CodexHook {
       return;
     }
     if (event === "UserPromptSubmit") return this.prompt(payload, native);
-    if (event === "PostCompact") return this.carriedState(native, "PostCompact");
     const binding = await this.store.resolve(native);
     if (event === "PostToolUse") await this.observe(payload, binding);
     if (event === "Interrupt") {
@@ -176,7 +175,7 @@ export class CodexHook {
     return coordinationEnabled(this.options.environment);
   }
 
-  private async carriedState(native: CodexBinding, eventName = "SessionStart"): Promise<void> {
+  private async carriedState(native: CodexBinding): Promise<void> {
     const binding = await this.store.current(native);
     const state = (await this.options.invoke("state", {
       action: "read",
@@ -192,7 +191,7 @@ export class CodexHook {
       await this.options.writeOutput(
         JSON.stringify({
           hookSpecificOutput: {
-            hookEventName: eventName,
+            hookEventName: "SessionStart",
             additionalContext: output.text,
           },
         }),

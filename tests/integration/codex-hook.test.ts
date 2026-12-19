@@ -218,12 +218,11 @@ test("Codex carries full owner state when optional recall fails and restores it 
     output.length = 0;
     await hook.run({ hook_event_name: "PreCompact", session_id: id });
     await hook.run({ hook_event_name: "SessionStart", source: "compact", session_id: id });
-    assert.match(output.join("\n"), /OwnerInvariantMarker/);
-    assert.match(output.join("\n"), /Keep the complete multiline invariant/);
-    output.length = 0;
-    await hook.run({ hook_event_name: "PostCompact", session_id: id });
-    assert.equal(JSON.parse(output[0]!).hookSpecificOutput.hookEventName, "PostCompact");
-    assert.match(output.join("\n"), /OwnerInvariantMarker/);
+    assert.equal(output.length, 1);
+    const restored = JSON.parse(output[0]!).hookSpecificOutput;
+    assert.equal(restored.hookEventName, "SessionStart");
+    assert.match(restored.additionalContext, /OwnerInvariantMarker/);
+    assert.match(restored.additionalContext, /Keep the complete multiline invariant/);
     await hook.run({ hook_event_name: "Stop", session_id: id, turn_id: turn });
     const state = await service.invoke("state", { action: "read", space: "ag", sessionId });
     assert.match(JSON.stringify(state), /OwnerInvariantMarker/);

@@ -34,6 +34,8 @@ Get      (exact evidence):    Opens the selected MemoryRecord, supersession stat
 
 Search headers are compact routing leads, not proof. Passing `activeGraphId` into `get` opens lossless source evidence and preserves disclosure attribution.
 
+For the [HTTP service](onlion/README.md#local-memory-http) alone, set the keys after `npm ci` and run `npm run http`. You can skip agent setup below.
+
 ### Connect your agent
 
 Send this prompt to your agent and let it configure NMG for its host environment:
@@ -52,6 +54,12 @@ Install the required dependencies, build, and configure the integration while
 preserving existing settings and data. Use a native adapter or MCP when
 supported; otherwise use the CLI and Skill. Do not overwrite existing
 configuration or stop or restart a shared daemon that this setup did not start.
+
+For a global CLI, check the active nmg launcher and npm prefix -g, then follow
+nmg-memory setup and run npm run deploy:local. Start HTTP only if requested.
+Check nmg --version --json against the intended commit and runtime path.
+Verify the daemon and host plugin separately. If Codex hooks need review,
+ask me to inspect /hooks. Leave trust decisions to me.
 
 Verify the memory loop with the repository's temporary-store tutorial, then
 check whether the current host can discover or call the configured tools.
@@ -87,7 +95,7 @@ flowchart TB
   - **Memory Graph (data model):** stores semantic nodes (`MemoryNode`), explicit node and memory edges, temporal/logical chains (`nmg chain`), multi-dimensional pivot views (`projectGraph`), and temporal/state validity (`eventTime`, `createdAt`, `validFrom`–`validUntil`, `stateKey` + `supersedesId`) in single-file relational SQLite with zero per-write LLM requirement.
   - **Compute Graph (`ComputeGraphSpec`, execution model):** models retrieval, reranking, projection, and write pipelines as composable operator DAGs that can be swapped, benchmarked, and lowered to SQLite pushdowns or V8 slot kernels.
 - **Default locations & semantic isolation:** `~/.nmg/nmg.sqlite` (`NMG_DATA_DIR` overrides) holds durable memory (`LTG`) and `Task Board`; `<project>/.nmg/stg.sqlite` holds project-local provisional memory (`STG`); `NMG_CONFIG_PATH` or `<dataDir>/nmg.config.json` holds shared `L1` overrides ([runtime options](docs/design/hidden-features-registry/feature-register/runtime-config-and-profiles.md)). Facts, preferences, constraints, states, and events carry explicit types and scopes.
-- **Data & daemon operations at a glance:** Inspect health and rejected RPC counts with `npm run cli -- status --json`; reload or restart the local daemon with `npm run cli -- daemon restart`; back up by copying the `.sqlite` files or running `npm run cli -- memory export --json`.
+- **Data & daemon operations at a glance:** Inspect health and rejected RPC counts with `npm run cli "--" status --json`; reload or restart the local daemon with `npm run cli "--" daemon restart`; back up by copying the `.sqlite` files or running `npm run cli "--" memory export --json`.
 
 ## Build with NMG
 
@@ -186,7 +194,7 @@ Adapters assemble shared tool schemas and **Agent Surface** behavior (compact di
 
 ### CLI, Skill, and HTTP / WASM runtime
 
-- **Standalone CLI:** Run `npm run cli -- <command>` in a checkout (or `nmg <command>` when installed) for `status`, `remember`, `search --compact-json`, `get`, `board`, `chain`, and interactive HTML graph export (`npm run cli -- graph --out memory-graph.html`). Run `npm run cli -- <command> --help` for full flags.
+- **Standalone CLI:** Run `npm run cli "--" <command>` in a checkout (or `nmg <command>` when installed) for `status`, `remember`, `search --compact-json`, `get`, `board`, `chain`, and interactive HTML graph export (`npm run cli "--" graph --out memory-graph.html`). Run `npm run cli "--" <command> --help` for full flags.
 - **Agent Skill:** Link [skills/nmg-memory/SKILL.md](skills/nmg-memory/SKILL.md) into a generic agent's skills directory for CLI-plus-Skill workflows.
 - **HTTP service:** [Set both keys](onlion/README.md#local-memory-http) and start a local HTTP memory service with `npm run http` (`/health`, `/add`, `/search`); configuration and cloud-adapter reference notes live in [onlion/README.md](onlion/README.md).
 - **Development helpers:** Headless Pi inspection/eval helpers (`npm run pi:state`, `npm run pi:prompt`) and QPP controls are documented in [controller design](docs/design/retrieval-confidence-controller/confidence-and-trigger-design.md#caller-specific-activation) and [optional capabilities](skills/nmg-memory/references/optional-capabilities.md).

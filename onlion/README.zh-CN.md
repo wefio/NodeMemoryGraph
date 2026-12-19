@@ -2,24 +2,13 @@
 
 [English](README.md)
 
-NMG 记忆 HTTP 接口暴露 `/health`、`/add` 和 `/search`。本地通过 [`src/host/http/local-memory-http.ts`](../src/host/http/local-memory-http.ts)（`nmg http`）运行，底层复用 [`src/host/http/memory-http-protocol.ts`](../src/host/http/memory-http-protocol.ts) 与 [`src/host/http/memory-http-service.ts`](../src/host/http/memory-http-service.ts) 中的共享协议与服务实现。
-
-### API 调试台与本机诊断
-
-访问 HTTP 服务的 `/` 打开 [API 调试台](admin-panel-template.html)。页面向同源服务发送真实请求，写入成功后数据立即持久化。密钥仅保留在当前页面，复制的 cURL 命令用环境变量 `NMG_API_KEY` 代替密钥。远程访问时请使用 HTTPS。
-
-要开启只读诊断，在 HTTP 配置文件中加入 `"adminKeyEnv": "NMG_ADMIN_KEY"`，启动前把该环境变量设为独立的管理密钥。仅支持回环监听，请勿通过反向代理向外转发 `/admin` 及其子路径。打开 `/admin`，输入管理密钥后即可读取 `GET /admin/status`。未配置时这些路由返回 404。
-
-手动刷新可查看当前 HTTP 进程的内存、调度器、常驻缓存和 SQLite 后端池。命中率指后端复用率。各接口的服务端耗时取最近 128 次已完成请求，包含错误响应。统计不保留请求正文和用户标识。
-
-### 云端参考资料
-
-- [云端部署与 EdgeOne / COS 避坑参考](cloud-edgeone-notes.md) — 提炼自旧版迁移记录的 EdgeOne 函数限制、COS 条件写模拟与无状态 WASM 注意事项。
-- [服务设计决策](../docs/decisions/implemented/2026-10-22-onlion-aml-cloud-service.zh-CN.md) — HTTP 证据契约的历史设计背景。
+NMG 记忆 HTTP 接口暴露 `/health`、`/add` 和 `/search`。本地通过 [`src/host/http/local-memory-http.ts`](../src/host/http/local-memory-http.ts)（`npm run http`）运行，底层复用 [`src/host/http/memory-http-protocol.ts`](../src/host/http/memory-http-protocol.ts) 与 [`src/host/http/memory-http-service.ts`](../src/host/http/memory-http-service.ts) 中的共享协议与服务实现。
 
 ## 本地记忆 HTTP
 
-在仓库根目录或 `onlion` 目录使用[本机配置](nmg-http.json)启动调试台和只读后台。它监听 `127.0.0.1:8787`，数据仍写入仓库根目录的 `memory.sqlite`。在 PowerShell 7 中输入两个不同的密钥。如果已经设置了环境变量，只需运行最后一行。
+使用 Node.js 24+，首次在仓库根目录运行 `npm ci`。HTTP 服务直接运行仓库源码，无需全局 CLI、Agent 插件或独立的 NMG daemon。
+
+在仓库根目录或 `onlion` 目录打开 PowerShell 7，输入两个不同的非空密钥。当前终端已设置这两个变量时，只运行最后一行。
 
 ```powershell
 $env:NMG_API_KEY = Read-Host "API key" -MaskInput
@@ -27,7 +16,21 @@ $env:NMG_ADMIN_KEY = Read-Host "Admin key" -MaskInput
 npm run http
 ```
 
-自定义配置时，在仓库根目录运行 `npm run cli "--" http --config ./path/to/config.json`。PowerShell 下给 `"--"` 加引号，确保 npm 收到参数分隔符。安装了支持 HTTP 的全局版本时，也可使用 `nmg http --config <配置文件路径>`。
+[默认配置](nmg-http.json)写入仓库根目录的 `memory.sqlite`。先打开[健康检查](http://127.0.0.1:8787/health)，再用 API 密钥访问 [API 调试台](http://127.0.0.1:8787/)，或用管理密钥查看[只读诊断](http://127.0.0.1:8787/admin)。在启动终端按 Ctrl+C 停止服务。
+
+### API 调试台与本机诊断
+
+访问 HTTP 服务的 `/` 打开 [API 调试台](admin-panel-template.html)。页面向同源服务发送真实请求，写入成功后数据立即持久化。密钥仅保留在当前页面，复制的 cURL 命令用环境变量 `NMG_API_KEY` 代替密钥。远程访问时请使用 HTTPS。
+
+仓库配置已开启只读诊断。自定义配置时，加入 `"adminKeyEnv": "NMG_ADMIN_KEY"`，启动前把该环境变量设为独立的管理密钥。仅支持回环监听，请勿通过反向代理向外转发 `/admin` 及其子路径。打开 `/admin`，输入管理密钥后即可读取 `GET /admin/status`。未配置时这些路由返回 404。
+
+手动刷新可查看当前 HTTP 进程的内存、调度器、常驻缓存和 SQLite 后端池。命中率指后端复用率。各接口的服务端耗时取最近 128 次已完成请求，包含错误响应。统计不保留请求正文和用户标识。
+
+### 选择配置文件
+
+从仓库根目录运行 `npm run cli "--" http --config ./onlion/nmg-http.json`，将路径替换为自己的配置文件。PowerShell 中保留 `"--"` 的引号，以便 npm 转发后面的参数。
+
+已[安装全局 CLI](../skills/nmg-memory/SKILL.zh-CN.md#安装与连接) 时，先用 `nmg --version --json` 核对版本和路径。在仓库根目录运行 `nmg http --config ./onlion/nmg-http.json`，在 `onlion` 内运行 `nmg http --config ./nmg-http.json`。全局命令使用已安装的代码，仓库改动随下次部署生效。
 
 如需在本机免密调用 API，可另存以下配置并通过 `--config` 指定该文件。此配置不启用后台。
 
@@ -160,3 +163,8 @@ Search 接受两种形状：旧形态的单 `query`（可带 `options`，每条�
 ## 非目标
 
 远端删除、异步 Add、HaluMem 操作级评分和流式运行暂未支持。面向本 HTTP 契约的评测适配器见[集成边界](../evals/omnimemeval/README.zh-CN.md#集成边界)。
+
+## 云端参考资料
+
+- [云端部署与 EdgeOne / COS 避坑参考](cloud-edgeone-notes.md) — 提炼自旧版迁移记录的 EdgeOne 函数限制、COS 条件写模拟与无状态 WASM 注意事项。
+- [服务设计决策](../docs/decisions/implemented/2026-10-22-onlion-aml-cloud-service.zh-CN.md) — HTTP 证据契约的历史设计背景。

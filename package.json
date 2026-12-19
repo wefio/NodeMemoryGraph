@@ -65,6 +65,7 @@
     "check": "npm run prompts:check && tsc --noEmit --incremental --tsBuildInfoFile node_modules/.cache/nmg-source.tsbuildinfo",
     "check:tests": "tsc -p tsconfig.tests.json --noUnusedLocals --noUnusedParameters --incremental --tsBuildInfoFile node_modules/.cache/nmg-tests.tsbuildinfo",
     "cli": "node --experimental-strip-types src/cli/main.ts",
+    "deploy:local": "node --experimental-strip-types scripts/build/deploy-local.ts",
     "http": "npm run prompts:generate && npm run cli -- http --config ./onlion/nmg-http.json",
     "rcp": "node --experimental-strip-types src/rcp/cli/main.ts",
     "tutorial:first-recall": "node --experimental-strip-types scripts/lib/tutorial-first-recall.ts",
