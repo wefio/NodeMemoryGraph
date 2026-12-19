@@ -87,10 +87,8 @@ function installPackage(target: string, revision: string) {
 }
 
 async function prepareCodex(previous: string | undefined, revision: string) {
-  const data = win
-    ? process.env.LOCALAPPDATA || join(homedir(), "AppData/Local")
-    : process.env.XDG_DATA_HOME || join(homedir(), ".local/share");
-  const output = join(data, "nmg/codex");
+  // Packaged Windows hosts can redirect LocalAppData into a private app cache.
+  const output = join(homedir(), ".local/share/nmg/codex");
   const next = join(output, "plugin");
   const legacy = previous && join(previous, "codex/plugin");
   const requested = process.env.NMG_DEPLOY_CODEX === "1";
