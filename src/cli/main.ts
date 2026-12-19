@@ -353,7 +353,7 @@ async function runDaemonCommand(
   process.once("SIGTERM", stopOnSignal);
   try {
     await service.prepareMemory(localEmbeddingUsageDirectory());
-    await serveHttp(service, lease);
+    await serveHttp(service, lease, { overrideGlobalObjects: true });
     return { stopped: true };
   } finally {
     process.off("SIGINT", stopOnSignal);

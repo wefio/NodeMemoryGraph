@@ -2,17 +2,34 @@
 
 [English](README.md)
 
-NMG 记忆 HTTP 接口暴露 `/health`、`/add` 和 `/search`。本地通过 [`src/cli/local-memory-http.ts`](../src/cli/local-memory-http.ts)（`nmg http`）运行，底层复用 [`src/integration/memory-http-protocol.ts`](../src/integration/memory-http-protocol.ts) 与 [`src/integration/memory-http-service.ts`](../src/integration/memory-http-service.ts) 中的共享协议与服务实现。
+NMG 记忆 HTTP 接口暴露 `/health`、`/add` 和 `/search`。本地通过 [`src/host/http/local-memory-http.ts`](../src/host/http/local-memory-http.ts)（`nmg http`）运行，底层复用 [`src/host/http/memory-http-protocol.ts`](../src/host/http/memory-http-protocol.ts) 与 [`src/host/http/memory-http-service.ts`](../src/host/http/memory-http-service.ts) 中的共享协议与服务实现。
 
-此前放在此处的旧版 Cloudflare / EdgeOne 无状态 Worker 运行时已移除。`onlion/` 保留为后续云端适配的占位与参考资料目录，未来新适配建议直接基于共享 HTTP 服务重写：
+### API 调试台与本机诊断
 
-- [管理面板 HTML/CSS 模板](admin-panel-template.html) — 保留的暗色主题样式、请求调试区与诊断/回收页面骨架。
+访问 HTTP 服务的 `/` 打开 [API 调试台](admin-panel-template.html)。页面向同源服务发送真实请求，写入成功后数据立即持久化。密钥仅保留在当前页面，复制的 cURL 命令用环境变量 `NMG_API_KEY` 代替密钥。远程访问时请使用 HTTPS。
+
+要开启只读诊断，在 HTTP 配置文件中加入 `"adminKeyEnv": "NMG_ADMIN_KEY"`，启动前把该环境变量设为独立的管理密钥。仅支持回环监听，请勿通过反向代理向外转发 `/admin` 及其子路径。打开 `/admin`，输入管理密钥后即可读取 `GET /admin/status`。未配置时这些路由返回 404。
+
+手动刷新可查看当前 HTTP 进程的内存、调度器、常驻缓存和 SQLite 后端池。命中率指后端复用率。各接口的服务端耗时取最近 128 次已完成请求，包含错误响应。统计不保留请求正文和用户标识。
+
+### 云端参考资料
+
 - [云端部署与 EdgeOne / COS 避坑参考](cloud-edgeone-notes.md) — 提炼自旧版迁移记录的 EdgeOne 函数限制、COS 条件写模拟与无状态 WASM 注意事项。
 - [服务设计决策](../docs/decisions/implemented/2026-10-22-onlion-aml-cloud-service.zh-CN.md) — HTTP 证据契约的历史设计背景。
 
 ## 本地记忆 HTTP
 
-在 `nmg-http.json` 中设置数据库和监听地址，然后运行 `nmg http --config ./nmg-http.json`。从源码运行时使用 `npm run cli -- http --config ./nmg-http.json`。
+在仓库根目录或 `onlion` 目录使用[本机配置](nmg-http.json)启动调试台和只读后台。它监听 `127.0.0.1:8787`，数据仍写入仓库根目录的 `memory.sqlite`。在 PowerShell 7 中输入两个不同的密钥。如果已经设置了环境变量，只需运行最后一行。
+
+```powershell
+$env:NMG_API_KEY = Read-Host "API key" -MaskInput
+$env:NMG_ADMIN_KEY = Read-Host "Admin key" -MaskInput
+npm run http
+```
+
+自定义配置时，在仓库根目录运行 `npm run cli "--" http --config ./path/to/config.json`。PowerShell 下给 `"--"` 加引号，确保 npm 收到参数分隔符。安装了支持 HTTP 的全局版本时，也可使用 `nmg http --config <配置文件路径>`。
+
+如需在本机免密调用 API，可另存以下配置并通过 `--config` 指定该文件。此配置不启用后台。
 
 ```json
 {
@@ -46,6 +63,7 @@ curl http://127.0.0.1:8787/search -H 'Content-Type: application/json' \
 | `host`                    | `string`（`"127.0.0.1"`） | 监听地址；绑定非回环地址时必须配置 `apiKeyEnv`。                             |
 | `port`                    | `integer`（`8787`）       | 监听端口（`0..65535`，`0` 由系统分配临时端口）。                             |
 | `apiKeyEnv`               | `string`（未设置）        | 存放 Bearer 密钥的环境变量名，用于保护 `/add` 与 `/search`。                 |
+| `adminKeyEnv` | `string`（未设置） | 存放独立诊断密钥的环境变量名，仅用于回环监听。 |
 | `defaultTopK`             | `integer`（`20`）         | `/search` 省略 `top_k` 时的默认条数（`1..100`）。                            |
 | `maxRequestBytes`         | `integer`（`50331648`）   | 单次 HTTP JSON 请求体字节上限（默认 `48 MiB`）。                             |
 | `searchPreviewCodePoints` | `integer`（`240`）        | 单条聚焦预览字符上限（`0..100000`，`0` 表示不截断）。                        |
@@ -132,7 +150,7 @@ curl http://127.0.0.1:8787/search -H 'Content-Type: application/json' \
 
 - Add 与 Search 接受有序 `text`/`image_url` parts（`type=text` 须非空；仅 Base64 data URL，支持 JPEG/PNG/WebP/GIF；共享协议单图解码至多 10 MiB、单次 Add 解码图片合计至多 30 MiB）。
 - 检索使用随附描述文字加不透明的单图 SHA-256 引用。不要求、也不会调用任何图片描述模型；没有多模态向量。
-- Search 在 `content` 返回原始有序 parts；`raw_content` 是原始证据 JSON。`content` 可能携带共享的条件式时间前缀（[展示策略](../src/integration/temporal-evidence-policy.json)）。
+- Search 在 `content` 返回原始有序 parts；`raw_content` 是原始证据 JSON。`content` 可能携带共享的条件式时间前缀（[展示策略](../src/surface/temporal-evidence-policy.json)）。
 - 归因跟随消息角色；结构化内容标记携带格式、来源角色与内容哈希。
 
 ## 多子句检索

@@ -47,7 +47,7 @@ NMG sets `--max-semi-space-size=8` for auto-start, `daemon start` and controlled
 
 ### Implementation location
 
-`src/cli/http-server.ts`, `serveHttp`:
+`src/host/daemon/http-server.ts`, `serveHttp`:
 
 `daemonIdleTimeoutMs()` reads `NMG_DAEMON_IDLE_TIMEOUT_MS`; invalid input falls back to the default. `options.idleTimeoutMs` is a test-only injection point.
 
@@ -121,8 +121,8 @@ The recorded rationale was 16-way evaluation concurrency × two NMG arms = 32 da
 
 | File | Change |
 | --- | --- |
-| `src/cli/http-server.ts` | Active HTTP request counting, idle timer, and listener shutdown. |
-| `src/cli/daemon-client.ts` | `DaemonConnection.databasePath`; pre-spawn count/warning; connection-level reconnect; `countRunningDaemons`, memo and environment parsing. |
+| `src/host/daemon/http-server.ts` | Hono JSON-RPC handling, active request counting, idle timer, and listener shutdown. |
+| `src/host/daemon/daemon-client.ts` | `DaemonConnection.databasePath`; pre-spawn count/warning; connection-level reconnect; `countRunningDaemons`, memo and environment parsing. |
 | `tests/cli/process.test.ts` | Process tests for idle exit, relaunch, count warning and reconnect. |
 | `tests/cli/http-boundary.test.ts` | Preserve the daemon-client boundary: imports remain limited to `./http-client.ts` and `./lifecycle.ts` rather than `../core/*`. |
 | `src/cli/main.ts` | `waitForState` checks `isProcessAlive(pid)` so a stale descriptor is not mistaken for a live daemon. |
@@ -177,7 +177,7 @@ Read the complete responsibility: [Controlled code reload](daemon-lifecycle-desi
 ## Implementation lineage
 
 - **Introduced — `39516537`:** resident CLI daemon lifecycle.
-- **Superseded — `9444a3c1` → `692fe85c`:** gRPC transport was replaced by cross-platform HTTP JSON-RPC; protocol semantics remain in `src/cli/protocol.ts`.
+- **Superseded — `9444a3c1` → `692fe85c`:** gRPC transport was replaced by cross-platform HTTP JSON-RPC; protocol semantics remain in `src/host/daemon/protocol.ts`.
 - **Hardened — `80167da9`, `a5787cd6`, `30e273e8`:** owned shutdown, idle exit and reconnect converged.
 - **Hardened — `11e2101f`:** stale protocol fails closed instead of silently accepting a new client.
 - **Hardened — `9a911d00`, `ac2d1114`:** aligned SQLite single-writer/STG concurrency and stable longest-prefix routing for nested CLI commands.

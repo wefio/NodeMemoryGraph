@@ -3,7 +3,6 @@ import test from "node:test";
 
 import {
   HttpError,
-  memoryHttpOperation,
   readHttpAdd,
   readHttpClauses,
   readHttpJson,
@@ -11,6 +10,7 @@ import {
   readHttpTopK,
   requireHttpApiKey,
 } from "../../src/host/http/memory-http-protocol.ts";
+import { createLocalMemoryApp } from "../../src/host/http/local-memory-http.ts";
 import { decodedImageBytes } from "../../src/providers/multimodal-content.ts";
 
 const endpoint = "http://127.0.0.1:8787";
@@ -21,14 +21,41 @@ const sample = {
   messages: [{ role: "user", content: "The session starts at noon.", timestamp: 1700000000000 }],
 };
 
-test("memory HTTP routes enforce their methods", () => {
-  assert.equal(memoryHttpOperation("GET", "/health"), "health");
-  assert.equal(memoryHttpOperation("HEAD", "/health"), "health");
-  assert.equal(memoryHttpOperation("POST", "/add"), "add");
-  assert.equal(memoryHttpOperation("POST", "/search"), "search");
-  assert.equal(memoryHttpOperation("POST", "/health"), undefined);
-  assert.equal(memoryHttpOperation("GET", "/search"), undefined);
-  assert.equal(memoryHttpOperation("POST", "/remember"), undefined);
+test("memory HTTP routes enforce their methods before authentication", async () => {
+  const app = createLocalMemoryApp(
+    {
+      host: "127.0.0.1",
+      port: 0,
+      databasePath: ":memory:",
+      defaultTopK: 10,
+      maxRequestBytes: 128,
+      apiKey: "test-key",
+    },
+    { withBackend: async () => assert.fail("unexpected backend access") },
+  );
+  for (const [method, path, status] of [
+    ["GET", "/health", 200],
+    ["HEAD", "/health/", 200],
+    ["POST", "/add", 401],
+    ["POST", "/search/?q=x", 401],
+    ["POST", "/health", 404],
+    ["GET", "/search", 404],
+    ["POST", "/remember", 404],
+    ["POST", "/%61dd", 404],
+  ] as const) {
+    const response = await app.request(path, { method });
+    assert.equal(response.status, status, method + " " + path);
+    assert.equal(response.headers.get("cache-control"), "no-store");
+    assert.equal(response.headers.get("content-type"), "application/json");
+    if (method === "HEAD") assert.equal(await response.text(), "");
+    else if (status === 200)
+      assert.deepEqual(await response.json(), { status: "ok", storage: "sqlite" });
+    else
+      assert.equal(
+        (await response.json()).error.code,
+        status === 401 ? "unauthorized" : "not_found",
+      );
+  }
 });
 
 test("HTTP authentication accepts all supported schemes and distinguishes configuration errors", () => {

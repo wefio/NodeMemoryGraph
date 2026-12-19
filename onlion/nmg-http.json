@@ -1,0 +1,7 @@
+{
+  "databasePath": "../memory.sqlite",
+  "host": "127.0.0.1",
+  "port": 8787,
+  "apiKeyEnv": "NMG_API_KEY",
+  "adminKeyEnv": "NMG_ADMIN_KEY"
+}

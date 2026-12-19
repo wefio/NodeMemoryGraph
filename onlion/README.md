@@ -3,17 +3,31 @@
 [简体中文](README.zh-CN.md)
 
 The NMG memory HTTP API exposes `/health`, `/add`, and `/search`. Run it locally
-with `nmg http` via [`src/cli/local-memory-http.ts`](../src/cli/local-memory-http.ts),
+with `nmg http` via [`src/host/http/local-memory-http.ts`](../src/host/http/local-memory-http.ts),
 which builds on the shared protocol and service in
-[`src/integration/memory-http-protocol.ts`](../src/integration/memory-http-protocol.ts)
-and [`src/integration/memory-http-service.ts`](../src/integration/memory-http-service.ts).
+[`src/host/http/memory-http-protocol.ts`](../src/host/http/memory-http-protocol.ts)
+and [`src/host/http/memory-http-service.ts`](../src/host/http/memory-http-service.ts).
 
-The legacy Cloudflare / EdgeOne serverless runtime previously stored here has
-been removed. `onlion/` is kept as a lightweight placeholder and reference home
-for future cloud adapters built directly on the shared HTTP service:
+### API console and local diagnostics
 
-- [Admin panel HTML/CSS template](admin-panel-template.html) — dark-theme UI
-  layout, request tester, and diagnostics/reclaim sections preserved for reuse.
+Open `/` on the HTTP listener to use the [API console](admin-panel-template.html).
+The page sends real requests to the same origin. A write persists immediately.
+The console keeps keys in memory only and substitutes `NMG_API_KEY` in copied
+shell commands. Use HTTPS when connecting remotely.
+
+To enable read-only diagnostics, add `"adminKeyEnv": "NMG_ADMIN_KEY"` to the
+HTTP configuration and set that environment variable to a separate secret
+before starting the service. Use a loopback listener and keep `/admin` and its
+subpaths out of public reverse proxies. Open `/admin` and enter the admin key
+to read `GET /admin/status`. Without this setting the routes return 404.
+
+The report covers this HTTP process, scheduler, resident cache and SQLite pool.
+Pool hits count backend reuse. Server processing times include errors and use
+the last 128 completed requests per operation. No request bodies or identifiers
+are retained by the counters. Refresh manually to take a new sample.
+
+### Cloud references
+
 - [Cloud & EdgeOne notes](cloud-edgeone-notes.md) — distilled constraints and
   pitfalls for EdgeOne Cloud Functions, Tencent COS conditional-write emulation,
   and stateless WASM packaging.
@@ -22,9 +36,17 @@ for future cloud adapters built directly on the shared HTTP service:
 
 ## Local memory HTTP
 
-Set the database and listener in `nmg-http.json`, then run
-`nmg http --config ./nmg-http.json`. From a source checkout, use
-`npm run cli -- http --config ./nmg-http.json`.
+From the repository root or the `onlion` directory, use the [loopback configuration](nmg-http.json) to serve both pages at `127.0.0.1:8787` with storage in `memory.sqlite` at the repository root. In PowerShell 7, enter two different keys. If both environment variables are already set, run only the last line.
+
+```powershell
+$env:NMG_API_KEY = Read-Host "API key" -MaskInput
+$env:NMG_ADMIN_KEY = Read-Host "Admin key" -MaskInput
+npm run http
+```
+
+For a custom configuration, run `npm run cli "--" http --config ./path/to/config.json` from the root. Quote `"--"` in PowerShell so npm receives the argument separator. An installed CLI with HTTP support also accepts `nmg http --config <path>`.
+
+For an unauthenticated local API without diagnostics, save the following settings to a separate file and pass its path to `--config`.
 
 ```json
 {
@@ -70,6 +92,7 @@ Optional fields in `nmg-http.json`:
 | `host`                    | `string` (`"127.0.0.1"`) | Listener bind address; non-loopback requires `apiKeyEnv`.                               |
 | `port`                    | `integer` (`8787`)       | TCP port (`0..65535`; `0` lets the OS pick an ephemeral port).                          |
 | `apiKeyEnv`               | `string` (unset)         | Env var holding the Bearer token required by `/add` and `/search`.                      |
+| `adminKeyEnv` | `string` (unset) | Environment variable for the separate loopback diagnostics key. |
 | `defaultTopK`             | `integer` (`20`)         | Default `top_k` when omitted on `/search` (`1..100`).                                   |
 | `maxRequestBytes`         | `integer` (`50331648`)   | Maximum HTTP JSON body size in bytes (`48 MiB`).                                        |
 | `searchPreviewCodePoints` | `integer` (`240`)        | Per-record focused preview cap (`0..100000`; `0` disables clipping).                    |
@@ -163,7 +186,7 @@ Embedding & sub-chunk environment variables (`NMG_EMBED_*`):
   no multimodal embedding.
 - Search returns the original ordered parts in `content`; `raw_content` is the
   original evidence JSON. `content` may carry the shared conditional temporal
-  prefix ([the presentation policy](../src/integration/temporal-evidence-policy.json)).
+  prefix ([the presentation policy](../src/surface/temporal-evidence-policy.json)).
 - Attribution follows the message role; the structured-content marker carries
   format, source role and content hash.
 

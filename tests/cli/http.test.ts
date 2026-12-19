@@ -1,4 +1,6 @@
+import { listenFetchLoopback } from "../helpers/fetch-loopback.ts";
 import assert from "node:assert/strict";
+import { once } from "node:events";
 import { createServer, type Server } from "node:http";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -87,28 +89,23 @@ test("daemon idle timeout waits for requests and backfill and refreshes on activ
 
 type EphemeralServer = { state: ServerState };
 
-function startServer(
+async function startServer(
   service: NmgService,
   token: string,
 ): Promise<EphemeralServer & { server: Server }> {
-  return new Promise((resolve, reject) => {
-    const server = createServer(httpHandler(service, token));
-    server.once("error", reject);
-    server.listen(0, "127.0.0.1", () => {
-      const address = server.address() as { port: number };
-      resolve({
-        server,
-        state: {
-          pid: process.pid,
-          startedAt: new Date().toISOString(),
-          transport: "http",
-          host: "127.0.0.1",
-          port: address.port,
-          token,
-        },
-      });
-    });
-  });
+  const server = createServer(httpHandler(service, token));
+  const port = await listenFetchLoopback(server);
+  return {
+    server,
+    state: {
+      pid: process.pid,
+      startedAt: new Date().toISOString(),
+      transport: "http",
+      host: "127.0.0.1",
+      port,
+      token,
+    },
+  };
 }
 
 function withServer(fn: (state: EphemeralServer["state"]) => Promise<void>): Promise<void> {
@@ -323,13 +320,13 @@ test(
       response.writeHead(200, { "content-type": "application/json" });
       response.write('{"jsonrpc":"2.0","id":1,"result":');
     });
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const port = await listenFetchLoopback(server);
     const state: ServerState = {
       pid: process.pid,
       startedAt: new Date().toISOString(),
       transport: "http",
       host: "127.0.0.1",
-      port: (server.address() as { port: number }).port,
+      port,
       token: "test-token",
     };
     const controller = new AbortController();
@@ -354,4 +351,73 @@ test("JSON-RPC over HTTP rejects oversized request bodies", async () => {
       /request too large/,
     );
   });
+});
+
+test("RPC checks method and credentials before accepting a bounded JSON body", async () => {
+  await withServer(async ({ host, port, token }) => {
+    const url = `http://${host}:${port}/`;
+    const headers = { authorization: `Bearer ${token}` };
+    const chunked = new ReadableStream({
+      start(controller) {
+        controller.enqueue(new Uint8Array(524288));
+        controller.enqueue(new Uint8Array(524289));
+        controller.close();
+      },
+    });
+    const cases: [RequestInit & { duplex?: "half" }, number, number][] = [
+      [{ method: "GET" }, 405, -32600],
+      [{ method: "POST", body: "{" }, 401, -32001],
+      [{ method: "POST", headers, body: "{" }, 400, -32700],
+      [{ method: "POST", headers, body: chunked, duplex: "half" }, 413, -32600],
+    ];
+    for (const [init, status, code] of cases) {
+      const response = await fetch(url, init);
+      assert.equal(response.status, status);
+      const error = await response.json();
+      assert.equal(error.jsonrpc, "2.0");
+      assert.equal(error.id, null);
+      assert.equal(error.error.code, code);
+    }
+  });
+});
+
+test("disconnecting an RPC search aborts the service operation", { timeout: 10000 }, async (t) => {
+  const service = new NmgService({ databasePath: ":memory:" });
+  let start!: (signal: AbortSignal) => void;
+  const started = new Promise<AbortSignal>((resolve) => {
+    start = resolve;
+  });
+  t.mock.method(
+    service,
+    "invoke",
+    async (method: string, _params: unknown, signal: AbortSignal) => {
+      assert.equal(method, "search");
+      start(signal);
+      await once(signal, "abort");
+      return {};
+    },
+  );
+  const { server, state } = await startServer(service, "fixture");
+  const controller = new AbortController();
+  try {
+    const pending = fetch(`http://${state.host}:${state.port}/`, {
+      method: "POST",
+      headers: { authorization: "Bearer fixture" },
+      signal: controller.signal,
+      body: JSON.stringify({ method: "search", id: 7 }),
+    });
+    const signal = await Promise.race([
+      started,
+      pending.then(() => assert.fail("search returned before disconnect")),
+    ]);
+    const aborted = once(signal, "abort");
+    controller.abort();
+    await assert.rejects(pending, { name: "AbortError" });
+    await aborted;
+  } finally {
+    controller.abort();
+    server.closeAllConnections();
+    server.close();
+    await service.close();
+  }
 });
