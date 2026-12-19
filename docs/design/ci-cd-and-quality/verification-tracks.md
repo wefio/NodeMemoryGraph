@@ -60,12 +60,17 @@ Optional `cases` supplies a nonempty list for all declared layers. Each callback
 receives `(input, t)` with an independent `structuredClone` of the input.
 Omit the list to run once per layer with `undefined`. Pass small parameters.
 Set up and release resources in callbacks since each layer loads the module
-separately. A plain callback consumes every input. To run fewer cases, use
+separately. A callback such as `unit(input, t) { ... }` is shorthand for
+`unit: { run(input, t) { ... } }`. Both run once without shared inputs or
+once per input when supplied. Only a layer with shared inputs may add a selector.
+To run fewer cases, use
 `integration: { cases: xs => xs.filter(x => x.kind === "at"), run(input, t) { ... } }`.
 Only the selected layer invokes its selector, before registering tests. Return
 a nonempty subset of the supplied items without duplicates. An empty selection
-fails. Keep selectors pure and load database or CLI fixtures inside the callback.
-See [concurrent reads](../../../tests/core/concurrent-reads.scenario.test.ts).
+fails. Explain in a comment why omitted neighbors exercise the same behavior
+or where the difference is checked. Keep selectors pure and load database or
+CLI fixtures inside the callback. [Concurrent reads](../../../tests/core/concurrent-reads.scenario.test.ts)
+keeps both neighbors because partial batches can affect result isolation.
 
 [Integer inputs](../../../tests/helpers/boundaries.ts) work in ordinary tests too.
 Supply a `label` and choose the appropriate domain (`integer` by default,

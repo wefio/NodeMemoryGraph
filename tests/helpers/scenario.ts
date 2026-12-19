@@ -8,37 +8,31 @@ import {
   type TestLayer,
 } from "../../scripts/ci/scenario-layers.ts";
 type Step<T> = (input: T, context: TestContext) => void | Promise<void>;
-type Selection<T> = { cases: (inputs: readonly T[]) => readonly T[]; run: Step<T> };
-type Steps<T, Extra = never> = Record<TestLayer, Step<T> | LayerExemption | Extra>;
+type Selector<T> = (inputs: readonly T[]) => readonly T[];
+type Layer<T, Select = Selector<T>> = Step<T> | { run: Step<T>; cases?: Select } | LayerExemption;
+type Steps<T, Select = Selector<T>> = Record<TestLayer, Layer<T, Select>>;
 
-/** Direct node --test runs every callback. Layer workers register only their own cases. */
-export function scenario<T>(
-  name: string,
-  definition: Steps<T, Selection<T>> & { cases: readonly T[] },
-): void;
-export function scenario(name: string, definition: Steps<undefined>): void;
-export function scenario<T>(
-  name: string,
-  definition: Steps<T, Selection<T>> & { cases?: readonly T[] },
-) {
+/** A callback is shorthand for { run }. Only scenarios with shared inputs can filter them. */
+export function scenario<T>(name: string, definition: Steps<T> & { cases: readonly T[] }): void;
+export function scenario(name: string, definition: Steps<undefined, never>): void;
+export function scenario<T>(name: string, definition: Steps<T> & { cases?: readonly T[] }) {
   const selected = LAYERS.find((layer) => process.execArgv.includes(scenarioCondition(layer)));
   const { cases } = definition;
   validateScenario(name, definition, !!cases);
   if (cases?.length === 0) throw new Error(`Empty scenario: ${name}`);
   for (const layer of LAYERS) {
-    const step = definition[layer];
     if (selected && layer !== selected) continue;
+    const step = definition[layer];
+    const declaration = typeof step === "function" ? { run: step } : step;
+    if ("exempt" in declaration) continue;
+    const { run, cases: select } = declaration;
     const title = `${name} [${layer}]`;
-    if (typeof step === "function") {
-      if (!cases) test(title, (t) => step(undefined as T, t));
-      else registerCases(title, cases, step);
-    } else if ("run" in step && cases) {
-      registerCases(title, selectCases(title, cases, step.cases), step.run);
-    }
+    if (!cases) test(title, (t) => run(undefined as T, t));
+    else registerCases(title, select ? selectCases(title, cases, select) : cases, run);
   }
 }
 
-function selectCases<T>(title: string, cases: readonly T[], select: Selection<T>["cases"]) {
+function selectCases<T>(title: string, cases: readonly T[], select: Selector<T>) {
   const inputs = structuredClone(cases);
   const allowed = new Set(inputs);
   const subset = select(inputs);

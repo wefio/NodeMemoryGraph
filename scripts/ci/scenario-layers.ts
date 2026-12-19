@@ -7,16 +7,12 @@ export const isScenarioFile = (file: string) => file.endsWith(".scenario.test.ts
 
 export type LayerExemption = { exempt: string; evidence: string };
 
-function isSelection(step: unknown) {
-  return (
-    !!step &&
-    typeof step === "object" &&
-    Object.keys(step).length === 2 &&
-    "cases" in step &&
-    typeof step.cases === "function" &&
-    "run" in step &&
-    typeof step.run === "function"
-  );
+function isRunnable(step: unknown, hasCases: boolean) {
+  if (typeof step === "function") return true;
+  if (!step || typeof step !== "object" || !("run" in step) || typeof step.run !== "function")
+    return false;
+  const size = Object.keys(step).length;
+  return "cases" in step ? size === 2 && hasCases && typeof step.cases === "function" : size === 1;
 }
 
 export function validateScenario(
@@ -27,16 +23,17 @@ export function validateScenario(
   const exemptions = new Map<TestLayer, LayerExemption>();
   for (const layer of LAYERS) {
     const step = steps[layer];
-    if (typeof step === "function" || (hasCases && isSelection(step))) continue;
+    if (isRunnable(step, hasCases)) continue;
     const { exempt, evidence } = (step ?? {}) as Partial<LayerExemption>;
     if (
+      Object.keys(step ?? {}).length !== 2 ||
       typeof exempt !== "string" ||
       !exempt.trim() ||
       typeof evidence !== "string" ||
       !evidence.trim()
     )
       throw new Error(
-        `${name}: ${layer} requires an inline callback, { cases, run } over shared inputs, or nonempty { exempt, evidence }`,
+        `${name}: ${layer} requires an inline callback, { run } with an optional selector over shared inputs, or nonempty { exempt, evidence }`,
       );
     exemptions.set(layer, { exempt, evidence });
   }
@@ -62,10 +59,10 @@ function inspectStep(ts: TS, property: Property) {
   if (!ts.isPropertyAssignment(property) || !ts.isObjectLiteralExpression(property.initializer))
     return inspectField(ts, property);
   const fields = property.initializer.properties;
-  if (fields.length !== 2) return;
+  if (fields.length > 2) return;
   const step: Record<string, unknown> = Object.create(null);
   for (const field of fields) {
-    if (!field.name || !ts.isIdentifier(field.name)) return;
+    if (!field.name || !ts.isIdentifier(field.name) || field.name.text in step) return;
     step[field.name.text] = inspectField(ts, field);
   }
   return step;

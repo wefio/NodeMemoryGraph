@@ -105,13 +105,15 @@ scenario("BGE index identity is normalized while HTTP preserves the configured m
 });
 
 scenario("embedding index identity includes the preprocessing contract", {
-  unit() {
-    const qwen = new OpenAIEmbeddingClient({ model: "shared-model", profile: "qwen3" });
-    const plain = new OpenAIEmbeddingClient({ model: "shared-model", profile: "plain" });
-    const repeated = new OpenAIEmbeddingClient({ model: "shared-model", profile: "qwen3" });
-    assert.notEqual(qwen.indexId, plain.indexId);
-    assert.equal(qwen.indexId, repeated.indexId);
-    assert.match(qwen.indexId, /^shared-model@[0-9a-f]{12}$/);
+  unit: {
+    run() {
+      const qwen = new OpenAIEmbeddingClient({ model: "shared-model", profile: "qwen3" });
+      const plain = new OpenAIEmbeddingClient({ model: "shared-model", profile: "plain" });
+      const repeated = new OpenAIEmbeddingClient({ model: "shared-model", profile: "qwen3" });
+      assert.notEqual(qwen.indexId, plain.indexId);
+      assert.equal(qwen.indexId, repeated.indexId);
+      assert.match(qwen.indexId, /^shared-model@[0-9a-f]{12}$/);
+    },
   },
   integration: {
     exempt: "The constructor computes the index ID without storage or network access.",

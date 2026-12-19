@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { latch } from "../helpers/latch.ts";
 import { emptyCache } from "../helpers/empty-cache.ts";
 import { boundaries } from "../helpers/boundaries.ts";
 import {
@@ -8,14 +9,6 @@ import {
   ResourceUnavailableError,
   UnifiedRuntimeScheduler,
 } from "../../src/compute/runtime/index.ts";
-
-function latch() {
-  let resolve!: () => void;
-  const promise = new Promise<void>((done) => {
-    resolve = done;
-  });
-  return { promise, resolve };
-}
 
 test("ResourceLockManager returns OK, LATER, and NEVER admission verdicts", () => {
   const locks = new ResourceLockManager();
