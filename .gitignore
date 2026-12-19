@@ -51,6 +51,7 @@ plugins/dsh/dsh-nmg/package-lock.json
 
 # Large/generated binary artifacts (should never be tracked)
 *.sqlite
+*.images/
 *.safetensors
 *.onnx
 *.bin

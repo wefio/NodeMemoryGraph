@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { startObjectServer } from "../helpers/s3-object-server.ts";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -95,6 +96,94 @@ function post(endpoint: string, path: string, body: object, key = apiKey) {
     headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(15_000),
+  });
+}
+
+for (const storage of ["files", "s3"]) {
+  test(`AML images use isolated ${storage} objects and survive restart`, async (t) => {
+    const dir = await mkdtemp(join(tmpdir(), "nmg-http-images-"));
+    const s3 = storage === "s3" ? await startObjectServer() : undefined;
+    const config = join(dir, "http.json");
+    const databasePath = join(dir, "memory.sqlite");
+    await writeFile(
+      config,
+      JSON.stringify({
+        databasePath,
+        port: 0,
+        imageS3: s3 && { endpoint: s3.endpoint, bucket: "nmg-test", region: "us-east-1" },
+      }),
+    );
+    const start = () =>
+      startHttp(config, undefined, {
+        AWS_ACCESS_KEY_ID: "test",
+        AWS_SECRET_ACCESS_KEY: "test",
+        AWS_SESSION_TOKEN: "",
+      });
+    let server = await start();
+    t.after(async () => {
+      await server.stop();
+      await s3?.close();
+      removeTempDirectory(dir);
+    });
+    const bytes = Buffer.concat([Buffer.from("ffd8ff", "hex"), Buffer.alloc(1024 * 1024, 97)]);
+    const url = "data:image/jpeg;base64," + bytes.toString("base64");
+    const content = [
+      { type: "text", text: "Cobalt telescope caption" },
+      { type: "image_url", image_url: { url, detail: "high" } },
+      { type: "text", text: "after" },
+    ];
+    const user_id = "eval:run:multimodal:conv-0";
+    const input = {
+      request_id: user_id + ":chunk-0",
+      user_id,
+      session_id: "eval:run:sample:0",
+      messages: [{ role: "user", timestamp: 1704067200000, content }],
+    };
+    const add = (body: object) => post(server.endpoint, "/add", body);
+    const search = (body: object) =>
+      post(server.endpoint, "/search", { user_id, top_k: 1, ...body });
+    if (s3) {
+      s3.fault.rejectWrites = true;
+      assert.equal((await add(input)).status, 500);
+      s3.fault.rejectWrites = false;
+      assert.deepEqual((await (await search({ query: "Cobalt" })).json()).data, []);
+    }
+    const first = await add(input);
+    assert.equal(first.status, 200, await first.text());
+    assert.equal((await add(input)).status, 200);
+    assert.equal((await add({ ...input, session_id: "changed" })).status, 409);
+    assert.equal((await add({ ...input, user_id: "another-user" })).status, 200);
+    await server.stop();
+    for (const file of await readdir(dir)) {
+      if (/\.sqlite(?:-wal)?$/.test(file)) {
+        const data = await readFile(join(dir, file));
+        assert.ok(!data.includes(url.slice(0, 100)) && !data.includes(bytes.subarray(0, 128)));
+      }
+    }
+    if (s3) {
+      assert.equal(s3.objects.size, 2);
+      for (const object of s3.objects.values()) assert.ok(object.body.equals(bytes));
+    } else {
+      const root = databasePath + ".images";
+      const files = await readdir(root, { recursive: true, withFileTypes: true });
+      const objects = files.filter((f) => f.isFile());
+      assert.equal(objects.length, 2);
+      for (const f of objects)
+        assert.ok((await readFile(join(f.parentPath, f.name))).equals(bytes));
+    }
+    server = await start();
+    for (const query of [{ query: "Cobalt" }, { queries: ["Cobalt", "telescope"] }]) {
+      const response = await search(query);
+      assert.equal(response.status, 200);
+      const { data, rendered } = await response.json();
+      assert.ok(data[0].raw_content === JSON.stringify(content));
+      assert.ok(JSON.stringify(data[0].content.slice(-3)) === JSON.stringify(content));
+      assert.ok(!rendered?.includes("base64"));
+    }
+    if (s3) {
+      for (const object of s3.objects.values()) object.body[5] = 1;
+      assert.equal((await search({ query: "Cobalt" })).status, 500);
+    }
   });
 }
 

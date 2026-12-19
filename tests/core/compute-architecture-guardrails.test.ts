@@ -70,7 +70,6 @@ test("Static architecture guardrails: layer boundaries, declared operator contra
   const operatorsDir = join(engineDir, "operators");
   const backendsDir = join(repoRoot, "src", "backends");
   const sqliteDir = join(backendsDir, "sqlite");
-  const lanceDir = join(backendsDir, "lance");
   const computeDir = join(repoRoot, "src", "compute");
   const collectTsFiles = (dir: string): string[] =>
     readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -114,7 +113,7 @@ test("Static architecture guardrails: layer boundaries, declared operator contra
   ];
   for (const file of computeFiles) {
     const text = readFileSync(file, "utf8");
-    for (const forbidden of ["sqlite-", "lance-backend", "engine.ts", "node:sqlite"]) {
+    for (const forbidden of ["sqlite-", "engine.ts", "node:sqlite"]) {
       assert.equal(text.includes(forbidden), false, `${file} must not import '${forbidden}'`);
     }
   }
@@ -127,7 +126,7 @@ test("Static architecture guardrails: layer boundaries, declared operator contra
     join(engineDir, "write-compute-graphs.ts"),
   ]) {
     const text = readFileSync(domainFile, "utf8");
-    for (const forbidden of ["sqlite-", "lance-backend", "engine.ts", "node:sqlite"]) {
+    for (const forbidden of ["sqlite-", "engine.ts", "node:sqlite"]) {
       assert.equal(text.includes(forbidden), false, `${domainFile} must not import '${forbidden}'`);
     }
   }
@@ -136,7 +135,6 @@ test("Static architecture guardrails: layer boundaries, declared operator contra
     ...readdirSync(sqliteDir)
       .filter((name) => name.startsWith("sqlite-"))
       .map((name) => join(sqliteDir, name)),
-    join(lanceDir, "lance-backend.ts"),
     join(backendsDir, "entity-rows.ts"),
   ];
   for (const file of backendFiles) {

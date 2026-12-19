@@ -28,11 +28,13 @@ JPEG/PNG/WebP/GIF data URLs only; nonempty trimmed `text` parts; up to 10 MiB
 decoded per image and 30 MiB combined decoded images per Add on the shared
 protocol, bounded further by the Worker's 6 MiB request body limit). The retrieval view is the supplied caption text plus an opaque
 per-image SHA-256 reference; no image-description model is required and none
-is invoked. Original ordered parts live in native history and are returned on
+is invoked. Original ordered parts are returned on
 Search; `raw_content` is the original evidence JSON, while `content` adds only
 the shared conditional temporal prefix. Records attribute the supplied message
 role (`user`/`assistant`, `asserted`); the content hash moves to marker
 attributes and stays out of the retrieval statement.
+
+The local HTTP service uses SQLite as the sole memory database. Each new image is stored as a user-scoped file or S3 object before one SQLite commit publishes references. Search restores images after page selection to keep Base64 out of scans. Removing the LanceDB backend trades remote database transactions for a smaller local install with cloud image storage. Existing Lance data is neither converted nor deleted. See [image object storage](../../../onlion/README.md#image-object-storage) for backup, switching and failure behavior.
 
 Retrieval-index summaries run through the existing provider mechanism with a
 deterministic extractive writer (no model): leaf digests index into the leaf

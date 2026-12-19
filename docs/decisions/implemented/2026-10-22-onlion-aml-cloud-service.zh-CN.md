@@ -14,7 +14,9 @@
 
 `onlion/` 是云端记忆应用的唯一 Git 管理源码。它导入规范根目录 `src/`（`CORE_SOURCE = "workspace:src"`）；不复制第二份 NMG 源码树、时间策略或 prompt 集。vendored 核心中唯一有效的改动（查询分词一次准备）已集中到根目录，并配有分数等价测试。
 
-有序 `text`/`image_url` 内容按有界预算校验（仅接受 Base64 的 JPEG/PNG/WebP/GIF data URL；`type=text` 须非空；共享协议单图解码至多 10 MiB、单次 Add 解码图片合计至多 30 MiB，云端 Worker 同时受 6 MiB 单请求体上限约束）。检索视图由随附描述文字加不透明的单图 SHA-256 引用构成；不要求、也不会调用任何图片描述模型。原始有序 parts 保存在原生历史中并在 Search 时返回；`raw_content` 是原始证据 JSON，`content` 只附加共享的条件式时间前缀。记录按消息角色归因（`user`/`assistant`，`asserted`）；内容哈希移入标记属性，不进入检索正文。
+有序 `text`/`image_url` 内容按有界预算校验（仅接受 Base64 的 JPEG/PNG/WebP/GIF data URL；`type=text` 须非空；共享协议单图解码至多 10 MiB、单次 Add 解码图片合计至多 30 MiB，云端 Worker 同时受 6 MiB 单请求体上限约束）。检索视图由随附描述文字加不透明的单图 SHA-256 引用构成；不要求、也不会调用任何图片描述模型。Search 按原顺序返回 parts；`raw_content` 是原始证据 JSON，`content` 只附加共享的条件式时间前缀。记录按消息角色归因（`user`/`assistant`，`asserted`）；内容哈希移入标记属性，不进入检索正文。
+
+本地 HTTP 服务使用 SQLite 作为唯一记忆数据库。新图片先写入按用户隔离的文件或 S3 对象，再在一次 SQLite 提交中记录引用。检索在页面选定后恢复图片，避免整库扫描携带 Base64。LanceDB 直接数据库访问已移除，旧库不会被转换或删除。此方案保留轻量本地部署和云端图片存储，但放弃远端数据库事务。备份、切换和失败边界见[图片对象存储](../../../onlion/README.zh-CN.md#图片对象存储)。
 
 检索索引摘要走既有 provider 机制，使用确定性抽取写入器（无模型）：叶子摘要进入叶子 FTS 路由面；节点层只在多块门限满足时刷新；节点实体词落在非身份的 `nodeSummary` 面上。节点身份名保持稳定的会话键——`canonical_name` 就是身份键，按实体派生的名字会随词频漂移把同一会话分裂成退化的单块节点。共享时间词表扩展为词边界受限的核心单位、派生词、日历名、频率与顺序词（中英文），作为既有策略下的展示数据。
 

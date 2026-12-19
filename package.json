@@ -185,7 +185,7 @@
   "dependencies": {
     "@earendil-works/pi-tui": "^1.7.0",
     "@hono/node-server": "^2.1.8",
-    "@lancedb/lancedb": "0.42.1",
+    "aws4fetch": "1.0.20",
     "@modelcontextprotocol/sdk": "^1.30.0",
     "hono": "^5.0.3",
     "node-domexception": "^1.0.0",

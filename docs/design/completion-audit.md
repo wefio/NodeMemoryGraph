@@ -40,25 +40,23 @@ Read the complete responsibility: [Requirement matrix](completion-audit/requirem
 
 ## Portable memory backend slice
 
-The [portable profile](unified-architecture/native-backends.md) has SQLite and
-native LanceDB implementations behind one async domain port. Deterministic tests
+The [portable profile](unified-architecture/native-backends.md) uses SQLite behind an async domain port. Deterministic tests
 cover atomic revisions, pinned readers, concurrent publication, evidence, state
 replacement, session isolation, withdrawal, replay, namespace separation and
 service routing, including shared-file SQLite initialization in either order and
-reopening without mixing board content into memory search. The native S3 driver runs against an HTTP object-protocol
-fixture, including reopening, concurrent writers and rejected writes. Shared
+reopening without mixing board content into memory search. HTTP image tests cover user isolation, reopening and rejected uploads with files and an S3 fixture. Shared
 Harness binding tests cover generation isolation, stable invocation replay,
 cancellation, closure and refusal of cloud coordination. Local board/run
 transactions retain their existing SQLite contract tests.
 
 The [migration rehearsal](unified-architecture/legacy-graph-migration.md)
 verifies original IDs, references, state replacement, session isolation and
-local board access on SQLite and native local LanceDB. SQLite also has a
+local board access on SQLite. SQLite also has a
 full-copy rehearsal with exact-read comparison, an interrupted import and
 post-write backup recovery. The activated SQLite profile also exercises the
 Codex prompt/Stop hooks, its project-scoped recall and local writer handoff.
 Remaining legacy capability parity and real AWS/S3-compatible provider
-deployment, cost/latency benchmarks, branch collection, cloud interactive API
+deployment, cost/latency benchmarks, cloud interactive API
 and concrete Harness plugins remain open.
 
 ## Agent convergence feedback implementation slice

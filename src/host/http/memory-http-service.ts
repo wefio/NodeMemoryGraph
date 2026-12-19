@@ -26,7 +26,9 @@ import type { ComposedFrame } from "../../surface/surface-frame.ts";
 import { renderHttpProfileSupplement } from "./http-profile-view.ts";
 import { executeHttpSearchGraph, type HttpClauseHitBatch } from "./http-search-graph.ts";
 import { preprocessHttpMessage } from "./http-write-preprocess.ts";
-import { normalizeContent } from "../../providers/multimodal-content.ts";
+import { contentHasImages } from "../../providers/multimodal-content.ts";
+import { restoreImages, storeImages, type ImageObjects } from "./image-objects.ts";
+import type { PublicSurfaceRowJson } from "../../surface/emitters/json.ts";
 import type { HttpMemoryMessage } from "./memory-http-protocol.ts";
 import type { EffectiveNmgConfig } from "../../scheduler/config/runtime-config.ts";
 
@@ -39,17 +41,41 @@ export const HTTP_MEMORY_SEARCH_PROFILE = Object.freeze({
   persistTrace: false,
 });
 
-function projectClauseResult(result: MemorySearchResult, query: string) {
+function hasStructuredEvidence(result: MemorySearchResult) {
   const markers = result.memory.markers ?? [];
-  if (
-    !markers.some((marker) => marker.kind === "aml_content") ||
-    markers.some((marker) => marker.kind === "forget")
-  ) {
-    return projectHttpMemory(result.memory, query, result.combinedScore);
+  return (
+    markers.some((marker) => marker.kind === "aml_content") &&
+    !markers.some((marker) => marker.kind === "forget")
+  );
+}
+
+async function prepareEvidence(
+  message: HttpMemoryMessage,
+  namespace: string,
+  images?: ImageObjects,
+) {
+  const { content } = message;
+  if (typeof content === "string") return { statement: content, evidence: content };
+  if (!message.indexText?.trim())
+    throw new Error("Structured source requires a prepared nonempty retrieval view");
+  const source = JSON.stringify(content);
+  let evidence = source;
+  if (contentHasImages(content)) {
+    if (!images) throw new Error("HTTP image storage is not configured");
+    evidence = await storeImages(content, namespace, images);
   }
-  const parts = normalizeContent(JSON.parse(result.evidence.content));
-  if (!Array.isArray(parts)) throw new Error("Stored structured evidence is not a parts array");
-  return projectHttpMultimodalMemory(result.memory, query, result.combinedScore, parts);
+  return {
+    statement: message.indexText,
+    evidence,
+    marker: {
+      kind: "aml_content",
+      attributes: {
+        format: evidence === source ? "ordered-parts-v1" : "image-objects-v2",
+        source_role: message.role,
+        source_sha: createHash("sha256").update(source).digest("hex"),
+      },
+    },
+  };
 }
 
 export type SearchPresentationOrder = "relevance" | "chronological" | "session-chronological";
@@ -197,26 +223,22 @@ export class HttpMemoryService {
     requestId: string,
     messages: readonly HttpMemoryMessage[],
     operationId?: string,
+    images?: ImageObjects,
   ) {
-    const inputs = messages.map((message): MemoryInput => {
+    const inputs: MemoryInput[] = [];
+    for (const message of messages) {
       const sourceRef = `aml:${createHash("sha256")
         .update(JSON.stringify([userId, sessionId, requestId, message.source_message_id]))
         .digest("hex")}`;
-      const structured = typeof message.content !== "string";
-      const source = structured ? JSON.stringify(message.content) : message.content;
-      const view = structured ? message.indexText : message.content;
-      if (typeof source !== "string" || typeof view !== "string" || !view.trim()) {
-        throw new Error("Structured source requires a prepared nonempty retrieval view");
-      }
-      // Preserve original parts in native history, never in the embedding text.
-      // Per-image hashes inside the view keep different structured evidence from
-      // collapsing into one plain-text memory; the content hash below stays in
-      // marker attributes instead of polluting the retrieval statement.
-      const statement = view;
+      const { statement, evidence, marker } = await prepareEvidence(
+        message,
+        this.engine.backend.namespace,
+        images,
+      );
       const preprocessed = this.options.preprocessMessages
         ? preprocessHttpMessage(message.role, statement, this.options.writePreprocessGraph)
         : undefined;
-      return {
+      inputs.push({
         statement,
         memoryType: preprocessed?.memoryType ?? "event",
         // Attribution follows the supplied message role. A derived retrieval
@@ -226,7 +248,7 @@ export class HttpMemoryService {
         importedEvidence: {
           role: message.role,
           sessionId,
-          content: source,
+          content: evidence,
           sourceMessageId: message.source_message_id,
           sourceRef,
         },
@@ -246,21 +268,10 @@ export class HttpMemoryService {
           { kind: "aml_session", attributes: { session_id: sessionId } },
           { kind: "aml_request_id", attributes: { value: requestId } },
           ...(preprocessed?.markers ?? []),
-          ...(structured
-            ? [
-                {
-                  kind: "aml_content",
-                  attributes: {
-                    format: "ordered-parts-v1",
-                    source_role: message.role,
-                    source_sha: createHash("sha256").update(source).digest("hex"),
-                  },
-                },
-              ]
-            : []),
+          ...(marker ? [marker] : []),
         ],
-      };
-    });
+      });
+    }
     // Same ordered, transactional primitive as daemon rememberBatch. The
     // outer manifest commit also makes multiple internal batches atomic.
     const batchId =
@@ -399,6 +410,41 @@ export class HttpMemoryService {
     return this.engine.record(id);
   }
 
+  private async projectClauseResult(
+    result: MemorySearchResult,
+    query: string,
+    images?: ImageObjects,
+  ) {
+    if (!hasStructuredEvidence(result))
+      return projectHttpMemory(result.memory, query, result.combinedScore);
+    const parts = await restoreImages(
+      result.evidence.content,
+      this.engine.backend.namespace,
+      images,
+    );
+    return projectHttpMultimodalMemory(result.memory, query, result.combinedScore, parts);
+  }
+
+  /** Only materialize evidence for rows admitted by the presentation budget. */
+  async attachSelectedEvidence(
+    rows: PublicSurfaceRowJson[],
+    raw: MemoryContext,
+    query: string,
+    images: ImageObjects,
+  ) {
+    const structured = new Map(
+      raw.results.filter(hasStructuredEvidence).map((r) => [r.memory.id, r]),
+    );
+    if (!structured.size) return;
+    for (const row of rows) {
+      if (row.kind !== "search_candidate") continue;
+      const result = structured.get(row.id);
+      if (!result) continue;
+      const { content, raw_content } = await this.projectClauseResult(result, query, images);
+      Object.assign(row, { content, raw_content });
+    }
+  }
+
   async searchFeature(
     text: string,
     limit: number,
@@ -451,7 +497,7 @@ export class HttpMemoryService {
     limit: number,
     appendOnly: readonly boolean[] = [],
     features?: readonly (readonly string[])[],
-    context: { now?: string } = {},
+    context: { now?: string; images?: ImageObjects } = {},
   ) {
     if (this.options.allowBackfill !== false) await this.backfillVectors();
     const batches: HttpClauseHitBatch[] = [];
@@ -472,11 +518,18 @@ export class HttpMemoryService {
       { limit, clauseCount: queries.length },
       this.options.searchGraph,
     );
+    const query = queries[0] ?? "";
+    const memories = [],
+      supplement = [];
+    for (const { result } of selected)
+      memories.push(await this.projectClauseResult(result, query, context.images));
+    for (const result of appended)
+      supplement.push(await this.projectClauseResult(result, query, context.images));
     return {
       retrievalMode: records ? "records" : "lexical",
-      memories: selected.map((entry) => projectClauseResult(entry.result, queries[0] ?? "")),
+      memories,
       clauses,
-      appended: appended.map((result) => projectClauseResult(result, queries[0] ?? "")),
+      appended: supplement,
     };
   }
 }

@@ -5,6 +5,7 @@ import { dirname } from "node:path";
 import { getRequestListener } from "@hono/node-server";
 import { Hono } from "hono";
 import { mountHttpPanels } from "./http-panels.ts";
+import { fileImages, s3Images, type ImageObjects } from "./image-objects.ts";
 
 import { createEmbeddingClientFromEnv } from "../../providers/embedding-provider.ts";
 import { MemoryOperationConflict, type MemoryBackend } from "../../backends/backend.ts";
@@ -234,9 +235,14 @@ export function createLocalMemoryApp(
   app.notFound(() => errorResponse(new HttpError(404, "not_found", "Unknown API route")));
   mountHttpPanels(app, config, pool instanceof LocalBackendPool ? pool : undefined);
   app.get("/health", () => json({ status: "ok", storage: "sqlite" }));
-  app.post("/add", (c) => execute(c.req.raw, addMemory));
+  const images = config.imageS3
+    ? s3Images(config.imageS3)
+    : fileImages(config.databasePath + ".images");
+  app.post("/add", (c) =>
+    execute(c.req.raw, (service, input) => addMemory(service, input, images)),
+  );
   app.post("/search", (c) =>
-    execute(c.req.raw, (service, input) => searchMemory(service, input, config)),
+    execute(c.req.raw, (service, input) => searchMemory(service, input, config, images)),
   );
   return app;
 
@@ -254,7 +260,7 @@ export function createLocalMemoryApp(
   }
 }
 
-async function addMemory(service: HttpMemoryService, input: JsonObject) {
+async function addMemory(service: HttpMemoryService, input: JsonObject, images: ImageObjects) {
   const { userId, sessionId, requestId, requestHash, messages } = readHttpAdd(input, 128);
   const batch = await Promise.all(
     messages.map(async (message, index) => ({
@@ -264,7 +270,14 @@ async function addMemory(service: HttpMemoryService, input: JsonObject) {
     })),
   );
   const operationId = httpHash(JSON.stringify([userId, requestId]));
-  const result = await service.rememberBatch(userId, sessionId, requestId, batch, operationId);
+  const result = await service.rememberBatch(
+    userId,
+    sessionId,
+    requestId,
+    batch,
+    operationId,
+    images,
+  );
   return httpAddReceipt({ userId, sessionId, requestId }, operationId, result.added);
 }
 
@@ -288,6 +301,7 @@ async function searchMemory(
   service: HttpMemoryService,
   input: JsonObject,
   config: LocalMemoryHttpConfig,
+  images: ImageObjects,
 ) {
   const limit = readHttpTopK(input, config.defaultTopK);
   const now = readHttpNow(input);
@@ -307,8 +321,10 @@ async function searchMemory(
         previewCodePoints: config.searchPreviewCodePoints,
       },
     });
+    const data = emitJson(frame).filter(({ kind }) => kind !== "text_block");
+    await service.attachSelectedEvidence(data, raw, query, images);
     return {
-      data: emitJson(frame).filter(({ kind }) => kind !== "text_block"),
+      data,
       retrieval_mode: raw.retrieval?.mode ?? "lexical",
       rendered: emitText(frame),
     };
@@ -318,7 +334,7 @@ async function searchMemory(
     limit,
     clauses.map((clause) => clause.appendOnly === true),
     undefined,
-    { now },
+    { now, images },
   );
   return {
     data: searchResult.memories,

@@ -82,7 +82,7 @@ flowchart TB
   Graph["逻辑计算图（ComputeGraphSpec）<br/>声明副作用、资源锁、状态戳与下推契约"] --> Planner
   Planner["ComputePlanner 与 ComputeBackendRegistry<br/>CSE · 递归 DCE · 线性融合 · 凸区域下推 · V8 槽位核"] --> Runtime
   Runtime["UnifiedRuntimeScheduler 与同步内联快路径<br/>事件驱动 DAG 就绪 · 资源锁仲裁 · 负载治理 · Worker 线程池"] --> Backends
-  Backends["存储与执行后端<br/>五层关系 SQLite v2 · WASM SQLite · LanceDB · 可选 Embedding 服务"]
+  Backends["存储与执行后端<br/>五层关系 SQLite v2 · WASM SQLite · 本地或 S3 图片对象 · 可选 Embedding 服务"]
 ```
 
 - **数据层与执行层的两张图：**
@@ -165,7 +165,7 @@ NMG 从正确性、运行效率与检索质量三个维度维护可复现基准�
 
 | 维度 | 实测结果 | 评测条件与出处 |
 | --- | --- | --- |
-| **正确性** | 在 `N = 50..2500` 语料、`+08:00` 时区过期过滤与并发快照隔离测试中，SQLite 下推、便携扫描与 `LanceMemoryBackend` 规范化 SHA-256 输出一致 | 单机 SQLite 与嵌入式 LanceDB 语料（[后端优化委托实验](docs/experiments/runtime/backend-optimization-delegation-2026-11-26.zh-CN.md)） |
+| **历史对照实验** | 在 `N = 50..2500` 语料、`+08:00` 时区过期过滤与并发快照隔离测试中，SQLite 下推、便携扫描与 `LanceMemoryBackend` 规范化 SHA-256 输出一致 | 单机 SQLite 与嵌入式 LanceDB 语料（[后端优化委托实验](docs/experiments/runtime/backend-optimization-delegation-2026-11-26.zh-CN.md)） |
 | **效率（后端下推）** | `N = 2500` 时，SQLite `projectGraph` p50 `4.223 ms`（JS 扫描 `0` 实体）对比便携回退 `49.932 ms`（`2640` 实体）；`lexicalSearch` p50 `10.777 ms` 对比 `18.074 ms`；高选择性（`5%`）`userProfile` 经成本门控保持 `1.979 ms` 便携扫描 | 多规模 SQLite 对照（[后端优化委托实验](docs/experiments/runtime/backend-optimization-delegation-2026-11-26.zh-CN.md)） |
 | **效率（调度与线程）** | 非对称 DAG 中位 `76.0–88.1 ms` 对比波次屏障 `121.2–123.2 ms`；混合负载前台 P99 `15.2–15.5 ms` 对比 `22.7–34.3 ms`；4 线程合成 CPU 批 `334.776` 对 `94.125` tasks/s（8 并发混合检索随顺序低 `1.5%` 至 `22.9%`） | 同机 PR #190 配对与合成套件（[统一运行时收敛实验](docs/experiments/runtime/unified-runtime-convergence-2026-11-25.zh-CN.md)） |
 | **检索质量与预算打包（2026-11）** | SQLite BM25 + 本地 384 维 `BGE-small-en-v1.5`（**0 LLM 调用**）在 1,867 题（`LoCoMo`、`BEAM`、`LongMemEval`）回放上：3:1 对数几率融合达 **`58.46%` 总体 Recall@20**（5,500 字符可达覆盖 `58.82%`）与 **`82.69%` Recall@100**（`BEAM@100` `70.35%`）；背包打包（`k=40, floor=400, α=0.5`）在 16,000 字符下未截断召回达 **`81.0% / 38.5% / 97.7%`**；五基准（`2,639` 题）分段重排 LODO 通过 `5/5` | 冻结多基准回放（[对数几率融合](docs/experiments/retrieval/local-log-odds-fusion-2026-11-20.zh-CN.md) · [背包帕累托](docs/experiments/retrieval/fulltext-knapsack-pareto-2026-11-20.zh-CN.md) · [搜索字符预算](docs/experiments/retrieval/explicit-search-budget-2026-11-21.zh-CN.md) · [优势段与深尾重排](docs/decisions/implemented/2026-11-25-advantage-band-chrono-and-deep-tail-recall.zh-CN.md) · [评测指南](evals/README.zh-CN.md)） |

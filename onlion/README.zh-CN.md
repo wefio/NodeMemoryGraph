@@ -156,6 +156,24 @@ curl http://127.0.0.1:8787/search -H 'Content-Type: application/json' \
 - Search 在 `content` 返回原始有序 parts；`raw_content` 是原始证据 JSON。`content` 可能携带共享的条件式时间前缀（[展示策略](../src/surface/temporal-evidence-policy.json)）。
 - 归因跟随消息角色；结构化内容标记携带格式、来源角色与内容哈希。
 
+### 图片对象存储
+
+`/add` 的格式保持不变。服务端解码 `image_url.url`，默认将原图放入数据库旁的 `<databasePath>.images/`，例如 `memory.sqlite.images/`。SQLite 保存文字、顺序、图片类型、摘要和引用。同一用户的相同图片共用对象。查询图片只用于检索，不会保存。单条检索仅为入选的结构化证据补充 `content` 和 `raw_content`，`rendered` 保留文字预览。
+
+使用 S3 时先建好私有桶，向 HTTP 配置合并以下字段。端点须支持路径式访问，除本机回环外使用 HTTPS。启动前设置 `AWS_ACCESS_KEY_ID`、`AWS_SECRET_ACCESS_KEY`，临时凭据还需 `AWS_SESSION_TOKEN`。仅需在桶内 `nmg/images/` 下读写对象。
+
+```json
+{
+  "imageS3": {
+    "endpoint": "https://s3.us-east-1.amazonaws.com",
+    "bucket": "my-private-images",
+    "region": "us-east-1"
+  }
+}
+```
+
+备份和恢复时同时保留数据库与图片。更换存储位置前复制对象，保留用户目录和文件名。旧数据保持原状，升级后重放旧版内联图片请求可能返回 409。对象写入失败时不会提交对应记忆。数据库提交失败可能留下未引用的图片，删除记忆也不会自动清除共享对象。图片缺失或校验失败时查询返回错误。
+
 ## 多子句检索
 
 Search 接受两种形状：旧形态的单 `query`（可带 `options`，每条变成 `query + ' ' + option` 子句），或 `queries` 列表（1–8 条独立子句，每条为字符串或 `{text, name}`）。**服务端不发明检索维度**，由调用方给出。所有子句按同一规则融合——同一 memory id 取最高分、排序、按 `top_k` 截断——响应为每条子句附一行，含在返回页上统计的 `contributed` 与 `exclusive`。`queries[0]` 是呈现子句。`queries` 与 `query` 或 `options` 同时出现会被拒绝。子句可带 `appendOnly: true`：其结果跳过页面、单独以 `appended` 字段返回，与页面去重并按 `top_k` 封顶。见[多子句检索决策](../docs/decisions/implemented/2026-10-23-onlion-multi-clause-search.zh-CN.md)与[只进追加段决策](../docs/decisions/implemented/2026-10-23-onlion-append-only-clauses.zh-CN.md)。
