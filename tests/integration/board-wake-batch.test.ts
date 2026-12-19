@@ -4,38 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { SqliteLocalDaemonState } from "../../src/backends/sqlite/legacy/local-daemon-state.ts";
-import {
-  prepareBoardWakeBatch,
-  deliverBoardWakeBatch,
-  enqueueBoardWakeBatch,
-} from "../../src/coordination/board/board-wake-batch.ts";
-import type { WakeCandidate } from "../../src/coordination/board/board-wake.ts";
-
-const candidates = (count: number): WakeCandidate[] =>
-  Array.from({ length: count }, (_, i) => ({
-    id: `notice-${i}`,
-    taskId: "notices",
-    sequence: i,
-    agentId: `author-${i}`,
-    kind: "note",
-    status: "open",
-    content: `Reply from author-${i}`,
-    to: "receiver",
-    notificationChannelId: i === count - 1 ? "other" : "discussion",
-    notificationSourceId: `source-${i}`,
-    notificationScopes: ["channel"],
-  }));
-
-test("one wake admits many authors with scope fairness and per-entry budget accounting", () => {
-  const entries = candidates(64);
-  const prepared = prepareBoardWakeBatch(entries, { maxCharacters: 2400 });
-  assert.ok(prepared.entries.length > 2);
-  assert.ok(prepared.entries.length < entries.length);
-  assert.ok(prepared.entries.some((entry) => entry.notificationChannelId === "other"));
-  assert.ok(prepared.information.text.length <= 2400);
-  assert.equal(prepared.information.included.length, prepared.entries.length);
-  assert.ok(prepared.information.omitted.length > 0);
-});
+import { deliverBoardWakeBatch } from "../../src/coordination/board/board-wake-batch.ts";
+import { candidates } from "../helpers/wake-candidates.ts";
 
 test("batch sends once, receipts only admitted entries, and failed enqueue consumes nothing", async () => {
   const dir = mkdtempSync(join(tmpdir(), "nmg-wake-batch-"));
@@ -130,49 +100,4 @@ test("pending channel replies survive coalescing and receipts cannot pin the fir
     store.close();
     rmSync(dir, { recursive: true, force: true });
   }
-});
-
-test("overlapping ticks and arrivals preserve the accepted batch boundary", async () => {
-  let release!: () => void;
-  let entered!: () => void;
-  const accepted = new Promise<void>((done) => {
-    entered = done;
-  });
-  const blocked = new Promise<void>((done) => {
-    release = done;
-  });
-  const entries = candidates(8);
-  const receipts: string[][] = [];
-  const invoke = async (method: string, params: unknown) => {
-    const p = params as { action?: string; entryIds?: string[] };
-    if (method === "state")
-      return { result: { agentActivity: { state: "unknown", reports: [], capabilities: [] } } };
-    if (method === "hello") return { capabilities: ["board-wake-batches"] };
-    if (p.action === "deliveryCheck") return { delivered: [], acked: [], inactive: [] };
-    if (p.action === "recordDelivery") receipts.push(p.entryIds!);
-    return {};
-  };
-  const input = {
-    entries,
-    invoke,
-    agentId: "receiver",
-    sessionId: "concurrent",
-    dataDir: "fixture",
-    sendWake: async () => {
-      entered();
-      await blocked;
-    },
-  };
-  const first = enqueueBoardWakeBatch(input);
-  await accepted;
-  entries.push({ ...entries[0]!, id: "late", content: "Arrived after snapshot" });
-  assert.deepEqual(await enqueueBoardWakeBatch(input), []);
-  release();
-  const delivered = await first;
-  assert.equal(delivered.length, 8);
-  assert.equal(receipts.length, 1);
-  assert.ok(!receipts[0]!.includes("late"));
-  const page = prepareBoardWakeBatch(candidates(300), { maxCharacters: 1_000_000 });
-  assert.equal(page.entries.length, 200);
-  assert.match(page.information.text, /100 additional sources remain pending/);
 });

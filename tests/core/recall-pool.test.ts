@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { SessionRecallTrial } from "../../src/scheduler/orchestration/session-recall.ts";
 import { RecallPool } from "../../src/scheduler/orchestration/recall-pool.ts";
 import {
   RECALL_VOCABULARY,
@@ -61,4 +62,22 @@ test("seed phrases keep question and context conditions; quoted words cannot gai
   assert.equal(pool.observe("这个工具用来着色。", 3), undefined);
   assert.equal(pool.observe('Output "previously"', 4), undefined);
   assert.equal(pool.observe("previously password=fixture-only", 5), undefined);
+});
+
+test("natural admission pressure evicts seed entries and keeps the one shared capacity", () => {
+  const trial = new SessionRecallTrial();
+  trial.snapshot("s", "/project");
+  assert.equal(trial.list("s").length, RECALL_VOCABULARY.length);
+  for (let i = 0; i <= RECALL_POOL_CAPACITY - RECALL_VOCABULARY.length; i++) {
+    assert.equal(
+      trial.offerFromSearch("s", "/project", `Use work item ${i}`, `work item ${i}`, i + 1),
+      true,
+    );
+  }
+  assert.equal(trial.list("s").length, RECALL_POOL_CAPACITY);
+  assert.equal(
+    trial.list("s").some((term) => term.phrase === "之前"),
+    false,
+  );
+  assert.equal(trial.prepare("s", "/project", "之前").decision.mode, "none");
 });
