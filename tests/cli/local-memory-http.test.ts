@@ -225,6 +225,18 @@ test(
       try {
         // Requests use the shared config resolved before the listener starts.
         await writeFile(sharedConfigPath, "{broken");
+        const panel = await fetch(active.endpoint);
+        assert.equal(panel.status, 200);
+        assert.match(panel.headers.get("content-type")!, /^text\/html/);
+        assert.match(panel.headers.get("content-security-policy")!, /connect-src 'self'/);
+        const html = await panel.text();
+        assert.ok(!html.includes(apiKey));
+        assert.match(html, /src="\/api-panel\.js"/);
+        const script = await fetch(active.endpoint + "/api-panel.js");
+        assert.equal(script.status, 200);
+        assert.match(script.headers.get("content-type")!, /javascript/);
+        assert.ok(!(await script.text()).includes(apiKey));
+        assert.equal((await fetch(active.endpoint + "/admin")).status, 404);
         const health = await fetch(active.endpoint + "/health", {
           signal: AbortSignal.timeout(5000),
         });
@@ -326,9 +338,46 @@ test(
         await active.stop();
       }
       await writeFile(sharedConfigPath, "{}");
-      const restarted = await startHttp(configPath, sharedConfigPath);
+      const adminKey = "fixture-admin-key";
+      await writeFile(
+        configPath,
+        JSON.stringify({
+          port: 0,
+          databasePath: "memory.sqlite",
+          apiKeyEnv: "NMG_TEST_LOCAL_HTTP_KEY",
+          adminKeyEnv: "NMG_TEST_ADMIN_KEY",
+          defaultTopK: 1,
+        }),
+      );
+      const restarted = await startHttp(configPath, sharedConfigPath, {
+        NMG_TEST_ADMIN_KEY: adminKey,
+      });
       try {
-        await assertStored(restarted.endpoint);
+        const base = restarted.endpoint;
+        const admin = await fetch(base + "/admin");
+        assert.equal(admin.status, 200);
+        assert.ok(!(await admin.text()).includes(adminKey));
+        const status = (key: string) =>
+          fetch(base + "/admin/status", { headers: { authorization: "Bearer " + key } });
+        assert.equal((await status(apiKey)).status, 401);
+        assert.equal((await fetch(base + "/admin/status")).status, 401);
+        assert.equal((await post(base, "/search", query, adminKey)).status, 401);
+        await assertStored(base);
+        await assertStored(base);
+        const response = await status(adminKey);
+        assert.equal(response.status, 200);
+        assert.equal(response.headers.get("cache-control"), "no-store");
+        const report = await response.json();
+        assert.equal(report.search.completed, 3);
+        assert.equal(report.search.errors, 1);
+        assert.equal(report.search.active, 0);
+        assert.ok(report.search.p95 >= report.search.p50 && report.search.p50 >= 0);
+        assert.equal(report.add.p50, null);
+        assert.equal(report.pool.hits, 1);
+        assert.equal(report.pool.misses, 1);
+        assert.ok(report.rss > 0 && report.cache.limit >= 0 && report.scheduler.activeReads === 0);
+        for (const secret of [apiKey, adminKey, query.user_id, query.query, dir])
+          assert.ok(!JSON.stringify(report).includes(secret));
       } finally {
         await restarted.stop();
       }

@@ -72,6 +72,8 @@ Embedded listeners preserve the host’s global Fetch classes by default. Authen
 body limits and error codes stay in the memory API so the transport can change
 without changing the protocol. The daemon has its own JSON-RPC lifecycle.
 
+The HTTP service serves a same-origin console at the root. Loopback-only diagnostics use a separate key because process metrics span namespaces. A bounded latency window is collected only when diagnostics are enabled. See the [service guide](../../../onlion/README.md).
+
 ## Alternatives considered
 
 - Keep the vendored tree: preserves deployment drift and a second policy and

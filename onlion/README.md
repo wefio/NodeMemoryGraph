@@ -8,12 +8,26 @@ which builds on the shared protocol and service in
 [`src/host/http/memory-http-protocol.ts`](../src/host/http/memory-http-protocol.ts)
 and [`src/host/http/memory-http-service.ts`](../src/host/http/memory-http-service.ts).
 
-The legacy Cloudflare / EdgeOne serverless runtime previously stored here has
-been removed. `onlion/` is kept as a lightweight placeholder and reference home
-for future cloud adapters built directly on the shared HTTP service:
+### API console and local diagnostics
 
-- [Admin panel HTML/CSS template](admin-panel-template.html) — dark-theme UI
-  layout, request tester, and diagnostics/reclaim sections preserved for reuse.
+Open `/` on the HTTP listener to use the [API console](admin-panel-template.html).
+The page sends real requests to the same origin. A write persists immediately.
+The console keeps keys in memory only and substitutes `NMG_API_KEY` in copied
+shell commands. Use HTTPS when connecting remotely.
+
+To enable read-only diagnostics, add `"adminKeyEnv": "NMG_ADMIN_KEY"` to the
+HTTP configuration and set that environment variable to a separate secret
+before starting the service. Use a loopback listener and keep `/admin` and its
+subpaths out of public reverse proxies. Open `/admin` and enter the admin key
+to read `GET /admin/status`. Without this setting the routes return 404.
+
+The report covers this HTTP process, scheduler, resident cache and SQLite pool.
+Pool hits count backend reuse. Server processing times include errors and use
+the last 128 completed requests per operation. No request bodies or identifiers
+are retained by the counters. Refresh manually to take a new sample.
+
+### Cloud references
+
 - [Cloud & EdgeOne notes](cloud-edgeone-notes.md) — distilled constraints and
   pitfalls for EdgeOne Cloud Functions, Tencent COS conditional-write emulation,
   and stateless WASM packaging.
@@ -70,6 +84,7 @@ Optional fields in `nmg-http.json`:
 | `host`                    | `string` (`"127.0.0.1"`) | Listener bind address; non-loopback requires `apiKeyEnv`.                               |
 | `port`                    | `integer` (`8787`)       | TCP port (`0..65535`; `0` lets the OS pick an ephemeral port).                          |
 | `apiKeyEnv`               | `string` (unset)         | Env var holding the Bearer token required by `/add` and `/search`.                      |
+| `adminKeyEnv` | `string` (unset) | Environment variable for the separate loopback diagnostics key. |
 | `defaultTopK`             | `integer` (`20`)         | Default `top_k` when omitted on `/search` (`1..100`).                                   |
 | `maxRequestBytes`         | `integer` (`50331648`)   | Maximum HTTP JSON body size in bytes (`48 MiB`).                                        |
 | `searchPreviewCodePoints` | `integer` (`240`)        | Per-record focused preview cap (`0..100000`; `0` disables clipping).                    |

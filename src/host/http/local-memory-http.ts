@@ -4,6 +4,7 @@ import { dirname } from "node:path";
 
 import { getRequestListener } from "@hono/node-server";
 import { Hono } from "hono";
+import { mountHttpPanels } from "./http-panels.ts";
 
 import { createEmbeddingClientFromEnv } from "../../providers/embedding-provider.ts";
 import { MemoryOperationConflict, type MemoryBackend } from "../../backends/backend.ts";
@@ -55,6 +56,8 @@ export class LocalBackendPool {
   private readonly maxSize: number;
   private readonly createService: (backend: MemoryBackend) => HttpMemoryService;
   private readonly entries = new Map<string, PoolEntry>();
+  private hits = 0;
+  private misses = 0;
   private readonly draining = new Set<Promise<void>>();
 
   constructor(
@@ -88,6 +91,10 @@ export class LocalBackendPool {
     }
   }
 
+  snapshot() {
+    return { size: this.entries.size, limit: this.maxSize, hits: this.hits, misses: this.misses };
+  }
+
   async closeAll(): Promise<void> {
     const all = [...this.entries.values()];
     this.entries.clear();
@@ -103,10 +110,12 @@ export class LocalBackendPool {
   private acquire(namespace: string): PoolEntry {
     const existing = this.entries.get(namespace);
     if (existing) {
+      this.hits++;
       this.entries.delete(namespace);
       this.entries.set(namespace, existing);
       return existing;
     }
+    this.misses++;
     const entry: PoolEntry = {
       promise: Promise.resolve(undefined as unknown as MemoryBackend),
       active: 0,
@@ -223,6 +232,7 @@ export function createLocalMemoryApp(
   });
   app.onError(errorResponse);
   app.notFound(() => errorResponse(new HttpError(404, "not_found", "Unknown API route")));
+  mountHttpPanels(app, config, pool instanceof LocalBackendPool ? pool : undefined);
   app.get("/health", () => json({ status: "ok", storage: "sqlite" }));
   app.post("/add", (c) => execute(c.req.raw, addMemory));
   app.post("/search", (c) =>

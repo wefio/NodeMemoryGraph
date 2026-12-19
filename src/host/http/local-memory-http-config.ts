@@ -12,6 +12,7 @@ export interface LocalMemoryHttpConfig {
   port: number;
   databasePath: string;
   apiKey?: string;
+  adminKey?: string;
   defaultTopK: number;
   maxRequestBytes: number;
   searchPreviewCodePoints?: number;
@@ -120,6 +121,26 @@ function parseHttpOptionalOptions(config: JsonObject): Partial<LocalMemoryHttpCo
   };
 }
 
+export function isLoopbackHost(host: string) {
+  return ["127.0.0.1", "::1", "localhost"].includes(host);
+}
+
+function listenerConfig(config: JsonObject, env: NodeJS.ProcessEnv) {
+  const host = config.host ?? "127.0.0.1";
+  if (typeof host !== "string" || !host.trim()) throw new Error("host must be a nonempty string");
+  const apiKey = configuredApiKey(config.apiKeyEnv, env);
+  if (!apiKey && !isLoopbackHost(host))
+    throw new Error("apiKeyEnv is required for a non-loopback HTTP listener");
+
+  const adminKey = configuredApiKey(config.adminKeyEnv, env, "adminKeyEnv");
+  if (adminKey && !isLoopbackHost(host))
+    throw new Error("adminKeyEnv requires a loopback HTTP listener");
+  if (adminKey && adminKey === apiKey)
+    throw new Error("adminKeyEnv must use a different key from apiKeyEnv");
+
+  return { host, apiKey, ...(adminKey ? { adminKey } : {}) };
+}
+
 export function parseLocalMemoryHttpConfig(
   config: unknown,
   path: string,
@@ -131,6 +152,7 @@ export function parseLocalMemoryHttpConfig(
     "port",
     "databasePath",
     "apiKeyEnv",
+    "adminKeyEnv",
     "defaultTopK",
     "maxRequestBytes",
     "focusSearchPreview",
@@ -151,12 +173,7 @@ export function parseLocalMemoryHttpConfig(
   if (unknown) throw new Error(`Unknown HTTP configuration field: ${unknown}`);
   if (typeof config.databasePath !== "string" || !config.databasePath.trim())
     throw new Error("databasePath must name a file-backed SQLite database");
-  const host = config.host ?? "127.0.0.1";
-  if (typeof host !== "string" || !host.trim()) throw new Error("host must be a nonempty string");
-  const apiKey = configuredApiKey(config.apiKeyEnv, env);
-  if (!apiKey && !["127.0.0.1", "::1", "localhost"].includes(host))
-    throw new Error("apiKeyEnv is required for a non-loopback HTTP listener");
-
+  const listener = listenerConfig(config, env);
   const l2Overrides = extractHttpL2Overrides(config);
   const resolved = resolveEffectiveNmgConfig({
     l2: l2Overrides,
@@ -166,8 +183,7 @@ export function parseLocalMemoryHttpConfig(
   });
 
   const result: LocalMemoryHttpConfig = {
-    host,
-    apiKey,
+    ...listener,
     databasePath: resolve(dirname(path), config.databasePath),
     port: integerOption(config, "port", 8787, 0, 65535),
     defaultTopK: integerOption(config, "defaultTopK", DEFAULT_EXPLICIT_SEARCH_LIMIT, 1, 100),
@@ -218,10 +234,14 @@ function extractHttpL2Overrides(config: JsonObject): NmgLayerConfig | undefined 
   };
 }
 
-function configuredApiKey(name: unknown, env: NodeJS.ProcessEnv): string | undefined {
+function configuredApiKey(
+  name: unknown,
+  env: NodeJS.ProcessEnv,
+  field = "apiKeyEnv",
+): string | undefined {
   if (name === undefined) return;
   if (typeof name !== "string" || !/^[A-Za-z_][A-Za-z0-9_]*$/u.test(name))
-    throw new Error("apiKeyEnv must be an environment variable name");
+    throw new Error(`${field} must be an environment variable name`);
   const key = env[name];
   if (!key?.trim()) throw new Error(`HTTP API key environment variable is empty: ${name}`);
   return key;
