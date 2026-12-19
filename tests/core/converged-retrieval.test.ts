@@ -272,6 +272,38 @@ test("anchor-only projection equals zero residual and skips feature rows for nor
   }
 });
 
+test("paired literal windows average the same neighbors before standardization", () => {
+  const candidates = ["red red blue", "red", "blue green", "red blue", "green"].map((text, i) =>
+    makeCandidate(String(i), text, 0, { sessionId: "s", turnOrdinal: [2, 1, 3, 5, 6][i]! }),
+  );
+  const matrix = extractConvergedFeatureMatrix({ candidates, queryText: "red blue" });
+  const column = (name: string) =>
+    Float64Array.from(
+      candidates,
+      (_, i) => matrix.data[i * matrix.numFeatures + matrix.featureNames.indexOf(name)]!,
+    );
+  const neighbors = [
+    [1, 0, 2],
+    [1, 0],
+    [0, 2],
+    [3, 4],
+    [3, 4],
+  ];
+  for (const [source, target] of [
+    ["litIdf", "litTurnProp"],
+    ["litSatTfIdf", "litSatTurnProp"],
+  ] as const) {
+    // Averaging commutes with the affine part of standardization.
+    const raw = column(source);
+    const expected = standardizeResponse(
+      neighbors.map((group) => group.reduce((sum, i) => sum + raw[i]!, 0) / group.length),
+    );
+    const actual = column(target);
+    assert.ok(expected.some((value) => value !== 0));
+    assert.ok(actual.every((value, i) => Math.abs(value - expected[i]!) < 1e-12));
+  }
+});
+
 test("joint QKV kernels keep non-terminal evidence and exact terminal scores", () => {
   const candidates = Array.from({ length: 256 }, (_, i) =>
     makeCandidate(String(i), ["oak", "pine", "elm", "sand"][i % 4]!, i % 17 === 0 ? 3 : 0, {
@@ -342,8 +374,8 @@ test("readout joint placement preserves 32-feature distribution and exact bounde
   const context: RerankContext = { queryText: "oak pine elm", candidates };
   const match = matchConvergedResponses(context);
   const turns = addressConvergedResponses(context);
-  const baseMatrix = materializeConverged(evaluateConvergedColumns(context, match, turns, false));
-  const readoutCols = evaluateConvergedColumns(context, match, turns, false, {
+  const baseMatrix = materializeConverged(evaluateConvergedColumns(context, match, turns));
+  const readoutCols = evaluateConvergedColumns(context, match, turns, {
     relation: "session",
     mode: "triple",
     placement: "readout",
@@ -723,7 +755,6 @@ function marginalFixture(n = 100) {
         context,
         matchConvergedResponses(context),
         addressConvergedResponses(context),
-        false,
         undefined,
         undefined,
         capture,
@@ -963,6 +994,27 @@ test("v2 substitutes the raw Offset3 value only inside the smooth residual", () 
   for (let i = 0; i < before.length; i += matrix.numFeatures) matrix.data[i + b] = 10;
   assert.deepEqual(run(matrix, true), expected);
   assert.notDeepEqual(run(matrix, false), expected);
+});
+
+test("zero bridge keeps smooth selection and materializes as an independent dense signal", () => {
+  const { candidates } = marginalFixture();
+  const context = { candidates, queryText: "ordinary" };
+  const match = matchConvergedResponses(context);
+  const turns = addressConvergedResponses(context);
+  const columns = evaluateConvergedColumns(context, match, turns, undefined, "bidir_cross");
+  const dense = materializeConverged(columns);
+  const zeros = new Float64Array(candidates.length);
+  assert.deepEqual(dense.sparseBridge, zeros);
+  const opt = { lambda: 1.5, onsetK: 6, tau: 2, selection: { sessionDecay: 0.04 } };
+  const run = (signal: Float64Array | 0) =>
+    scoreSmoothHypergraphPrefix(columns, signal, candidates, 20, 1, opt, undefined, context);
+  assert.deepEqual(run(0), run(zeros));
+  const invalid = Float64Array.from(candidates, (_, i) => [-1, NaN, Infinity, -Infinity][i % 4]!);
+  const before = invalid.slice();
+  assert.deepEqual(run(invalid), run(zeros));
+  assert.deepEqual(invalid, before);
+  dense.sparseBridge![0] = 10;
+  assert.deepEqual(materializeConverged(columns).sparseBridge, zeros);
 });
 
 test("alternate smooth residuals obey the pruning radius and survive materialization", () => {
@@ -1460,6 +1512,32 @@ test("bounded feedback honors stable ties, at most one MLP per row, and full-dem
   assert.ok(counts.get("mlp")! <= 300);
 });
 
+test("query margins match full descending sort at the cutoff, ties and nonfinite inputs", () => {
+  for (const n of [1, 19, 20, 21, 22, 513]) {
+    for (const score of [
+      (i: number) => i,
+      (i: number) => (i * 13) % 7,
+      (i: number) => (i === 2 ? Infinity : -i),
+    ]) {
+      const candidates = Array.from({ length: n }, (_, i) =>
+        makeCandidate(String(i), "red", score(i)),
+      );
+      const matrix = extractConvergedFeatureMatrix({ candidates, queryText: "red" });
+      const values = standardizeResponse(candidates.map((c) => c.combinedScore)).sort(
+        (a, b) => b - a,
+      );
+      const top = values.slice(0, 20);
+      const mean = top.reduce((sum, x) => sum + x, 0) / top.length;
+      const std = Math.sqrt(top.reduce((sum, x) => sum + (x - mean) ** 2, 0) / top.length);
+      assert.equal(matrix.data[matrix.featureNames.indexOf("qHeadStd")], std);
+      assert.equal(
+        matrix.data[matrix.featureNames.indexOf("qGap20")],
+        n > 20 ? values[19]! - values[20]! : 0,
+      );
+    }
+  }
+});
+
 test("reciprocalRankResponse sparse and dense fast paths match reference competition ranks", () => {
   const referenceRR = (cols: readonly Float64Array[]) => {
     const size = cols[0]?.length ?? 0;
@@ -1496,7 +1574,15 @@ test("reciprocalRankResponse sparse and dense fast paths match reference competi
   const denseWithNeg = Float64Array.from({ length: n }, (_, i) => Math.sin(i * 0.7) * 3);
   const cols = [sparse, constant, denseWithNeg];
   const expected = referenceRR(cols);
-  const actual = reciprocalRankResponse(cols);
+  let prefix: Float64Array | undefined;
+  const actual = reciprocalRankResponse(cols, {
+    length: 2,
+    write: (value) => {
+      prefix = value;
+    },
+  });
+  assert.deepEqual(prefix, referenceRR(cols.slice(0, 2)));
+  assert.notEqual(prefix!.buffer, actual.buffer);
   for (let i = 0; i < n; i++) {
     assert.ok(Math.abs(actual[i]! - expected[i]!) < 1e-12, `mismatch at ${i}`);
   }

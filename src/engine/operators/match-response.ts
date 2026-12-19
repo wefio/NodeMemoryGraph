@@ -18,7 +18,7 @@ import {
   type RerankContext,
   type ScoredRanking,
 } from "./rerank-types.ts";
-import { fitTensorIdfColumn, responseScale, standardizeResponse } from "./response-readout.ts";
+import { responseScale, standardizeResponse, tensorIdfStats } from "./response-readout.ts";
 import { searchTerms } from "./search-ranking.ts";
 
 export interface MatchColumn {
@@ -119,15 +119,6 @@ function transformTerms(
   }));
 }
 
-function fitObserved(column: MatchColumn) {
-  if (!column.observed) return fitTensorIdfColumn(column.values);
-  const mask = column.observed;
-  const fit = fitTensorIdfColumn(column.values.filter((_, i) => mask[i] !== 0));
-  if (!fit) return undefined;
-  let j = 0;
-  return { ...fit, normalized: column.values.map((_, i) => (mask[i] ? fit.normalized[j++]! : 0)) };
-}
-
 function sameColumn(a: MatchColumn, b: MatchColumn, mode: MatchIdf): boolean {
   if (
     Boolean(a.observed) !== Boolean(b.observed) ||
@@ -148,14 +139,20 @@ export function reduceMatchColumns(
   const output = new Float64Array(columns[0]?.values.length ?? 0);
   let norm = 0;
   for (const column of retained) {
-    const fit = fitObserved(column);
+    const fit = tensorIdfStats(column.values, column.observed);
     if (!fit) continue;
     const weight = matchWeight(mode, column.values.length, column.frequency, fit.weight);
     norm += weight * weight;
-    for (let i = 0; i < output.length; i++) output[i] = output[i]! + weight * fit.normalized[i]!;
+    for (let i = 0; i < output.length; i++) {
+      if (column.observed && !column.observed[i]) continue;
+      output[i] = output[i]! + weight * ((column.values[i]! - fit.min) / fit.span);
+    }
   }
   const scale = Math.sqrt(norm);
-  return scale > 0 ? output.map((value) => value / scale) : output;
+  if (scale > 0) {
+    for (let i = 0; i < output.length; i++) output[i] = output[i]! / scale;
+  }
+  return output;
 }
 
 function matchWeight(

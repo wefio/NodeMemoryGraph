@@ -3,6 +3,7 @@ import { PackedVectorMatrix, SIMD_MIN_DIMENSIONS, squaredL2Norm } from "./vector
 export const DEFAULT_SEGMENT_CAPACITY = 512;
 export const DEFAULT_SOA_MAX_BYTES = 256 * 1024 * 1024;
 const DENSE_GATHER_SHARE = 0.4;
+const PACKING_IDLE_MS = 30_000;
 
 export interface SegmentedVectorSoaOptions {
   readonly dimensions: number;
@@ -50,7 +51,7 @@ interface VectorSegment {
   minEventTime: number;
   maxEventTime: number;
   hasUnknownTime: boolean;
-  readonly flat: Float32Array;
+  flat: Float32Array;
   readonly sumVec: Float64Array;
   packed?: PackedVectorMatrix;
 }
@@ -210,7 +211,8 @@ export class SegmentedVectorSoa {
   #totalSlots = 0;
   #packedEvicted = false;
   #aliveCount = 0;
-  #byteLength = 0;
+  #reservedBytes = 0;
+  #idleTimer?: ReturnType<typeof setTimeout>;
 
   constructor(options: SegmentedVectorSoaOptions) {
     if (!Number.isSafeInteger(options.dimensions) || options.dimensions < 1) {
@@ -236,7 +238,13 @@ export class SegmentedVectorSoa {
   }
 
   get byteLength(): number {
-    return this.#byteLength;
+    // Admission reserves a whole page so growing a sealed tail cannot evict
+    // another kernel. Report only the storage actually held.
+    const tail = this.#segments[this.#tailSegIdx];
+    let bytes = this.#reservedBytes;
+    if (tail) bytes -= (tail.capacity * this.dimensions - tail.flat.length) * 4;
+    for (const seg of this.#segments) bytes -= seg?.packed?.releasedBytes ?? 0;
+    return bytes;
   }
 
   has(id: string): boolean {
@@ -271,6 +279,11 @@ export class SegmentedVectorSoa {
     this.#clearSegmentPacked(seg);
 
     const slot = seg.count;
+    if (slot * this.dimensions === seg.flat.length) {
+      const expanded = new Float32Array(Math.min(seg.capacity, slot * 2) * this.dimensions);
+      expanded.set(seg.flat);
+      seg.flat = expanded;
+    }
     seg.count = slot + 1;
     seg.aliveCount += 1;
     seg.alive[slot] = 1;
@@ -312,7 +325,7 @@ export class SegmentedVectorSoa {
 
   #releaseSegment(idx: number, seg: VectorSegment): void {
     this.#clearSegmentPacked(seg);
-    this.#byteLength -= seg.baseBytes;
+    this.#reservedBytes -= seg.baseBytes;
     this.#totalSlots -= seg.count;
     this.#segments[idx] = undefined;
     this.#liveSegmentCount--;
@@ -340,12 +353,19 @@ export class SegmentedVectorSoa {
     this.#tailSegIdx = next.#tailSegIdx;
     this.#liveSegmentCount = next.#liveSegmentCount;
     this.#totalSlots = next.#totalSlots;
-    this.#byteLength = next.#byteLength;
+    this.#reservedBytes = next.#reservedBytes;
     this.#packedEvicted = false;
     this.seal();
   }
 
   seal(): void {
+    // Only the tail can be partially filled. Preserve slot positions (including
+    // holes) and leave a small amount of headroom for incremental appends.
+    const tail = this.#segments[this.#tailSegIdx];
+    if (tail && !tail.packed) {
+      const length = Math.ceil(tail.count / 32) * 32 * this.dimensions;
+      if (length < tail.flat.length) tail.flat = tail.flat.slice(0, length);
+    }
     for (const seg of this.#segments) if (seg) this.#sealSegment(seg);
   }
 
@@ -458,6 +478,7 @@ export class SegmentedVectorSoa {
     for (const bucket of lookup.buckets) {
       const seg = this.#segments[bucket.segIdx]!;
       if (seg.packed && bucket.count >= seg.count * DENSE_GATHER_SHARE) {
+        if (!scratch) this.#touchPacking();
         const next = scratchSlice(scratch, seg.packed.rows);
         scratch = next.backing;
         seg.packed.scoreAll(queryUnit, next.view);
@@ -502,6 +523,7 @@ export class SegmentedVectorSoa {
     for (const bucket of lookup.buckets) {
       const seg = this.#segments[bucket.segIdx]!;
       if (seg.packed && bucket.count >= seg.count * DENSE_GATHER_SHARE) {
+        if (!scratch) this.#touchPacking();
         const next = scratchSlice(scratch, seg.packed.rows);
         scratch = next.backing;
         this.#scoreSegmentEdgesPacked(seg.packed, edges, bucket, next.view, out);
@@ -550,6 +572,7 @@ export class SegmentedVectorSoa {
     for (const bucket of lookup.buckets) {
       const seg = this.#segments[bucket.segIdx]!;
       if (seg.packed && bucket.count >= seg.count * DENSE_GATHER_SHARE) {
+        if (!scratch) this.#touchPacking();
         const next = scratchSlice(scratch, seg.packed.rows);
         scratch = next.backing;
         this.#scoreSegmentCrossPacked(
@@ -635,7 +658,7 @@ export class SegmentedVectorSoa {
     const tail = this.#segments[this.#tailSegIdx];
     if (tail && tail.count < tail.capacity) return this.#tailSegIdx;
     if (
-      this.#byteLength + this.#pageBytes > this.maxBytes &&
+      this.#reservedBytes + this.#pageBytes > this.maxBytes &&
       !this.#evictPackedFor(this.#pageBytes)
     )
       return -1;
@@ -644,7 +667,7 @@ export class SegmentedVectorSoa {
     this.#segments[idx] = segment;
     this.#tailSegIdx = idx;
     this.#liveSegmentCount++;
-    this.#byteLength += segment.baseBytes;
+    this.#reservedBytes += segment.baseBytes;
     if (tail) this.#sealSegment(tail);
     return idx;
   }
@@ -654,9 +677,27 @@ export class SegmentedVectorSoa {
       if (!seg?.packed) continue;
       this.#packedEvicted = true;
       this.#clearSegmentPacked(seg);
-      if (this.#byteLength + neededBytes <= this.maxBytes) return true;
+      if (this.#reservedBytes + neededBytes <= this.maxBytes) return true;
     }
     return false;
+  }
+
+  // A timer must not own a discarded projection or keep the process alive.
+  static #expirePacking(ref: WeakRef<SegmentedVectorSoa>): void {
+    const soa = ref.deref();
+    if (!soa) return;
+    soa.#idleTimer = undefined;
+    for (const seg of soa.#segments) seg?.packed?.releasePacking();
+  }
+
+  #touchPacking(): void {
+    clearTimeout(this.#idleTimer);
+    this.#idleTimer = setTimeout(
+      SegmentedVectorSoa.#expirePacking,
+      PACKING_IDLE_MS,
+      new WeakRef(this),
+    );
+    this.#idleTimer.unref?.();
   }
 
   #sealSegment(seg: VectorSegment): void {
@@ -667,7 +708,7 @@ export class SegmentedVectorSoa {
       this.dimensions < SIMD_MIN_DIMENSIONS
     )
       return;
-    const available = this.maxBytes - this.#byteLength;
+    const available = this.maxBytes - this.#reservedBytes;
     if (available < seg.count * 8) return;
     const activeView = seg.flat.subarray(0, seg.count * this.dimensions);
     // The matrix shares its input view. Limit native packing before it allocates.
@@ -678,16 +719,17 @@ export class SegmentedVectorSoa {
       activeView.byteLength + available,
     );
     const extraBytes = packed.byteLength - activeView.byteLength;
-    if (extraBytes > 0 && this.#byteLength + extraBytes > this.maxBytes) return;
+    if (extraBytes > 0 && this.#reservedBytes + extraBytes > this.maxBytes) return;
     seg.packed = packed;
-    if (extraBytes > 0) this.#byteLength += extraBytes;
+    if (!this.#idleTimer && extraBytes > seg.count * 8) this.#touchPacking();
+    if (extraBytes > 0) this.#reservedBytes += extraBytes;
   }
 
   #clearSegmentPacked(seg: VectorSegment): void {
     if (!seg.packed) return;
     const activeBytes = seg.count * this.dimensions * 4;
     const extraBytes = Math.max(0, seg.packed.byteLength - activeBytes);
-    this.#byteLength -= extraBytes;
+    this.#reservedBytes -= extraBytes;
     seg.packed = undefined;
   }
 

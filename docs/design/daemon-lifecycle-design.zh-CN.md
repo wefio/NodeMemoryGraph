@@ -34,6 +34,8 @@
 | R2 | 复用现有 `readyState` 探活 + `acquireServerLease` 残留清理；新增客户端**连接失败自动重连一次** | 无（固定行为） | — |
 | R3 | spawn 前扫描 `*.server.json` 统计存活 pid，超限警告 | `NMG_DAEMON_LIMIT` | `32`（`<=0` 禁用） |
 
+自动启动、`daemon start` 和受控重载时，NMG 默认传入 `--max-semi-space-size=8`，限制突发查询期间新生代的增长。Node 参数或 `NODE_OPTIONS` 中显式指定的堆大小设置优先。直接执行 `daemon run` 时沿用调用方的运行时设置。
+
 ## R1：daemon idle 超时自动退出
 
 ### 行为定义

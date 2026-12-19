@@ -63,6 +63,7 @@ import {
   getRerankCandidateIndex,
   inputScored,
   numParam,
+  candidatesById,
   type RerankCandidate,
   type RerankContext,
   type ScoredCandidateId,
@@ -1099,7 +1100,7 @@ function applyScoredRanking<T extends RerankCandidate>(
   { scores }: ScoredRanking,
   limit?: number,
 ): T[] {
-  const byId = new Map(candidates.map((candidate) => [candidate.id, candidate]));
+  const byId = candidatesById(candidates);
   const ordered: T[] = [];
   for (const { id, score, tailPick } of scores) {
     const candidate = byId.get(id);
@@ -1118,7 +1119,7 @@ function applyRanks<T extends RerankCandidate>(
   const baseScores = candidates
     .map((candidate) => candidate.combinedScore)
     .sort((left, right) => right - left);
-  const byId = new Map(candidates.map((candidate) => [candidate.id, candidate]));
+  const byId = candidatesById(candidates);
   const seen = new Set<string>();
   const ordered: T[] = [];
   for (const id of rankedIds) {

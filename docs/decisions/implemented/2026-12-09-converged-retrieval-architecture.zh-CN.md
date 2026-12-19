@@ -97,6 +97,8 @@ Converged 图将匹配、轮次寻址、特征核和有界评分拆为独立节�
 
 ### 平滑读出中的条件选择
 
+列式读出用标量 `0` 表示已启用但没有信号的受约束桥接。缺少桥接字段会跳过平滑读出，因此直接省略零信号会改变槽位选择。稠密调用方仍收到与候选数等长的数组。评分器读取信号时才截断加分值，保留输入不变。只有私有缓冲区才能在最后一次读取原值后被覆盖，包括最终的倒数排名累加器和语义尾部响应。先前的排名快照保留独立存储。
+
 默认配方 `converged-bidir-cross-v2` 将 `smoothHypergraph.selection` 设为 `{ sessionDecay: 0.04, unmetTailSlots: 1, neighborTailSlots: 1 }`。在 `createConvergedRerankGraph` 中省略该对象即可复现原双向图，单项设为零可关闭对应机制。非空会话不足两个时关闭整套选择，避免单靠稀缺词补位改变文档检索结果。
 
 首槽保留原比较方式。后续普通槽将平移后的正分除以 `1 + sessionDecay × 同会话已选数`，缺失会话不衰减。补位只占用前五槽之后的预留尾槽。字面匹配核保留合资格行的稀疏命中，包括已映射到候选行的 CJK 倒排命中，无需再次扫描全库。候选须命中前五槽未覆盖的两个不同查询词，且各自文档频率不超过 3%，或命中一个未覆盖的 CJK 二元词，且文档数不超过 15、占比不超过 2%。最多八条未选行依次按 IDF 总和和槽位原始分竞争。邻域配额按会话次序考虑首选行的前一条和后一条，跳过已选行。无补位时回到普通选择。输出分数单调非增。
@@ -107,8 +109,10 @@ Converged 图将匹配、轮次寻址、特征核和有界评分拆为独立节�
 
 ### 分段 SoA 常驻向量投影
 
+- 封页时，尾页向量缓冲区按 32 行向上取整。连续 30 秒没有密集打分后，投影释放原生 SIMD 副本，下一次密集查询承担重新打包的开销。容量预算仍为整页和打包空间保留额度，`byteLength` 扣除未分配的尾页空间和已释放的副本。超图变换与稳健评分统计在查询内复用临时缓冲区。
 - `SegmentedVectorSoa` 将归一化主向量按 512 行分页，初次加载时按 `m.event_time, v.id` 排序。默认 256 MiB 预算覆盖页内数组和可选的 `PackedVectorMatrix` 存储。新页空间不足时优先释放打包副本，并暂停打包，直到压缩重建或全部清空。未打包的页直接在连续数组上计算点积。预算不含分块向量、JS 对象和压缩期间的临时副本。
 - 删除页内最后一行时立即释放整页，物理页号可复用。新行只追加到逻辑尾页。预算阻止追加且存在空洞时，`compact()` 按追加顺序复制存活的 Float32 行，重建分段和向量、时间范围及未知时间标记。修改后需重新解析 ID。同一次查询中，均值、打分、边最大值、跨会话边最大值和两两余弦计算共享 `SoaIdLookup` 的分段寻址结果。
 - 对至少 128 维的向量，`SqliteMemoryVectors.scoresWithSoa` 在每个后端保留一份投影或一个建库失败标记。复用时要求 SQLite 连接、`PRAGMA data_version`、`total_changes()`、模型和维数均一致。命中失败标记时跳过建库，由 `scoresFor` 读取指定 ID。保存和删除时增量更新有效的写连接投影，或使缓存失效。增量保存经压缩重试仍失败时按最新版本记录失败。写事务绕过投影以保证回滚安全。关闭后端时清除两种状态。
 - `LiveCandidateProjection`（`src/backends/sqlite/sqlite-candidate-projection.ts`，沿用 `fitsSnapshot` 容量上限并以 `(db, PRAGMA data_version, total_changes(), view.revision)` 校验版本，对 `cached-exact`、活跃写事务及 `exactText` / `consolidatedFrom` 等未投影谓词直接旁路）常驻有序候选记录、`sourceTurns`、`ftsRowidToId`（供 `readCrossBm25` 直接查 FTS5 游标并跳过 `json_each` 联表）、预归一化 `normalizedStatements` 以及精确的内存汉字 2-gram 倒排表 `CjkBigramPostings`（`buildCjkBigramPostings`），同时服务 `allHybridCandidates` 与 `scanIndexableMemories`（消除 `scanDueTodayCandidates` 的分页水合开销）。
+- 在构建投影时一次性冻结记录及其嵌套字段，计算图通过 `borrowFrozenRecords` 借用记录，避免给所有候选逐条复制。直接调用后端时默认返回独立副本。可索引记录扫描先对匹配行应用偏移量和页大小，再复制页内记录。全量评分不受分页参数限制。
 - `SqliteMemoryBackend.allHybridCandidates`（`src/backends/sqlite/sqlite-backend.ts`）将 `MemoryHybridPage.vectorSoa`、`normalizedStatements` 与 `cjkPostings` 作为不可枚举计算句柄透传给 `src/engine/operators/hypergraph-joint.ts`（`computeConstrainedBidirTailSoa`）、`src/engine/operators/rerank-types.ts`（`getRerankCandidateIndex`）、`search-compute-graph.ts` 与 `piecewise-rerank.ts`，避免逐请求拷贝 `feedbackVectors` 与重复规范化文本，并在缺失时无缝回退至原有路径。`buildLiteralColumns`（`src/engine/operators/converged-features.ts`）基于最短倒排表定位（`pickShortestCjkPostings`）与可复用稀疏命中累加器（`SparseHitAccumulator`）替代逐词稠密数组分配，`src/engine/operators/response-readout.ts` 改为无闭包的类型化数组朴素循环，并在 `reciprocalRankResponse` 中为稀疏非负列加入非零快速路径与无回调下标快速排序。

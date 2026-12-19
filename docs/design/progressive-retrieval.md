@@ -4,6 +4,8 @@
 
 Retrieval maintains the existing eligibility, source, version and result-shape contracts while ranking candidates across the selected search pool. The query path combines lexical and optional dense responses, evaluates eligible candidates in the snapshot graph, hydrates selected nodes/evidence, then performs the existing temporal, neighbor and context assembly operations.
 
+Snapshot scoring may borrow frozen records from the live projection. Selected evidence hydration detaches each borrowed record before passing results to assembly. Callers can edit returned records without changing later reads.
+
 ## Ranking implementation boundary
 
 A ranking graph may change candidate order and combined scores, but it does not own candidate eligibility, evidence provenance, version priority, graph expansion or memory writes. Those remain with the retrieval and assembly stages. Query-time features may be derived from the selected candidate pool and query text. Dataset labels and evaluation golds are never part of the live ranking inputs.

@@ -362,6 +362,8 @@ export interface MemoryVectorCandidate {
 export type MemoryResponseChannels = "bm25" | "embedding" | "hybrid" | "match" | "match-dense";
 
 export interface SnapshotResponseExecution {
+  /** Internal scoring may borrow frozen records until selected evidence hydration. */
+  readonly borrowFrozenRecords?: true;
   readonly retainPrimaryVectors?: boolean;
   readonly vectorRead?: "eligible-scan" | "cached-exact";
   readonly termPostings?: boolean;

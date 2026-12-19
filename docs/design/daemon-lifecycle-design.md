@@ -35,6 +35,8 @@ During `run.ts locomo matched 99999`, Node exhausted memory: 98.2% of 63.7 GB ph
 | R2 | Reuse `readyState()` and stale-lease cleanup; add one connection-level reconnect | None; fixed behavior | — |
 | R3 | Before spawn, scan the resolved NMG data root and warn above the limit; do not block spawn | `NMG_DAEMON_LIMIT` | `32` (`<=0` disables) |
 
+NMG sets `--max-semi-space-size=8` for auto-start, `daemon start` and controlled reload to limit young-generation growth during query bursts. Explicit heap size settings in Node arguments or `NODE_OPTIONS` take precedence. Direct `daemon run` uses the caller’s runtime settings.
+
 ## R1: Daemon idle timeout
 
 ### Behavior

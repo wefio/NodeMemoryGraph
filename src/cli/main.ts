@@ -61,6 +61,7 @@ import { captureWorkingStateInvocation, renderLabOutput } from "../surface/lab-c
 import {
   assertDaemonCapability,
   assertDaemonProtocol,
+  daemonLaunchArgs,
   DAEMON_READY_TIMEOUT_MS,
   parseDaemonHello,
 } from "../host/daemon/daemon-client.ts";
@@ -313,7 +314,7 @@ async function runDaemonCommand(
     if (!entrypoint) throw new Error("cannot locate the NMG CLI entrypoint");
     const child = spawn(
       process.execPath,
-      [...process.execArgv, entrypoint, "daemon", "run", "--db", service.databasePath],
+      daemonLaunchArgs(entrypoint, service.databasePath, { inheritAll: true }),
       {
         detached: true,
         stdio: "ignore",

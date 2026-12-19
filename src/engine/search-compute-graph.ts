@@ -152,6 +152,12 @@ type TailSelection = { readonly [tailPick]?: true };
 type RankableMemory = Pick<SearchCandidate, "memory" | "combinedScore">;
 type HybridSignals = ReadonlyMap<string, MemoryHybridPage["candidates"][number]>;
 
+function indexHybridSignals(page: MemoryHybridPage): HybridSignals {
+  const signals = new Map<string, MemoryHybridPage["candidates"][number]>();
+  for (const row of page.candidates) signals.set(row.entity.value.id, row);
+  return signals;
+}
+
 function alignNeeds(
   shared: ReturnType<typeof matchQueryNeeds> | undefined,
   candidates: readonly { id: string }[],
@@ -191,12 +197,13 @@ async function selectStandardHybrid<T extends RankableMemory>(
   cjkPostings?: MemoryHybridPage["cjkPostings"],
 ): Promise<(T & TailSelection)[]> {
   if (rerankGraph === false && !budget) return ranked.slice(0, limit);
-  const byId = new Map(ranked.map((candidate) => [candidate.memory.id, candidate]));
+  const byId = new Map<string, T>();
   const candidates = ranked.map((candidate) => {
+    byId.set(candidate.memory.id, candidate);
     const meta = turnMeta?.get(candidate.memory.id);
     const normalizedStatement = normalizedStatements?.get(candidate.memory.id);
     return toRerankCandidateFromRecord(candidate.memory, candidate.combinedScore, {
-      ...(normalizedStatement !== undefined ? { normalizedStatement } : {}),
+      normalizedStatement,
       sessionId:
         candidate.memory.sourceSessionId ??
         candidate.memory.sessionId ??
@@ -447,7 +454,7 @@ function evaluateHybridPage(
           backfill: params.budgetBackfill === true,
         }
       : undefined;
-  const signals = new Map(page.candidates.map((row) => [row.entity.value.id, row]));
+  const signals = indexHybridSignals(page);
   const vocabulary = params.cacheVocabulary === true ? port.retrievalVocabulary : undefined;
   const queryVector = semantic?.vector ? Float32Array.from(semantic.vector) : undefined;
   if (page.exhaustive && params.deferredNodes === true) {
@@ -512,6 +519,7 @@ function readSnapshotExecution(
   trace: SnapshotResponseExecution["trace"],
 ): SnapshotResponseExecution {
   return {
+    borrowFrozenRecords: true,
     vectorRead:
       params.vectorRead === "eligible-scan" || params.vectorRead === "cached-exact"
         ? params.vectorRead
@@ -573,7 +581,7 @@ function evaluateRawResponses(
   { options, limit }: AnalyzedSearchQuery,
   params: Readonly<Record<string, unknown>>,
 ): Promise<MemorySearchResult[]> {
-  const signals = new Map(page.candidates.map((item) => [item.entity.value.id, item]));
+  const signals = indexHybridSignals(page);
   return hydrateCandidates(
     port,
     page.candidates.map(({ entity }) => entity),

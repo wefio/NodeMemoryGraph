@@ -3,11 +3,18 @@ import { boostJoint, computeJointResponse, type JointMatch } from "./joint-match
 import { normalize } from "../memory-normalization.ts";
 import { bm25TfFraction } from "./bm25-pool.ts";
 import type { TurnRuns } from "./match-response.ts";
-import { contiguousRuns, offsetResponseColumns } from "./offset-response.ts";
+import {
+  contiguousRuns,
+  offsetResponseColumns,
+  standardizedOffsetColumns,
+  visitTurnWindows,
+} from "./offset-response.ts";
 import { getRerankCandidateIndex, type RerankContext } from "./rerank-types.ts";
 import {
   reciprocalRankResponse,
+  responseScale,
   standardizeResponse,
+  standardizeResponseInPlace,
   tensorIdfResponse,
 } from "./response-readout.ts";
 import { CJK_RUN_PATTERN, searchTerms } from "./search-ranking.ts";
@@ -83,18 +90,28 @@ function countOccurrences(text: string, term: string): number {
 
 // Missing, duplicate and isolated turns retain their own response. Walk
 // the sorted runs in the same order as the explicit PPR neighborhood.
-function propagateArray(values: Float64Array, { runs }: TurnRuns): Float64Array {
-  const out = values.slice();
+// Both term responses use the same three-turn window. Isolated rows keep
+// their own value, and the two inputs stay raw until propagation finishes.
+function propagateTerms(idf: Float64Array, sat: Float64Array, { runs }: TurnRuns) {
+  const litTurnProp = idf.slice();
+  const litSatTurnProp = sat.slice();
   for (const run of runs) {
-    for (let i = 0; i < run.length; i++) {
-      const start = Math.max(0, i - 1);
-      const end = Math.min(run.length, i + 2);
-      let sum = 0;
-      for (let k = start; k < end; k++) sum += values[run[k]!.index]!;
-      out[run[i]!.index] = sum / (end - start);
-    }
+    visitTurnWindows(run, 1, (target, start, end) => {
+      let binary = 0;
+      let saturated = 0;
+      for (let k = start; k < end; k++) {
+        const index = run[k]!.index;
+        binary += idf[index]!;
+        saturated += sat[index]!;
+      }
+      litTurnProp[target] = binary / (end - start);
+      litSatTurnProp[target] = saturated / (end - start);
+    });
   }
-  return out;
+  return {
+    litTurnProp: standardizeResponseInPlace(litTurnProp),
+    litSatTurnProp: standardizeResponseInPlace(litSatTurnProp),
+  };
 }
 
 function relatedDense(candidates: RerankContext["candidates"], zVec: Float64Array) {
@@ -122,18 +139,28 @@ function relatedDense(candidates: RerankContext["candidates"], zVec: Float64Arra
   };
 }
 
-function queryMarginStats(zF0: Float64Array): { gap20: number; headStd: number } {
-  const n = zF0.length;
-  if (n === 0) return { gap20: 0, headStd: 0 };
-  const sorted = Float64Array.from(zF0).sort((a, b) => b - a);
-  const gap20 = n > 20 ? sorted[19]! - sorted[20]! : 0;
-  const headLen = Math.min(20, n);
-  let mean = 0;
-  for (let i = 0; i < headLen; i++) mean += sorted[i]!;
-  mean /= headLen;
-  let sq = 0;
-  for (let i = 0; i < headLen; i++) sq += (sorted[i]! - mean) ** 2;
-  return { gap20, headStd: Math.sqrt(sq / headLen) };
+// Keep one challenger beyond the first 20. Equal scores retain input order.
+function marginHead(values: Float64Array) {
+  const head = new Float64Array(Math.min(values.length, 21));
+  for (let i = 0; i < values.length; i++) {
+    const value = values[i]!;
+    // NaN makes the original comparator non-transitive. Preserve its sort behavior.
+    if (Number.isNaN(value)) return values.slice().sort((a, b) => b - a);
+    if (i >= head.length && value <= head[head.length - 1]!) continue;
+    let j = Math.min(i, head.length - 1);
+    while (j > 0 && value > head[j - 1]!) {
+      head[j] = head[j - 1]!;
+      j--;
+    }
+    head[j] = value;
+  }
+  return head;
+}
+
+function queryMarginStats(zF0: Float64Array) {
+  const head = marginHead(zF0);
+  const gap20 = head.length > 20 ? head[19]! - head[20]! : 0;
+  return { gap20, headStd: responseScale(head.subarray(0, 20)).std };
 }
 
 /**
@@ -148,54 +175,46 @@ function createCandidateColumns(
   const bm25 = new Float64Array(n);
   const vec = new Float64Array(n);
   const f0 = new Float64Array(n);
-  const logLenRaw = new Float64Array(n);
-  const recencyRaw = new Float64Array(n);
-  let hasAnyTimestamp = false;
-  let hasAnyTurn = false;
+  const logLen = new Float64Array(n);
+  const recencyNorm = new Float64Array(n);
 
   for (let i = 0; i < n; i++) {
     const c = candidates[i]!;
     bm25[i] = c.bm25 ?? 0;
     vec[i] = c.vectorScore ?? 0;
     f0[i] = c.combinedScore;
-    logLenRaw[i] = Math.log1p(c.statement.length);
+    logLen[i] = Math.log1p(c.statement.length);
     const ts = index.timestampMs.get(c.id) ?? null;
     if (ts !== null) {
-      recencyRaw[i] = ts;
-      hasAnyTimestamp = true;
+      recencyNorm[i] = ts;
     } else if (typeof c.turnOrdinal === "number" && Number.isFinite(c.turnOrdinal)) {
-      recencyRaw[i] = c.turnOrdinal;
-      hasAnyTurn = true;
+      recencyNorm[i] = c.turnOrdinal;
     }
   }
-  return { bm25, vec, f0, logLenRaw, recencyRaw, hasAnyTimestamp, hasAnyTurn };
+  // Normalize before publishing the shared match. Repeated readouts must
+  // never modify these columns. An entirely missing recency column stays zero.
+  standardizeResponseInPlace(logLen);
+  standardizeResponseInPlace(recencyNorm);
+  return { bm25, vec, f0, logLen, recencyNorm };
 }
 
-function buildTopologyColumns(
-  candidates: RerankContext["candidates"],
-  bm25: Float64Array,
-  vec: Float64Array,
-  turns: TurnRuns,
-  shareRanks: boolean,
-) {
-  const offsetCols = offsetResponseColumns(candidates, bm25, vec, turns.runs);
+function buildTopologyColumns(bm25: Float64Array, vec: Float64Array, offsetCols: Float64Array[]) {
   const frame10 = [bm25, vec, ...offsetCols];
-  let firstPair: Float64Array | undefined;
-  const topoBRank = reciprocalRankResponse(
-    frame10,
-    shareRanks
-      ? {
-          length: 2,
-          write: (values) => {
-            firstPair = values;
-          },
-        }
-      : undefined,
-  );
+  // The first two columns are always BM25 and vector, even when constant.
+  let rrf2!: Float64Array;
+  const topoBRank = reciprocalRankResponse(frame10, {
+    length: 2,
+    write: (prefix) => {
+      rrf2 = prefix;
+    },
+  });
+  // Both readouts need raw offsets. Reuse their storage only after pooling.
+  const topoBTidf = standardizeResponseInPlace(tensorIdfResponse(frame10));
+  for (const col of offsetCols) standardizeResponseInPlace(col);
   return {
-    rrf2: firstPair ?? reciprocalRankResponse([bm25, vec]),
-    zOffsets: offsetCols.map((col) => standardizeResponse(col)),
-    topoBTidf: standardizeResponse(tensorIdfResponse(frame10)),
+    rrf2,
+    zOffsets: offsetCols,
+    topoBTidf,
     topoBRank,
   };
 }
@@ -215,14 +234,15 @@ function recordTermHit(
   candIdx: number,
   text: string,
   term: string,
-  dlNorm: Float64Array,
+  avgLen: number,
   litFracRaw: Float64Array,
   supports?: number[][],
   axis = 0,
 ): void {
   litFracRaw[candIdx] = litFracRaw[candIdx]! + 1;
   if (supports) (supports[candIdx] ??= []).push(axis);
-  const sat = bm25TfFraction(countOccurrences(text, term), 1.5 * dlNorm[candIdx]!);
+  const lengthNorm = 0.25 + 0.75 * (text.length / avgLen);
+  const sat = bm25TfFraction(countOccurrences(text, term), 1.5 * lengthNorm);
   const h = acc.hitCount++;
   acc.hitIdx[h] = candIdx;
   acc.hitSat[h] = sat;
@@ -234,7 +254,7 @@ function scanTermHitsFull(
   acc: SparseHitAccumulator,
   term: string,
   normalizedStatements: readonly string[],
-  dlNorm: Float64Array,
+  avgLen: number,
   litFracRaw: Float64Array,
   supports?: number[][],
   axis = 0,
@@ -242,7 +262,7 @@ function scanTermHitsFull(
   for (let i = 0; i < normalizedStatements.length; i++) {
     const text = normalizedStatements[i]!;
     if (text.includes(term)) {
-      recordTermHit(acc, i, text, term, dlNorm, litFracRaw, supports, axis);
+      recordTermHit(acc, i, text, term, avgLen, litFracRaw, supports, axis);
     }
   }
 }
@@ -251,7 +271,7 @@ function scanTermHitsViaPostings(
   acc: SparseHitAccumulator,
   term: string,
   normalizedStatements: readonly string[],
-  dlNorm: Float64Array,
+  avgLen: number,
   picked: { readonly exactBigram: boolean; readonly list: Int32Array },
   candIdxOfProjRow: Int32Array,
   litFracRaw: Float64Array,
@@ -264,7 +284,7 @@ function scanTermHitsViaPostings(
     if (i < 0) continue;
     const text = normalizedStatements[i]!;
     if (!exactBigram && !text.includes(term)) continue;
-    recordTermHit(acc, i, text, term, dlNorm, litFracRaw, supports, axis);
+    recordTermHit(acc, i, text, term, avgLen, litFracRaw, supports, axis);
   }
 }
 
@@ -348,14 +368,10 @@ function normalizeTermAccumulator(values: Float64Array, normSq: number): void {
   for (let i = 0; i < values.length; i++) values[i] = values[i]! * inv;
 }
 
-function computeStatementDlNorm(normalizedStatements: readonly string[]): Float64Array {
-  const n = normalizedStatements.length;
+function averageStatementLength(normalizedStatements: readonly string[]): number {
   let totalLen = 0;
-  for (let i = 0; i < n; i++) totalLen += normalizedStatements[i]!.length;
-  const avgLen = Math.max(1e-6, totalLen / n);
-  const dlNorm = new Float64Array(n);
-  for (let i = 0; i < n; i++) dlNorm[i] = 0.25 + 0.75 * (normalizedStatements[i]!.length / avgLen);
-  return dlNorm;
+  for (const text of normalizedStatements) totalLen += text.length;
+  return Math.max(1e-6, totalLen / normalizedStatements.length);
 }
 
 export interface SelectionContext extends Pick<RerankContext, "candidates" | "cjkPostings"> {
@@ -398,7 +414,7 @@ function buildLiteralColumns(
   const litSatRaw = new Float64Array(n);
   const litFracRaw = new Float64Array(n);
   if (terms.length) {
-    const dlNorm = computeStatementDlNorm(normalizedStatements);
+    const avgLen = averageStatementLength(normalizedStatements);
     const candIdxOfProjRow = buildCandIdxOfProjRow(candidates, cjkPostings);
     const acc: SparseHitAccumulator = {
       hitIdx: new Int32Array(n),
@@ -422,7 +438,7 @@ function buildLiteralColumns(
           acc,
           term,
           normalizedStatements,
-          dlNorm,
+          avgLen,
           picked,
           candIdxOfProjRow,
           litFracRaw,
@@ -430,7 +446,7 @@ function buildLiteralColumns(
           axis,
         );
       } else {
-        scanTermHitsFull(acc, term, normalizedStatements, dlNorm, litFracRaw, supports, axis);
+        scanTermHitsFull(acc, term, normalizedStatements, avgLen, litFracRaw, supports, axis);
       }
       if (rareTerms) captureRareTerm(rareTerms, term, n, acc.hitIdx, acc.hitCount);
       accumulateSparseTermIdf(acc, n, litIdfRaw, litSatRaw, norms);
@@ -439,12 +455,12 @@ function buildLiteralColumns(
     normalizeTermAccumulator(litSatRaw, norms.satNormSq);
     for (let i = 0; i < n; i++) litFracRaw[i] = litFracRaw[i]! / terms.length;
   }
+  const propagated = propagateTerms(litIdfRaw, litSatRaw, turns);
   return {
-    litIdf: standardizeResponse(litIdfRaw),
-    litSat: standardizeResponse(litSatRaw),
-    litFrac: standardizeResponse(litFracRaw),
-    litTurnProp: standardizeResponse(propagateArray(litIdfRaw, turns)),
-    litSatTurnProp: standardizeResponse(propagateArray(litSatRaw, turns)),
+    litIdf: standardizeResponseInPlace(litIdfRaw),
+    litSat: standardizeResponseInPlace(litSatRaw),
+    litFrac: standardizeResponseInPlace(litFracRaw),
+    ...propagated,
     terms,
   };
 }
@@ -555,7 +571,7 @@ export function evaluateConvergedResponses(
       featureNames: CONVERGED_FEATURE_NAMES,
       data: new Float64Array(),
     };
-  return materializeConverged(evaluateConvergedColumns(context, match, turns, false));
+  return materializeConverged(evaluateConvergedColumns(context, match, turns));
 }
 
 export type ConvergedColumns = ReturnType<typeof evaluateConvergedColumns> & {
@@ -574,7 +590,12 @@ export function materializeConverged(input: ConvergedInput): ConvergedFeatureMat
     featureNames: CONVERGED_FEATURE_NAMES,
     data,
     ...(input.jointBonus ? { jointBonus: input.jointBonus } : {}),
-    ...(input.sparseBridge ? { sparseBridge: input.sparseBridge } : {}),
+    ...(input.sparseBridge !== undefined
+      ? {
+          sparseBridge:
+            input.sparseBridge === 0 ? new Float64Array(input.numCandidates) : input.sparseBridge,
+        }
+      : {}),
     ...(input.rareTerms ? { rareTerms: input.rareTerms } : {}),
     ...(input.smoothResidual ? { smoothResidual: input.smoothResidual } : {}),
   };
@@ -586,7 +607,6 @@ export function evaluateConvergedColumns(
   context: RerankContext,
   { channels: base, normalizedStatements, queryText }: ConvergedMatchResponses,
   turns: ReturnType<typeof addressConvergedResponses>,
-  shareRanks = true,
   joint?: JointMatch,
   smoothMode?: SmoothHypergraphMode,
   collectRare = false,
@@ -596,7 +616,8 @@ export function evaluateConvergedColumns(
   const zBm25 = standardizeResponse(bm25);
   const zVec = standardizeResponse(vec);
   const zF0 = standardizeResponse(f0);
-  const topology = buildTopologyColumns(candidates, bm25, vec, turns, shareRanks);
+  const offsets = standardizedOffsetColumns(zBm25, zVec, turns.runs);
+  const topology = buildTopologyColumns(bm25, vec, offsets);
   const supports = joint ? new Array<number[]>(candidates.length) : undefined;
   const rareTerms: RareTerm[] | undefined = collectRare ? [] : undefined;
   const literal = buildLiteralColumns(
@@ -652,11 +673,6 @@ export function evaluateConvergedColumns(
     isDateQ: DATE_QUERY_RE.test(queryText),
     isNumQ: NUM_QUERY_RE.test(queryText),
     linkDense: relatedDense(candidates, zVec),
-    recencyNorm:
-      base.hasAnyTimestamp || base.hasAnyTurn
-        ? standardizeResponse(base.recencyRaw)
-        : new Float64Array(candidates.length),
-    logLen: standardizeResponse(base.logLenRaw),
     ...queryMarginStats(zF0),
     qNumTerms: Math.log1p(literal.terms.length),
   };
@@ -666,7 +682,7 @@ export function evaluateConvergedColumns(
     zF0,
     topoBTidf: topology.topoBTidf,
     ...(jointBonus ? { jointBonus } : {}),
-    ...(sparseBridge ? { sparseBridge } : {}),
+    ...(sparseBridge !== undefined ? { sparseBridge } : {}),
     ...(rareTerms ? { rareTerms } : {}),
     write: (index: number, data: Float64Array, base: number, skipRaw = false) =>
       writeFeatureRow(data, base, index, candidates, columns, skipRaw),
@@ -695,5 +711,5 @@ export function matchAnchor(
   }
   if (!structure) return { z };
   const offsets = offsetResponseColumns(context.candidates, bm25, vec, turns.runs);
-  return { z, topology: standardizeResponse(tensorIdfResponse([bm25, vec, ...offsets])) };
+  return { z, topology: standardizeResponseInPlace(tensorIdfResponse([bm25, vec, ...offsets])) };
 }

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  anchoredChannelCorrection,
+  standardizedPriorCorrection,
   channelPoolOperator,
   channelProfileMixOperator,
   projectChannelDirection,
@@ -12,7 +12,10 @@ import {
   selectChannelColumns,
 } from "../../src/engine/operators/channel-properties.ts";
 import { selectMmr, selectExpectedCoverage } from "../../src/engine/operators/expected-coverage.ts";
-import { offsetResponseOperator } from "../../src/engine/operators/offset-response.ts";
+import {
+  offsetResponseColumns,
+  offsetResponseOperator,
+} from "../../src/engine/operators/offset-response.ts";
 import {
   lengthAwareSelection,
   reciprocalRankResponse,
@@ -80,6 +83,32 @@ test("tensor IDF normalizes the active direction and preserves constant masks", 
   assert.deepEqual(result, channel([0, 0.5, 1]));
 });
 
+test("TensorIDF preserves global weights and accumulation order across partial blocks", () => {
+  const columns = [
+    Float64Array.from({ length: 1025 }, (_, i) => Math.sin(i)),
+    Float64Array.from({ length: 1025 }, (_, i) => (i === 1024 ? 100 : (i % 7) - 3)),
+    new Float64Array(1025).fill(8),
+  ];
+  const original = columns.map((col) => col.slice());
+  const expected = new Float64Array(1025);
+  let squared = 0;
+  for (const column of columns) {
+    const min = Math.min(...column);
+    const span = Math.max(...column) - min;
+    if (span <= 1e-12) continue;
+    const normalized = column.map((x) => (x - min) / span);
+    const df = normalized.reduce((sum, x) => sum + x, 0);
+    const weight = Math.log((column.length + 1) / (df + 1));
+    squared += weight * weight;
+    for (let i = 0; i < column.length; i++) expected[i] = expected[i]! + weight * normalized[i]!;
+  }
+  assert.deepEqual(
+    tensorIdfResponse(columns),
+    expected.map((x) => x / Math.sqrt(squared)),
+  );
+  assert.deepEqual(columns, original);
+});
+
 test("PoolA projects TensorIDF and the folded family mix preserves direction norm", () => {
   const columns = [channel([0, 1, 0]), channel([0, 0, 1]), channel([1, 1, 0])];
   const context = { queryText: "", candidates: [] };
@@ -98,10 +127,10 @@ test("anchored Bidir is centered and perpendicular to the score prior", () => {
   const columns = [channel([0, 1, 0, 3]), channel([0, 0, 1, 2]), channel([1, 1, 0, 1])];
   const context = { queryText: "", candidates: [] };
   const base = channelPoolOperator({ default: columns }, context, {}) as Parameters<
-    typeof anchoredChannelCorrection
+    typeof standardizedPriorCorrection
   >[0];
   const prior = channel([0.2, -0.3, 0.5, 1]);
-  const delta = anchoredChannelCorrection(base, prior);
+  const delta = standardizedPriorCorrection(base, standardizeResponse(prior));
   assert.ok(Math.hypot(...delta) > 1e-6);
   assert.ok(Math.abs(delta.reduce((sum, value, i) => sum + value * prior[i]!, 0)) < 1e-12);
   assert.ok(Math.abs(delta.reduce((sum, value) => sum + value, 0)) < 1e-12);
@@ -213,16 +242,18 @@ function directOffsetCoefficients(delta: number): readonly (readonly [number, nu
   ];
 }
 
-function directOffsetResponse(
+function directOffsetColumns(
   candidates: readonly RerankCandidate[],
   runs: readonly (readonly RerankCandidate[])[],
-): Float64Array {
+  positions?: ReadonlySet<number>,
+): Float64Array[] {
   const indices = new Map(candidates.map((candidate, i) => [candidate.id, i]));
   const columns = Array.from({ length: 8 }, () => new Float64Array(candidates.length));
   const words = standardizeResponse(candidates.map(({ bm25 }) => bm25 ?? 0));
   const vectors = standardizeResponse(candidates.map(({ vectorScore }) => vectorScore ?? 0));
   for (const run of runs) {
     for (const [i, target] of run.entries()) {
+      if (positions && !positions.has(i)) continue;
       const sums = new Float64Array(8);
       const masses = new Float64Array(8);
       for (const [j, source] of run.entries()) {
@@ -238,7 +269,32 @@ function directOffsetResponse(
       }
     }
   }
-  const normalized = columns.map(standardizeResponse);
+  return columns;
+}
+
+test("all offset channels preserve both halos and long-run decay across tiles", () => {
+  const run = Array.from({ length: 2051 }, (_, i) => ({
+    ...record(String(i), "", i, "long"),
+    bm25: Math.sin(i * 0.07),
+    vectorScore: (i % 23) / 23,
+  }));
+  const candidates = run.slice().reverse();
+  const positions = new Set([0, 1, 273, 463, 511, 512, 676, 1023, 1024, 1536, 2048, 2050]);
+  const expected = directOffsetColumns(candidates, [run], positions);
+  const actual = offsetResponseColumns(candidates);
+  for (const i of positions) {
+    const row = run.length - 1 - i;
+    for (const [k, column] of expected.entries()) {
+      assert.ok(Math.abs(column[row]! - actual[k]![row]!) < 1e-11, `offset ${k} at turn ${i}`);
+    }
+  }
+});
+
+function directOffsetResponse(
+  candidates: readonly RerankCandidate[],
+  runs: readonly (readonly RerankCandidate[])[],
+) {
+  const normalized = directOffsetColumns(candidates, runs).map(standardizeResponse);
   return standardizeResponse(
     candidates.map((_, i) => normalized.reduce((sum, col) => sum + Math.max(0, col[i]!), 0) / 8),
   );

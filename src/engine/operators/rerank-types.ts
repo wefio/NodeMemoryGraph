@@ -58,6 +58,12 @@ export interface RerankContext {
   readonly sessionKeyOf?: (candidate: RerankCandidate) => string;
 }
 
+export function candidatesById<T extends RerankCandidate>(candidates: readonly T[]) {
+  const byId = new Map<string, T>();
+  for (const candidate of candidates) byId.set(candidate.id, candidate);
+  return byId;
+}
+
 export interface RerankCandidateIndex {
   readonly byId: ReadonlyMap<string, RerankCandidate>;
   readonly vocabulary?: RetrievalVocabulary;
@@ -150,13 +156,12 @@ export function getRerankCandidateIndex(
   const cached = RERANK_INDEX_CACHE.get(candidates);
   if (cached && matchesLexicalExecution(cached, vocabulary, packedLexical)) return cached;
 
-  const byId = new Map<string, RerankCandidate>();
+  let byId: Map<string, RerankCandidate> | undefined;
   const timestampMs = new Map<string, number | null>();
   let maxMs = 0;
   let maxOrd = 0;
 
   for (const candidate of candidates) {
-    byId.set(candidate.id, candidate);
     const ms = parseCandidateTimestampMs(candidate);
     timestampMs.set(candidate.id, ms);
     if (ms !== null && ms > maxMs) maxMs = ms;
@@ -185,7 +190,9 @@ export function getRerankCandidateIndex(
   };
 
   const index: RerankCandidateIndex = {
-    byId,
+    get byId() {
+      return (byId ??= candidatesById(candidates));
+    },
     vocabulary,
     packedLexical,
     timestampMs,

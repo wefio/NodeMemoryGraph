@@ -1,6 +1,6 @@
 import type { ComputeGraphSpec, ComputeOperator } from "../../compute/compute-graph.ts";
 import {
-  anchoredChannelCorrection,
+  standardizedPriorCorrection,
   channelBidirOperator,
   channelPoolOperator,
   channelProfileMixOperator,
@@ -10,7 +10,12 @@ import {
 import { channelBasisOperator, channelPropertyOperator } from "./channel-properties.ts";
 import { offsetResponseColumns } from "./offset-response.ts";
 import { compareScored, numParam, type RerankContext, type ScoredRanking } from "./rerank-types.ts";
-import { responseScale, standardizeResponse } from "./response-readout.ts";
+import {
+  responseScale,
+  standardizeResponse,
+  standardizeResponseInPlace,
+  standardizeWithScale,
+} from "./response-readout.ts";
 
 export type ChannelTopology = "a" | "b" | "c" | "d";
 
@@ -44,9 +49,11 @@ const anchored: ComputeOperator<RerankContext> = (inputs, context, params) =>
 const anchoredBidir: ComputeOperator<RerankContext> = (inputs, { candidates }, params) => {
   const baseline = inputs.anchor as Float64Array;
   const prior = params.prior === "f0" ? anchorValues(candidates) : baseline;
-  const direction = inputs.pool as Parameters<typeof anchoredChannelCorrection>[0];
-  const correction = standardizeResponse(anchoredChannelCorrection(direction, prior));
-  const gain = numParam(params, "gain", 0) * responseScale(baseline).std;
+  const direction = inputs.pool as Parameters<typeof standardizedPriorCorrection>[0];
+  const { z, std } = standardizeWithScale(prior);
+  const correction = standardizeResponseInPlace(standardizedPriorCorrection(direction, z));
+  const gain =
+    numParam(params, "gain", 0) * (prior === baseline ? std : responseScale(baseline).std);
   return scored(
     candidates,
     baseline.map((value, i) => value + gain * correction[i]!),

@@ -4,7 +4,7 @@ import { normalize } from "../memory-normalization.ts";
 import type { TurnRuns } from "./match-response.ts";
 import type { MarginalSelectionOptions } from "./marginal-selection.ts";
 import type { RerankCandidate, RerankContext, ScoredRanking } from "./rerank-types.ts";
-import { standardizeResponse } from "./response-readout.ts";
+import { standardizeResponse, standardizeResponseInPlace } from "./response-readout.ts";
 
 export type HypergraphMode = "gap_idf" | "bipartite_bridge" | "gap_bridge" | "sparse_bridge";
 export type JointEdgeRelation = "turn" | "session" | "day" | "mixed";
@@ -712,7 +712,9 @@ function normalizeQueryDirection(
   if (!queryVector || queryVector.length !== dimensions) return undefined;
   const norm = Math.sqrt(squaredL2Norm(queryVector));
   if (!Number.isFinite(norm) || norm <= 0) return undefined;
-  return Float64Array.from(queryVector, (x) => x / norm);
+  const direction = new Float64Array(dimensions);
+  for (let d = 0; d < dimensions; d++) direction[d] = queryVector[d]! / norm;
+  return direction;
 }
 
 function buildOrthogonalHyperedges(
@@ -740,7 +742,8 @@ function buildOrthogonalHyperedges(
     if (!Number.isFinite(uNorm) || uNorm <= 1e-8) continue;
     const w = weightAnchors ? Math.exp(-0.5 * Math.max(0, topScore - anchor.rawScore)) : 1;
     const scale = w / uNorm;
-    const u = Float32Array.from(v, (x) => x * scale);
+    const u = new Float32Array(dimensions);
+    for (let d = 0; d < dimensions; d++) u[d] = v[d]! * scale;
     let muDot = 0;
     for (let d = 0; d < dimensions; d++) muDot += mean[d]! * u[d]!;
     edges.push({ u, muDot });
@@ -850,10 +853,9 @@ function computeRawEdgeSimilarity(
 }
 
 function finalizeSemanticScores(raw: Float64Array, anchorSet: ReadonlySet<number>): Float64Array {
-  const zSem = standardizeResponse(raw);
-  const out = new Float64Array(raw.length);
+  const out = standardizeResponseInPlace(raw);
   for (let i = 0; i < raw.length; i++) {
-    if (!anchorSet.has(i)) out[i] = Math.max(0, Math.min(3, zSem[i]!)) / 3;
+    out[i] = anchorSet.has(i) ? 0 : Math.max(0, Math.min(3, out[i]!)) / 3;
   }
   return out;
 }
@@ -1194,13 +1196,16 @@ function mergeTailWithCrossRaw(
   anchorSet: ReadonlySet<number>,
   softScale: number,
 ): Float64Array {
-  const zBase = standardizeResponse(tailRaw);
-  const zCross = standardizeResponse(crossRaw);
-  const out = new Float64Array(tailRaw.length);
+  // Both tail buffers are local to this evaluation and have no raw readers left.
+  const out = standardizeResponseInPlace(tailRaw);
+  const zCross = standardizeResponseInPlace(crossRaw);
   for (let i = 0; i < out.length; i++) {
-    if (anchorSet.has(i)) continue;
+    if (anchorSet.has(i)) {
+      out[i] = 0;
+      continue;
+    }
     const crossContrib = hasCross[i] ? CROSS_TAIL_DECAY * zCross[i]! : -Infinity;
-    const zVal = Math.max(zBase[i]!, crossContrib);
+    const zVal = Math.max(out[i]!, crossContrib);
     out[i] = (softScale * Math.max(0, Math.min(3, zVal))) / 3;
   }
   return out;
@@ -1220,13 +1225,13 @@ function applyCrossSessionTailMeeting(
 
 function buildOrthoUnitEdge(
   row: Float32Array,
-  inv: number,
+  v: Float64Array,
   mean: Float64Array,
   qHat: Float64Array | undefined,
+  weight: number,
 ): UnitEdge | undefined {
   const dims = mean.length;
-  const v = new Float64Array(dims);
-  for (let d = 0; d < dims; d++) v[d] = row[d]! * inv - mean[d]!;
+  for (let d = 0; d < dims; d++) v[d] = row[d]! - mean[d]!;
   if (qHat) {
     let proj = 0;
     for (let d = 0; d < dims; d++) proj += v[d]! * qHat[d]!;
@@ -1236,9 +1241,17 @@ function buildOrthoUnitEdge(
   for (let d = 0; d < dims; d++) normSq += v[d]! * v[d]!;
   const uNorm = Math.sqrt(normSq);
   if (!Number.isFinite(uNorm) || uNorm <= 1e-8) return undefined;
-  const u = Float32Array.from(v, (x) => x / uNorm);
+  const u = new Float32Array(dims);
   let muDot = 0;
-  for (let d = 0; d < dims; d++) muDot += mean[d]! * u[d]!;
+  // Round the unit direction to Float32 before computing either weighted output.
+  for (let d = 0; d < dims; d++) {
+    u[d] = v[d]! / uNorm;
+    muDot += mean[d]! * u[d]!;
+  }
+  if (weight < 1 - 1e-12) {
+    for (let d = 0; d < dims; d++) u[d] = u[d]! * weight;
+    muDot *= weight;
+  }
   return { u, muDot };
 }
 
@@ -1318,19 +1331,14 @@ function buildCrossBridgeEdgesFromSoa(
 ): CrossBridgeEdge[] {
   const indices = pickCrossBridgeIndices(candidates, zRaw, anchorSet);
   const edges: CrossBridgeEdge[] = [];
+  const scratch = new Float64Array(mean.length);
   for (const idx of indices) {
     const row = soa.getNormalizedRow(ids[idx]!);
     if (!row) continue;
-    const edge = buildOrthoUnitEdge(row, 1, mean, qHat);
+    const edge = buildOrthoUnitEdge(row, scratch, mean, qHat, 1);
     if (edge) edges.push({ ...edge, sessionId: candidates[idx]!.sessionId ?? null });
   }
   return edges;
-}
-
-function scaleUnitEdge(edge: UnitEdge, weight: number): UnitEdge {
-  if (weight >= 1 - 1e-12) return edge;
-  const u = Float32Array.from(edge.u, (x) => x * weight);
-  return { u, muDot: edge.muDot * weight };
 }
 
 function buildAnchorEdgesFromSoa(
@@ -1342,13 +1350,13 @@ function buildAnchorEdgesFromSoa(
 ): UnitEdge[] {
   const edges: UnitEdge[] = [];
   const topScore = anchors[0]?.rawScore ?? 0;
+  const scratch = new Float64Array(mean.length);
   for (const anchor of anchors) {
     const row = soa.getNormalizedRow(ids[anchor.index]!);
     if (!row) continue;
-    const edge = buildOrthoUnitEdge(row, 1, mean, qHat);
-    if (!edge) continue;
     const w = Math.exp(-0.5 * Math.max(0, topScore - anchor.rawScore));
-    edges.push(scaleUnitEdge(edge, w));
+    const edge = buildOrthoUnitEdge(row, scratch, mean, qHat, w);
+    if (edge) edges.push(edge);
   }
   return edges;
 }
@@ -1374,7 +1382,7 @@ function computeConstrainedBidirTailSoa(
   zF0: Float64Array,
   crossSession: boolean,
   marginDampened: boolean,
-): Float64Array | undefined {
+): Float64Array | 0 | undefined {
   const n = context.candidates.length;
   const ids = context.candidates.map((c) => c.id);
   const lookup = soa.resolveIds(ids);
@@ -1382,7 +1390,7 @@ function computeConstrainedBidirTailSoa(
   const mean = soa.aliveCount === n ? soa.computeMean() : soa.computeMeanResolved(lookup);
   const qHat = normalizeQueryDirection(context.queryVector, soa.dimensions);
   const edges = buildAnchorEdgesFromSoa(anchors, ids, soa, mean, qHat);
-  if (edges.length === 0) return new Float64Array(n);
+  if (edges.length === 0) return 0;
 
   const { allTerms, unmetTerms } = collectQueryGapTerms(
     queryText,
@@ -1439,16 +1447,16 @@ function computeConstrainedBidirTailPool(
   zF0: Float64Array,
   crossSession: boolean,
   marginDampened: boolean,
-): Float64Array {
+): Float64Array | 0 {
   const n = context.candidates.length;
   if (!context.feedbackVectors || context.feedbackVectors.size < n) {
-    return new Float64Array(n);
+    return 0;
   }
   const pool = loadNormalizedVectors(context.candidates, context.feedbackVectors);
-  if (!pool) return new Float64Array(n);
+  if (!pool) return 0;
   const qHat = normalizeQueryDirection(context.queryVector, pool.dimensions);
   const edges = buildOrthogonalHyperedges(anchors, pool, qHat, true);
-  if (edges.length === 0) return new Float64Array(n);
+  if (edges.length === 0) return 0;
 
   const { allTerms, unmetTerms } = collectQueryGapTerms(
     queryText,
@@ -1499,8 +1507,10 @@ function computeConstrainedBidirTailPool(
 /**
  * Constrained bidirectional tail-to-tail meeting with semantic/lexical propagation checks
  * and optional cross-session second-stage tail bridging (`crossSession = true`).
+ * Zero keeps smooth selection active even when the bridge has no signal.
+ * Undefined from the SoA path alone requests fallback to the vector pool.
  */
-export function computeConstrainedBidirTailResponse(
+function constrainedBridge(
   context: RerankContext,
   normalizedStatements: readonly string[],
   queryText: string,
@@ -1508,11 +1518,11 @@ export function computeConstrainedBidirTailResponse(
   topoBTidf: Float64Array,
   crossSession: boolean,
   marginDampened = false,
-): Float64Array {
+): Float64Array | 0 {
   const n = context.candidates.length;
-  if (n < 8) return new Float64Array(n);
+  if (n < 8) return 0;
   const anchors = selectTopAnchors(context.candidates, zF0, topoBTidf);
-  if (anchors.length === 0) return new Float64Array(n);
+  if (anchors.length === 0) return 0;
   if (context.vectorSoa) {
     const soaOut = computeConstrainedBidirTailSoa(
       context,
@@ -1524,7 +1534,7 @@ export function computeConstrainedBidirTailResponse(
       crossSession,
       marginDampened,
     );
-    if (soaOut) return soaOut;
+    if (soaOut !== undefined) return soaOut;
   }
   return computeConstrainedBidirTailPool(
     context,
@@ -1535,6 +1545,13 @@ export function computeConstrainedBidirTailResponse(
     crossSession,
     marginDampened,
   );
+}
+
+export function computeConstrainedBidirTailResponse(
+  ...args: Parameters<typeof constrainedBridge>
+): Float64Array {
+  const signal = constrainedBridge(...args);
+  return signal === 0 ? new Float64Array(args[0].candidates.length) : signal;
 }
 
 /**
@@ -1635,7 +1652,7 @@ function scorePoolWithState(pool: NormalizedVectorPool, state: KdaState): Float6
   for (let i = 0; i < n; i++) {
     raw[i] = dotF32(pool.rows[i]!, state.q32) * pool.invNorm[i]! - state.muDot;
   }
-  return standardizeResponse(raw);
+  return standardizeResponseInPlace(raw);
 }
 
 function pickKdaBridgeNode(
@@ -2046,7 +2063,7 @@ export function computeSmoothBridgeSignal(
   zF0: Float64Array,
   zVec: Float64Array,
   topoBTidf: Float64Array,
-): Float64Array {
+): Float64Array | 0 {
   if (mode === "sparse") {
     return computeSparseBridgeResponse(
       context,
@@ -2076,7 +2093,7 @@ export function computeSmoothBridgeSignal(
     mode === "bidir_cross" ||
     mode === "bidir_cross_margin"
   ) {
-    return computeConstrainedBidirTailResponse(
+    return constrainedBridge(
       context,
       normalizedStatements,
       queryText,

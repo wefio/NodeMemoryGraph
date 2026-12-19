@@ -1,31 +1,70 @@
-/** Population standard deviation, with the same floor as the research readouts. */
+import { DEFAULT_SEGMENT_CAPACITY } from "../../compute/segmented-vector-soa.ts";
+
+// The accumulator crosses block boundaries unchanged. Combining independent
+// floating-point partial sums would change ranking ties.
+function reduceBlocks<S>(
+  length: number,
+  initial: S,
+  consume: (state: S, start: number, end: number) => S,
+): S {
+  let state = initial;
+  for (let start = 0; start < length; start += DEFAULT_SEGMENT_CAPACITY) {
+    state = consume(state, start, Math.min(start + DEFAULT_SEGMENT_CAPACITY, length));
+  }
+  return state;
+}
+
+export function responseMean(values: ArrayLike<number>) {
+  const sum = reduceBlocks(values.length, 0, (total, start, end) => {
+    for (let i = start; i < end; i++) total += values[i]!;
+    return total;
+  });
+  return values.length ? sum / values.length : 0;
+}
+
+/** Population statistics, with a separate centered pass for numerical stability. */
 export function responseScale(values: ArrayLike<number>) {
-  let sum = 0;
-  for (let i = 0; i < values.length; i++) sum += values[i]!;
-  const mean = values.length ? sum / values.length : 0;
-  let squared = 0;
-  for (let i = 0; i < values.length; i++) squared += (values[i]! - mean) ** 2;
+  const mean = responseMean(values);
+  const squared = reduceBlocks(values.length, 0, (total, start, end) => {
+    for (let i = start; i < end; i++) total += (values[i]! - mean) ** 2;
+    return total;
+  });
   return { mean, std: Math.sqrt(squared / Math.max(1, values.length)) };
 }
 
 export function standardizeResponse(values: ArrayLike<number>): Float64Array {
-  const { mean, std } = responseScale(values);
+  return writeStandardized(values, new Float64Array(values.length));
+}
+
+/** Only for private buffers after the last consumer of the raw response. */
+export function standardizeResponseInPlace(values: Float64Array): Float64Array {
+  return writeStandardized(values, values);
+}
+
+export function standardizeWithScale(values: Float64Array) {
+  const scale = responseScale(values);
+  return { z: writeStandardized(values, new Float64Array(values.length), scale), std: scale.std };
+}
+
+function writeStandardized(
+  values: ArrayLike<number>,
+  out: Float64Array,
+  { mean, std } = responseScale(values),
+): Float64Array {
   const n = values.length;
-  const out = new Float64Array(n);
   const denom = Math.max(1e-6, std);
   for (let i = 0; i < n; i++) out[i] = (values[i]! - mean) / denom;
   return out;
 }
 
-function snapshotReciprocalRank(
+function finishReciprocalRank(
   sums: Float64Array,
   maxima: Float64Array,
   active: number,
 ): Float64Array {
-  if (!active) return sums.slice();
-  const combined = new Float64Array(sums.length);
-  for (let i = 0; i < sums.length; i++) combined[i] = sums[i]! / active + 0.5 * maxima[i]!;
-  return standardizeResponse(combined);
+  if (!active) return sums;
+  for (let i = 0; i < sums.length; i++) sums[i] = sums[i]! / active + 0.5 * maxima[i]!;
+  return standardizeResponseInPlace(sums);
 }
 
 function insertionSortDesc(order: Int32Array, lo: number, hi: number, column: Float64Array): void {
@@ -191,7 +230,7 @@ export function reciprocalRankResponse(
   let active = 0;
   const order = new Int32Array(size);
   for (let colIdx = 0; colIdx < columns.length; colIdx++) {
-    if (colIdx === prefix?.length) prefix.write(snapshotReciprocalRank(sums, maxima, active));
+    if (colIdx === prefix?.length) prefix.write(finishReciprocalRank(sums.slice(), maxima, active));
     const column = columns[colIdx]!;
     if (size === 0) continue;
     const { min, max, nonZero } = scanColumnRange(column, size);
@@ -203,7 +242,7 @@ export function reciprocalRankResponse(
       accumulateDenseColumn(column, order, sums, maxima);
     }
   }
-  const result = snapshotReciprocalRank(sums, maxima, active);
+  const result = finishReciprocalRank(sums, maxima, active);
   if (prefix?.length === columns.length) prefix.write(result.slice());
   return result;
 }
@@ -246,42 +285,87 @@ export function lengthAwarePriorities(
   );
 }
 
-export function fitTensorIdfColumn(column: Float64Array) {
-  const n = column.length;
-  if (!n) return undefined;
-  let min = Infinity;
-  let max = -Infinity;
-  for (let i = 0; i < n; i++) {
-    const value = column[i]!;
-    if (value < min) min = value;
-    if (value > max) max = value;
-  }
+/** Fit over the whole query frame. Keep the original summation order even across blocks. */
+function tensorIdfRange(column: Float64Array, observed?: Uint8Array) {
+  const { min, max, count } = reduceBlocks(
+    column.length,
+    { min: Infinity, max: -Infinity, count: 0 },
+    (state, start, end) => {
+      let { min, max, count } = state;
+      for (let i = start; i < end; i++) {
+        if (observed && !observed[i]) continue;
+        const value = column[i]!;
+        if (value < min) min = value;
+        if (value > max) max = value;
+        count++;
+      }
+      state.min = min;
+      state.max = max;
+      state.count = count;
+      return state;
+    },
+  );
   const span = max - min;
-  if (span <= 1e-12) return undefined;
-  const normalized = new Float64Array(n);
-  let df = 0;
-  for (let i = 0; i < n; i++) {
-    const value = (column[i]! - min) / span;
-    normalized[i] = value;
-    df += value;
-  }
-  return { normalized, weight: Math.log((n + 1) / (df + 1)) };
+  if (!count || span <= 1e-12) return undefined;
+  return { min, span, count };
+}
+
+function tensorWeight(
+  column: Float64Array,
+  range: NonNullable<ReturnType<typeof tensorIdfRange>>,
+  observed?: Uint8Array,
+  normalized?: Float64Array,
+) {
+  const { min, span, count } = range;
+  const df = reduceBlocks(column.length, 0, (sum, start, end) => {
+    for (let i = start; i < end; i++) {
+      if (observed && !observed[i]) continue;
+      const value = (column[i]! - min) / span;
+      if (normalized) normalized[i] = value;
+      sum += value;
+    }
+    return sum;
+  });
+  return Math.log((count + 1) / (df + 1));
+}
+
+export function tensorIdfStats(column: Float64Array, observed?: Uint8Array) {
+  const range = tensorIdfRange(column, observed);
+  if (!range) return undefined;
+  return { min: range.min, span: range.span, weight: tensorWeight(column, range, observed) };
+}
+
+/** Only consumers that reuse individual coordinates need a normalized column. */
+export function fitTensorIdfColumn(column: Float64Array) {
+  const range = tensorIdfRange(column);
+  if (!range) return undefined;
+  const normalized = new Float64Array(column.length);
+  return { normalized, weight: tensorWeight(column, range, undefined, normalized) };
 }
 
 /** PoolA from continuous tensor IDF on the supplied response coordinates. */
 export function tensorIdfResponse(columns: readonly Float64Array[]): Float64Array {
   const out = new Float64Array(columns[0]?.length ?? 0);
+  const active = [];
   let weightSquared = 0;
   for (const column of columns) {
-    const fitted = fitTensorIdfColumn(column);
-    if (!fitted) continue;
-    const { normalized, weight } = fitted;
-    weightSquared += weight * weight;
-    for (let i = 0; i < out.length; i++) out[i] = out[i]! + weight * normalized[i]!;
+    const fit = tensorIdfStats(column);
+    if (!fit) continue;
+    active.push({ column, ...fit });
+    weightSquared += fit.weight * fit.weight;
   }
   const norm = Math.sqrt(weightSquared);
-  if (norm > 1e-12) {
-    for (let i = 0; i < out.length; i++) out[i] = out[i]! / norm;
+  // Candidate order can differ from physical SoA order. Only reuse the block size.
+  for (let start = 0; start < out.length; start += DEFAULT_SEGMENT_CAPACITY) {
+    const end = Math.min(start + DEFAULT_SEGMENT_CAPACITY, out.length);
+    for (const { column, min, span, weight } of active) {
+      for (let i = start; i < end; i++) {
+        out[i] = out[i]! + weight * ((column[i]! - min) / span);
+      }
+    }
+    if (norm > 1e-12) {
+      for (let i = start; i < end; i++) out[i] = out[i]! / norm;
+    }
   }
   return out;
 }

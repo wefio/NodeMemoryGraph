@@ -596,14 +596,14 @@ export function scoreConvergedPrefix(
 
 function smoothPool(
   matrix: ConvergedInput,
-  h2: Float64Array,
+  h2: Float64Array | 0,
   scale: number,
   maxW: number,
   offset4From3 = false,
 ) {
   const n = matrix.numCandidates;
   const base = new Float64Array(n);
-  const bonus = new Float64Array(n);
+  const bonus = (i: number) => (h2 === 0 ? 0 : Math.max(0, finiteFeature(h2, i)));
   const upper = new Float64Array(n);
   const radius = Math.abs(scale) * CONVERGED_RESIDUAL_ALPHA;
   let minimum = Infinity;
@@ -611,8 +611,7 @@ function smoothPool(
     const a = prefixAnchor(matrix, i);
     base[i] = a;
     minimum = Math.min(minimum, a);
-    bonus[i] = Number.isFinite(h2[i]!) ? Math.max(0, h2[i]!) : 0;
-    upper[i] = a + radius + Math.max(0, maxW) * bonus[i]!;
+    upper[i] = a + radius + Math.max(0, maxW) * bonus(i);
   }
   const shift = Math.max(0, 1 - (minimum - radius));
   const readout = matrix.smoothResidual;
@@ -658,7 +657,7 @@ function pickSmoothSlot(
   state?: SelectionState,
 ) {
   const { base, bonus, upper, shift, exact } = pool;
-  const extra = state?.supplement(slot, used, (i) => exact(i) + w * bonus[i]! + shift);
+  const extra = state?.supplement(slot, used, (i) => exact(i) + w * bonus(i) + shift);
   if (extra !== undefined) return extra;
   // Compare unshifted scores on the first slot to preserve rounding ties.
   const decay = slot > 1 && state?.options.sessionDecay ? state : undefined;
@@ -668,7 +667,7 @@ function pickSmoothSlot(
     const i = order[j]!;
     if (state && upper[i]! + (decay ? shift : 0) < bestScore) break;
     if (used[i]) continue;
-    const value = exact(i) + w * bonus[i]!;
+    const value = exact(i) + w * bonus(i);
     const score = decay ? decay.score(i, value + shift) : value;
     if (score > bestScore || (score === bestScore && preferBase(base, i, best))) {
       bestScore = score;
@@ -701,7 +700,7 @@ function traceSmoothReadout(
 /** Full eligible pool, with residuals evaluated once on first competitive use. */
 export function scoreSmoothHypergraphPrefix(
   matrix: ConvergedInput,
-  h2: Float64Array,
+  h2: Float64Array | 0,
   candidates: readonly { readonly id: string }[],
   limit: number | undefined,
   scale: number,
@@ -729,7 +728,7 @@ export function scoreSmoothHypergraphPrefix(
     const i = pickSmoothSlot(pool, order, used, w, s, state);
     if (i === -1) break;
     used[i] = 1;
-    const raw = pool.exact(i) + w * pool.bonus[i]! + pool.shift;
+    const raw = pool.exact(i) + w * pool.bonus(i) + pool.shift;
     prevScore = Math.min(prevScore, state ? state.score(i, raw) : raw);
     state?.accept(i, s);
     scores.push({

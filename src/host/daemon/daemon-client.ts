@@ -60,6 +60,35 @@ export function daemonBuildProblem(entrypoint: string, builtCli: string): string
   return null;
 }
 
+// Keep the nursery bounded across bursts of short-lived search objects.
+// Auto-start and reload forward heap settings only, never parent scripts or debugger flags.
+const heapOption =
+  /^--(?:min[-_]semi[-_]space|max[-_](?:semi[-_]space|old[-_]space|heap))[-_]size(?:[-_]percentage)?(?:=|$)/;
+
+export function daemonLaunchArgs(
+  entrypoint: string,
+  databasePath: string,
+  {
+    execArgv = process.execArgv,
+    nodeOptions = process.env.NODE_OPTIONS ?? "",
+    inheritAll = false,
+  }: { execArgv?: readonly string[]; nodeOptions?: string; inheritAll?: boolean } = {},
+): string[] {
+  const heapArgs = execArgv.filter(
+    (arg, i) =>
+      heapOption.test(arg) ||
+      (i > 0 &&
+        /^\d+$/.test(arg) &&
+        !execArgv[i - 1]!.includes("=") &&
+        heapOption.test(execArgv[i - 1]!)),
+  );
+  const flags = inheritAll ? [...execArgv] : heapArgs;
+  if (!heapArgs.length && !nodeOptions.split(/[\s"]+/).some((arg) => heapOption.test(arg))) {
+    flags.push("--max-semi-space-size=8");
+  }
+  return [...flags, entrypoint, "daemon", "run", "--db", databasePath];
+}
+
 export async function connectDaemon(databasePath: string): Promise<DaemonConnection> {
   await waitForReload(databasePath);
   const statePath = serverStatePath(databasePath);
@@ -93,7 +122,7 @@ export async function connectDaemon(databasePath: string): Promise<DaemonConnect
   const builtCli = resolve(import.meta.dirname, "../../../dist/cli/main.js");
   const buildProblem = daemonBuildProblem(entrypoint, builtCli);
   if (buildProblem) throw new Error(`NMG daemon cannot start: ${buildProblem}`);
-  const child = spawn(process.execPath, [entrypoint, "daemon", "run", "--db", databasePath], {
+  const child = spawn(process.execPath, daemonLaunchArgs(entrypoint, databasePath), {
     detached: true,
     stdio: "ignore",
     windowsHide: true,

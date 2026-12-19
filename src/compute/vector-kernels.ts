@@ -80,7 +80,9 @@ export function normalizeF32(vector: ArrayLike<number>): Float32Array {
   const norm = Math.sqrt(squaredL2Norm(vector));
   if (!Number.isFinite(norm) || norm === 0) return new Float32Array(vector.length);
   const inverse = 1 / norm;
-  return Float32Array.from(vector, (value) => (value ?? 0) * inverse);
+  const out = new Float32Array(vector.length);
+  for (let i = 0; i < vector.length; i++) out[i] = (vector[i] ?? 0) * inverse;
+  return out;
 }
 
 function dotAt(query: Float32Array, values: Float32Array, start: number): number {
@@ -116,7 +118,9 @@ export function dotF32(left: Float32Array, right: Float32Array): number {
 /** Owns the input rows for sparse scoring. Callers pass their normalized matrix by ownership. */
 export class PackedVectorMatrix {
   readonly byteLength: number;
-  #packed?: { native: NumKong; buffer: ArrayBuffer };
+  // null means a previously successful pack was released while idle.
+  // undefined keeps the scalar fallback for unsupported or failed kernels.
+  #packed?: { native: NumKong; buffer: ArrayBuffer } | null;
   #scratch?: Float64Array;
   readonly #values: Float32Array;
   readonly #dimensions: number;
@@ -148,9 +152,24 @@ export class PackedVectorMatrix {
     return new PackedVectorMatrix(values, rows, dimensions, maxBytes);
   }
 
+  get releasedBytes(): number {
+    return this.#packed === null ? this.byteLength - this.#values.byteLength - this.rows * 8 : 0;
+  }
+
+  releasePacking(): void {
+    if (this.#packed) this.#packed = null;
+  }
+
+  #ensurePacking(): boolean {
+    if (this.#packed === null) {
+      this.#packed = packRows(this.#values, this.rows, this.#dimensions, this.releasedBytes);
+    }
+    return !!this.#packed;
+  }
+
   scoreAll(query: Float32Array, out: ScoreBuffer): void {
     this.#check(query, this.rows, out);
-    if (this.#packed && this.#scoreNative(query, out)) return;
+    if (this.#ensurePacking() && this.#scoreNative(query, out)) return;
     for (let i = 0; i < this.rows; i++) out[i] = this.#scoreRow(query, i);
   }
 
@@ -159,7 +178,7 @@ export class PackedVectorMatrix {
     for (const row of rowIndices) {
       if (row < 0 || row >= this.rows) throw new RangeError("Vector matrix row out of bounds");
     }
-    if (this.#packed && rowIndices.length > this.rows * DENSE_SUBSET_SHARE) {
+    if (rowIndices.length > this.rows * DENSE_SUBSET_SHARE && this.#ensurePacking()) {
       const scores = (this.#scratch ??= new Float64Array(this.rows));
       this.scoreAll(query, scores);
       for (let i = 0; i < rowIndices.length; i++) out[i] = scores[rowIndices[i]!]!;

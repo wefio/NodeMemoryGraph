@@ -8,6 +8,7 @@ import { acquireServerLease } from "../../src/host/daemon/lifecycle.ts";
 import {
   assertDaemonCapability,
   assertDaemonProtocol,
+  daemonLaunchArgs,
   daemonBuildProblem,
   daemonSupportsCapability,
   NmgDaemonCapabilityError,
@@ -29,6 +30,26 @@ import {
 // A daemon spawned in an unbuilt checkout used to fail as `NMG daemon did not become ready
 // within 10000ms`: the detached child dies importing `dist/`, and its stderr is deliberately
 // not reachable. These pin the replacement, which names the missing build instead.
+test("daemon launches respect explicit heap settings and isolate auto-start flags", () => {
+  const run = ["cli", "daemon", "run", "--db", "db"];
+  const launch = (args: string[], env = "") =>
+    daemonLaunchArgs("cli", "db", { execArgv: args, nodeOptions: env });
+  assert.deepEqual(launch(["--inspect"]), ["--max-semi-space-size=8", ...run]);
+  assert.deepEqual(launch([], "--max_semi_space_size=16"), run);
+  assert.deepEqual(launch(["--inspect", "--max-old-space-size", "512"]), [
+    "--max-old-space-size",
+    "512",
+    ...run,
+  ]);
+  assert.deepEqual(
+    daemonLaunchArgs("cli", "db", {
+      execArgv: ["--inspect", "--max-semi-space-size=16"],
+      inheritAll: true,
+    }),
+    ["--inspect", "--max-semi-space-size=16", ...run],
+  );
+});
+
 test("the daemon build check names a missing entrypoint", () => {
   const problem = daemonBuildProblem(
     join(tmpdir(), "nmg-absent-entrypoint.mjs"),
