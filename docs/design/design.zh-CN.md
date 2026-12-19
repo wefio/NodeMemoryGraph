@@ -58,7 +58,7 @@ NMG 遵循以下原则：
 
 ## 职责边界
 
-记忆引擎、并行 SQLite／原生对象后端、本地协作及共享 Harness 集成层的目标划分见[统一架构草案](unified-architecture.zh-CN.md)。[可替换后端契约](unified-architecture/native-backends.zh-CN.md)定义显式启用的库配置；默认工具仍沿用下表基线。pi durable 是选定的云端宿主，接入与部署仍须验证。
+记忆引擎、SQLite 记忆与图片对象存储、本地协作及共享 Harness 集成层的目标划分见[统一架构草案](unified-architecture.zh-CN.md)。[可替换后端契约](unified-architecture/native-backends.zh-CN.md)定义显式启用的库配置；默认工具仍沿用下表基线。pi durable 是选定的云端宿主，接入与部署仍须验证。
 
 | 组件 | 职责 |
 | --- | --- |

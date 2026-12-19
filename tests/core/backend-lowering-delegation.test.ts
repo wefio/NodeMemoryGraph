@@ -240,7 +240,7 @@ test("L0/L1/L2 optimization configuration separates physical policy from resultI
   );
 });
 
-test("SQLite lowered paths match portable_scan and LanceMemoryBackend across search, projectGraph, userProfile, get, and timezone edges", async (t) => {
+test("SQLite lowered paths match portable_scan across search, projectGraph, userProfile, get, and timezone edges", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "nmg-lowering-parity-"));
   const now = "2026-11-26T12:00:00.000Z";
   const sqliteBackend = await openMemoryBackend({
@@ -248,14 +248,8 @@ test("SQLite lowered paths match portable_scan and LanceMemoryBackend across sea
     path: join(dir, "memory.sqlite"),
     namespace: "parity-ns",
   });
-  const lanceBackend = await openMemoryBackend({
-    kind: "lancedb",
-    uri: join(dir, "lance-store"),
-    namespace: "parity-ns",
-  });
   t.after(async () => {
     await sqliteBackend.close();
-    await lanceBackend.close();
     removeTempDirectory(dir);
   });
 
@@ -277,7 +271,6 @@ test("SQLite lowered paths match portable_scan and LanceMemoryBackend across sea
       costRatioThreshold: 1.0,
     },
   });
-  const lanceEngine = new MemoryEngine(lanceBackend, () => now);
 
   const seedInputs = [
     {
@@ -335,19 +328,10 @@ test("SQLite lowered paths match portable_scan and LanceMemoryBackend across sea
   ];
 
   const rSql = await sqlOptEngine.rememberMany(seedInputs, "seed-parity-op");
-  const rLance = await lanceEngine.rememberMany(seedInputs, "seed-parity-op");
   await sqlOptEngine.linkNodes(
     {
       sourceNodeId: rSql[0]!.node.id,
       targetNodeId: rSql[1]!.node.id,
-      type: "depends_on",
-    },
-    "link-nodes-op",
-  );
-  await lanceEngine.linkNodes(
-    {
-      sourceNodeId: rLance[0]!.node.id,
-      targetNodeId: rLance[1]!.node.id,
       type: "depends_on",
     },
     "link-nodes-op",
@@ -360,16 +344,8 @@ test("SQLite lowered paths match portable_scan and LanceMemoryBackend across sea
     },
     "link-mems-op",
   );
-  await lanceEngine.linkMemories(
-    {
-      sourceMemoryId: rLance[0]!.memory.id,
-      targetMemoryId: rLance[1]!.memory.id,
-      type: "related_to",
-    },
-    "link-mems-op",
-  );
 
-  // 1. projectGraph lowered vs portable vs LanceDB
+  // 1. projectGraph lowered vs portable
   const projSql = await sqlOptEngine.projectGraph({
     dimensions: ["node", "memoryType", "time"],
     limit: 50,
@@ -396,26 +372,15 @@ test("SQLite lowered paths match portable_scan and LanceMemoryBackend across sea
     dimensions: ["node", "memoryType", "time"],
     limit: 2,
   });
-  const projPagedLance = await lanceEngine.projectGraph({
-    dimensions: ["node", "memoryType", "time"],
-    limit: 2,
-  });
   assert.deepEqual(projPagedSql, projPagedPort);
   assert.equal(projPagedSql.memoryCount, 2);
   assert.equal(projPagedSql.page?.hasMore, true);
-  assert.deepEqual(
-    projPagedSql.bindings.map((b) => b.memoryId),
-    projPagedLance.bindings.map((b) => b.memoryId),
-  );
 
-  // 2. userProfile (* list & trigger match) lowered vs portable vs LanceDB
+  // 2. userProfile (* list & trigger match) lowered vs portable
   const profListSql = await sqlOptEngine.userProfile("*", { limit: 10 });
   const profListPort = await portableOptEngine.userProfile("*", { limit: 10 });
-  const profListLance = await lanceEngine.userProfile("*", { limit: 10 });
   assert.deepEqual(profListSql, profListPort);
   assert.equal(profListSql.results.length, 1);
-  assert.equal(profListLance.results.length, 1);
-  assert.equal(profListSql.userProfile?.[0]?.memoryId, profListLance.userProfile?.[0]?.memoryId);
 
   const profQuerySql = await sqlOptEngine.userProfile("Need verification tables now", { limit: 5 });
   const profQueryPort = await portableOptEngine.userProfile("Need verification tables now", {
@@ -430,14 +395,9 @@ test("SQLite lowered paths match portable_scan and LanceMemoryBackend across sea
     limit: 10,
     nodeName: "Optimizer",
   });
-  const searchLance = await lanceEngine.search("Timezone", { limit: 10, nodeName: "Optimizer" });
   assert.deepEqual(searchSql, searchPort);
   assert.equal(searchSql.results.length, 1); // excludes 19:00+08:00 expired row, keeps 21:00+08:00 active row
   assert.equal(searchSql.results[0]?.memory.id, rSql[4]!.memory.id);
-  assert.deepEqual(
-    searchSql.results.map((r) => r.memory.id),
-    searchLance.results.map((r) => r.memory.id),
-  );
 
   // Exact RegExp search safely falls back on SQLite without error
   const exactSql = await sqlOptEngine.searchExactAnchor(
@@ -455,15 +415,10 @@ test("SQLite lowered paths match portable_scan and LanceMemoryBackend across sea
   const orderedIds = [rSql[2]!.memory.id, rSql[0]!.memory.id, rSql[4]!.memory.id];
   const getSql = await sqlOptEngine.get(orderedIds, { includeProfileEvidence: true });
   const getPort = await portableOptEngine.get(orderedIds, { includeProfileEvidence: true });
-  const getLance = await lanceEngine.get(orderedIds, { includeProfileEvidence: true });
   assert.deepEqual(getSql, getPort);
   assert.deepEqual(
     getSql.results.map((r) => r.memory.id),
     orderedIds,
-  );
-  assert.deepEqual(
-    getSql.results.map((r) => r.memory.id),
-    getLance.results.map((r) => r.memory.id),
   );
   assert.ok(getSql.results[0]?.profileEvidence?.length);
 

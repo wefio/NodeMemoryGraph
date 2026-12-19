@@ -190,6 +190,24 @@ Embedding & sub-chunk environment variables (`NMG_EMBED_*`):
 - Attribution follows the message role; the structured-content marker carries
   format, source role and content hash.
 
+### Image object storage
+
+Keep sending data URLs in `image_url.url` to `/add`. By default the service decodes images into `<databasePath>.images/` beside the database, for example `memory.sqlite.images/`. SQLite stores text, ordering, media types, hashes and references. Identical images share an object within one user. Query images are never stored. Single-clause search adds `content` and `raw_content` only to admitted structured evidence. The `rendered` field keeps text previews.
+
+For S3, create a private bucket and merge these fields into the HTTP configuration. Use a path-style endpoint with HTTPS except on loopback. Set `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` before launch, plus `AWS_SESSION_TOKEN` for temporary credentials. Grant object reads and writes under `nmg/images/` in that bucket.
+
+```json
+{
+  "imageS3": {
+    "endpoint": "https://s3.us-east-1.amazonaws.com",
+    "bucket": "my-private-images",
+    "region": "us-east-1"
+  }
+}
+```
+
+Back up and restore the database and images together. Copy objects with their user directories and filenames before changing stores. Existing data stays in place. Replaying an old inline image request after upgrading can return 409. An upload failure prevents the memory commit. A failed database commit can leave unreferenced images. Removing a memory does not automatically delete shared objects. Missing or corrupt images fail the search.
+
 ## Multi-clause search
 
 Search accepts either the legacy single `query` (optionally with `options`, which

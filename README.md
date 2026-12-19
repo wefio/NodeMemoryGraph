@@ -88,7 +88,7 @@ flowchart TB
   Graph["Logical Compute Graphs (ComputeGraphSpec)<br/>Declared Effect, Resource, State-Stamp & Lowering Contracts"] --> Planner
   Planner["ComputePlanner & ComputeBackendRegistry<br/>CSE · Recursive DCE · Linear Fusion · Convex Lowering · V8 Slot Kernel"] --> Runtime
   Runtime["UnifiedRuntimeScheduler & Sync Inline Fast Path<br/>Event-Driven DAG Readiness · Resource Locks · Host Load Governor · Worker Pool"] --> Backends
-  Backends["Storage & Execution Backends<br/>Relational SQLite v2 · WASM SQLite · LanceDB · Optional Embedding Providers"]
+  Backends["Storage & Execution Backends<br/>Relational SQLite v2 · WASM SQLite · Local or S3 image objects · Optional Embedding Providers"]
 ```
 
 - **Two complementary graphs:**
@@ -171,7 +171,7 @@ NMG tracks correctness, runtime efficiency, and retrieval quality across reprodu
 
 | Dimension | Measured result | Workload & source |
 | --- | --- | --- |
-| **Correctness** | Canonical SHA-256 output parity across SQLite pushdown, portable scan, and `LanceMemoryBackend` over `N = 50..2500`, `+08:00` UTC visibility bounds, and concurrent snapshot isolation | Single-host SQLite & embedded LanceDB corpus ([Backend delegation benchmark](docs/experiments/runtime/backend-optimization-delegation-2026-11-26.md)) |
+| **Historical parity experiment** | Canonical SHA-256 output parity across SQLite pushdown, portable scan, and `LanceMemoryBackend` over `N = 50..2500`, `+08:00` UTC visibility bounds, and concurrent snapshot isolation | Single-host SQLite & embedded LanceDB corpus ([Backend delegation benchmark](docs/experiments/runtime/backend-optimization-delegation-2026-11-26.md)) |
 | **Efficiency (Backend lowering)** | At `N = 2500`, SQLite `projectGraph` p50 `4.223 ms` (`0` JS-scanned entities) vs `49.932 ms` portable (`2640` entities); `lexicalSearch` p50 `10.777 ms` vs `18.074 ms`; selective `5%` `userProfile` stays on fast `1.979 ms` portable scan under cost-ratio gating | Multi-scale SQLite vs portable benchmark ([Backend delegation benchmark](docs/experiments/runtime/backend-optimization-delegation-2026-11-26.md)) |
 | **Efficiency (Scheduler & workers)** | Asymmetric DAG median `76.0–88.1 ms` vs `121.2–123.2 ms` wave barrier; mixed foreground P99 `15.2–15.5 ms` vs `22.7–34.3 ms`; 4-worker synthetic CPU `334.776` vs `94.125` tasks/s (matched 8-concurrent hybrid runs vary `-1.5%` to `-22.9%` by run order) | Same-host PR #190 matched & synthetic suites ([Unified runtime benchmark](docs/experiments/runtime/unified-runtime-convergence-2026-11-25.md)) |
 | **Retrieval quality & packing (Nov 2026)** | Over 1,867 queries (`LoCoMo`, `BEAM`, `LongMemEval`) with SQLite BM25 + local 384-d `BGE-small-en-v1.5` (`0 LLM` calls): 3:1 log-odds fusion reaches **`58.46%` Overall Recall@20** (`58.82%` reachable at `5,500` chars) and **`82.69%` Recall@100** (`70.35%` BEAM@100); knapsack packing (`k=40, floor=400, α=0.5`) reaches **`81.0% / 38.5% / 97.7%`** at `16,000` chars; 5-benchmark (`2,639` queries) piecewise rank-band LODO passes `5/5` | Frozen multi-benchmark replay ([Log-odds fusion](docs/experiments/retrieval/local-log-odds-fusion-2026-11-20.md) · [Knapsack Pareto](docs/experiments/retrieval/fulltext-knapsack-pareto-2026-11-20.md) · [Explicit budget](docs/experiments/retrieval/explicit-search-budget-2026-11-21.md) · [Rank-band LODO](docs/decisions/implemented/2026-11-25-advantage-band-chrono-and-deep-tail-recall.md) · [Eval guide](evals/README.md)) |

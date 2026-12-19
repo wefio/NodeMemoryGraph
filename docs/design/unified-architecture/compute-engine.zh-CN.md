@@ -33,7 +33,7 @@ flowchart TB
 `ComputeBackendRegistry`（`src/core/compute-lowering.ts`）将声明式后端能力（`supportedExprKinds`、`supportedOperations`、`boundaryConversionCostMs`）与匹配规则（`SQLITE_BACKEND_ADAPTER` `relational-v2`、`PORTABLE_BACKEND_ADAPTER` `portable-v1`、`JS_V8_BACKEND_ADAPTER` `v8-slot-v1`）从公共规划器分离：
 
 - **凸区域校验与成本门控**：`isLegalConvexRegion` 校验单出口支配、DAG 凸性、无外部重入环及副作用／锁安全；`shouldApplyLowering` 仅在降级与转换成本之和不超过 `estimatedBaselineMs * optimization.costRatioThreshold` 时才委托。
-- **SQLite 下推与便携等义回退**：合格算子与区域降级为 `src/core/memory/sqlite-relational.ts` 的单快照查询（`project_memories_with_topology`、`user_profile_query`、`lexical_search_page`、`ordered_get_page`、`profileEvidenceLinks` 与 UTC 偏移时间戳比较），其余情况经 `MemorySnapshotPort` 等义回退至 `portable_scan`。
+- **SQLite 下推与便携等义回退**：合格算子与区域降级为 `src/backends/sqlite/sqlite-relational.ts` 的单快照查询（`project_memories_with_topology`、`user_profile_query`、`lexical_search_page`、`ordered_get_page`、`profileEvidenceLinks` 与 UTC 偏移时间戳比较），其余情况经 `MemorySnapshotPort` 等义回退至 `portable_scan`。
 - **JS/V8 同步优化**：`compileSyncPlanKernel` 将无锁纯同步 DAG 编译为固定槽位闭包，`compileFusedChainSyncRunner` 预绑定线性 `fused_chain`（无动态 `new Function`），`RerankCandidateIndex` 经 `WeakMap` 复用每批时间戳与索引（[决策记录](../../decisions/implemented/2026-11-26-backend-optimization-delegation-and-lowering.zh-CN.md)）。
 
 ## 运行策略与资源所有权
@@ -108,9 +108,9 @@ CPU 放置考虑就绪工作、输入字节、通信和叶节点余量。默认�
 | HTTP 写入对话预处理 | `DEFAULT_HTTP_WRITE_PREPROCESS_GRAPH` | `HTTP_WRITE_PREPROCESS_REGISTRY`（`src/integration/http-write-preprocess.ts`） |
 | HTTP 画像摘要投影 | `DEFAULT_HTTP_PROFILE_GRAPH` | `HTTP_PROFILE_COMPUTE_REGISTRY`（`src/integration/http-profile-view.ts`） |
 
-- **依赖方向护栏**：`tests/core/compute-architecture-guardrails.test.ts` 自动化校验核心计算层、规划器、领域计算图与读取视图模块零导入 SQLite、LanceDB 或 `MemoryEngine`，同时存储后端模块零导入计算层。
+- **依赖方向护栏**：`tests/core/compute-architecture-guardrails.test.ts` 自动化校验核心计算层、规划器、领域计算图与读取视图模块零导入 SQLite 或 `MemoryEngine`，同时存储后端模块零导入计算层。
 - **保留的事务耦合边界**：`MemoryEngine` 仅保留参数前置校验、只读快照打开／关闭生命周期及基于 `MemoryBackend.commit` 的乐观并发重试／凭据重放。写入图仅在 `MemoryPlan` 上生成未提交变更，不直接提交数据库事务。
-- **入口**。CLI、daemon RPC 和 MCP 宿主适配器到达 `PortableMemoryService` 及 SQLite 或 LanceDB 引擎。WorkBuddy 和 DSH 在客户端复用召回、工作区和协调能力。本地 HTTP 和 Onlion 将检索交给 `HttpMemoryService`，Onlion 管理分区和待合并日志的可见性。`runGraphExperiments` 和解耦检索使用生产图执行器。OoO 的 Agent 任务调度负责会话、授权与任务提交生命周期。
+- **入口**。CLI、daemon RPC 和 MCP 宿主适配器到达 `PortableMemoryService` 及 SQLite 引擎。WorkBuddy 和 DSH 在客户端复用召回、工作区和协调能力。本地 HTTP 和 Onlion 将检索交给 `HttpMemoryService`，Onlion 管理分区和待合并日志的可见性。`runGraphExperiments` 和解耦检索使用生产图执行器。OoO 的 Agent 任务调度负责会话、授权与任务提交生命周期。
 
 ## 算子接入规范与扩展边界
 

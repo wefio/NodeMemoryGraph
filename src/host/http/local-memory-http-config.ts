@@ -6,11 +6,13 @@ import { DEFAULT_EXPLICIT_SEARCH_LIMIT } from "../../surface/explicit-search-pag
 import type { SearchPresentationOrder } from "./memory-http-service.ts";
 import { isJsonObject, type JsonObject } from "./memory-http-protocol.ts";
 import { resolveEffectiveNmgConfig } from "../../scheduler/config/runtime-config.ts";
+import { parseImageS3 } from "./image-objects.ts";
 
 export interface LocalMemoryHttpConfig {
   host: string;
   port: number;
   databasePath: string;
+  imageS3?: ReturnType<typeof parseImageS3>;
   apiKey?: string;
   adminKey?: string;
   defaultTopK: number;
@@ -151,6 +153,7 @@ export function parseLocalMemoryHttpConfig(
     "host",
     "port",
     "databasePath",
+    "imageS3",
     "apiKeyEnv",
     "adminKeyEnv",
     "defaultTopK",
@@ -185,6 +188,7 @@ export function parseLocalMemoryHttpConfig(
   const result: LocalMemoryHttpConfig = {
     ...listener,
     databasePath: resolve(dirname(path), config.databasePath),
+    ...(config.imageS3 === undefined ? {} : { imageS3: parseImageS3(config.imageS3) }),
     port: integerOption(config, "port", 8787, 0, 65535),
     defaultTopK: integerOption(config, "defaultTopK", DEFAULT_EXPLICIT_SEARCH_LIMIT, 1, 100),
     maxRequestBytes: integerOption(

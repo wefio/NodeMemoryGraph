@@ -7,7 +7,7 @@
 
 ## 行为与格式对照
 
-旧实现通过 `NmgService` 调用 `NmgStore` 及其写入、检索、图与维护 mixin。统一路径由 `MemoryEngine` 通过 `MemoryBackend` 使用 SQLite 或 LanceDB。
+旧实现通过 `NmgService` 调用 `NmgStore` 及其写入、检索、图与维护 mixin。统一路径由 `MemoryEngine` 通过 `MemoryBackend` 使用 SQLite。
 
 | 职责               | 既有路径                                                                                                            | 统一引擎与剩余差异                                                                                                                                                                             |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -17,18 +17,18 @@
 | 节点身份与图       | SQLite 图表保存节点、重定向、合并／拆分、证据和关系元数据。                                                         | 节点／边载荷和有界图扩展。按名称复用活动 LTG 节点，包括迁入的旧 ID。拼写变体、临时节点身份、拓扑变换和检索规则仍有差异。                                                                       |
 | 检索               | SQLite 查询和索引提供候选，支持范围／来源角色和时间过滤、向量／FTS、会话 AG 和历史。                                | 词法、向量和 hybrid 检索、精确读取、事件时间窗和项目自动召回。沿替换链排序和旧链扩展启发式仍有差异。                                                                                           |
 | 生命周期与附属记录 | 删除、标记、晋升、保留、chain、tesserae、反馈、会话、审计及投影。                                                   | 统一写入覆盖撤回、解决、重开、替换、关系提案和声明结果。SQLite 投影既有链成员和边并索引书签。显式搜索和精确读取可以解析书签位置。daemon 管理会话投影和反馈。链编辑、旧拓扑和保留操作有待迁移。 |
-| 物理格式           | SQLite 的 `memory_records`、`memory_nodes`、`history_records`、`memory_evidence_links`、`node_relations` 和附属表。 | SQLite 使用命名空间、实体与 FTS 表，Lance 使用实体数据与发布版本指针。两套后端均能保留原节点、记忆、证据和边 ID。                                                                              |
+| 物理格式           | SQLite 的 `memory_records`、`memory_nodes`、`history_records`、`memory_evidence_links`、`node_relations` 和附属表。 | SQLite 使用命名空间、实体与 FTS 表，可保留原节点、记忆、证据和边 ID。                                                                              |
 | 本地协作           | Task Board、run、事件和活动由 Store 在 SQLite 保存。                                                                | 服务与编排依赖窄协作接口，既有本地 SQLite 实现继续持有这些数据。SQLite 同时承载记忆时，两组表使用同一个文件。                                                                                  |
 
 [归档版本](https://github.com/wefio/NodeMemoryGraph/tree/3cf3bec2147925f49545775f2ff8aa25e00404f0)保留旧引擎、维护工具和实验。现行迁移测试用 SQLite 数据行构造旧库。NMG HTTP 服务在请求作用域的 SQLite 快照上使用同一个 MemoryEngine，写入成功后由对象清单发布新快照。
 
 ## 图数据演练
 
-用当前旧版 SQLite 文件的可丢弃副本，调用 `src/core/store/legacy-memory-snapshot.ts` 的 `readLegacyMemorySnapshot(path)`。它在只读事务中读取一致快照，无需升级数据表。把返回的实体交给 `src/core/memory/graph-import.ts` 的 `importMemoryGraph(backend, entities)`，目标可选 SQLite 或 LanceDB 的空命名空间。使用 SQLite 时，演练可以沿用含源数据和 Task Board 的副本文件。
+用当前旧版 SQLite 文件的可丢弃副本，调用 `src/backends/sqlite/legacy/legacy-memory-snapshot.ts` 的 `readLegacyMemorySnapshot(path)`。它在只读事务中读取一致快照，无需升级数据表。把返回的实体交给 `src/engine/graph-import.ts` 的 `importMemoryGraph(backend, entities)`，目标为 SQLite 的空命名空间。使用 SQLite 时，演练可以沿用含源数据和 Task Board 的副本文件。
 
 演练在一次提交中原子发布，最多 512 个实体。它保留 ID、节点和边字段、主证据和附加证据、时间字段、状态、替换链以及图内引用。遇到悬空引用、跨会话的私有证据或记忆引用、休眠／隔离记录、节点重定向或已使用的目标，会拒绝导入。重试同一快照返回已有凭据。演练只处理可信的领域数据，协作表和附属表留在源端。
 
-[迁移契约测试](../../../tests/core/legacy-memory-migration.test.ts)在两个后端读回实体，验证当前状态与会话可见性、沿原有边扩展，以及在原节点续写状态替换链。导入后继续读取原 Task Board，且源图数据保持一致。迁移测试使用 Lance 原生本地对象，S3 协议由独立后端夹具覆盖。
+[迁移契约测试](../../../tests/core/legacy-memory-migration.test.ts)在SQLite读回实体，验证当前状态与会话可见性、沿原有边扩展，以及在原节点续写状态替换链。导入后继续读取原 Task Board，且源图数据保持一致。
 
 ## SQLite 完整副本与恢复
 

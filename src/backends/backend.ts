@@ -245,7 +245,7 @@ export interface MemoryBackend {
   readonly sharedScanRows?: number;
   readonly residentCache?: import("../compute/runtime/resident-memory.ts").ResidentCache;
   readonly namespace: string;
-  readonly kind: "sqlite" | "lancedb";
+  readonly kind: "sqlite";
   readonly vectorIndex?: MemoryVectorIndex;
   readonly secretStore?: MemorySecretStore;
   precomputeHybridLexical?(
