@@ -162,6 +162,9 @@ reuse boundary that remains unverified.
 
 ## Classify tests
 
+[Choose the cheapest reliable check](../verification-traceability/SKILL.md#choose-the-cheapest-kind-that-can-actually-fail)
+for the behaviour before deciding what the test protects and whether it blocks CI.
+
 - **Safety:** prevents corruption, leaks, unsafe deletion, or security regressions. Blocking and durable.
 - **Contract:** protects a public API, protocol, package, persistence, or supported integration. Blocking and durable.
 - **Guardrail:** temporarily blocks a known regression while the design is being repaired. Put it under

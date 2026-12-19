@@ -107,12 +107,30 @@ Converged 图将匹配、轮次寻址、特征核和有界评分拆为独立节�
 
 尾槽补位标记随证据装配保留。后续来源扩展只可使用最后一个已补槽位之后的空余配额，避免二次替换同一条证据。见[配对评测](../../experiments/retrieval/converged-retrieval-integration-2026-12-09.zh-CN.md#条件尾槽选择)。
 
+### 分块计算与查询临时内存
+
+排查内存时，分开看单次查询的临时空间、同一快照内共享的计算和跨请求保留的投影。常驻预算无法直接推算进程 RSS。
+
+需要全局统计的算子可以重读输入。把每块独立归一化会改变权重，合并浮点部分和也可能改变并列顺序。因此分块时沿候选顺序传递累加器，块大小沿用 SoA 的 512 行。候选顺序可以与物理存储顺序不同。
+
+- [TensorIDF 读出](../../../src/engine/operators/response-readout.ts)先按列计算全局范围和权重，再分块把归一化值直接累加到输出。设有 N 行、D 列，额外存储包括 O(D) 的统计量和一列 O(N) 的输出，省去 O(ND) 的归一化副本。输入列仍在，复用单列坐标的调用方仍可按需生成该列。带掩码的统计只计入已观测行。
+- [邻域卷积](../../../src/engine/operators/offset-response.ts)在同一会话的连续序号内计算，遇到缺口或重复序号就断开。固定窗口滚动保存前缀和，等右边界到达再输出，段尾排空。高斯卷积只暂存一块及两侧所需的邻居，指数核按正反两个方向递推。八列候选响应仍需保留，受限的是卷积临时空间。
+- [融合特征](../../../src/engine/operators/converged-features.ts)从十列倒数排名累加过程中取出前两列的独立快照，避免重复排序。查询分差只需前 20 项和下一项，遇到 NaN 时保留原排序行为。
+
+[算子边界测试](../../../tests/core/retrieval-response-operators.test.ts)对照完整计算和直接卷积，并检查临时数组分配。判断常驻内存时还要单独核算下节的缓存和页副本。
+
 ### 分段 SoA 常驻向量投影
 
-- 封页时，尾页向量缓冲区按 32 行向上取整。连续 30 秒没有密集打分后，投影释放原生 SIMD 副本，下一次密集查询承担重新打包的开销。容量预算仍为整页和打包空间保留额度，`byteLength` 扣除未分配的尾页空间和已释放的副本。超图变换与稳健评分统计在查询内复用临时缓冲区。
-- `SegmentedVectorSoa` 将归一化主向量按 512 行分页，初次加载时按 `m.event_time, v.id` 排序。默认 256 MiB 预算覆盖页内数组和可选的 `PackedVectorMatrix` 存储。新页空间不足时优先释放打包副本，并暂停打包，直到压缩重建或全部清空。未打包的页直接在连续数组上计算点积。预算不含分块向量、JS 对象和压缩期间的临时副本。
+- 同一引擎中排队的根级混合查询可共用 SQLite 读事务。仅合并相邻且过滤条件、运行策略、向量索引和维度一致的默认查询。打开快照前冻结批次，依次选择 4、2、1 路，不额外等待。冷投影先执行一路。每多一路按每行 2 KiB 从常驻预算余额中预留，组内计算结束后释放。该估算不限制进程 RSS。标量向量匹配共享分量读取，五锚点归约仅在各路查找结果完整且物理行集合相同时共享行遍历，并恢复各自排序。查找不完整时独立评分，缺失行保持零分。稠密共享扫描可[打包查询矩阵](2026-12-03-numkong-vector-kernels.zh-CN.md)，其余已打包桶沿用独立 SIMD 调用。取消和失败按请求处理。评估计数器 `scanWidth`、`sharedVectorWidth` 和 `sharedAnchorWidth` 分别记录分组宽度与两阶段的实际共享宽度。
+- 锚点为 5 个且维度能被 4 整除时，标量路径让五个点积共享每个记忆向量分量。保留 `dotStrided` 的四路求和顺序，每桶复用 20 个双精度数，逐行取中心化后的最大值。其余形状沿用通用标量循环，已打包的稠密桶沿用 SIMD。
+- 封页时，尾页向量缓冲区按 32 行向上取整。封页时预留原生打包额度，首次使用该页打包内核的稠密读取才分配副本，连续 30 秒未使用后释放。容量预算仍为整页、打包和暂存空间保留额度，`byteLength` 扣除未分配的尾页空间、副本和暂存区。超图变换与稳健评分统计在查询内复用临时缓冲区。
+- `SegmentedVectorSoa` 将归一化主向量按 512 行分页，初次加载时按 `m.event_time, v.id` 排序。默认 256 MiB 预算覆盖页内数组和可选的 `PackedVectorMatrix` 存储。新页或打包预留超出上限时，释放全部页打包副本及其预留，直到压缩重建或全部清空。共享查询打包仍可使用。未打包的页直接在连续数组上计算点积。预算不含分块向量、JS 对象和压缩期间的临时副本。
 - 删除页内最后一行时立即释放整页，物理页号可复用。新行只追加到逻辑尾页。预算阻止追加且存在空洞时，`compact()` 按追加顺序复制存活的 Float32 行，重建分段和向量、时间范围及未知时间标记。修改后需重新解析 ID。同一次查询中，均值、打分、边最大值、跨会话边最大值和两两余弦计算共享 `SoaIdLookup` 的分段寻址结果。
 - 对至少 128 维的向量，`SqliteMemoryVectors.scoresWithSoa` 在每个后端保留一份投影或一个建库失败标记。复用时要求 SQLite 连接、`PRAGMA data_version`、`total_changes()`、模型和维数均一致。命中失败标记时跳过建库，由 `scoresFor` 读取指定 ID。保存和删除时增量更新有效的写连接投影，或使缓存失效。增量保存经压缩重试仍失败时按最新版本记录失败。写事务绕过投影以保证回滚安全。关闭后端时清除两种状态。
 - `LiveCandidateProjection`（`src/backends/sqlite/sqlite-candidate-projection.ts`，沿用 `fitsSnapshot` 容量上限并以 `(db, PRAGMA data_version, total_changes(), view.revision)` 校验版本，对 `cached-exact`、活跃写事务及 `exactText` / `consolidatedFrom` 等未投影谓词直接旁路）常驻有序候选记录、`sourceTurns`、`ftsRowidToId`（供 `readCrossBm25` 直接查 FTS5 游标并跳过 `json_each` 联表）、预归一化 `normalizedStatements` 以及精确的内存汉字 2-gram 倒排表 `CjkBigramPostings`（`buildCjkBigramPostings`），同时服务 `allHybridCandidates` 与 `scanIndexableMemories`（消除 `scanDueTodayCandidates` 的分页水合开销）。
+- 每个 SQLite 后端仅保留一套绑定连接的投影。调度器在打开事务前按后端实例逐个放行根快照读取，排队期间不占全局读额度。不同后端即使命名空间同名也可并发。排队请求读取获准执行时的快照。
+- 每个调度器默认同时放行四个根快照。16 个请求同时到达时，限制并行快照数量降低了多数抽样负载的中位延迟，吞吐量变化较小，尾延迟未稳定改善。显式配置优先，设为零可取消总上限。
+- 调度器默认共享 256 MiB 的常驻投影软预算。`UnifiedRuntimeScheduler.runRead` 在实际执行快照读取期间保护后端缓存，未配置并发上限时同样生效。HTTP 后端池在整个请求期间保护缓存，包括条目被移出池后仍在执行的请求。最后一个使用者退出时回收闲置缓存。`scheduler.residentMemory.snapshot()` 提供各层字节数、合计、受保护的子集和预算上限。活跃请求可以暂时超额。该预算不限制进程工作集、计算临时空间、SQLite 映射或连接数。HTTP 池仍独立保留 64 个条目的上限。
+- [运行时常驻预算](../../design/unified-architecture/compute-engine.zh-CN.md#运行策略与资源所有权)按层释放闲置的 SIMD 副本、候选缓存和向量缓存，每层在各后端之间按最久未使用顺序回收。只需重新打包就能满足预算时，可保留重建成本较高的投影。向量计费包括 SoA 存储、分块向量和已解码的快照页。候选记录、文本和索引在构建时估算。解除引用后，实际内存回收还取决于垃圾收集。
 - 在构建投影时一次性冻结记录及其嵌套字段，计算图通过 `borrowFrozenRecords` 借用记录，避免给所有候选逐条复制。直接调用后端时默认返回独立副本。可索引记录扫描先对匹配行应用偏移量和页大小，再复制页内记录。全量评分不受分页参数限制。
 - `SqliteMemoryBackend.allHybridCandidates`（`src/backends/sqlite/sqlite-backend.ts`）将 `MemoryHybridPage.vectorSoa`、`normalizedStatements` 与 `cjkPostings` 作为不可枚举计算句柄透传给 `src/engine/operators/hypergraph-joint.ts`（`computeConstrainedBidirTailSoa`）、`src/engine/operators/rerank-types.ts`（`getRerankCandidateIndex`）、`search-compute-graph.ts` 与 `piecewise-rerank.ts`，避免逐请求拷贝 `feedbackVectors` 与重复规范化文本，并在缺失时无缝回退至原有路径。`buildLiteralColumns`（`src/engine/operators/converged-features.ts`）基于最短倒排表定位（`pickShortestCjkPostings`）与可复用稀疏命中累加器（`SparseHitAccumulator`）替代逐词稠密数组分配，`src/engine/operators/response-readout.ts` 改为无闭包的类型化数组朴素循环，并在 `reciprocalRankResponse` 中为稀疏非负列加入非零快速路径与无回调下标快速排序。

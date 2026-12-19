@@ -6,6 +6,7 @@
  */
 
 import {
+  sharedConstrainedBridge,
   rerankSetHypergraph,
   type SetHypergraphOptions,
   type SmoothHypergraphMode,
@@ -290,13 +291,41 @@ function readScores(context: RerankContext, rawScores: Float64Array, feedback: b
   return { scores: rows.map(({ index, score }) => ({ id: candidates[index]!.id, score })) };
 }
 
+function evaluateBridgeColumns(
+  context: RerankContext,
+  match: ConvergedMatchResponses,
+  turns: ReturnType<typeof addressConvergedResponses>,
+  joint: JointMatch | undefined,
+  smoothOpt: SmoothHypergraphOptions | undefined,
+) {
+  const scan = smoothOpt?.mode === "bidir_cross" ? context.sharedScan : undefined;
+  const columns = evaluateConvergedColumns(
+    context,
+    match,
+    turns,
+    joint,
+    scan ? undefined : smoothOpt?.mode,
+    !!smoothOpt?.selection?.unmetTailSlots,
+  );
+  if (!scan) return columns;
+  return sharedConstrainedBridge(
+    scan,
+    context,
+    match.normalizedStatements,
+    match.queryText,
+    columns.zF0,
+    columns.topoBTidf,
+    true,
+  ).then((sparseBridge) => ({ ...columns, sparseBridge }));
+}
+
 export const {
   match: convergedMatchOperator,
   address: convergedAddressOperator,
   kernel: convergedResponsesOperator,
 } = qkvOperators<
   ConvergedMatchResponses,
-  ConvergedInput | Float64Array,
+  ConvergedInput | Float64Array | Promise<ConvergedInput>,
   ReturnType<typeof addressConvergedResponses>
 >({
   match: matchConvergedResponses,
@@ -311,16 +340,7 @@ export const {
       const { z, topology } = matchAnchor(context, match, turns, joint, params.linear === "anchor");
       return topology ? anchorColumn(z, topology) : z;
     }
-    if (joint || smoothOpt) {
-      return evaluateConvergedColumns(
-        context,
-        match,
-        turns,
-        joint,
-        smoothOpt?.mode,
-        !!smoothOpt?.selection?.unmetTailSlots,
-      );
-    }
+    if (joint || smoothOpt) return evaluateBridgeColumns(context, match, turns, joint, smoothOpt);
     return params?.columnar &&
       context.terminalLimit !== undefined &&
       context.candidates.length >= 128 &&

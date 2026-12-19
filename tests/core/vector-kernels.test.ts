@@ -7,6 +7,7 @@ import {
   normalizeF32,
   normalizeF32InPlace,
   PackedVectorMatrix,
+  packQueryBank,
 } from "../../src/compute/vector-kernels.ts";
 
 test("Float32 normalization returns the original norm and handles zero and invalid inputs", () => {
@@ -66,6 +67,8 @@ test("vector kernels use contiguous JS when the optional addon is unavailable", 
     assert.equal(checkMatrix(fallback.PackedVectorMatrix), 64 * (129 * 4 + 8));
     const row = new Float32Array(129).fill(2);
     assert.equal(fallback.dotF32(row, row), 516);
+    const query = new Float32Array(1024);
+    assert.equal(fallback.packQueryBank([query, query, query, query], 1024, 512), undefined);
   } finally {
     hooks.deregister();
   }
@@ -73,4 +76,52 @@ test("vector kernels use contiguous JS when the optional addon is unavailable", 
 
 test("packed vector scores match scalar cosine for a full matrix and sparse and dense subsets", () => {
   checkMatrix(PackedVectorMatrix);
+});
+
+test("query-side packing writes row-major results into reusable segment scratch", (t) => {
+  const dims = 1024;
+  const queries = Array.from({ length: 4 }, (_, j) => {
+    const v = new Float32Array(dims);
+    v[j] = 1;
+    return v;
+  });
+  assert.equal(packQueryBank(queries.slice(0, 2), dims, 512), undefined);
+  assert.equal(packQueryBank(queries, dims, NaN), undefined);
+  assert.equal(packQueryBank(queries, dims + 1, 512), undefined);
+  const score = packQueryBank(queries, dims, 512);
+  if (!score) return t.skip("Optional native packing unavailable");
+  const rows = new Float32Array(512 * dims);
+  for (let i = 0; i < 512; i++) for (let j = 0; j < 4; j++) rows[i * dims + j] = i * 4 + j;
+  const out = score(rows, 512);
+  assert.deepEqual(
+    out,
+    Float64Array.from({ length: 2048 }, (_, i) => i),
+  );
+  rows[0] = 23;
+  assert.equal(score(rows, 37), out);
+  assert.equal(out[0], 23);
+  assert.equal(score(rows, 513), undefined);
+  assert.equal(score(rows.subarray(0, dims), 32), undefined);
+});
+
+test("packing admission reserves bytes without allocating copies or unused Float64 scratch", () => {
+  const rows = 64,
+    dims = 128;
+  const flat = new Float32Array(rows * dims).fill(1);
+  const matrix = PackedVectorMatrix.fromNormalizedRows(flat, rows, dims);
+  const query = new Float32Array(dims).fill(1);
+  const resident = () => matrix.byteLength - matrix.unallocatedBytes;
+  assert.equal(resident(), flat.byteLength);
+  const scores = new Float64Array(rows);
+  matrix.scoreAll(query, scores);
+  assert.equal(scores[0], dims);
+  assert.equal(resident(), flat.byteLength + matrix.packingBytes);
+  matrix.scoreAll(query, new Float32Array(rows));
+  if (matrix.packingBytes)
+    assert.equal(resident(), flat.byteLength + matrix.packingBytes + rows * 8);
+  matrix.releasePacking();
+  assert.equal(resident(), flat.byteLength);
+  matrix.scoreAll(query, scores);
+  assert.equal(scores[rows - 1], dims);
+  assert.equal(resident(), flat.byteLength + matrix.packingBytes);
 });

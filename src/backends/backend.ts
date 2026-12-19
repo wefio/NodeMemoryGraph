@@ -241,6 +241,9 @@ export interface PrecomputedLexicalHits {
 }
 
 export interface MemoryBackend {
+  /** Opt in only for stable read transactions over a shared projection. */
+  readonly sharedScanRows?: number;
+  readonly residentCache?: import("../compute/runtime/resident-memory.ts").ResidentCache;
   readonly namespace: string;
   readonly kind: "sqlite" | "lancedb";
   readonly vectorIndex?: MemoryVectorIndex;

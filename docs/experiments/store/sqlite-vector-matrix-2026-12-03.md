@@ -105,3 +105,31 @@ next post-write query can reuse the matrix. The warm NMG figures are below
 the local `aml-textual-memory` dense scoring controls for these shapes.
 NMG candidates and the Python scores-plus-selection probe have distinct
 measurement boundaries.
+
+## Shared query packing on FiQA
+
+On Windows x64 with NumKong 7.8.7, a local probe used 16 contiguous blocks of 512 normalized FiQA vectors, 1,024 dimensions, and the first 20 vectors as directions. Median over seven passes for 20 directions was 80.2 ms packing each memory block on every pass, 62.0 ms reusing resident packing, and 46.8 ms packing the directions once per pass. These native timings cover dot products only. The last approach allocated 81,920 bytes for contiguous directions, 82,464 bytes for native packing and 81,920 bytes for reusable scores. A packed memory block alone took 2,109,504 bytes. The new path does not remove previously resident copies.
+
+The engine replay used the 57,598-row FiQA SQLite projection, the first 16 sorted test question IDs and 16 cached document vectors as query proxies, two warmups, 16 simultaneous requests, and Top-20. Each budget ran four rounds in one process in baseline, query packing, query packing, baseline order. Baseline disabled only query packing. Times below average the two rounds per implementation. Scan time sums the vector and anchor calls. P50 uses the eighth completion. All times are seconds.
+
+| Resident budget / width | Scans before → after | P50 before → after | Last completion before → after |
+| --- | --- | --- | --- |
+| 768 MiB / 2 | 4.055 → 2.728 | 10.574 → 9.802 | 20.148 → 18.616 |
+| 1 GiB / 4 | 4.027 → 2.116 | 10.660 → 9.849 | 20.566 → 19.028 |
+
+A separate fresh-process pair at width two regressed from 19.09 to 21.45 seconds. Peak RSS rose from 927 to 952 MiB at width two and from 985 to 991 MiB at width four. Both fresh-process pairs preserved every returned ID and position and every nonnumeric field. Maximum absolute numeric drift was 3.56e-15 or less. These are local performance samples with variable host load, without a relevance evaluation or a guarantee for near ties.
+
+## Retaining memory-side packing under a byte limit
+
+A Windows x64 probe over 8,192 FiQA rows with 1,024 dimensions compared fully packed and flat pages. Across nine rotated passes, single-direction scoring took a median 3.74 ms packed and 9.18 ms flat. Five-anchor scoring took 15.60 ms packed, 32.03 ms flat and 19.40 ms with query packing. Small projections therefore keep on-demand packing. If page admission cannot cover the copies, the projection drops all memory-side packs. This can slow workloads near the capacity boundary that previously retained most copies.
+
+The same 57,598-row fixture and proxy queries as above compared `28a08772` and lazy packing in separate processes, one pass per budget and implementation. Each pass ran a cold query, another warmup, five serial requests, and 16 simultaneous requests. The final column is the process peak across the entire pass.
+
+| Budget | Version | Cold (s) | Serial P50 (s) | 16-request P50 (s) | Peak RSS (MiB) |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 512 MiB | Baseline | 5.99 | 3.80 | 11.97 | 1,399 |
+| 512 MiB | Lazy | 5.98 | 1.47 | 10.21 | 849 |
+| 768 MiB | Baseline | 7.01 | 1.38 | 12.62 | 1,021 |
+| 768 MiB | Lazy | 8.31 | 1.17 | 9.13 | 900 |
+
+At 768 MiB both runs used eight pairs. Estimated retained cache fell from 566,406,636 to 536,816,236 bytes, including 29,533,056 bytes of native copies and a correction of 57,344 bytes for unallocated scratch. At 512 MiB the baseline evicted the candidate projection after every serial query, even after releasing copies. Lazy packing kept it across the entire replay. Only 54,676 bytes of headroom remained, so the new run admitted one lane at a time. All returned IDs, positions and nonnumeric fields matched. The maximum absolute numeric difference was below 3.56e-15. Load varied across processes. RSS includes allocations and GC outside the retention budget. Neither RSS nor timing differences are guaranteed savings.

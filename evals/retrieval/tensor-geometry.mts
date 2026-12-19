@@ -5,7 +5,13 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 type Point = [number, number];
+type ArithmeticError = {
+  denominatorBits: number;
+  congruenceBits: number;
+  relativeError: number;
+};
 type Problem = {
+  arithmetic?: ArithmeticError;
   equation: string;
   sizes: Record<string, number>;
   sites: Point[];
@@ -99,6 +105,24 @@ function strongestCut(n: number, labels: ReturnType<typeof parse>["labels"]) {
   };
 }
 
+// Arithmetic tensor geometry, "Rank under a norm error and a divisible error".
+// Y = Z + G + E with Z on the dyadic grid and G divisible by 2^q.
+// Only the zero-norm-error case is rounded to an exact integer lower bound.
+function arithmeticCut(
+  rank: bigint,
+  { denominatorBits: b, congruenceBits: q, relativeError: eps }: ArithmeticError,
+) {
+  assert(Number.isSafeInteger(b) && b >= 0, "Expected nonnegative integer denominatorBits");
+  assert(Number.isSafeInteger(q) && q >= 1, "Expected positive integer congruenceBits");
+  assert(Number.isFinite(eps) && eps >= 0 && eps < 1, "Expected relativeError in [0,1)");
+  const retained = (1 - eps) * (1 + eps);
+  const penalty = Math.log1p(eps / Math.sqrt(retained)) / Math.LN2;
+  const factorEstimate = Math.max(0, (retained * (q - penalty)) / (q + b));
+  if (eps !== 0) return { factorEstimate };
+  const divisor = BigInt(q) + BigInt(b);
+  return { factorEstimate, rankLower: (rank * BigInt(q) + divisor - 1n) / divisor };
+}
+
 // Left-deep binary contraction. A label survives until its last use.
 // Keep the current temporary alive while writing the next one.
 function schedule(order: number[], inputs: string[], output: string, sizes: Problem["sizes"]) {
@@ -170,6 +194,7 @@ function plans(
 export function analyze(problem: Problem) {
   const { inputs, output, labels } = parse(problem);
   const { sites, sizes, orders, copies = [] } = problem;
+  const cut = strongestCut(inputs.length, labels);
   const schedules = plans(inputs, output, sizes, orders);
   const price = labels.reduce((s, l) => s + l.price, 0);
   const span = width(sites);
@@ -188,7 +213,10 @@ export function analyze(problem: Problem) {
     span,
     copyDeltas,
     log2RankLowerEstimate: span ? price / span : null,
-    ...strongestCut(inputs.length, labels),
+    ...cut,
+    ...(problem.arithmetic === undefined
+      ? {}
+      : { arithmetic: arithmeticCut(cut.rankLower, problem.arithmetic) }),
     rankUpper: labels.reduce((n, l) => n * BigInt(l.size), 1n),
     paretoOrders: schedules
       .filter(

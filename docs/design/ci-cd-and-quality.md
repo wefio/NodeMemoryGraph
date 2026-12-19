@@ -85,45 +85,27 @@ exit_criteria: Replace with a stable contract test or remove after the redesign 
 or `exit_criteria`. On exit, delete or explicitly promote to durable Safety or
 Contract coverage.
 
-## Test pyramid
+## Test layers
 
-The three layers are about the boundary a test crosses, not the folder it sits in:
-`tests/core` alone holds a pure ranking test, a store test on a real database file, and a
-test that starts the daemon. `tools/test-layers.ts` derives the layer from the test's own
-source. Spawning a process, or starting the built CLI through the daemon client, is
-end-to-end; opening a real database, temp directory or socket is integration; everything
-else is unit. A quoted `spawn(...)` in a comment or a fixture string describes the
-boundary without crossing it, so markers are matched on the code, not on the prose.
+Layers schedule execution and isolate dependencies. They have no target ratios.
+[Choose a check for the claim](../../skills/verification-traceability/SKILL.md#choose-the-cheapest-kind-that-can-actually-fail)
+and run `npm run test:layers` for the current file distribution.
 
-| Layer | Crosses | Files | Cases | Wall clock |
-| --- | --- | --- | --- | --- |
-| Unit | nothing: in process, no real dependency | 134 | ~970 | ~5 s |
-| Integration | a real database, temp directory or socket | 130 | ~1060 | ~33 s |
-| End to end | a process boundary: the CLI or the daemon | 47 | ~350 | ~35 s |
+| Layer | Boundary crossed by the test file | Command |
+| --- | --- | --- |
+| Unit | Runs in process without real external dependencies | `npm run test:unit` |
+| Integration | Uses a real database, temporary directory or socket | `npm run test:integration` |
+| End to end | Spawns a process or launches a build through the daemon client | Run `npm run build` before `npm run test:e2e` |
 
-`npm run test:unit`, `test:integration` and `test:e2e` run one layer; `test:layers` prints
-the distribution. The end-to-end layer needs `npm run build` first, and says so when
-`dist/` is missing instead of failing obscurely.
+The [classifier](../../scripts/ci/test-layers.ts) reads code in each file and ignores
+comments and fixture strings. Its override table records why a helper crosses a
+boundary indirectly. [Layer checks](../../tests/scripts/test-layers.test.ts) verify
+file membership and flag stale overrides. Unit workers preload the
+[seal](../../tests/helpers/unit-seal.ts) to block process, SQLite and network operations.
+[Seal tests](../../tests/support/unit-seal.test.ts) exercise that limit from a separate process.
 
-Reading the source has one hole: a test that leaves the process through a helper still
-reads as unit. The unit tier is therefore started with `tests/helpers/unit-seal.ts`
-preloaded, which throws on `node:child_process`, `node:sqlite` and `node:net`, so that
-mistake fails in a second with the rule it broke. The seal arms only inside the runner's
-child processes; the runner itself must still be able to spawn them. Ten tests cross a
-boundary through a helper and say so in the override table, each with its reason. The `tests`
-job runs `--check` and the sealed unit tier, so the contract fails a pull request and not only
-a local run.
-
-`npm run test:flake -- --layer integration --runs 3` repeats a layer and compares per-test
-outcomes, because a test that answers differently on the same code teaches everyone to
-re-run until green. Measured on 2026-11-05: unit 0 flaky, end to end 0, integration 2 — both
-in `tests/extensions/nmg/index.test.ts`, answer-overlap attribution and Chinese recall. A
-case that fails every run is reported as broken and is not a flake.
-
-`tests/tools/test-layers.test.ts` keeps the partition honest: every test file lands in
-exactly one layer, and an override that stopped mattering or points at a missing file is
-reported. `tests/support/unit-seal.test.ts` proves the seal from outside it, which makes
-that file end-to-end by the rule it is testing.
+Use `npm run test:flake -- --layer integration --runs 3` to compare repeated runs
+of the same revision. A case that fails every time is reported as `broken`.
 
 Resource choice is independent of blocking classification. A narrow-verifier
 fixture asserting route-test failure may decline inapplicable shared checks while

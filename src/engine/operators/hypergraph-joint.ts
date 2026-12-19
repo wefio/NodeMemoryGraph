@@ -1373,7 +1373,7 @@ function buildAnchorGapText(
   return first;
 }
 
-function computeConstrainedBidirTailSoa(
+function prepareConstrainedBidirTailSoa(
   context: RerankContext,
   soa: SegmentedVectorSoa,
   anchors: readonly AnchorInfo[],
@@ -1382,7 +1382,7 @@ function computeConstrainedBidirTailSoa(
   zF0: Float64Array,
   crossSession: boolean,
   marginDampened: boolean,
-): Float64Array | 0 | undefined {
+) {
   const n = context.candidates.length;
   const ids = context.candidates.map((c) => c.id);
   const lookup = soa.resolveIds(ids);
@@ -1399,44 +1399,51 @@ function computeConstrainedBidirTailSoa(
   const softScale = computeSoftSingleHopScale(anchors, zF0, allTerms, unmetTerms, marginDampened);
   const tailDecay = marginDampened ? MARGIN_TAIL_DECAY : CONSTRAINED_TAIL_DECAY;
   const raw = new Float64Array(n);
-  soa.scoreEdgesMaxResolved(edges, lookup, raw);
-  const zRaw = standardizeResponse(raw);
-  const { prevIdx, nextIdx } = buildSessionNeighbors(context.candidates);
-  const tailRaw = applyConstrainedMemoryTailSoa(
+  return {
     soa,
     lookup,
-    raw,
-    zRaw,
-    prevIdx,
-    nextIdx,
-    normalizedStatements,
-    unmetTerms,
-    tailDecay,
-  );
-  const anchorSet = new Set(anchors.map((a) => a.index));
-  if (crossSession) {
-    const crossEdges = buildCrossBridgeEdgesFromSoa(
-      soa,
-      context.candidates,
-      ids,
-      zRaw,
-      anchorSet,
-      mean,
-      qHat,
-    );
-    if (crossEdges.length > 0) {
-      const crossRaw = new Float64Array(n);
-      const hasCross = new Uint8Array(n);
-      const sessionIds = context.candidates.map((c) => c.sessionId ?? null);
-      soa.scoreCrossSessionEdgesMaxResolved(crossEdges, lookup, sessionIds, crossRaw, hasCross);
-      return mergeTailWithCrossRaw(tailRaw, crossRaw, hasCross, anchorSet, softScale);
-    }
-  }
-  const out = finalizeSemanticScores(tailRaw, anchorSet);
-  if (softScale < 1) {
-    for (let i = 0; i < out.length; i++) out[i] = out[i]! * softScale;
-  }
-  return out;
+    queries: edges,
+    out: raw,
+    finish: () => {
+      const zRaw = standardizeResponse(raw);
+      const { prevIdx, nextIdx } = buildSessionNeighbors(context.candidates);
+      const tailRaw = applyConstrainedMemoryTailSoa(
+        soa,
+        lookup,
+        raw,
+        zRaw,
+        prevIdx,
+        nextIdx,
+        normalizedStatements,
+        unmetTerms,
+        tailDecay,
+      );
+      const anchorSet = new Set(anchors.map((a) => a.index));
+      if (crossSession) {
+        const crossEdges = buildCrossBridgeEdgesFromSoa(
+          soa,
+          context.candidates,
+          ids,
+          zRaw,
+          anchorSet,
+          mean,
+          qHat,
+        );
+        if (crossEdges.length > 0) {
+          const crossRaw = new Float64Array(n);
+          const hasCross = new Uint8Array(n);
+          const sessionIds = context.candidates.map((c) => c.sessionId ?? null);
+          soa.scoreCrossSessionEdgesMaxResolved(crossEdges, lookup, sessionIds, crossRaw, hasCross);
+          return mergeTailWithCrossRaw(tailRaw, crossRaw, hasCross, anchorSet, softScale);
+        }
+      }
+      const out = finalizeSemanticScores(tailRaw, anchorSet);
+      if (softScale < 1) {
+        for (let i = 0; i < out.length; i++) out[i] = out[i]! * softScale;
+      }
+      return out;
+    },
+  };
 }
 
 function computeConstrainedBidirTailPool(
@@ -1510,7 +1517,7 @@ function computeConstrainedBidirTailPool(
  * Zero keeps smooth selection active even when the bridge has no signal.
  * Undefined from the SoA path alone requests fallback to the vector pool.
  */
-function constrainedBridge(
+function prepareConstrainedBridge(
   context: RerankContext,
   normalizedStatements: readonly string[],
   queryText: string,
@@ -1518,13 +1525,13 @@ function constrainedBridge(
   topoBTidf: Float64Array,
   crossSession: boolean,
   marginDampened = false,
-): Float64Array | 0 {
+) {
   const n = context.candidates.length;
-  if (n < 8) return 0;
+  if (n < 8) return 0 as const;
   const anchors = selectTopAnchors(context.candidates, zF0, topoBTidf);
   if (anchors.length === 0) return 0;
   if (context.vectorSoa) {
-    const soaOut = computeConstrainedBidirTailSoa(
+    const soaOut = prepareConstrainedBidirTailSoa(
       context,
       context.vectorSoa,
       anchors,
@@ -1545,6 +1552,26 @@ function constrainedBridge(
     crossSession,
     marginDampened,
   );
+}
+
+function constrainedBridge(...args: Parameters<typeof prepareConstrainedBridge>): Float64Array | 0 {
+  const job = prepareConstrainedBridge(...args);
+  if (job === 0 || job instanceof Float64Array) return job;
+  job.soa.scoreEdgesMaxResolved(job.queries, job.lookup, job.out);
+  return job.finish();
+}
+
+export async function sharedConstrainedBridge(
+  scan: import("../../compute/shared-scan.ts").SharedScan,
+  ...args: Parameters<typeof prepareConstrainedBridge>
+) {
+  const job = prepareConstrainedBridge(...args);
+  if (job === 0 || job instanceof Float64Array) return job;
+  if (job.queries.length === 5 && job.soa.dimensions % 4 === 0) {
+    const width = await scan.anchors(job);
+    args[0].trace?.count?.("sharedAnchorWidth", width);
+  } else job.soa.scoreEdgesMaxResolved(job.queries, job.lookup, job.out);
+  return job.finish();
 }
 
 export function computeConstrainedBidirTailResponse(

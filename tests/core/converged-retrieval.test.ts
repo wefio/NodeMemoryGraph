@@ -1,5 +1,6 @@
 import { feedbackResponse } from "../../src/engine/operators/evidence-feedback.ts";
 import assert from "node:assert/strict";
+import { seededRandom } from "../helpers/boundaries.ts";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -685,8 +686,7 @@ test("bounded readout retains ties after the minimum shift and evaluates a row o
 test("terminal prefix matches the full readout including nonfinite inputs and minimum shifts", () => {
   const n = 401;
   const candidates = Array.from({ length: n }, (_, i) => makeCandidate(String(i), "alpha", i));
-  let seed = 42;
-  const random = () => (seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 2 ** 32;
+  const random = seededRandom(42);
   const matrix: ConvergedFeatureMatrix = {
     numCandidates: n,
     numFeatures: CONVERGED_FEATURE_DIM,
@@ -1510,6 +1510,21 @@ test("bounded feedback honors stable ties, at most one MLP per row, and full-dem
   assert.ok(counts.has("feedbackHeadRows"));
   assert.equal(counts.get("feedbackRows"), 300);
   assert.ok(counts.get("mlp")! <= 300);
+});
+
+test("finite query margins avoid sorting the full response", (t) => {
+  const candidates = Array.from({ length: 1025 }, (_, i) =>
+    makeCandidate(String(i), "red", (i * 13) % 127),
+  );
+  const sorts = t.mock.method(Float64Array.prototype, "sort");
+  const matrix = extractConvergedFeatureMatrix({ candidates, queryText: "red" });
+  sorts.mock.restore();
+  assert.ok(matrix.data[matrix.featureNames.indexOf("qHeadStd")]! > 0);
+  assert.equal(
+    sorts.mock.calls.filter((call) => (call.this as Float64Array).length >= candidates.length)
+      .length,
+    0,
+  );
 });
 
 test("query margins match full descending sort at the cutoff, ties and nonfinite inputs", () => {

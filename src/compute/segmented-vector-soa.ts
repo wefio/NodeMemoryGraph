@@ -1,4 +1,9 @@
-import { PackedVectorMatrix, SIMD_MIN_DIMENSIONS, squaredL2Norm } from "./vector-kernels.ts";
+import {
+  packQueryBank,
+  PackedVectorMatrix,
+  SIMD_MIN_DIMENSIONS,
+  squaredL2Norm,
+} from "./vector-kernels.ts";
 
 export const DEFAULT_SEGMENT_CAPACITY = 512;
 export const DEFAULT_SOA_MAX_BYTES = 256 * 1024 * 1024;
@@ -18,6 +23,11 @@ export interface VectorEdgeQuery {
 
 export interface CrossSessionEdgeQuery extends VectorEdgeQuery {
   readonly sessionId: string | null;
+}
+
+export interface ScanColumn {
+  readonly queries: readonly VectorEdgeQuery[];
+  readonly out: Float64Array;
 }
 
 export interface SoaSegmentBucket {
@@ -77,6 +87,43 @@ function dotStrided(
   return a + b + (c + d);
 }
 
+// Two to four queries share each feature load. Match dotStrided's reduction tree.
+function scoreVectorTile(
+  flat: Float32Array,
+  offset: number,
+  dims: number,
+  columns: readonly ScanColumn[],
+  index: number,
+  sums: Float64Array,
+) {
+  const u = columns[0]!.queries[0]!.u,
+    v = columns[1]!.queries[0]!.u;
+  const w = columns[2]?.queries[0]!.u,
+    z = columns[3]?.queries[0]!.u;
+  for (let lane = 0; lane < 4; lane++) {
+    let a = 0,
+      b = 0,
+      c = 0,
+      d = 0;
+    for (let k = lane; k < dims; k += 4) {
+      const x = flat[offset + k]!;
+      a += x * u[k]!;
+      b += x * v[k]!;
+      if (w) c += x * w[k]!;
+      if (z) d += x * z[k]!;
+    }
+    sums[lane] = a;
+    sums[lane + 4] = b;
+    sums[lane + 8] = c;
+    sums[lane + 12] = d;
+  }
+  for (let i = 0; i < columns.length; i++) {
+    const j = i * 4;
+    columns[i]!.out[index] =
+      sums[j]! + sums[j + 1]! + (sums[j + 2]! + sums[j + 3]!) - columns[i]!.queries[0]!.muDot;
+  }
+}
+
 function dotStridedPair(
   flatA: Float32Array,
   offA: number,
@@ -97,6 +144,63 @@ function dotStridedPair(
   }
   for (; k < dimensions; k++) a += flatA[offA + k]! * flatB[offB + k]!;
   return a + b + (c + d);
+}
+
+function queryBank(
+  lookup: SoaIdLookup,
+  columns: readonly ScanColumn[],
+  dims: number,
+  capacity: number,
+) {
+  if (lookup.resolvedCount < DEFAULT_SEGMENT_CAPACITY || columns.length < 2 || columns.length > 4)
+    return;
+  const bank = columns.flatMap((column) => column.queries.map((q) => q.u));
+  const score = packQueryBank(bank, dims, capacity);
+  if (!score) return;
+  return (seg: VectorSegment, bucket: SoaSegmentBucket) => {
+    const scores = score(seg.flat, seg.count);
+    if (!scores) return false;
+    scatterBank(scores, bucket, columns, bank.length);
+    return true;
+  };
+}
+
+function scatterBank(
+  scores: Float64Array,
+  bucket: SoaSegmentBucket,
+  columns: readonly ScanColumn[],
+  width: number,
+) {
+  for (let j = 0; j < bucket.count; j++) {
+    let offset = bucket.slots[j]! * width;
+    const index = bucket.candIdx[j]!;
+    for (const { queries, out } of columns) {
+      let best = -Infinity;
+      for (const { muDot } of queries) {
+        const score = scores[offset++]! - muDot;
+        if (score > best) best = score;
+      }
+      out[index] = best;
+    }
+  }
+}
+
+function prepareScan(lookup: SoaIdLookup, columns: readonly ScanColumn[], dims: number) {
+  for (const { queries, out } of columns) {
+    if (
+      out.length !== lookup.count ||
+      !(queries.length === 1 || (queries.length === 5 && dims % 4 === 0))
+    )
+      throw new RangeError("Invalid shared score shape");
+    validateEdgeDimensions(queries, dims);
+    out.fill(0);
+  }
+  return (
+    columns.length >= 2 &&
+    columns.length <= 4 &&
+    dims % 4 === 0 &&
+    columns.every((c) => c.queries.length === 1)
+  );
 }
 
 function validateEdgeDimensions(edges: readonly VectorEdgeQuery[], dimensions: number): void {
@@ -238,13 +342,21 @@ export class SegmentedVectorSoa {
   }
 
   get byteLength(): number {
+    return this.residentBytes().total;
+  }
+
+  residentBytes() {
     // Admission reserves a whole page so growing a sealed tail cannot evict
     // another kernel. Report only the storage actually held.
     const tail = this.#segments[this.#tailSegIdx];
     let bytes = this.#reservedBytes;
     if (tail) bytes -= (tail.capacity * this.dimensions - tail.flat.length) * 4;
-    for (const seg of this.#segments) bytes -= seg?.packed?.releasedBytes ?? 0;
-    return bytes;
+    let packing = 0;
+    for (const seg of this.#segments) {
+      bytes -= seg?.packed?.unallocatedBytes ?? 0;
+      packing += seg?.packed?.packingBytes ?? 0;
+    }
+    return { total: bytes, packing };
   }
 
   has(id: string): boolean {
@@ -497,6 +609,43 @@ export class SegmentedVectorSoa {
     }
   }
 
+  /** One physical row traversal. A column is either a query or its five anchors. */
+  scoreShared(lookup: SoaIdLookup, columns: readonly ScanColumn[]): void {
+    const dims = this.dimensions;
+    const vectorTile = prepareScan(lookup, columns, dims);
+    const scoreBank = queryBank(lookup, columns, dims, this.segmentCapacity);
+    const sums = new Float64Array(20);
+    let scratch: Float64Array | undefined;
+    for (const bucket of lookup.buckets) {
+      const seg = this.#segments[bucket.segIdx]!;
+      const dense = bucket.count >= seg.count * DENSE_GATHER_SHARE;
+      if (dense && scoreBank?.(seg, bucket)) continue;
+      if (seg.packed && dense) {
+        if (!scratch) this.#touchPacking();
+        const next = scratchSlice(scratch, seg.packed.rows);
+        scratch = next.backing;
+        for (const { queries, out } of columns)
+          this.#scoreSegmentEdgesPacked(seg.packed, queries, bucket, next.view, out);
+        continue;
+      }
+      for (let j = 0; j < bucket.count; j++) {
+        const offset = bucket.slots[j]! * dims;
+        const index = bucket.candIdx[j]!;
+        if (vectorTile) {
+          scoreVectorTile(seg.flat, offset, dims, columns, index, sums);
+          continue;
+        }
+        for (let k = 0; k < columns.length; k++) {
+          const { queries, out } = columns[k]!;
+          out[index] =
+            queries.length === 1
+              ? dotStrided(seg.flat, offset, queries[0]!.u, dims) - queries[0]!.muDot
+              : this.#fiveAnchorMax(seg.flat, offset, queries, sums);
+        }
+      }
+    }
+  }
+
   scoreEdgesMax(
     edges: readonly VectorEdgeQuery[],
     ids: readonly string[],
@@ -527,6 +676,16 @@ export class SegmentedVectorSoa {
         const next = scratchSlice(scratch, seg.packed.rows);
         scratch = next.backing;
         this.#scoreSegmentEdgesPacked(seg.packed, edges, bucket, next.view, out);
+      } else if (edges.length === 5 && this.dimensions % 4 === 0) {
+        const sums = new Float64Array(20);
+        for (let j = 0; j < bucket.count; j++) {
+          out[bucket.candIdx[j]!] = this.#fiveAnchorMax(
+            seg.flat,
+            bucket.slots[j]! * this.dimensions,
+            edges,
+            sums,
+          );
+        }
       } else {
         this.#scoreSegmentEdgesScalar(seg.flat, edges, bucket, out);
       }
@@ -657,11 +816,8 @@ export class SegmentedVectorSoa {
   #ensureWritableTailSegment(): number {
     const tail = this.#segments[this.#tailSegIdx];
     if (tail && tail.count < tail.capacity) return this.#tailSegIdx;
-    if (
-      this.#reservedBytes + this.#pageBytes > this.maxBytes &&
-      !this.#evictPackedFor(this.#pageBytes)
-    )
-      return -1;
+    if (this.#reservedBytes + this.#pageBytes > this.maxBytes) this.#dropPacking();
+    if (this.#reservedBytes + this.#pageBytes > this.maxBytes) return -1;
     const segment = createSegment(this.segmentCapacity, this.dimensions, this.#pageBytes);
     const idx = this.#freeSegIds.pop() ?? this.#segments.length;
     this.#segments[idx] = segment;
@@ -672,22 +828,27 @@ export class SegmentedVectorSoa {
     return idx;
   }
 
-  #evictPackedFor(neededBytes: number): boolean {
-    for (const seg of this.#segments) {
-      if (!seg?.packed) continue;
-      this.#packedEvicted = true;
-      this.#clearSegmentPacked(seg);
-      if (this.#reservedBytes + neededBytes <= this.maxBytes) return true;
-    }
-    return false;
+  // A partial cache competes with the authoritative flat rows. Stop reserving
+  // copies until compaction or a complete drain changes the projection shape.
+  #dropPacking(): void {
+    if (this.#packedEvicted) return;
+    this.#packedEvicted = true;
+    clearTimeout(this.#idleTimer);
+    this.#idleTimer = undefined;
+    for (const seg of this.#segments) if (seg?.packed) this.#clearSegmentPacked(seg);
   }
 
   // A timer must not own a discarded projection or keep the process alive.
   static #expirePacking(ref: WeakRef<SegmentedVectorSoa>): void {
     const soa = ref.deref();
     if (!soa) return;
-    soa.#idleTimer = undefined;
-    for (const seg of soa.#segments) seg?.packed?.releasePacking();
+    soa.releasePacking();
+  }
+
+  releasePacking(): void {
+    clearTimeout(this.#idleTimer);
+    this.#idleTimer = undefined;
+    for (const seg of this.#segments) seg?.packed?.releasePacking();
   }
 
   #touchPacking(): void {
@@ -709,9 +870,9 @@ export class SegmentedVectorSoa {
     )
       return;
     const available = this.maxBytes - this.#reservedBytes;
-    if (available < seg.count * 8) return;
+    if (available <= 0) return this.#dropPacking();
     const activeView = seg.flat.subarray(0, seg.count * this.dimensions);
-    // The matrix shares its input view. Limit native packing before it allocates.
+    // Reserve against the whole projection before any dense scan allocates a copy.
     const packed = PackedVectorMatrix.fromNormalizedRows(
       activeView,
       seg.count,
@@ -719,10 +880,9 @@ export class SegmentedVectorSoa {
       activeView.byteLength + available,
     );
     const extraBytes = packed.byteLength - activeView.byteLength;
-    if (extraBytes > 0 && this.#reservedBytes + extraBytes > this.maxBytes) return;
+    if (!packed.reservedPackingBytes) return this.#dropPacking();
     seg.packed = packed;
-    if (!this.#idleTimer && extraBytes > seg.count * 8) this.#touchPacking();
-    if (extraBytes > 0) this.#reservedBytes += extraBytes;
+    this.#reservedBytes += extraBytes;
   }
 
   #clearSegmentPacked(seg: VectorSegment): void {
@@ -750,6 +910,49 @@ export class SegmentedVectorSoa {
         if (sim > out[k]!) out[k] = sim;
       }
     }
+  }
+
+  // Fuse nd,ed->ne for the five hypergraph anchors. Keep dotStrided's four
+  // reduction lanes and fold each row into its max before advancing.
+  #fiveAnchorMax(
+    flat: Float32Array,
+    offset: number,
+    edges: readonly VectorEdgeQuery[],
+    sums: Float64Array,
+  ): number {
+    const dims = this.dimensions;
+    const u0 = edges[0]!.u,
+      u1 = edges[1]!.u,
+      u2 = edges[2]!.u,
+      u3 = edges[3]!.u,
+      u4 = edges[4]!.u;
+    for (let lane = 0; lane < 4; lane++) {
+      let a = 0,
+        b = 0,
+        c = 0,
+        d = 0,
+        e = 0;
+      for (let k = lane; k < dims; k += 4) {
+        const x = flat[offset + k]!;
+        a += x * u0[k]!;
+        b += x * u1[k]!;
+        c += x * u2[k]!;
+        d += x * u3[k]!;
+        e += x * u4[k]!;
+      }
+      sums[lane] = a;
+      sums[4 + lane] = b;
+      sums[8 + lane] = c;
+      sums[12 + lane] = d;
+      sums[16 + lane] = e;
+    }
+    let best = -Infinity;
+    for (let edge = 0; edge < 5; edge++) {
+      const i = edge * 4;
+      const sim = sums[i]! + sums[i + 1]! + (sums[i + 2]! + sums[i + 3]!) - edges[edge]!.muDot;
+      if (sim > best) best = sim;
+    }
+    return best;
   }
 
   #scoreSegmentEdgesScalar(

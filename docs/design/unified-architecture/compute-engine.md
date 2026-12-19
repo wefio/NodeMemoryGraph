@@ -38,6 +38,8 @@ flowchart TB
 
 ## Runtime policy and resource ownership
 
+`runRead` and HTTP leases pin caches in `scheduler.residentMemory`. See [retrieval memory](../../decisions/implemented/2026-12-09-converged-retrieval-architecture.md#block-processing-and-query-scratch-space).
+
 Node daemon and portable RPC paths resolve L1 from `NMG_CONFIG_PATH` or the service data directory. The project STG engines use that same resolver. Local HTTP uses the database directory for L1 and its own `runtime` or `bindings` overrides as L2. Onlion accepts the same L1 JSON through `NMG_CAPABILITY_CONFIG` and creates a scheduler with an empty local thread domain per request-scoped snapshot. This preserves the request lifetime for WASM SQLite and embedding handles.
 
 | Policy | Execution effect |
@@ -46,7 +48,7 @@ Node daemon and portable RPC paths resolve L1 from `NMG_CONFIG_PATH` or the serv
 | `runtime.objective` | Chooses the EFT margin for responding inline versus dispatching to the selected Worker. |
 | `runtime.maxWorkers` | Local cap, zero for auto. Lazy threads retire when idle. |
 | `runtime.hostPartitions` | Divide host Worker allowance by process count, rounding down. Default 1. |
-| `runtime.maxConcurrentReads` | Root snapshot cap per scheduler, zero for unrestricted. Descendants share admission. |
+| `runtime.maxConcurrentReads` | Per-scheduler read cap (default 4, 0 uncapped). One root read per projection owner. Descendants share admission. |
 | `runtime.minOffloadCpuMs` | Rejects transfer for an operator and input-size bucket below the CPU estimate floor. |
 | `runtime.maxConcurrentBackground` | Caps admitted background operations, including outstanding provider I/O. Foreground work can reduce the cap to one. |
 | `runtime.backgroundCpuBudgetMs` | Caps the profile CPU allowance per 100 ms admission window. Inline slices and measured Worker CPU charge the budget. Worker admission reserves estimated CPU until settlement. |

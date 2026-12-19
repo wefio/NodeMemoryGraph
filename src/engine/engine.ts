@@ -4,6 +4,7 @@ import {
   withRuntimePolicy,
   type UnifiedRuntimeScheduler,
 } from "../compute/runtime/scheduler.ts";
+import { SearchBatchQueue, supportsSharedSearch } from "./search-batch.ts";
 import { randomUUID } from "node:crypto";
 import type {
   ComputeGraphSpec,
@@ -159,6 +160,7 @@ export class MemoryEngine {
   readonly backend: MemoryBackend;
   private readonly now: () => string;
   private readonly graphs: MemoryEngineGraphOptions;
+  private readonly searchBatches = new SearchBatchQueue();
   private readonly vocabulary = new RetrievalVocabulary();
 
   constructor(
@@ -748,6 +750,7 @@ export class MemoryEngine {
     semantic?: MemoryVectorQuery,
     exact?: RegExp,
   ): Promise<MemoryContext> {
+    options.signal?.throwIfAborted();
     if (!text.trim()) throw new Error("Search query is required");
     searchLimit(options.limit);
     boundedGraphHops(options.graphHops);
@@ -766,7 +769,9 @@ export class MemoryEngine {
       );
       return this.applySecretProjection(context);
     }
-    const context = await this.withSnapshot((port, _view, graphs) => {
+    const graphs = this.effectiveGraphs();
+    const search = (port: MemorySnapshotPort) => {
+      options.signal?.throwIfAborted();
       const searchGraph =
         options.searchGraph ?? graphs.searchGraph ?? PRODUCTION_ENGINE_SEARCH_GRAPH;
       const effectiveOptions =
@@ -788,7 +793,28 @@ export class MemoryEngine {
         graphs.searchMemo,
         planOptions,
       );
-    }, options.evaluationTrace);
+    };
+    const queued =
+      !exact &&
+      this.backend.residentCache &&
+      this.backend.sharedScanRows !== undefined &&
+      supportsSharedSearch(semantic, options, graphs)
+        ? withRuntimePolicy(
+            graphs.runtime,
+            () =>
+              this.searchBatches.enqueue(
+                semantic,
+                options,
+                search,
+                () => this.backend.sharedScanRows ?? 0,
+                (run, admit) => this.withSnapshot(run, undefined, graphs, admit),
+              ),
+            graphs.scheduler,
+          )
+        : undefined;
+    if (!queued) this.searchBatches.seal();
+    const context = await (queued ?? this.withSnapshot(search, options.evaluationTrace, graphs));
+    options.signal?.throwIfAborted();
     return this.applySecretProjection(context);
   }
 
@@ -807,13 +833,15 @@ export class MemoryEngine {
       graphs: MemoryEngineGraphOptions,
     ) => Promise<T>,
     trace?: MemoryQueryOptions["evaluationTrace"],
+    graphs = this.effectiveGraphs(),
+    admit?: () => void,
   ): Promise<T> {
-    const graphs = this.effectiveGraphs();
     return withRuntimePolicy(
       graphs.runtime,
       () =>
         getRuntimeScheduler().runRead(
           async () => {
+            admit?.();
             const start = trace ? performance.now() : 0;
             const view = await this.backend.openRead();
             try {
@@ -825,6 +853,7 @@ export class MemoryEngine {
             }
           },
           trace && ((ms) => trace("snapshot.queueMs", ms)),
+          this.backend.residentCache,
         ),
       graphs.scheduler,
     );
@@ -918,6 +947,7 @@ export class MemoryEngine {
     prepare: (plan: MemoryPlan, graphs: MemoryEngineGraphOptions) => Promise<PlannedResult<T>>,
     replay: (view: MemoryReadView, receipt: MemoryCommitReceipt) => Promise<T>,
   ): Promise<T> {
+    this.searchBatches.seal();
     const hash = requestHash(request);
     const graphs = this.effectiveGraphs();
     for (let attempt = 0; attempt < 8; attempt += 1) {

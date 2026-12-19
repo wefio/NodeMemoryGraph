@@ -104,3 +104,27 @@ test("automatic search keeps undominated orders and skips symmetric first pairs"
   assert.equal(r.schedules.length, 3);
   assert.deepEqual(r.paretoOrders, [[0, 1, 2]]);
 });
+
+test("arithmetic cut uses the shared-index coefficient rank, with exact integer rounding at zero norm error", () => {
+  const problem = { equation: "nd,ed->ne", sizes: { n: 57598, d: 1024, e: 5 }, sites };
+  const bound = (denominatorBits: number, congruenceBits: number, relativeError: number) =>
+    analyze({ ...problem, arithmetic: { denominatorBits, congruenceBits, relativeError } })
+      .arithmetic!;
+  assert.equal("arithmetic" in analyze(problem), false);
+  const r = 57598n * 1024n;
+  assert.equal(bound(0, 1, 0).rankLower, r);
+  assert.equal(bound(1, 2, 0).rankLower, (2n * r + 2n) / 3n);
+  const approx = bound(0, 4, 0.6);
+  assert.equal(approx.rankLower, undefined);
+  assert.ok(Math.abs(approx.factorEstimate - 0.64 * (1 - Math.log2(1.75) / 4)) < 1e-14);
+  assert.equal(bound(0, 1, 0.99).factorEstimate, 0);
+  for (const [b, q, e] of [
+    [-1, 2, 0],
+    [0, 0, 0],
+    [0, 1.2, 0],
+    [0, 1, -1],
+    [0, 1, 1],
+    [0, 1, NaN],
+  ] as const)
+    assert.throws(() => bound(b, q, e));
+});

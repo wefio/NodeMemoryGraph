@@ -1,3 +1,4 @@
+import { ResidentMemoryBudget, type ResidentCache } from "./resident-memory.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { performance } from "node:perf_hooks";
 import { setTimeout as delay } from "node:timers/promises";
@@ -69,7 +70,8 @@ export interface ScheduledTaskOptions {
   readonly retryPolicy?: RetryPolicy;
   readonly upwardRankMs?: number;
   readonly label?: string;
-  readonly snapshotRead?: boolean;
+  /** A cache identifies the single projection owner for a root snapshot. */
+  readonly snapshotRead?: boolean | ResidentCache;
   readonly onAdmission?: (queueMs: number, resourceWaitMs: number) => void;
 }
 
@@ -146,15 +148,30 @@ export class InFlightCoalescer {
 }
 
 interface RuntimeScope {
+  readonly scan?: import("../shared-scan.ts").SharedScan;
   readonly policy: RuntimePolicy;
   readonly scheduler?: UnifiedRuntimeScheduler;
   readonly priority?: TaskPriority;
   readonly signal?: AbortSignal;
-  readonly readPermit?: { active: boolean; owner: UnifiedRuntimeScheduler };
+  readonly readPermit?: {
+    active: boolean;
+    owner: UnifiedRuntimeScheduler;
+    snapshot: ScheduledTaskOptions["snapshotRead"];
+  };
   readonly admission?: { active: boolean; locked: boolean; priority?: TaskPriority };
 }
 
 const scope = new AsyncLocalStorage<RuntimeScope>();
+export function currentScan() {
+  const current = scope.getStore();
+  return current?.readPermit?.active ? current.scan : undefined;
+}
+
+export function withSharedScan<T>(scan: NonNullable<RuntimeScope["scan"]>, run: () => T): T {
+  return scope.run({ ...scope.getStore()!, scan }, run);
+}
+
+const sharedResidentMemory = new ResidentMemoryBudget();
 const sharedLocks = new ResourceLockManager();
 const defaults = resolveLayeredConfig({}).values.runtime as RuntimePolicy;
 const NO_RELEASE = () => {};
@@ -206,6 +223,7 @@ export interface RuntimeGraphOptions<TContext = unknown> {
 }
 
 type SchedulerOptions = Partial<RuntimePolicy> & {
+  readonly residentMemory?: ResidentMemoryBudget;
   readonly costModel?: ComputeCostModel;
   readonly governor?: HostLoadGovernor;
   readonly domain?: SchedulingDomain;
@@ -228,6 +246,7 @@ interface GraphState<TContext> {
 }
 
 export class UnifiedRuntimeScheduler {
+  readonly residentMemory: ResidentMemoryBudget;
   readonly costModel: ComputeCostModel;
   readonly governor: HostLoadGovernor;
   readonly domain: SchedulingDomain;
@@ -264,6 +283,7 @@ export class UnifiedRuntimeScheduler {
     this.policy = { ...defaults, ...options };
     this.backgroundWatermark = Math.max(0.1, Math.min(1, options.backgroundWatermark ?? 0.9));
     this.backgroundAnyInterval = Math.max(1, options.backgroundAnyInterval ?? 8);
+    this.residentMemory = options.residentMemory ?? sharedResidentMemory;
     this.locks = options.locks ?? sharedLocks;
     this.costModel = options.costModel ?? new ComputeCostModel();
     this.governor = options.governor ?? new HostLoadGovernor({ profile: this.policy.profile });
@@ -314,19 +334,37 @@ export class UnifiedRuntimeScheduler {
     return governor.sampleHost();
   }
 
+  // Nested tasks carry independent cancellation and resource ownership.
+  rootReadPolicy() {
+    const current = scope.getStore();
+    if (current?.signal || current?.admission || current?.readPermit) return undefined;
+    return current?.policy ?? this.policy;
+  }
+
   // A root read reserves capacity before opening its transaction. Descendant
   // plans share the permit and can still drain when every slot is occupied.
-  runRead<T>(run: () => Promise<T>, onAdmission?: (ms: number) => void): Promise<T> {
+  runRead<T>(
+    read: () => Promise<T>,
+    onAdmission?: (ms: number) => void,
+    cache?: ResidentCache,
+  ): Promise<T> {
+    const run = cache ? () => this.residentMemory.use(cache, read) : read;
     const parent = scope.getStore();
     const limit = (parent?.policy ?? this.policy).maxConcurrentReads;
-    if (!limit || (parent?.readPermit?.active && parent.readPermit.owner === this)) return run();
+    if (!limit && !cache) return run();
+    const permit = parent?.readPermit;
+    if (permit?.active && (permit.owner === this || permit.snapshot === cache)) return run();
     // Waiting while holding a resource could block the very reader that
     // must finish to free capacity.
     if (holdsNamedResources(parent))
       return Promise.reject(
         new Error("Cannot queue a snapshot read while holding named resources"),
       );
-    return this.runTask(run, { snapshotRead: true, onAdmission });
+    return this.runTask(run, {
+      snapshotRead: cache ?? true,
+      onAdmission:
+        onAdmission && ((queueMs, resourceWaitMs) => onAdmission(queueMs + resourceWaitMs)),
+    });
   }
 
   runTask<T>(
@@ -449,10 +487,12 @@ export class UnifiedRuntimeScheduler {
   }
 
   private acquireWithStatus(entry: QueuedEntry): ResourceAcquireResult {
-    if (!hasNamedResources(entry.options.resources)) {
+    const { snapshotRead, resources } = entry.options;
+    const owner = typeof snapshotRead === "object" ? snapshotRead : undefined;
+    if (!owner && !hasNamedResources(resources)) {
       return { status: "OK", release: NO_RELEASE };
     }
-    const result = this.locks.tryAcquireWithStatus(entry.options.resources);
+    const result = this.locks.tryAcquireWithStatus(resources, owner);
     if (result.status === "LATER") {
       entry.resourceWaitStarted ??= performance.now();
       this.stopWatchingLocks ??= this.locks.onRelease(() => this.requestPump());
@@ -531,10 +571,12 @@ export class UnifiedRuntimeScheduler {
     const admission = {
       active: true,
       priority,
-      locked: release !== NO_RELEASE || Boolean(parent?.active && parent.locked),
+      // Snapshot admission alone must allow child operators to acquire named resources.
+      locked:
+        hasNamedResources(entry.options.resources) || Boolean(parent?.active && parent.locked),
     };
     const readPermit = entry.options.snapshotRead
-      ? { active: true, owner: this }
+      ? { active: true, owner: this, snapshot: entry.options.snapshotRead }
       : entry.lifetime.readPermit;
     if (entry.options.snapshotRead) this.activeReads++;
     const run = () =>

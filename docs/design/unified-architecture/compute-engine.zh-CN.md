@@ -38,7 +38,9 @@ flowchart TB
 
 ## 运行策略与资源所有权
 
-Node daemon 和 portable RPC 从 `NMG_CONFIG_PATH` 或服务数据目录读取 L1，项目 STG 使用同一解析器。本地 HTTP 从数据库目录读取 L1，并以该宿主配置的 `runtime` 或 `bindings` 作为 L2。Onlion 通过 `NMG_CAPABILITY_CONFIG` 接收同结构的 L1 JSON，在每个请求快照内建立空线程域的调度器，以维持 WASM SQLite 和嵌入句柄的请求生命周期。
+`runRead` 和 HTTP 租约共用 `scheduler.residentMemory`。见[检索内存](../../decisions/implemented/2026-12-09-converged-retrieval-architecture.zh-CN.md#分块计算与查询临时内存)。
+
+Node daemon、portable RPC 和项目 STG 用同一解析器从 `NMG_CONFIG_PATH` 或服务数据目录读取 L1。本地 HTTP 从数据库目录读取 L1，并以该宿主配置的 `runtime` 或 `bindings` 作为 L2。Onlion 通过 `NMG_CAPABILITY_CONFIG` 接收同结构的 L1 JSON，在每个请求快照内建立空线程域的调度器，以维持 WASM SQLite 和嵌入句柄的请求生命周期。
 
 | 配置 | 执行效果 |
 | --- | --- |
@@ -46,7 +48,7 @@ Node daemon 和 portable RPC 从 `NMG_CONFIG_PATH` 或服务数据目录读取 L
 | `runtime.objective` | 选择内联与 Worker 之间的最早完成时间比较裕量。 |
 | `runtime.maxWorkers` | 本地上限，零为自动。线程按需创建，空闲回收。 |
 | `runtime.hostPartitions` | 主机 Worker 额度按独立进程数整除，默认 1。 |
-| `runtime.maxConcurrentReads` | 调度器根快照并发上限，零不限。子图共享额度。 |
+| `runtime.maxConcurrentReads` | 每调度器默认 4，零不限。同一投影单读，子图共享。 |
 | `runtime.minOffloadCpuMs` | 算子在当前输入规模分桶的 CPU 估计低于该值时，保持内联。 |
 | `runtime.maxConcurrentBackground` | 限制已准入的后台操作数，包含仍在等待服务 I/O 的操作。前台活跃时可将其收紧到一。 |
 | `runtime.backgroundCpuBudgetMs` | 限制每 100 ms 准入窗口的后台 CPU 毫秒。纯同步片段和 Worker CPU 实测计费，Worker 准入到完成之间保留估计额度。 |

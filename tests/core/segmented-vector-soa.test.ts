@@ -1,7 +1,14 @@
 import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import { SharedScan } from "../../src/compute/shared-scan.ts";
 import test from "node:test";
-import { SegmentedVectorSoa } from "../../src/compute/segmented-vector-soa.ts";
-import { dotF32, normalizeF32 } from "../../src/compute/vector-kernels.ts";
+import { boundaries, seededRandom } from "../helpers/boundaries.ts";
+import { pairwise } from "../helpers/combinations.ts";
+import {
+  DEFAULT_SEGMENT_CAPACITY,
+  SegmentedVectorSoa,
+} from "../../src/compute/segmented-vector-soa.ts";
+import { SIMD_MIN_DIMENSIONS, dotF32, normalizeF32 } from "../../src/compute/vector-kernels.ts";
 
 function seededVector(seed: number, dims: number): Float32Array {
   const out = new Float32Array(dims);
@@ -109,7 +116,6 @@ test("idle packing releases only derived bytes and restores exact scores on reus
   const ids = Array.from({ length: 128 }, (_, i) => String(i));
   ids.forEach((id, i) => assert.ok(soa.upsert(id, seededVector(i, dimensions))));
   soa.seal();
-  const hot = soa.byteLength;
   const base = 2 * (64 * (dimensions * 4 + 9) + dimensions * 8);
   const q = normalizeF32(seededVector(333, dimensions));
   const score = () => {
@@ -117,13 +123,16 @@ test("idle packing releases only derived bytes and restores exact scores on reus
     soa.scoreIds(q, ids, result);
     return result;
   };
+  assert.deepEqual(soa.residentBytes(), { total: base, packing: 0 });
   t.mock.timers.tick(20_000);
   const expected = score();
+  const hot = soa.byteLength;
+  assert.equal(hot, base + soa.residentBytes().packing);
   t.mock.timers.tick(20_000);
   assert.equal(soa.byteLength, hot);
   t.mock.timers.tick(10_001);
   // The optional native kernel may be unavailable. Only its packed copy expires.
-  assert.equal(soa.byteLength, base + ids.length * 8);
+  assert.equal(soa.byteLength, base);
   assert.deepEqual(score(), expected);
   assert.equal(soa.byteLength, hot);
   t.mock.timers.tick(30_001);
@@ -351,12 +360,12 @@ test("flat rows displace packing under pressure without changing any score path"
     if (id !== "0") full.upsert(id, row);
     assert.ok(tight.upsert(id, row));
     assert.ok(tight.byteLength <= maxBytes);
-    if (id === "64") assert.ok(tight.byteLength > maxBytes / 2);
+    if (id === "64") assert.equal(tight.byteLength, maxBytes / 2);
   }
   tight.seal();
   full.seal();
   assert.equal(tight.byteLength, maxBytes);
-  assert.ok(full.byteLength > maxBytes);
+  assert.equal(full.byteLength, maxBytes);
   assertNear(tight.computeMean(), full.computeMean(), 1e-12);
   const q = normalizeF32(seededVector(551, dimensions));
   const edges = [
@@ -380,14 +389,44 @@ test("flat rows displace packing under pressure without changing any score path"
   assertNear(a, b);
 });
 
+test("page pressure drops partial packing even when a few copies would fit", () => {
+  const dimensions = 1024,
+    segmentCapacity = 512;
+  const page = segmentCapacity * (dimensions * 4 + 9) + dimensions * 8;
+  const soa = new SegmentedVectorSoa({
+    dimensions,
+    segmentCapacity,
+    maxBytes: 5 * page + page / 2,
+  });
+  const ids = Array.from({ length: 4 * segmentCapacity }, (_, i) => String(i));
+  const q = normalizeF32(seededVector(100, dimensions));
+  ids.forEach((id, i) => {
+    assert.ok(soa.upsert(id, seededVector(i, dimensions)));
+    if (i === segmentCapacity * 2 - 1) {
+      soa.seal();
+      soa.scoreIds(q, ids.slice(0, i + 1), new Float64Array(i + 1));
+    }
+  });
+  soa.seal();
+  const scores = new Float64Array(ids.length);
+  soa.scoreIds(q, ids, scores);
+  assert.deepEqual(soa.residentBytes(), { total: 4 * page, packing: 0 });
+  assert.ok(Math.abs(scores[100]! - 1) < 1e-5);
+  soa.releasePacking();
+  soa.seal();
+  soa.scoreIds(q, ids, scores);
+  assert.equal(soa.byteLength, 4 * page);
+});
+
 test("empty pages release base and packed bytes and reuse indices without moving survivors", () => {
   const soa = new SegmentedVectorSoa({ dimensions: 128, segmentCapacity: 32 });
   const ids = Array.from({ length: 64 }, (_, i) => String(i));
   for (const id of ids) soa.upsert(id, seededVector(Number(id), 128), Number(id));
   soa.seal();
-  const before = soa.byteLength;
   assert.equal(soa.segmentCount, 2);
   const q = normalizeF32(seededVector(42, 128));
+  soa.scoreIds(q, ids, new Float64Array(ids.length));
+  const before = soa.byteLength;
   const kept = ids.slice(32);
   const scores = new Float64Array(32);
   soa.scoreIds(q, kept, scores);
@@ -453,4 +492,214 @@ test("budget pressure compacts holes during churn, including overwrites at exact
   }
   assert.equal(soa.upsert("overflow", seededVector(10, dimensions)), false);
   assert.equal(soa.aliveCount, 24);
+});
+
+test("five scalar anchors preserve each dot reduction and candidate order", () => {
+  for (const dimensions of [128, 131, 384, 1024]) {
+    const soa = new SegmentedVectorSoa({ dimensions, segmentCapacity: 512 });
+    for (let i = 0; i < 11; i++) soa.upsert(String(i), seededVector(i, dimensions));
+    const ids = ["9", "2", "missing", "10", "2", "0"];
+    const lookup = soa.resolveIds(ids);
+    const edges = Array.from({ length: 5 }, (_, i) => ({
+      u: normalizeF32(seededVector(41 + i, dimensions)),
+      muDot: i === 2 ? NaN : 1 + i / 100,
+    }));
+    const expected = Float64Array.from(ids, (id) => {
+      const row = soa.getNormalizedRow(id);
+      if (!row) return 0;
+      return Math.max(
+        ...edges
+          .filter((e) => Number.isFinite(e.muDot))
+          .map(({ u, muDot }) => {
+            const lanes = [0, 0, 0, 0];
+            row.forEach((x, i) => {
+              const lane = i < dimensions - (dimensions % 4) ? i % 4 : 0;
+              lanes[lane] = lanes[lane]! + x * u[i]!;
+            });
+            return lanes[0]! + lanes[1]! + (lanes[2]! + lanes[3]!) - muDot;
+          }),
+      );
+    });
+    const out = new Float64Array(lookup.count);
+    soa.scoreEdgesMaxResolved(edges, lookup, out);
+    assert.deepEqual(out, expected);
+  }
+});
+
+test("shared vector scores match scalar dots across segment, SIMD and lane boundaries", () => {
+  const cases = pairwise(
+    boundaries(512, DEFAULT_SEGMENT_CAPACITY),
+    boundaries(SIMD_MIN_DIMENSIONS, 512),
+    [2, 3, 4],
+    [0, 1],
+  );
+  for (const [rows, dimensions, width, reverse] of cases) {
+    const random = seededRandom(rows * 65537 + dimensions);
+    const vector = () => Float32Array.from({ length: dimensions }, () => random() * 2 - 1);
+    const soa = new SegmentedVectorSoa({ dimensions });
+    const ids = Array.from({ length: rows }, (_, i) => String(i));
+    for (const id of ids) assert.ok(soa.upsert(id, vector()));
+    if (reverse) ids.reverse();
+    const columns = Array.from({ length: width }, () => ({
+      queries: [{ u: normalizeF32(vector()), muDot: 0 }],
+      out: new Float64Array(rows),
+    }));
+    soa.scoreShared(soa.resolveIds(ids), columns);
+    for (const [lane, { queries, out }] of columns.entries()) {
+      const query = queries[0]!.u;
+      for (const [i, id] of ids.entries()) {
+        const row = soa.getNormalizedRow(id)!;
+        let dot = 0;
+        for (let d = 0; d < dimensions; d++) dot += row[d]! * query[d]!;
+        assert.ok(
+          Math.abs(out[i]! - dot) < 1e-12,
+          `rows=${rows} dims=${dimensions} width=${width} reverse=${reverse} lane=${lane} id=${id}`,
+        );
+      }
+    }
+  }
+});
+
+test("shared vector and anchor scans preserve packed, sparse and missing row scores", () => {
+  const dimensions = 128;
+  const soa = new SegmentedVectorSoa({ dimensions, segmentCapacity: 64 });
+  const ids = Array.from({ length: 73 }, (_, i) => String(i));
+  ids.forEach((id, i) => soa.upsert(id, seededVector(i, dimensions)));
+  soa.delete("5");
+  for (const selected of [ids, ["7", "missing", "4", "7", "65"]]) {
+    const lookup = soa.resolveIds(selected);
+    for (const width of [2, 3, 4])
+      for (const size of [1, 5]) {
+        const columns = Array.from({ length: width }, (_, i) => ({
+          queries: Array.from({ length: size }, (_, j) => ({
+            u: normalizeF32(seededVector(i * 5 + j, dimensions)),
+            muDot: size === 1 ? 0 : j / 13,
+          })),
+          out: new Float64Array(selected.length),
+        }));
+        soa.scoreShared(lookup, columns);
+        for (const { queries, out } of columns) {
+          const expected = new Float64Array(selected.length);
+          if (size === 1) soa.scoreIdsResolved(queries[0]!.u, lookup, expected);
+          else soa.scoreEdgesMaxResolved(queries, lookup, expected);
+          assert.deepEqual(out, expected);
+        }
+      }
+  }
+});
+
+test("shared anchors restore permutations and isolate incompatible or incomplete rows", async () => {
+  const dimensions = 128;
+  const soa = new SegmentedVectorSoa({ dimensions, segmentCapacity: 64 });
+  for (let i = 0; i < 66; i++) {
+    const row = new Float32Array(dimensions);
+    row[i] = 1;
+    soa.upsert(String(i), row);
+  }
+  const scan = new SharedScan([[], []]);
+  async function lane(ids: string[], bias: number) {
+    const out = new Float64Array(ids.length);
+    const queries = Array.from({ length: 5 }, (_, k) => ({
+      u: Float32Array.from({ length: dimensions }, (_, i) => i + bias - Math.abs(k - (i % 5))),
+      muDot: 0,
+    }));
+    const width = await scan.anchors({ soa, lookup: soa.resolveIds(ids), queries, out });
+    assert.deepEqual(
+      out,
+      Float64Array.from(ids, (id) => (id === "missing" ? 0 : Number(id) + bias)),
+    );
+    return width;
+  }
+  const pair = (a: string[], b: string[]) => Promise.all([lane(a, 1), lane(b, 10)]);
+  assert.deepEqual(await pair(["0", "65", "1"], ["1", "0", "65"]), [2, 2]);
+  assert.deepEqual(await pair(["0", "65", "1"], ["2", "0", "65"]), [1, 1]);
+  assert.deepEqual(await pair(["0", "missing"], ["missing", "0"]), [1, 1]);
+  assert.equal(await lane(["65"], 3), 1);
+});
+
+test("native shared scans pack queries once and reuse the score tile across full segments", (t) => {
+  const require = createRequire(import.meta.url);
+  let native: {
+    dotsPack: (...args: unknown[]) => unknown;
+    dotsPacked: (...args: unknown[]) => void;
+  };
+  try {
+    native = require(`@numkong/${process.platform}-${process.arch}`);
+  } catch (error) {
+    if (
+      ["MODULE_NOT_FOUND", "ERR_DLOPEN_DISABLED"].includes(
+        (error as NodeJS.ErrnoException).code ?? "",
+      )
+    )
+      return t.skip("Optional NumKong addon unavailable");
+    throw error;
+  }
+  const dimensions = 1024;
+  const soa = new SegmentedVectorSoa({ dimensions, segmentCapacity: 512 });
+  const ids = Array.from({ length: 1043 }, (_, i) => String(i));
+  ids.forEach((id, i) => soa.upsert(id, seededVector(i, dimensions)));
+  soa.seal();
+  const lookup = soa.resolveIds(ids);
+  const pack = t.mock.method(native, "dotsPack");
+  const score = t.mock.method(native, "dotsPacked");
+  for (const size of [1, 5]) {
+    const width = 4 * size;
+    const columns = Array.from({ length: 4 }, (_, i) => ({
+      queries: Array.from({ length: size }, (_, j) => ({
+        u: normalizeF32(seededVector(i * size + j, dimensions)),
+        muDot: 0,
+      })),
+      out: new Float64Array(ids.length),
+    }));
+    soa.scoreShared(lookup, columns);
+    assert.deepEqual(
+      pack.mock.calls.map((c) => c.arguments.slice(1, 3)),
+      [[width, dimensions]],
+    );
+    const calls = score.mock.calls.map((c) => c.arguments);
+    assert.deepEqual(
+      calls.map((args) => args.slice(3, 6)),
+      [
+        [512, width, dimensions],
+        [512, width, dimensions],
+      ],
+    );
+    assert.equal(calls[0]![1], calls[1]![1]);
+    assert.equal(calls[0]![2], calls[1]![2]);
+    assert.equal((calls[0]![2] as Float64Array).length, 512 * width);
+    assert.equal(soa.residentBytes().packing, 0);
+    pack.mock.resetCalls();
+    score.mock.resetCalls();
+  }
+});
+
+test("dense query packing reuses flat rows without growing resident storage", () => {
+  const dimensions = 1024;
+  const soa = new SegmentedVectorSoa({
+    dimensions,
+    segmentCapacity: 512,
+    maxBytes: 7 * 1024 * 1024,
+  });
+  const ids = Array.from({ length: 1043 }, (_, i) => String(i));
+  ids.forEach((id, i) => assert.ok(soa.upsert(id, seededVector(i, dimensions))));
+  const selected = [...ids.reverse(), "missing", "33"];
+  const lookup = soa.resolveIds(selected);
+  const before = soa.residentBytes();
+  for (const width of [2, 4])
+    for (const size of [1, 5]) {
+      const columns = Array.from({ length: width }, (_, i) => ({
+        queries: Array.from({ length: size }, (_, j) => ({
+          u: normalizeF32(seededVector(i * size + j, dimensions)),
+          muDot: j === 3 ? NaN : j / 13,
+        })),
+        out: new Float64Array(selected.length),
+      }));
+      soa.scoreShared(lookup, columns);
+      for (const { queries, out } of columns) {
+        const expected = new Float64Array(out.length);
+        soa.scoreEdgesMaxResolved(queries, lookup, expected);
+        for (let i = 0; i < out.length; i++) assert.ok(Math.abs(out[i]! - expected[i]!) < 1e-12);
+      }
+    }
+  assert.deepEqual(soa.residentBytes(), before);
 });

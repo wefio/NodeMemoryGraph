@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { boundaries, seededRandom } from "../helpers/boundaries.ts";
+import { DEFAULT_SEGMENT_CAPACITY } from "../../src/compute/segmented-vector-soa.ts";
 import {
   standardizedPriorCorrection,
   channelPoolOperator,
@@ -13,6 +15,7 @@ import {
 } from "../../src/engine/operators/channel-properties.ts";
 import { selectMmr, selectExpectedCoverage } from "../../src/engine/operators/expected-coverage.ts";
 import {
+  standardizedOffsetColumns,
   offsetResponseColumns,
   offsetResponseOperator,
 } from "../../src/engine/operators/offset-response.ts";
@@ -20,6 +23,7 @@ import {
   lengthAwareSelection,
   reciprocalRankResponse,
   standardizeResponse,
+  tensorIdfStats,
   tensorIdfResponse,
 } from "../../src/engine/operators/response-readout.ts";
 import { RetrievalVocabulary } from "../../src/engine/operators/retrieval-vocabulary.ts";
@@ -84,29 +88,91 @@ test("tensor IDF normalizes the active direction and preserves constant masks", 
 });
 
 test("TensorIDF preserves global weights and accumulation order across partial blocks", () => {
-  const columns = [
-    Float64Array.from({ length: 1025 }, (_, i) => Math.sin(i)),
-    Float64Array.from({ length: 1025 }, (_, i) => (i === 1024 ? 100 : (i % 7) - 3)),
-    new Float64Array(1025).fill(8),
-  ];
-  const original = columns.map((col) => col.slice());
-  const expected = new Float64Array(1025);
-  let squared = 0;
-  for (const column of columns) {
-    const min = Math.min(...column);
-    const span = Math.max(...column) - min;
-    if (span <= 1e-12) continue;
-    const normalized = column.map((x) => (x - min) / span);
-    const df = normalized.reduce((sum, x) => sum + x, 0);
-    const weight = Math.log((column.length + 1) / (df + 1));
-    squared += weight * weight;
-    for (let i = 0; i < column.length; i++) expected[i] = expected[i]! + weight * normalized[i]!;
+  for (const length of boundaries(1, 512, DEFAULT_SEGMENT_CAPACITY, 2 * DEFAULT_SEGMENT_CAPACITY)) {
+    const random = seededRandom(42 + length);
+    const columns = [
+      Float64Array.from({ length }, (_, i) => Math.sin(i)),
+      Float64Array.from({ length }, () => 2 * random() - 1),
+      Float64Array.from({ length }, (_, i) => (i === length - 1 ? 100 : (i % 7) - 3)),
+      new Float64Array(length).fill(8),
+    ];
+    const original = columns.map((col) => col.slice());
+    const expected = new Float64Array(length);
+    let squared = 0;
+    for (const column of columns) {
+      const min = Math.min(...column);
+      const span = Math.max(...column) - min;
+      if (span <= 1e-12) continue;
+      const normalized = column.map((x) => (x - min) / span);
+      const df = normalized.reduce((sum, x) => sum + x, 0);
+      const weight = Math.log((column.length + 1) / (df + 1));
+      squared += weight * weight;
+      for (let i = 0; i < column.length; i++) expected[i] = expected[i]! + weight * normalized[i]!;
+    }
+    assert.deepEqual(
+      tensorIdfResponse(columns),
+      squared ? expected.map((x) => x / Math.sqrt(squared)) : expected,
+      `rows=${length}`,
+    );
+    assert.deepEqual(columns, original);
   }
-  assert.deepEqual(
-    tensorIdfResponse(columns),
-    expected.map((x) => x / Math.sqrt(squared)),
+});
+
+test("TensorIDF fits only observed rows across segment boundaries", () => {
+  const values = new Float64Array(1025).fill(NaN);
+  const mask = new Uint8Array(values.length);
+  assert.equal(tensorIdfStats(values, mask), undefined);
+  for (const [i, value] of [
+    [0, 2],
+    [511, 4],
+    [512, 6],
+    [1024, 10],
+  ] as const) {
+    mask[i] = 1;
+    values[i] = value;
+  }
+  assert.deepEqual(tensorIdfStats(values, mask), { min: 2, span: 8, weight: Math.log(5 / 2.75) });
+});
+
+// Keep the constructor probe synchronous and exclude fixtures from the count.
+function float64Scratch(run: () => Float64Array[]) {
+  const Native = globalThis.Float64Array;
+  const allocated: Float64Array[] = [];
+  globalThis.Float64Array = new Proxy(Native, {
+    construct(target, args) {
+      const array = Reflect.construct(target, args) as Float64Array;
+      allocated.push(array);
+      return array;
+    },
+  });
+  try {
+    const outputs = run();
+    const scratch = allocated.filter((a) => !outputs.includes(a));
+    return { outputs, words: scratch.reduce((sum, a) => sum + a.length, 0) };
+  } finally {
+    globalThis.Float64Array = Native;
+  }
+}
+
+test("TensorIDF avoids full normalized columns", () => {
+  const length = 4097;
+  const columns = Array.from({ length: 10 }, (_, j) =>
+    Float64Array.from({ length }, (_, i) => Math.sin(i + j)),
   );
-  assert.deepEqual(columns, original);
+  const tensor = float64Scratch(() => [tensorIdfResponse(columns)]);
+  assert.ok(tensor.outputs[0]!.some((x) => x > 0));
+  assert.ok(tensor.words < length);
+});
+
+test("offset scratch stays within three blocks for a long session", () => {
+  const length = 4097;
+  const lexical = Float64Array.from({ length }, (_, i) => Math.sin(i));
+  const semantic = Float64Array.from({ length }, (_, i) => Math.cos(i));
+  const run = Array.from({ length }, (_, index) => ({ index, turn: index }));
+  const offsets = float64Scratch(() => standardizedOffsetColumns(lexical, semantic, [run]));
+  assert.equal(new Set(offsets.outputs).size, 8);
+  assert.ok(offsets.outputs.some((col) => col.some((x) => x > 0)));
+  assert.ok(offsets.words <= 3 * 512);
 });
 
 test("PoolA projects TensorIDF and the folded family mix preserves direction norm", () => {
@@ -114,7 +180,10 @@ test("PoolA projects TensorIDF and the folded family mix preserves direction nor
   const context = { queryText: "", candidates: [] };
   type Direction = Parameters<typeof projectChannelDirection>[0];
   const base = channelPoolOperator({ default: columns }, context, {}) as Direction;
-  const expected = tensorIdfResponse(columns);
+  const rare = Math.log(2);
+  const common = Math.log(4 / 3);
+  const norm = Math.hypot(rare, rare, common);
+  const expected = [common, rare + common, rare].map((x) => x / norm);
   assert.ok(
     projectChannelDirection(base).every((score, i) => Math.abs(score - expected[i]!) < 1e-12),
   );
@@ -273,19 +342,27 @@ function directOffsetColumns(
 }
 
 test("all offset channels preserve both halos and long-run decay across tiles", () => {
-  const run = Array.from({ length: 2051 }, (_, i) => ({
-    ...record(String(i), "", i, "long"),
-    bm25: Math.sin(i * 0.07),
-    vectorScore: (i % 23) / 23,
-  }));
-  const candidates = run.slice().reverse();
-  const positions = new Set([0, 1, 273, 463, 511, 512, 676, 1023, 1024, 1536, 2048, 2050]);
-  const expected = directOffsetColumns(candidates, [run], positions);
-  const actual = offsetResponseColumns(candidates);
-  for (const i of positions) {
-    const row = run.length - 1 - i;
-    for (const [k, column] of expected.entries()) {
-      assert.ok(Math.abs(column[row]! - actual[k]![row]!) < 1e-11, `offset ${k} at turn ${i}`);
+  const edges = boundaries(1, 3, 8, 16, 463, 512, DEFAULT_SEGMENT_CAPACITY);
+  for (const length of [...edges, 2051]) {
+    const run = Array.from({ length }, (_, i) => ({
+      ...record(String(i), "", i, "long"),
+      bm25: Math.sin(i * 0.07),
+      vectorScore: (i % 23) / 23,
+    }));
+    const candidates = run.slice().reverse();
+    const positions = new Set(
+      [...edges, 273, 676, 1023, 1024, 1536, 2048, length - 1].filter((i) => i >= 0 && i < length),
+    );
+    const expected = directOffsetColumns(candidates, [run], positions);
+    const actual = offsetResponseColumns(candidates);
+    for (const i of positions) {
+      const row = run.length - 1 - i;
+      for (const [k, column] of expected.entries()) {
+        assert.ok(
+          Math.abs(column[row]! - actual[k]![row]!) < 1e-11,
+          `offset ${k} at turn ${i} of ${length}`,
+        );
+      }
     }
   }
 });

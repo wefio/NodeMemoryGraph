@@ -4,8 +4,10 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
+import { SegmentedVectorSoa } from "../../src/compute/segmented-vector-soa.ts";
 import test, { type TestContext } from "node:test";
 import { load } from "sqlite-vec";
+import { boundaries } from "../helpers/boundaries.ts";
 import type {
   MemoryEntityQuery,
   MemoryReadView,
@@ -13,6 +15,7 @@ import type {
 } from "../../src/backends/backend.ts";
 import { SqliteMemoryBackend } from "../../src/backends/sqlite/sqlite-backend.ts";
 import { SqliteMemoryVectors } from "../../src/backends/sqlite/sqlite-vectors.ts";
+import { ResidentMemoryBudget, UnifiedRuntimeScheduler } from "../../src/compute/runtime/index.ts";
 import { MemoryEngine } from "../../src/engine/engine.ts";
 import type { MemoryRecord } from "../../src/engine/types.ts";
 import { removeTempDirectory } from "../helpers/temp-directory.ts";
@@ -139,13 +142,20 @@ test("live projection isolates direct reads and copies only matching scan pages"
     const copies = t.mock.method(globalThis, "structuredClone");
     const page = scan(1, 1);
     assert.equal(copies.mock.callCount(), 1);
+    for (const [offset, limit] of [
+      [0, 0],
+      [4, 1],
+      [2, 8],
+    ] as const) {
+      copies.mock.resetCalls();
+      const rows = scan(offset, limit);
+      assert.equal(copies.mock.callCount(), rows.length);
+      assert.deepEqual(rows, expected.slice(1 + offset, 1 + offset + limit));
+    }
     copies.mock.restore();
     assert.deepEqual(page, [expected[2]]);
     page[0]!.scope.group = "changed";
     assert.deepEqual(scan(1, 1), [expected[2]]);
-    assert.deepEqual(scan(0, 0), []);
-    assert.deepEqual(scan(4, 1), []);
-    assert.deepEqual(scan(2, 8), expected.slice(3));
   } finally {
     await backend.closeRead(view);
   }
@@ -216,6 +226,266 @@ test("cached snapshot rehydrates isolated records and respects filters and old v
   const fresh = await backend.openRead();
   assert.equal(read(fresh).length, 2);
   await backend.closeRead(fresh);
+});
+
+test("16 simultaneous searches reuse one reader projection and keep distinct results", async (t) => {
+  const { backend, engine } = setup(t);
+  const records = await Promise.all(
+    ["orchard", "winter"].map(
+      async (term) =>
+        (await engine.remember({ statement: term + " signal", nodeName: term })).memory,
+    ),
+  );
+  const directions = [Array(128).fill(1), Array(128).fill(-1)];
+  backend.vectorIndex.save(
+    model,
+    records.map((r) => doc(r)),
+    directions,
+  );
+  const search = (i: number) =>
+    engine.search(
+      i % 2 ? "winter" : "orchard",
+      { limit: 1 },
+      { ...semantic, vector: directions[i % 2]! },
+    );
+  const expected = [(await search(0)).results, (await search(1)).results];
+  assert.notEqual(expected[0]![0]!.memory.id, expected[1]![0]!.memory.id);
+  const pages = t.mock.method(backend, "allHybridCandidates");
+  const results = await Promise.all(Array.from({ length: 16 }, (_, i) => search(i)));
+  const views = pages.mock.calls.map((call) => call.result!);
+  assert.equal(views.length, 16);
+  assert.ok(views[0]!.vectorSoa);
+  assert.equal(new Set(views.map((page) => page.vectorSoa)).size, 1);
+  assert.equal(new Set(views.map((page) => page.candidates[0]!.entity.value)).size, 1);
+  results.forEach((result, i) => assert.deepEqual(result.results, expected[i % 2]));
+  assert.notEqual(results[0]!.results[0]!.memory, results[2]!.results[0]!.memory);
+});
+
+test("queued hybrid queries share admission, vector and anchor scans without mixing scores", async (t) => {
+  const { backend, engine } = setup(t);
+  const rows = [];
+  for (let i = 0; i < 20; i++)
+    rows.push(
+      (await engine.remember({ statement: "orchard signal " + i, nodeName: "tree" + i })).memory,
+    );
+  const vectors = rows.map((_, i) => Array.from({ length: 128 }, (_, j) => Math.sin(i + j * 0.7)));
+  backend.vectorIndex.save(
+    model,
+    rows.map((row) => doc(row)),
+    vectors,
+  );
+  const widths: Record<string, number[]> = {};
+  const evaluationTrace = Object.assign(() => {}, {
+    count: (key: string, n: number) => {
+      (widths[key] ??= []).push(n);
+    },
+  });
+  const search = (i: number, trace = false) =>
+    engine.search(
+      "orchard " + i,
+      { limit: 4, evaluationTrace: trace ? evaluationTrace : undefined },
+      { ...semantic, vector: vectors[i]! },
+    );
+  const expected: Awaited<ReturnType<typeof search>>["results"][] = [];
+  for (let i = 0; i < 4; i++) expected.push((await search(i)).results);
+  const opened = t.mock.method(backend, "openRead");
+  const shared = t.mock.method(SegmentedVectorSoa.prototype, "scoreShared");
+  const vectorsSolo = t.mock.method(SegmentedVectorSoa.prototype, "scoreIdsResolved");
+  const anchorsSolo = t.mock.method(SegmentedVectorSoa.prototype, "scoreEdgesMaxResolved");
+  function checkScans(tiles: readonly number[]) {
+    const widths = tiles.filter((w) => w > 1);
+    assert.deepEqual(
+      shared.mock.calls.map(({ arguments: [lookup, columns] }) => [
+        lookup.count,
+        columns.length,
+        columns.reduce((n, c) => n + c.queries.length, 0),
+      ]),
+      widths.flatMap((w) => [
+        [rows.length, w, w],
+        [rows.length, w, 5 * w],
+      ]),
+    );
+    assert.equal(vectorsSolo.mock.callCount(), tiles.length - widths.length);
+    assert.equal(anchorsSolo.mock.callCount(), tiles.length - widths.length);
+    shared.mock.resetCalls();
+    vectorsSolo.mock.resetCalls();
+    anchorsSolo.mock.resetCalls();
+  }
+  const actual = await Promise.all(expected.map((_, i) => search(i, true)));
+  checkScans([4]);
+  assert.deepEqual(
+    actual.map((value) => value.results),
+    expected,
+  );
+  assert.equal(opened.mock.callCount(), 1);
+  assert.deepEqual(widths.sharedVectorWidth, [4, 4, 4, 4]);
+  assert.deepEqual(widths.sharedAnchorWidth, [4, 4, 4, 4]);
+  // Every complete group consumes four requests. Pin the tail independently.
+  const tails = [[], [1], [2], [2, 1]];
+  for (const count of boundaries(2, 4, 6, 8, 16)) {
+    if (count === 4) continue; // Checked above with a single reader.
+    const tiles =
+      count === 9
+        ? [4, 4, 1]
+        : [...Array<number>(Math.floor(count / 4)).fill(4), ...tails[count % 4]!];
+    widths.scanWidth = [];
+    const results = await Promise.all(Array.from({ length: count }, (_, i) => search(i % 4, true)));
+    assert.deepEqual(
+      widths.scanWidth,
+      tiles.flatMap((width) => Array(width).fill(width)),
+    );
+    checkScans(tiles);
+    results.forEach((r, i) => assert.deepEqual(r.results, expected[i % 4]));
+  }
+  const before = opened.mock.callCount();
+  const [normal, filtered, after] = await Promise.all([
+    search(0),
+    engine.search(
+      "orchard 0",
+      { nodeName: "unrelated", limit: 4 },
+      { ...semantic, vector: vectors[0]! },
+    ),
+    search(1),
+  ]);
+  assert.equal(opened.mock.callCount() - before, 3);
+  assert.deepEqual(normal.results, expected[0]);
+  assert.deepEqual(filtered.results, []);
+  assert.deepEqual(after.results, expected[1]);
+});
+
+test("a queued leader can be cancelled without cancelling later readers or accepting a late join", async (t) => {
+  const { backend, engine } = setup(t);
+  const vector = Array(128).fill(1);
+  const record = (await engine.remember({ statement: "garden", nodeName: "garden" })).memory;
+  backend.vectorIndex.save(model, [doc(record)], [vector]);
+  const query = { ...semantic, vector };
+  const scheduler = new UnifiedRuntimeScheduler({
+    residentMemory: new ResidentMemoryBudget(64 * 1024 ** 2),
+  });
+  const reader = new MemoryEngine(backend, undefined, { scheduler });
+  const run = (signal?: AbortSignal) => reader.search("garden", { limit: 1, signal }, query);
+  const expected = (await run()).results;
+  const open = t.mock.method(backend, "openRead");
+  let held!: () => void, release!: () => void;
+  const started = new Promise<void>((resolve) => {
+    held = resolve;
+  });
+  const waiting = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const blocker = scheduler.runRead(
+    async () => {
+      held();
+      await waiting;
+    },
+    undefined,
+    backend.residentCache,
+  );
+  await started;
+  const controller = new AbortController();
+  const first = run(controller.signal);
+  const survivor = run();
+  await new Promise((resolve) => setImmediate(resolve));
+  const queued = run();
+  controller.abort();
+  await assert.rejects(first, { name: "AbortError" });
+  assert.equal(open.mock.callCount(), 0);
+  release();
+  await blocker;
+  const results = await Promise.all([survivor, queued]);
+  assert.equal(open.mock.callCount(), 1);
+  for (const result of results) assert.deepEqual(result.results, expected);
+  const broken = reader.search(
+    "garden",
+    {
+      evaluationTrace: () => {
+        throw new Error("trace failed");
+      },
+    },
+    query,
+  );
+  const healthy = run();
+  await assert.rejects(broken, /trace failed/);
+  assert.deepEqual((await healthy).results, expected);
+  assert.equal(open.mock.callCount(), 2);
+  const low = new MemoryEngine(backend, undefined, {
+    scheduler: new UnifiedRuntimeScheduler({ residentMemory: new ResidentMemoryBudget(0) }),
+  });
+  await Promise.all([low.search("garden", {}, query), low.search("garden", {}, query)]);
+  assert.equal(open.mock.callCount(), 4);
+  let late: ReturnType<typeof run> | undefined;
+  const original = reader.search(
+    "garden",
+    {
+      evaluationTrace: (phase) => {
+        if (phase === "snapshot.openMs") late = run();
+      },
+    },
+    query,
+  );
+  await original;
+  assert.ok(late);
+  assert.deepEqual((await late).results, expected);
+  assert.equal(open.mock.callCount(), 6);
+});
+
+test("SQLite retains the candidate projection exactly when flat vectors and candidates fit", async (t) => {
+  const { backend, engine } = setup(t);
+  // Cross the native packing threshold and leave a partially occupied tail.
+  const rows = await engine.rememberMany(
+    Array.from({ length: 33 }, (_, i) => ({ statement: "budget signal " + i, nodeName: "budget" })),
+  );
+  const dimensions = 128;
+  const vector = Array(dimensions).fill(1);
+  const docs = [...rows.map(({ memory }) => doc(memory)), doc(rows[0]!.memory, 0)];
+  backend.vectorIndex.save(
+    model,
+    docs,
+    docs.map(() => vector),
+  );
+  const q = { ...semantic, vector };
+  const warm = await engine.search("signal", { limit: 1 }, q);
+  const { candidates } = backend.residentBytes();
+  assert.ok(candidates > 0);
+
+  // Derive the budget from the fixture, independently of the vector accounting.
+  // One 64-row Float32 tail, one chunk, 512 alive flags and timestamps, one sum per dimension.
+  const vectors = (64 + 1) * dimensions * 4 + 512 * (1 + 8) + dimensions * 8;
+  const pages = t.mock.method(backend, "allHybridCandidates");
+  for (const slack of [0, 1, -1]) {
+    const budget = new ResidentMemoryBudget(candidates + vectors + slack);
+    const reader = new MemoryEngine(backend, undefined, {
+      scheduler: new UnifiedRuntimeScheduler({ residentMemory: budget }),
+    });
+    pages.mock.resetCalls();
+    for (let i = 0; i < 2; i++) {
+      const result = await reader.search("signal", { limit: 1 }, q);
+      assert.deepEqual(result.results, warm.results);
+    }
+    const [first, second] = pages.mock.calls.map((call) => call.result!);
+    assert.ok(first?.normalizedStatements && second?.normalizedStatements);
+    assert.ok(first.vectorSoa);
+    assert.equal(first.vectorSoa, second.vectorSoa);
+    assert.equal(
+      first.normalizedStatements === second.normalizedStatements,
+      slack >= 0,
+      "candidate projection reuse with " + slack + " bytes of headroom",
+    );
+    assert.deepEqual(backend.residentBytes(), {
+      packing: 0,
+      vectors,
+      candidates: slack >= 0 ? candidates : 0,
+    });
+    assert.equal(budget.snapshot().total, vectors + (slack >= 0 ? candidates : 0));
+  }
+  const tiny = new ResidentMemoryBudget(0);
+  const cold = new MemoryEngine(backend, undefined, {
+    scheduler: new UnifiedRuntimeScheduler({ residentMemory: tiny }),
+  });
+  for (let i = 0; i < 2; i++) {
+    assert.deepEqual((await cold.search("signal", { limit: 1 }, q)).results, warm.results);
+    assert.deepEqual(backend.residentBytes(), { packing: 0, candidates: 0, vectors: 0 });
+  }
 });
 
 test("exact snapshot cache preserves chunks, isolates filters and sees vector-only commits", async (t) => {
