@@ -41,10 +41,16 @@ From the repository root, use the [loopback configuration](nmg-http.json) to ser
 ```powershell
 $env:NMG_API_KEY = Read-Host "API key" -MaskInput
 $env:NMG_ADMIN_KEY = Read-Host "Admin key" -MaskInput
-npm run cli -- http --config ./onlion/nmg-http.json
+node ./src/cli/main.ts http --config ./onlion/nmg-http.json
 ```
 
-If `nmg http` reports `unknown command: http`, check `Get-Command nmg`. The source command above bypasses the global CLI. Installed versions with HTTP support can also run `nmg http --config ./onlion/nmg-http.json`.
+If your current directory is `onlion`, set the keys above in that terminal and use this command instead.
+
+```powershell
+node ../src/cli/main.ts http --config ./nmg-http.json
+```
+
+Both commands run the source directly. They avoid `unknown command: http` from an older global CLI and `EUNKNOWNCONFIG` when npm interprets `--config` as its own option.
 
 For an unauthenticated local API without diagnostics, save the following settings to a separate file and pass its path to `--config`.
 

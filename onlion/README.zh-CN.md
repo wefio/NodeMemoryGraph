@@ -24,10 +24,16 @@ NMG 记忆 HTTP 接口暴露 `/health`、`/add` 和 `/search`。本地通过 [`s
 ```powershell
 $env:NMG_API_KEY = Read-Host "API key" -MaskInput
 $env:NMG_ADMIN_KEY = Read-Host "Admin key" -MaskInput
-npm run cli -- http --config ./onlion/nmg-http.json
+node ./src/cli/main.ts http --config ./onlion/nmg-http.json
 ```
 
-如果 `nmg http` 报 `unknown command: http`，请用 `Get-Command nmg` 查看当前入口。上面的命令直接运行仓库源码，不受全局 CLI 版本影响。支持 `http` 的已安装版本也可以使用 `nmg http --config ./onlion/nmg-http.json`。
+如果当前目录是 `onlion`，在同一个终端设置好上述密钥后，用下面的命令启动。
+
+```powershell
+node ../src/cli/main.ts http --config ./nmg-http.json
+```
+
+这两条命令直接运行仓库源码，可避开全局 CLI 报 `unknown command: http` 或 npm 把 `--config` 当作自身选项而报 `EUNKNOWNCONFIG` 的问题。
 
 如需在本机免密调用 API，可另存以下配置并通过 `--config` 指定该文件。此配置不启用后台。
 
