@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { existsSync, rmSync } from "node:fs";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import { resolve } from "node:path";
 import { localEmbeddingUsageDirectory } from "../host/ops/embedding-usage.ts";
 
@@ -68,11 +68,27 @@ import {
 
 // The CLI surface (synopsis, option details, known options/flags) is
 // assembled from the command registry in commands.ts; only the daemon
-// synopsis line is local because daemon commands are not RPC methods.
+// and version synopsis lines are local because they are not RPC methods.
 const USAGE = cliUsage([
+  "nmg --version [--json]",
   "nmg daemon start|restart|reload|status|stop [--data-dir DIR | --db FILE] [--json]",
   "nmg daemon migrate [--data-dir DIR | --db FILE] [--project-dir DIR]... [--json]",
 ]);
+
+function versionOutput(argv: readonly string[]): string | undefined {
+  if (
+    argv[0] !== "--version" ||
+    (argv.length !== 1 && !(argv.length === 2 && argv[1] === "--json"))
+  )
+    return;
+  const runtime = resolve(import.meta.dirname, "../..");
+  const { version } = JSON.parse(readFileSync(resolve(runtime, "package.json"), "utf8"));
+  const marker = resolve(runtime, "dist/nmg-revision.json");
+  const revision = existsSync(marker) ? JSON.parse(readFileSync(marker, "utf8")).revision : null;
+  return argv[1]
+    ? JSON.stringify({ version, revision, runtime })
+    : `NMG ${version} (${revision ?? "unmarked build"})\n${runtime}`;
+}
 
 export async function runCli(
   argv: readonly string[],
@@ -81,6 +97,11 @@ export async function runCli(
     stderr: Pick<NodeJS.WriteStream, "write">;
   } = { stdout: process.stdout, stderr: process.stderr },
 ): Promise<number> {
+  const version = versionOutput(argv);
+  if (version) {
+    io.stdout.write(version + "\n");
+    return 0;
+  }
   let parsed: ParsedArguments;
   try {
     parsed = parseArguments(argv);

@@ -22,6 +22,7 @@
     "scripts/ci/agent-verify.ts",
     "plugins/codex/**/*.ts",
     "plugins/magpie/**/*.ts",
+    "scripts/build/deploy-local.ts",
     "scripts/build/build-codex-plugin.ts"
   ]
 }

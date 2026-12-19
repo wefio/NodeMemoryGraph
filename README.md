@@ -53,6 +53,10 @@ preserving existing settings and data. Use a native adapter or MCP when
 supported; otherwise use the CLI and Skill. Do not overwrite existing
 configuration or stop or restart a shared daemon that this setup did not start.
 
+For a global CLI, follow nmg-memory setup and run npm run deploy:local.
+Check nmg --version --json against the intended commit and runtime path.
+Verify the daemon and host plugin separately.
+
 Verify the memory loop with the repository's temporary-store tutorial, then
 check whether the current host can discover or call the configured tools.
 Report the install location, enabled capabilities, verification results, and

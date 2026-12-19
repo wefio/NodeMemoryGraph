@@ -11,6 +11,10 @@ description: Use NMG as durable memory or temporary multi-Agent coordination whe
 
 ## 安装与连接
 
+需要全局安装或更新时，先确认用户授权，核对现有入口与 `npm prefix -g`，发现冲突先确认目标。在已通过验证的干净检出中运行 `npm ci`，再运行 `npm run deploy:local`。npm 全局安装当前提交的完整打包产物。切换 Node 或 npm 全局目录后可能需要重装。数据库和配置放在包外。迁移旧链接时，确认所有使用方都已迁移后再清理旧目录。用 `nmg --version --json` 核对 `revision` 与 `git rev-parse HEAD`，检查 `runtime` 是否与实际入口一致。开发时直接用仓库命令，无需部署。
+
+首次接入 Codex 时仅对部署命令设置 `NMG_DEPLOY_CODEX=1`，托管的 nmg-local 插件源随部署更新，Windows 下固定在 `%LOCALAPPDATA%/nmg/codex/plugin`，其他平台使用 `$XDG_DATA_HOME/nmg/codex/plugin`（默认 `~/.local/share/nmg/codex/plugin`）。按宿主说明复核 Hook 信任和新会话工具。其他宿主按适配器指南接入。若默认 daemon 正在运行，只有获得交接授权后才为部署命令设置 `NMG_DEPLOY_RELOAD=1`。受控重载会清空临时活动图和写入租约。未运行的 daemon 保持关闭。
+
 如果从持久的本地仓库源码安装，优先把整个 Skill 目录链接（Windows 用目录 junction）到 Agent 的 skills 目录，这样无需额外同步脚本；替换已有安装或本地改动前先向用户确认。
 
 Skill 负责说明使用方式，具体工具和自动注入上下文取决于当前接入的宿主适配器（见[适配器使用指南](references/adapter-usage.zh-CN.md)）。如果会话里已经接好了 NMG MCP 工具，直接调用即可，不必再通过 shell 重复执行一遍 CLI。

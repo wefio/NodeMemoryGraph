@@ -13,6 +13,10 @@ this entire skill every turn.
 
 ## Setup and connections
 
+For an authorized global install or update, compare the active launcher with `npm prefix -g`. Resolve conflicting installations before proceeding. From a clean, verified checkout run `npm ci` and `npm run deploy:local`. npm installs the packed commit globally. Switching Node or npm prefixes may require reinstalling. Keep databases and configuration outside the package. Leave legacy linked directories intact until all consumers have migrated. Compare `revision` from `nmg --version --json` with `git rev-parse HEAD` and check the reported `runtime` path. Development commands run from the checkout without deployment.
+
+Set `NMG_DEPLOY_CODEX=1` for the deployment command to install Codex initially. The managed nmg-local source follows upgrades at `%LOCALAPPDATA%/nmg/codex/plugin` on Windows or `$XDG_DATA_HOME/nmg/codex/plugin` (default `~/.local/share/nmg/codex/plugin`) elsewhere. Review hook trust and verify tools in a fresh host session. Follow adapter instructions for other hosts. If the default daemon is running, set `NMG_DEPLOY_RELOAD=1` only for an authorized handover. Controlled reload clears transient AG and writer leases. A stopped daemon stays stopped.
+
 For a persistent local checkout, prefer linking (or creating a directory junction
 on Windows) this entire skill folder into the Agent's skills directory so it
 stays in sync without copy scripts. Ask before overwriting an existing install
