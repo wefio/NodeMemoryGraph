@@ -147,7 +147,7 @@ export function partitionTests(
       const scenarios = scenarioLayers(file, source);
       for (const layer of LAYERS) {
         const names = [...scenarios]
-          .filter(([, defined]) => defined.includes(layer))
+          .filter(([, exemptions]) => !exemptions.has(layer))
           .map(([name]) => name);
         if (!names.length) continue;
         const bucket = report.get(layer)!;
@@ -205,13 +205,15 @@ function percent(part: number, whole: number): string {
 }
 
 function printScenarios(root: string) {
-  console.log("unit  integration  e2e  file / scenario (declared only)");
+  console.log("unit    integration  e2e     file / scenario (declared only)");
   for (const file of collectTestFiles(root).filter(isScenarioFile)) {
-    for (const [name, declared] of scenarioLayers(file, readFileSync(join(root, file), "utf8"))) {
+    for (const [name, exemptions] of scenarioLayers(file, readFileSync(join(root, file), "utf8"))) {
       const cells = LAYERS.map((layer) =>
-        (declared.includes(layer) ? "yes" : "-").padEnd(layer.length + 2),
+        (exemptions.has(layer) ? "exempt" : "yes").padEnd(Math.max(6, layer.length) + 2),
       );
       console.log(cells.join("") + file + " / " + name);
+      for (const [layer, note] of exemptions)
+        console.log(`  ${layer}: ${note.exempt} Evidence: ${note.evidence}`);
     }
   }
 }

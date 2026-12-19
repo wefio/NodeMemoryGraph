@@ -44,9 +44,15 @@ For a single layer use the [individual commands](../ci-cd-and-quality.md#test-la
 Use [scenario](../../../tests/helpers/scenario.ts) when several layers check the same
 behaviour with shared inputs. Keep ordinary tests on `test()`. In a
 `*.scenario.test.ts` file write one top-level `scenario("name", { ... })`
-call per scenario. Give it a unique literal name within the file and at least
-one explicit `unit`, `integration` or `e2e` callback. Use inline functions
-or import plain functions. Avoid importing modules that register other tests.
+call per scenario with a unique literal name within the file. Declare all three
+keys (`unit`, `integration`, `e2e`). Supply at least one inline callback.
+It can call an imported helper. Avoid importing modules that register tests.
+
+For each other layer write an inline object such as
+`e2e: { exempt: "The ID is computed before any service call.", evidence: "Unit compares IDs across profiles and repeated construction." }`.
+Explain why that layer crosses no additional relevant boundary and which
+assertion covers the risk. Discovery requires two nonblank string literals.
+Reviewers assess whether the evidence suffices.
 See [historical writes](../../../tests/cli/source-clock.scenario.test.ts) and
 [embedding configuration](../../../tests/core/embedding-contract.scenario.test.ts).
 
@@ -57,10 +63,10 @@ Set up and release resources in callbacks since each layer loads the module
 separately. For different case densities select boundaries inside each callback.
 
 `npm run test:layers -- --scenarios` reads declarations statically. Each file
-runs once per participating layer. A dash marks an absent layer and registers
-no skipped test. Individual and cumulative commands register only the current
+runs once per participating layer. The matrix shows `yes` for callbacks and
+`exempt` with both notes for exemptions. Exemptions register no skipped test. Individual and cumulative commands register only the current
 layer's callbacks and preserve unit isolation. Direct `node --test` and product
-runs register all declared layers. Neither the inventory nor an all-skipped
+runs register all callbacks. Neither the inventory nor an all-skipped
 run proves a pass.
 
 ### Choose a test or combined verification entry

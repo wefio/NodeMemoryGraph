@@ -19,7 +19,7 @@ scenario("source clocks resolve historical writes independently of ingestion tim
   unit(clock) {
     assert.equal(resolveWriteEventTime("昨天", clock), clock.expected);
   },
-  integration: checkClockReopen,
+  integration: (clock, t) => checkClockReopen(clock, t),
   async e2e(clock) {
     stripProviderEnv();
     const { runLauncher } = await import("../helpers/launcher.ts");

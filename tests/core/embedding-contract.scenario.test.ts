@@ -44,6 +44,12 @@ scenario("embedding templates require a placeholder and separate queries from do
       );
     }
   },
+  e2e: {
+    exempt:
+      "Template expansion ends at the provider request body, outside the CLI output contract.",
+    evidence:
+      "Unit rejects a missing placeholder and the loopback server checks both rendered inputs.",
+  },
 });
 
 scenario("BGE index identity is normalized while HTTP preserves the configured model", {
@@ -91,6 +97,11 @@ scenario("BGE index identity is normalized while HTTP preserves the configured m
       );
     }
   },
+  e2e: {
+    exempt:
+      "The two model spellings are observable at index construction and the provider endpoint.",
+    evidence: "Unit compares index IDs and the HTTP assertion checks each original spelling.",
+  },
 });
 
 scenario("embedding index identity includes the preprocessing contract", {
@@ -101,5 +112,15 @@ scenario("embedding index identity includes the preprocessing contract", {
     assert.notEqual(qwen.indexId, plain.indexId);
     assert.equal(qwen.indexId, repeated.indexId);
     assert.match(qwen.indexId, /^shared-model@[0-9a-f]{12}$/);
+  },
+  integration: {
+    exempt: "The constructor computes the index ID without storage or network access.",
+    evidence: "Unit holds the model fixed and checks that changing the profile changes the ID.",
+  },
+  e2e: {
+    exempt:
+      "This identity calculation takes no process or service input beyond the client configuration.",
+    evidence:
+      "Unit recreates the same profile and checks the exact ID is stable and differs from plain.",
   },
 });

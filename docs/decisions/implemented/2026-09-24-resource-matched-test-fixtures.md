@@ -43,7 +43,8 @@ each Git hook would add waiting time.
 keep shared inputs near assertions across boundaries. Reading callback names
 statically avoids executing fixtures during discovery or maintaining a second
 list of capabilities. This costs a module load per selected layer and requires
-explicit callbacks. Ordinary tests keep file-level classification.
+inline callbacks. Requiring a reason and alternative evidence in each unused
+layer keeps omissions visible without a separate tag registry. Ordinary tests keep file-level classification.
 
 ## Alternatives considered
 

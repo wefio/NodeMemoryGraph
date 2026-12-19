@@ -32,11 +32,13 @@ npm run test:through -- e2e daemon-cli
 
 ### 何时使用分层场景
 
-多层验证同一行为且能共享输入时，可用 [scenario](../../../tests/helpers/scenario.ts)。普通测试继续使用 `test()`。在 `*.scenario.test.ts` 中为每个场景写一个顶层 `scenario("名称", { ... })`。名称是文件内唯一的字符串字面量。直接写出 `unit`、`integration`、`e2e` 中需要的回调，至少一个。可用内联函数或导入普通函数，避免导入会注册测试的文件。参见[历史写入](../../../tests/cli/source-clock.scenario.test.ts)和[嵌入配置](../../../tests/core/embedding-contract.scenario.test.ts)。
+多层验证同一行为且能共享输入时，可用 [scenario](../../../tests/helpers/scenario.ts)。普通测试继续使用 `test()`。在 `*.scenario.test.ts` 中为每个场景写一个顶层 `scenario("名称", { ... })`。名称是文件内唯一的字符串字面量。必须逐项声明 `unit`、`integration`、`e2e`，至少一层写内联回调。回调可以调用导入的普通函数，避免导入会注册测试的文件。
+
+其余各层写内联豁免，例如 `e2e: { exempt: "服务调用前就已算出 ID，服务不参与计算。", evidence: "单元断言比较不同配置的 ID，并检查重复构造时 ID 一致。" }`。说明该层为什么没有额外的相关边界可跨，以及哪项断言替代验证了风险。静态检查要求两项均为非空白字符串字面量，证据是否充分由评审判断。参见[历史写入](../../../tests/cli/source-clock.scenario.test.ts)和[嵌入配置](../../../tests/core/embedding-contract.scenario.test.ts)。
 
 可选的 `cases` 提供各层共用的非空输入列表。每项通过 `structuredClone` 独立复制，回调接收 `(input, t)`。省略列表时，每层执行一次，输入为 `undefined`。适合传入小型参数，在回调中创建和释放资源。文件在各层单独加载，顶层不要启动服务。需要不同测试密度时，在各层回调内选择各自的边界样例。
 
-`npm run test:layers -- --scenarios` 静态列出声明。每个文件在所属的每层只运行一次。缺层显示为 `-`，不注册跳过用例，也不代表已验证。单层和累计命令只注册对应层的回调，单元层照常隔离。直接用 `node --test` 或产品套件会注册全部已声明层。清单不能证明执行成功，全部跳过也不能作为已通过的证据。
+`npm run test:layers -- --scenarios` 静态列出声明。每个文件在所属的每层只运行一次。矩阵用 `yes` 标记回调，用 `exempt` 标记豁免并显示两项说明。豁免不注册跳过用例。单层和累计命令只注册对应层的回调，单元层照常隔离。直接用 `node --test` 或产品套件会注册全部回调。清单不能证明执行成功，全部跳过也不能作为已通过的证据。
 
 ### 选择测试或组合验证入口
 
