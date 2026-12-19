@@ -77,6 +77,12 @@ Use [pairwise combinations](../../tests/helpers/combinations.ts) for independent
 axes. Keep expectations independent of the implementation and retain explicit
 cases for critical multi-way interactions. See [test layers](../../docs/design/ci-cd-and-quality.md#test-layers).
 
+When writing a layered test or a permanent incident regression, adapt the
+[complete example](references/layered-tests.ts.example). It shows a shared
+helper, a three-layer entry and a fixed fictional incident. Group related
+incidents by module, one scenario per incident. Keep simple tests on `test()`.
+See [layer declarations](../../docs/design/ci-cd-and-quality/verification-tracks.md#when-to-use-layered-scenarios).
+
 | Situation                                   | `kind`              | Why                                                            |
 | ------------------------------------------- | ------------------- | -------------------------------------------------------------- |
 | You can write the expected output           | `test`              | most direct                                                    |

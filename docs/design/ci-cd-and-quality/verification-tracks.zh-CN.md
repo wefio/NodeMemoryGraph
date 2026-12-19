@@ -32,6 +32,8 @@ npm run test:through -- e2e daemon-cli
 
 ### 何时使用分层场景
 
+可从[完整示例](../../../skills/verification-traceability/references/layered-tests.ts.example)开始，按文件标记拆分。回归入口同样以 `.scenario.test.ts` 结尾，只导入普通函数。
+
 多层验证同一行为且能共享输入时，可用 [scenario](../../../tests/helpers/scenario.ts)。普通测试继续使用 `test()`。在 `*.scenario.test.ts` 中为每个场景写一个顶层 `scenario("名称", { ... })`。名称是文件内唯一的字符串字面量。必须逐项声明 `unit`、`integration`、`e2e`，至少一层写内联回调。回调可以调用导入的普通函数，避免导入会注册测试的文件。
 
 其余各层写内联豁免，例如 `e2e: { exempt: "服务调用前就已算出 ID，服务不参与计算。", evidence: "单元断言比较不同配置的 ID，并检查重复构造时 ID 一致。" }`。说明该层为什么没有额外的相关边界可跨，以及哪项断言替代验证了风险。静态检查要求两项均为非空白字符串字面量，证据是否充分由评审判断。参见[历史写入](../../../tests/cli/source-clock.scenario.test.ts)和[嵌入配置](../../../tests/core/embedding-contract.scenario.test.ts)。

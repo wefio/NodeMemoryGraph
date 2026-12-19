@@ -41,6 +41,10 @@ For a single layer use the [individual commands](../ci-cd-and-quality.md#test-la
 
 ### When to use layered scenarios
 
+Start with the [complete example](../../../skills/verification-traceability/references/layered-tests.ts.example).
+Split it at the file markers. The regression entry uses the same
+`.scenario.test.ts` suffix and imports only ordinary helpers.
+
 Use [scenario](../../../tests/helpers/scenario.ts) when several layers check the same
 behaviour with shared inputs. Keep ordinary tests on `test()`. In a
 `*.scenario.test.ts` file write one top-level `scenario("name", { ... })`
