@@ -5,60 +5,18 @@
  * says accepted" cannot come from two different rules or two different moments.
  */
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { openTestRound } from "./board-fixture.ts";
 
-import {
-  BoardAdmission,
-  openRoundQuery,
-  type BoardTicket,
-  type PatchTaskSpec,
-  type ProbePlan,
-} from "../../../src/coordination/tasks/ooo-board.ts";
-
-const plan: ProbePlan = [
-  ["A", "", [], "isolated-artifact", null, null],
-  ["B", "", [], "isolated-artifact", null, null],
-];
-const specs: Record<string, PatchTaskSpec> = {
-  A: {
-    instruction: "A.",
-    files: { "a.ts": "export const a = 1;\n" },
-    editable: ["a.ts"],
-    verify: async () => "accept",
-  },
-  B: {
-    instruction: "B.",
-    files: { "b.ts": "export const b = 1;\n" },
-    editable: ["b.ts"],
-    verify: async () => "accept",
-  },
-};
-
-function scratch(t: { after: (fn: () => void) => void }) {
-  const directory = mkdtempSync(join(tmpdir(), "nmg-read-paths-"));
-  const opened: BoardAdmission[] = [];
-  t.after(() => {
-    for (const gate of opened) gate.close();
-    rmSync(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
-  });
-  return {
-    directory,
-    open: (name: string, options: { runId?: string } = {}): BoardAdmission => {
-      const gate = new BoardAdmission(join(directory, name), plan, specs, options);
-      opened.push(gate);
-      return gate;
-    },
-  };
-}
+import { openRoundQuery, type BoardTicket } from "../../../src/coordination/tasks/ooo-board.ts";
 
 /** The only way an artifact becomes accepted: the claimed owner's own board entry, verified by the
  *  host. The two paths are compared on a NON-EMPTY answer, because two readers that both say
  *  "nothing accepted" agree without either of them reading anything. */
 async function accept(
-  gate: BoardAdmission,
+  { gate, specs }: ReturnType<typeof openTestRound>,
   ticket: BoardTicket,
   task: string,
   agent: string,
@@ -81,9 +39,8 @@ async function accept(
 }
 
 test("the owner's view and the offline reader report the same facts", async (t) => {
-  const { directory, open } = scratch(t);
-  const database = join(directory, "agree.sqlite");
-  const gate = open("agree.sqlite", { runId: "run-agree" });
+  const round = openTestRound(t, join(tmpdir(), "nmg-read-paths-"), "run-agree");
+  const { database, gate } = round;
   const ticketA = gate.claim("A", "worker-one");
 
   // While the round is live: nothing is accepted on either path, and neither reports a terminal
@@ -101,7 +58,7 @@ test("the owner's view and the offline reader report the same facts", async (t) 
   // The accepting direction, so agreement is not the agreement of two empty answers: the owner's
   // view and a freshly opened read-only one must both report A, and the offline reader is the one
   // an outside process would ask.
-  await accept(gate, ticketA, "A", "worker-one");
+  await accept(round, ticketA, "A", "worker-one");
   assert.deepEqual(
     Object.keys(gate.accepted()),
     ["A"],

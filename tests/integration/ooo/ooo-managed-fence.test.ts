@@ -12,62 +12,16 @@
  * attempt and acceptance do not change underneath it.
  */
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { rows } from "../../helpers/sqlite.ts";
 import test from "node:test";
+import { openTestRound } from "./board-fixture.ts";
 
 import { SqliteLocalDaemonState } from "../../../src/backends/sqlite/legacy/local-daemon-state.ts";
-import {
-  BoardAdmission,
-  type PatchTaskSpec,
-  type ProbePlan,
-} from "../../../src/coordination/tasks/ooo-board.ts";
-
-const plan: ProbePlan = [
-  ["A", "", [], "isolated-artifact", null, null],
-  ["B", "", [], "isolated-artifact", null, null],
-];
-const specs: Record<string, PatchTaskSpec> = {
-  A: {
-    instruction: "A.",
-    files: { "a.ts": "export const a = 1;\n" },
-    editable: ["a.ts"],
-    verify: async () => "accept",
-  },
-  B: {
-    instruction: "B.",
-    files: { "b.ts": "export const b = 1;\n" },
-    editable: ["b.ts"],
-    verify: async () => "accept",
-  },
-};
-
-/** A scratch directory whose stores are closed before it is removed. One hook, not two: on
- *  Windows an open handle makes the removal fail instead of the assertion, and hooks run in
- *  registration order. */
-function scratch(t: { after: (fn: () => void) => void }) {
-  const directory = mkdtempSync(join(tmpdir(), "nmg-managed-fence-"));
-  const opened: BoardAdmission[] = [];
-  t.after(() => {
-    for (const gate of opened) gate.close();
-    rmSync(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
-  });
-  return {
-    directory,
-    open: (name: string, options: { runId?: string } = {}): BoardAdmission => {
-      const gate = new BoardAdmission(join(directory, name), plan, specs, options);
-      opened.push(gate);
-      return gate;
-    },
-  };
-}
 
 test("one reader of the same ready task is given the claim, the second is refused", (t) => {
-  const { directory, open } = scratch(t);
-  const database = join(directory, "claim.sqlite");
-  const gate = open("claim.sqlite", { runId: "run-claim" });
+  const { database, gate } = openTestRound(t, join(tmpdir(), "nmg-managed-fence-"), "run-claim");
 
   assert.equal(gate.claim("A", "worker-one").owner, "worker-one");
   const entryId = String(
@@ -111,9 +65,7 @@ test("one reader of the same ready task is given the claim, the second is refuse
 });
 
 test("a claim the board retires inside the verification window cannot be committed", async (t) => {
-  const { directory, open } = scratch(t);
-  const database = join(directory, "retired.sqlite");
-  const gate = open("retired.sqlite", { runId: "run-retired" });
+  const { database, gate } = openTestRound(t, join(tmpdir(), "nmg-managed-fence-"), "run-retired");
   const ticket = gate.claim("A", "worker-one");
   const entryId = String(
     rows(
@@ -170,9 +122,7 @@ test("a claim the board retires inside the verification window cannot be committ
 });
 
 test("a generic board claim on the round's entry leaves the round's own state alone", (t) => {
-  const { directory, open } = scratch(t);
-  const database = join(directory, "fence.sqlite");
-  const gate = open("fence.sqlite", { runId: "run-fence" });
+  const { database, gate } = openTestRound(t, join(tmpdir(), "nmg-managed-fence-"), "run-fence");
   gate.claim("A", "worker-one");
 
   const entryId = String(
