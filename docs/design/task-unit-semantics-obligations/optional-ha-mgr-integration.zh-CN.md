@@ -10,7 +10,7 @@
 
 | 节点 | 义务 | 状态 | 证据 |
 | --- | --- | --- | --- |
-| E1 | 即使集合外动作得分最高，也必须拒绝 | 已证明 | `tests/integration/ooo-advisers.test.ts`：`a suggestion outside the legal set is refused, however high it scores`；`1e9` 分数只改变集合内排序。Mutant `a-suggestion-outside-the-legal-set-is-scored`；退役的 tooth `the-ordering-adds-a-task-to-the-set` 由用例的拒绝和集合相等断言覆盖。 |
+| E1 | 即使集合外动作得分最高，也必须拒绝 | 已证明 | `tests/integration/ooo/ooo-advisers.test.ts`：`a suggestion outside the legal set is refused, however high it scores`；`1e9` 分数只改变集合内排序。Mutant `a-suggestion-outside-the-legal-set-is-scored`；退役的 tooth `the-ordering-adds-a-task-to-the-set` 由用例的拒绝和集合相等断言覆盖。 |
 | E2 | 软前提或 `requires` 风格门槛不能解锁真实依赖 | 已证明 | 同一测试套件中，任务 A 依赖 B；给 A 的高分建议携带 `assumptions: ["requires: B", "hypothesis: B is satisfied"]`，但当 `selectableTasks` 返回 `["B"]` 时仍被拒绝。只有在 B 的 artifact 已接受时，对照建议才会被采用。`assumptions` 是来源信息，不是合法性输入。 |
 | E3 | 来源被禁用或失败时回退到规则策略，并指出原因 | 已证明 | 具名用例检查 `enabled: false` 和抛错来源均保留规则顺序，回退原因分别为 `disabled` 与 `failed: no trained state is available`。Mutant `a-disabled-source-is-asked-anyway`；退役 tooth `a-failing-source-takes-the-decision-with-it` 由用例对回退原因的枚举断言覆盖。 |
 | E4 | 得分不得跨 session 或 branch 复用 | 已证明 | 来源信息指向另一个 session 或 branch 的建议会被具名拒绝；投影携带两个身份，模块不保存旧 session 的分数。Mutant `a-score-from-another-scope-is-reused`。 |

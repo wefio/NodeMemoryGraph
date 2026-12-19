@@ -58,7 +58,7 @@ Explain why that layer crosses no additional relevant boundary and which
 assertion covers the risk. Discovery requires two nonblank string literals.
 Reviewers assess whether the evidence suffices.
 See [historical writes](../../../tests/cli/source-clock.scenario.test.ts) and
-[embedding configuration](../../../tests/core/embedding-contract.scenario.test.ts).
+[embedding configuration](../../../tests/core/embedding/embedding-contract.scenario.test.ts).
 
 Optional `cases` supplies a nonempty list for all declared layers. Each callback
 receives `(input, t)` with an independent `structuredClone` of the input.
@@ -73,7 +73,7 @@ Only the selected layer invokes its selector, before registering tests. Return
 a nonempty subset of the supplied items without duplicates. An empty selection
 fails. Explain in a comment why omitted neighbors exercise the same behavior
 or where the difference is checked. Keep selectors pure and load database or
-CLI fixtures inside the callback. [Concurrent reads](../../../tests/core/concurrent-reads.scenario.test.ts)
+CLI fixtures inside the callback. [Concurrent reads](../../../tests/core/scheduler/concurrent-reads.scenario.test.ts)
 keeps both neighbors because partial batches can affect result isolation.
 
 [Integer inputs](../../../tests/helpers/boundaries.ts) work in ordinary tests too.

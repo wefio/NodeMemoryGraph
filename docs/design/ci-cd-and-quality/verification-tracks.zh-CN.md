@@ -36,11 +36,11 @@ npm run test:through -- e2e daemon-cli
 
 多层验证同一行为且能共享输入时，可用 [scenario](../../../tests/helpers/scenario.ts)。普通测试继续使用 `test()`。在 `*.scenario.test.ts` 中为每个场景写一个顶层 `scenario("名称", { ... })`。名称是文件内唯一的字符串字面量。必须逐项声明 `unit`、`integration`、`e2e`，至少一层写内联回调。回调可以调用导入的普通函数，避免导入会注册测试的文件。
 
-其余各层写内联豁免，例如 `e2e: { exempt: "服务调用前就已算出 ID，服务不参与计算。", evidence: "单元断言比较不同配置的 ID，并检查重复构造时 ID 一致。" }`。说明该层为什么没有额外的相关边界可跨，以及哪项断言替代验证了风险。静态检查要求两项均为非空白字符串字面量，证据是否充分由评审判断。参见[历史写入](../../../tests/cli/source-clock.scenario.test.ts)和[嵌入配置](../../../tests/core/embedding-contract.scenario.test.ts)。
+其余各层写内联豁免，例如 `e2e: { exempt: "服务调用前就已算出 ID，服务不参与计算。", evidence: "单元断言比较不同配置的 ID，并检查重复构造时 ID 一致。" }`。说明该层为什么没有额外的相关边界可跨，以及哪项断言替代验证了风险。静态检查要求两项均为非空白字符串字面量，证据是否充分由评审判断。参见[历史写入](../../../tests/cli/source-clock.scenario.test.ts)和[嵌入配置](../../../tests/core/embedding/embedding-contract.scenario.test.ts)。
 
 可选的 `cases` 提供各层共用的非空输入列表。每项通过 `structuredClone` 独立复制，回调接收 `(input, t)`。省略列表时，每层执行一次，输入为 `undefined`。适合传入小型参数，在回调中创建和释放资源。文件在各层单独加载，顶层不要启动服务。`unit(input, t) { ... }` 是 `unit: { run(input, t) { ... } }` 的简写。两者都消费全部输入，无共享输入时均执行一次。只有提供了共享输入才能添加筛选器。
 
-需要减少样例时可写 `integration: { cases: xs => xs.filter(x => x.kind === "at"), run(input, t) { ... } }`。只有选中的层会在注册测试前调用筛选器，必须从传入列表返回非空、无重复的子集。空结果会报错。用注释说明被省略的邻域为什么具有相同行为，或指出哪里验证了差异。筛选器保持纯函数，数据库和 CLI 夹具在执行回调内加载。[并发读取](../../../tests/core/concurrent-reads.scenario.test.ts)保留了两个邻域值，因为不足一批的尾部请求可能影响结果隔离。
+需要减少样例时可写 `integration: { cases: xs => xs.filter(x => x.kind === "at"), run(input, t) { ... } }`。只有选中的层会在注册测试前调用筛选器，必须从传入列表返回非空、无重复的子集。空结果会报错。用注释说明被省略的邻域为什么具有相同行为，或指出哪里验证了差异。筛选器保持纯函数，数据库和 CLI 夹具在执行回调内加载。[并发读取](../../../tests/core/scheduler/concurrent-reads.scenario.test.ts)保留了两个邻域值，因为不足一批的尾部请求可能影响结果隔离。
 
 [整数输入生成器](../../../tests/helpers/boundaries.ts)也可用于普通测试。填写 `label`，按需指定 `domain`，默认 `integer`，也可选 `nonnegative-int` 或 `positive-int`。越界值会报错。时间输入显式写明 `unit`，偏移量使用同一单位，不自动换算。
 

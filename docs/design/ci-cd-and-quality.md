@@ -93,6 +93,14 @@ Layers schedule execution and isolate dependencies. They have no target ratios.
 [Choose a check for the claim](../../skills/verification-traceability/SKILL.md#choose-the-cheapest-kind-that-can-actually-fail)
 and run `npm run test:layers` for the current file distribution.
 
+Use `npm run test:layers -- --topics` before adding a suite. Append a path
+fragment such as `session-recall` or `core/retrieval/` to narrow the list.
+The view groups equal filenames across directories after removing `.test.ts`
+and trailing `.scenario` and `.regression` markers. Each file lists its runnable
+layers once. A shared name suggests a comparison and does not prove duplication.
+Keep related suites together under their owning area when a topic grows.
+Moving a file never assigns its layer.
+
 | Layer | Boundary crossed by the test file | Command |
 | --- | --- | --- |
 | Unit | Runs in process without real external dependencies | `npm run test:unit` |

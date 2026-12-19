@@ -34,7 +34,7 @@
 
 - 规划器实例隔离、递归子图 DCE、`fused_chain` 失效以及内建容器缓存安全均获 `tests/core/compute-architecture-guardrails.test.ts` 保护。
 - 全仓业务入口与宿主适配器共用统一配置溯源与 `PolicyViolationError` 边界（`tests/integration/unified-semantics-parity.test.ts`）。
-- 微秒级纯同步图保持零哈希内联快路径，非对称异步 DAG 实现无屏障就绪推进，多核工作池按成本与主机负载预算伸缩（`tests/core/unified-runtime-scheduler.test.ts` 与[收敛基准实验报告](../../experiments/runtime/unified-runtime-convergence-2026-11-25.zh-CN.md)）。
+- 微秒级纯同步图保持零哈希内联快路径，非对称异步 DAG 实现无屏障就绪推进，多核工作池按成本与主机负载预算伸缩（`tests/core/scheduler/unified-runtime-scheduler.test.ts` 与[收敛基准实验报告](../../experiments/runtime/unified-runtime-convergence-2026-11-25.zh-CN.md)）。
 
 ## 延后项
 

@@ -31,7 +31,7 @@
 
 ## 后果
 
-输入回执增加存储字节，受现有冻结工作大小限制约束。无回执的历史 attempt 可读，但不能通过重建实时输入验收。重试相等性覆盖整个规范化定义，包括权限、effect 和 revision。[恢复回归](../../../tests/integration/ooo-declaration-restoration.test.ts)覆盖数据库重开、只读重建、回滚与损坏回执。
+输入回执增加存储字节，受现有冻结工作大小限制约束。无回执的历史 attempt 可读，但不能通过重建实时输入验收。重试相等性覆盖整个规范化定义，包括权限、effect 和 revision。[恢复回归](../../../tests/integration/ooo/ooo-declaration-restoration.test.ts)覆盖数据库重开、只读重建、回滚与损坏回执。
 
 ## 延后
 

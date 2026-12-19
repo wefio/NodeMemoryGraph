@@ -67,7 +67,7 @@ out).
 
 - **Measured, before and after.** `evals/ooo-execution/plan-driver.test.ts`: 17 cases, 82.5 s -> 4.7 s.
   `evals/ooo-execution/families.test.ts`: 8 cases, 1.3 s (real fixture checks, in memory).
-  `tests/integration/ooo-dispatch.test.ts`: 8 cases, 0.6 s, unchanged, because it never used the
+  `tests/integration/ooo/ooo-dispatch.test.ts`: 8 cases, 0.6 s, unchanged, because it never used the
   filesystem. A dispatching case fell from about 5.0 s to 0.17 s; the interleaving case costs the 1.5 s
   its own declaration asks for. The driver's mutation lane: clean run 106.9 s -> 5.5 s with its 5 mutants
   caught by the case each one names in 0.8-1.2 s.

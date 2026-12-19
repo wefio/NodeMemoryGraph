@@ -68,6 +68,8 @@ exit_criteria: Replace with a stable contract test or remove after the redesign 
 
 分层用于调度和隔离运行环境，各层没有数量配额。按[验证目标选择检查](../../skills/verification-traceability/SKILL.zh-CN.md#选择实际能失败的最低成本类别)，再用 `npm run test:layers` 查看当前文件分布。
 
+新增测试前用 `npm run test:layers -- --topics` 查看主题。命令末尾可加路径片段，如 `session-recall` 或 `core/retrieval/`。视图去掉文件名的 `.test.ts` 和尾部的 `.scenario`、`.regression` 标记，跨目录合并同名主题，每个文件列出一次并注明可执行层。同名只提示值得对照，是否重复要看具体断言。某个主题的测试增多时，可在所属目录下集中存放，目录不决定执行层。
+
 | 层级 | 测试文件跨过的边界 | 运行命令 |
 | --- | --- | --- |
 | 单元 | 在进程内运行，无真实外部依赖 | `npm run test:unit` |

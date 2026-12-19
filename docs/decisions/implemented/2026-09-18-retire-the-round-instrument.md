@@ -85,7 +85,7 @@ nothing from the round), `pilot.ts`, `rename-probe.ts`, `report-family.test.ts`.
 **Ledger, in the same change:** D10 is rewritten as "no counterpart can fail" (the row's own wording was
 about `runCycle`'s early-cancel branch, and with no round nothing borrows a store to close — the B7
 precedent); D9's evidence names the board test; G4's cancel half points at the product test that already
-covers it (`tests/integration/ooo-round-query.test.ts`, "the terminal decision outlives the host that
+covers it (`tests/integration/ooo/ooo-round-query.test.ts`, "the terminal decision outlives the host that
 made it"); the ledger's stale closing paragraph is corrected. Nothing else cites the retired suites: of
 the ~84 cases, only those three were obligation-bearing.
 

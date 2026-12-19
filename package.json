@@ -96,7 +96,7 @@
     "benchmark:score:longmem": "node --experimental-strip-types evals/longmemeval/score.ts",
     "eval:reasoning-workspace": "node --experimental-strip-types evals/reasoning-workspace/run.ts",
     "eval:concurrency": "node --experimental-strip-types evals/concurrency/run.ts",
-    "test:embedding-requests": "node --experimental-strip-types --test tests/core/embedding-provider.test.ts",
+    "test:embedding-requests": "node --experimental-strip-types --test tests/core/embedding/embedding-provider.test.ts",
     "package:check": "node --experimental-strip-types scripts/build/verify-package.ts",
     "package:check:built": "node --experimental-strip-types scripts/build/verify-package.ts --built",
     "prepack": "npm run build",

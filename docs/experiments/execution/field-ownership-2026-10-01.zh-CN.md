@@ -25,9 +25,9 @@ node --experimental-strip-types evals/ooo-execution/field-ownership.ts --out .te
 
 ## 数值 adopter
 
-[端口 fixture](../../../tests/integration/ooo-work-shape.test.ts) 声明 `{ digest, values: [2, 3] }`，而不是 patch 工作。它的执行与具名拒绝用例在 patch-only 循环下失败，随后通过不透明声明端口成功。carrier 是必需的：没有 declaration 字段的 ticket 不能静默满足 TypeScript 端口。不支持的 shape 会在取得 lease 或调用 worker 之前就返回其名称，并被记录为一次 slot 拒绝。
+[端口 fixture](../../../tests/integration/ooo/ooo-work-shape.test.ts) 声明 `{ digest, values: [2, 3] }`，而不是 patch 工作。它的执行与具名拒绝用例在 patch-only 循环下失败，随后通过不透明声明端口成功。carrier 是必需的：没有 declaration 字段的 ticket 不能静默满足 TypeScript 端口。不支持的 shape 会在取得 lease 或调用 worker 之前就返回其名称，并被记录为一次 slot 拒绝。
 
-[真实 store 的 fixture](../../../tests/integration/ooo-value-store-board.test.ts) 在不修改 store 协调实现的前提下加入一个数值 adopter。它取得真实 lease、交付 artifact、记录来自 `numeric-judge` 而非 `numeric-worker` 的外部 verdict，并释放被接受的结果。声明体未被改动。声明校验与数值 acceptance 在 adopter 中；store 不解释这些数字。两个 fixture 都在没有 provider 的情况下运行。它们的四个用例全部通过。
+[真实 store 的 fixture](../../../tests/integration/ooo/ooo-value-store-board.test.ts) 在不修改 store 协调实现的前提下加入一个数值 adopter。它取得真实 lease、交付 artifact、记录来自 `numeric-judge` 而非 `numeric-worker` 的外部 verdict，并释放被接受的结果。声明体未被改动。声明校验与数值 acceptance 在 adopter 中；store 不解释这些数字。两个 fixture 都在没有 provider 的情况下运行。它们的四个用例全部通过。
 
 这是一个小型程序化 adopter，不是已安装的产品对等 protocol。真实 store 的 fixture 用既有的 `content` 传输其受控声明体。它既不增加所提议的 `payload` 列，也不验证提案的 content／payload 分离、投影接口、protocol 选择器、未知 protocol 隔离或威胁模型。那些是另外的测试与工作。
 

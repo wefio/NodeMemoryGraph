@@ -27,7 +27,7 @@ The first code slice implements only:
 `tests/rcp/session-feedback.test.ts` exercises actual failed npm verification,
 receipt/contract binding, duplicate projection, session isolation, outage
 handling, plan behavior, and CLI-to-daemon HTTP delivery in a controlled fixture.
-`tests/core/context-router.test.ts` covers the small head in interpreted and
+`tests/core/context/context-router.test.ts` covers the small head in interpreted and
 compiled execution. These tests establish their exercised mechanisms, not
 natural task success, convergence, or causal intervention benefit.
 

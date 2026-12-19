@@ -125,7 +125,7 @@ block size comes from the SoA layout. Physical row order can differ.
   reduction to avoid repeated sorting. Query margins keep the first 20 scores
   and one challenger, falling back to the original sort for NaN.
 
-[Operator boundary tests](../../../tests/core/retrieval-response-operators.test.ts)
+[Operator boundary tests](../../../tests/core/retrieval/retrieval-response-operators.test.ts)
 compare against full evaluation and direct convolution and check scratch
 allocations. Account separately for the retained caches and page copies below.
 

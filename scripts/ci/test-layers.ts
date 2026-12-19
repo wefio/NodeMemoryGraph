@@ -8,6 +8,7 @@
 //
 // Modes:
 //   --list <layer>   print that layer's files, one per line
+//   --stats --topics [text]  group files and runnable layers by name, optionally filter paths
 //   --stats          files and share per layer, or --stats --scenarios for declared callbacks
 //   --through <layer> [route ...]  local product feedback through this layer
 //   --run <layer>    run the layer through `node --test`; other flags after the layer are
@@ -19,7 +20,7 @@
 import { globSync, existsSync, readFileSync, rmSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { createRequire } from "node:module";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 
 import {
   scenarioLayers,
@@ -68,10 +69,13 @@ export const OVERRIDES: ReadonlyMap<string, { layer: TestLayer; reason: string }
     { layer: "e2e", reason: "samples the process tree of a live daemon" },
   ],
   [
-    "tests/integration/ooo-post-commit-notification.test.ts",
+    "tests/integration/ooo/ooo-post-commit-notification.test.ts",
     { layer: "e2e", reason: "posts through the committed CLI" },
   ],
-  ["tests/integration/ooo-verification.test.ts", { layer: "e2e", reason: "runs the verifier CLI" }],
+  [
+    "tests/integration/ooo/ooo-verification.test.ts",
+    { layer: "e2e", reason: "runs the verifier CLI" },
+  ],
   ["tests/support/test-runtime.test.ts", { layer: "e2e", reason: "starts a real HTTP daemon" }],
   [
     "tests/scripts/complexity-gate.test.ts",
@@ -215,6 +219,28 @@ function printScenarios(root: string) {
       for (const [layer, note] of exemptions)
         console.log(`  ${layer}: ${note.exempt} Evidence: ${note.evidence}`);
     }
+  }
+}
+
+/** Use filename stems for discovery only. Directory names and layer assignments stay independent. */
+function printTopics(root: string, filter = "") {
+  const needle = filter.replaceAll("\\", "/").toLowerCase();
+  const files = collectTestFiles(root).filter((file) => file.toLowerCase().includes(needle));
+  if (!files.length) throw new Error(`No test files match "${filter}"`);
+  const report = partitionTests(root, OVERRIDES, files);
+  const topics = new Map<string, string[]>();
+  for (const file of files) {
+    const topic = basename(file, ".test.ts").replace(/(?:\.(?:scenario|regression))+$/, "");
+    const layers = LAYERS.filter((layer) => report.get(layer)!.evidence.has(file));
+    const entries = topics.get(topic) ?? [];
+    entries.push(`  ${file} [${layers.join(", ")}]`);
+    topics.set(topic, entries);
+  }
+  console.log(`Topics: ${topics.size}  Files: ${files.length}`);
+  for (const name of [...topics.keys()].sort()) {
+    const entries = topics.get(name)!;
+    console.log(`${name} (${entries.length})`);
+    console.log(entries.join("\n"));
   }
 }
 
@@ -484,8 +510,11 @@ async function runCommand(root: string, argument: string, rest: string[]): Promi
 }
 
 const COMMANDS: Record<string, Command> = {
-  "--stats": async ({ root, argument }) => {
-    if (argument === "--scenarios") printScenarios(root);
+  "--stats": async ({ root, argument, rest }) => {
+    if (argument === "--topics") {
+      if (rest.length > 1) throw new Error(USAGE);
+      printTopics(root, rest[0]);
+    } else if (argument === "--scenarios") printScenarios(root);
     else printStats(root);
     return 0;
   },
@@ -498,7 +527,7 @@ const COMMANDS: Record<string, Command> = {
 
 const USAGE =
   "usage: test-layers.ts --list <layer> | --run <layer> [--coverage] [node --test flags] | " +
-  "--through <layer> [route ...] | --stats [--scenarios] | --check | --why <file>";
+  "--through <layer> [route ...] | --stats [--scenarios | --topics [text]] | --check | --why <file>";
 
 async function main(argv: string[]): Promise<number> {
   const [flag, argument = "", ...rest] = argv;

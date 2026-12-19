@@ -106,7 +106,7 @@ bounds without patch interpretation. [The default session adopter](../../../src/
 owns patch rendering, artifact validation, tool names and its snapshot-read minimum. Compatibility
 exports in the shared module refer to these same functions, not copies. The adapter remains in the
 scan surface, classified as policy; relocation is not a file exemption or a claim of zero policy.
-The [generic-session cases](../../../tests/integration/ooo-generic-session.test.ts) exercise an input and
+The [generic-session cases](../../../tests/integration/ooo/ooo-generic-session.test.ts) exercise an input and
 state with no patch fields and completion with a declared zero-read minimum, while the default policy
 retains its read requirement. They do not run a live harness.
 

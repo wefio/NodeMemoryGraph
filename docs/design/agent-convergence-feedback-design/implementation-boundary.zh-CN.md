@@ -12,7 +12,7 @@
 - `src/rcp/session-feedback.ts`：一个通过校验的 receipt 在显式具名的会话/任务帧中变成有界的临时工具观察。CLI opt-in 使用 `reconcile ... --nmg optional --session-id <id> --task-frame-id <id>`，并要求一个已在运行且兼容的 daemon。它不启动/停止 daemon、不写持久记忆、不把任务标记为完成、也不训练路由。receipt 投递失败属于诊断信息，不改变验证者的决定。plan 模式与幂等的 receipt 复用不发出新通知。AG 可见性仍遵循既有的激活/披露生命周期。
 - `src/lab/context-router.ts`：一个隔离的 132 参数动作价值原语，使用既有自动微分底座、允许动作选择、带倾向的显式 epsilon 采样、脱离权重的导出，以及已观察动作的回归。它未接入自动召回、未作为新的 Lab 租约暴露，也不是已训练或已启用的策略。结果准入仍是调用方的责任；任意数值奖励不是经核验的证据。
 
-`tests/rcp/session-feedback.test.ts` 在受控 fixture 中演练真实的失败 npm 验证、receipt/contract 绑定、重复投影、会话隔离、中断处理、plan 行为，以及 CLI 到 daemon 的 HTTP 投递。`tests/core/context-router.test.ts` 覆盖该小头部在解释执行与编译执行两种方式下的行为。这些测试确立它们所演练的机制，不确立自然任务成功、收敛或因果干预收益。
+`tests/rcp/session-feedback.test.ts` 在受控 fixture 中演练真实的失败 npm 验证、receipt/contract 绑定、重复投影、会话隔离、中断处理、plan 行为，以及 CLI 到 daemon 的 HTTP 投递。`tests/core/context/context-router.test.ts` 覆盖该小头部在解释执行与编译执行两种方式下的行为。这些测试确立它们所演练的机制，不确立自然任务成功、收敛或因果干预收益。
 
 随后一个进程内研究边界 `src/lab/context-intervention.ts`，在请求调用方提供的独立证据验证者准入之前，先校验带版本的 decision/execution/outcome 信封。natural、benchmark 与 synthetic 三种来源始终显式。影子选择、被取消/超时的执行、scope/version 不匹配、被重新打开的结果、无效窗口与缺失证据都不能产生被准入的行。它不是 receipt 校验器、JSON 解析器、持久事件收集器或自动训练路径；对 harness 而言，认证外部证据仍是其自身责任。
 
