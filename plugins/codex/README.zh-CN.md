@@ -46,7 +46,7 @@ MCP 使用 Codex 原生传输元数据，hook 使用原生 session／turn 字段
 没有 hook 准入时，显式工具仍隔离会话，项目作用域保持未知，不从提示词猜测。
 
 插件接入共享能力装配及 InformationView 预算。状态在可选召回前准备，
-在 compact 会话／PostCompact hook 恢复。黑板在用户 prompt 和原生 Stop 边界批量投递。
+在来源为 `compact` 的 `SessionStart` 事件中恢复。黑板在用户 prompt 和原生 Stop 边界批量投递。
 Stop 接收批次后可续接一次，沿用 wake 开关、预算与冷却。回执在输出接收后覆盖已准入片段。
 完全空闲的聊天等待下一个原生事件。Stop 报告处理状态 unknown，提出续接后报告 busy。
 

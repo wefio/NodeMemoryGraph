@@ -56,7 +56,7 @@ Without a hook admission, explicit tools retain session isolation and leave
 project scope unknown. Project scope is never guessed from prompt text.
 
 The plugin uses shared capability assembly and InformationView budgets. State is
-prepared before optional recall and restored by compact-session/PostCompact hooks.
+prepared before optional recall and restored on `SessionStart` with source `compact`.
 Board notices are batched at user prompts and at native Stop. An accepted Stop
 batch can continue the turn once. Existing wake enablement, budgets and cooldowns
 apply. Receipts cover the admitted fragment after output acceptance. A fully idle
