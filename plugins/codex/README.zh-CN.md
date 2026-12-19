@@ -21,7 +21,9 @@ npm run codex:package -- --output ./releases/codex
 
 ## 安装
 
-针对生成目录或解压后的归档目录：
+从仓库安装或更新本机 CLI 和插件时，按 [NMG 安装指引](../../skills/nmg-memory/SKILL.zh-CN.md#安装与连接) 操作。首次部署为该命令设置 `NMG_DEPLOY_CODEX=1`。部署已注册插件，可直接进入下方的 Hook 审核。
+
+手动安装已分发的插件时，对生成目录或解压后的归档目录执行以下命令。
 
 ```text
 codex plugin marketplace add <plugin-directory>

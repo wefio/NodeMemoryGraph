@@ -3,10 +3,24 @@
 [简体中文](README.zh-CN.md)
 
 The NMG memory HTTP API exposes `/health`, `/add`, and `/search`. Run it locally
-with `nmg http` via [`src/host/http/local-memory-http.ts`](../src/host/http/local-memory-http.ts),
+with `npm run http` via [`src/host/http/local-memory-http.ts`](../src/host/http/local-memory-http.ts),
 which builds on the shared protocol and service in
 [`src/host/http/memory-http-protocol.ts`](../src/host/http/memory-http-protocol.ts)
 and [`src/host/http/memory-http-service.ts`](../src/host/http/memory-http-service.ts).
+
+## Local memory HTTP
+
+Use Node.js 24+ and run `npm ci` once at the repository root. The HTTP service runs from source without a global CLI, agent plugin or separate NMG daemon.
+
+In PowerShell 7, start from the repository root or the `onlion` directory and enter two distinct, nonempty keys. If both variables are set in this terminal, run only the last line.
+
+```powershell
+$env:NMG_API_KEY = Read-Host "API key" -MaskInput
+$env:NMG_ADMIN_KEY = Read-Host "Admin key" -MaskInput
+npm run http
+```
+
+The [default configuration](nmg-http.json) writes to `memory.sqlite` at the repository root. Check [health](http://127.0.0.1:8787/health), then use the API key in the [API console](http://127.0.0.1:8787/) or the admin key in [read-only diagnostics](http://127.0.0.1:8787/admin). Press Ctrl+C in the launching terminal to stop the service.
 
 ### API console and local diagnostics
 
@@ -15,7 +29,7 @@ The page sends real requests to the same origin. A write persists immediately.
 The console keeps keys in memory only and substitutes `NMG_API_KEY` in copied
 shell commands. Use HTTPS when connecting remotely.
 
-To enable read-only diagnostics, add `"adminKeyEnv": "NMG_ADMIN_KEY"` to the
+The supplied configuration enables diagnostics. Add `"adminKeyEnv": "NMG_ADMIN_KEY"` to a custom
 HTTP configuration and set that environment variable to a separate secret
 before starting the service. Use a loopback listener and keep `/admin` and its
 subpaths out of public reverse proxies. Open `/admin` and enter the admin key
@@ -26,25 +40,11 @@ Pool hits count backend reuse. Server processing times include errors and use
 the last 128 completed requests per operation. No request bodies or identifiers
 are retained by the counters. Refresh manually to take a new sample.
 
-### Cloud references
+### Select a configuration file
 
-- [Cloud & EdgeOne notes](cloud-edgeone-notes.md) — distilled constraints and
-  pitfalls for EdgeOne Cloud Functions, Tencent COS conditional-write emulation,
-  and stateless WASM packaging.
-- [Service design decision](../docs/decisions/implemented/2026-10-22-onlion-aml-cloud-service.md)
-  — historical context on the HTTP evidence contract.
+From the repository root, run `npm run cli "--" http --config ./onlion/nmg-http.json` and substitute your configuration path. Keep the quotes around `"--"` in PowerShell so npm forwards the remaining arguments.
 
-## Local memory HTTP
-
-From the repository root or the `onlion` directory, use the [loopback configuration](nmg-http.json) to serve both pages at `127.0.0.1:8787` with storage in `memory.sqlite` at the repository root. In PowerShell 7, enter two different keys. If both environment variables are already set, run only the last line.
-
-```powershell
-$env:NMG_API_KEY = Read-Host "API key" -MaskInput
-$env:NMG_ADMIN_KEY = Read-Host "Admin key" -MaskInput
-npm run http
-```
-
-For a custom configuration, run `npm run cli "--" http --config ./path/to/config.json` from the root. Quote `"--"` in PowerShell so npm receives the argument separator. An installed CLI with HTTP support also accepts `nmg http --config <path>`.
+With a [global CLI installation](../skills/nmg-memory/SKILL.md#setup-and-connections), check the revision and path with `nmg --version --json`. Use `nmg http --config ./onlion/nmg-http.json` from the root or `nmg http --config ./nmg-http.json` inside `onlion`. The global command picks up checkout changes on the next deployment.
 
 For an unauthenticated local API without diagnostics, save the following settings to a separate file and pass its path to `--config`.
 
@@ -211,3 +211,11 @@ Remote deletion, async Add, HaluMem materialized-operation scoring, and
 streaming lifecycles are out of scope; see
 [the integration boundary](../evals/omnimemeval/README.md#integration-boundary)
 for the evaluation adapter that targets this HTTP contract.
+
+## Cloud references
+
+- [Cloud & EdgeOne notes](cloud-edgeone-notes.md) — distilled constraints and
+  pitfalls for EdgeOne Cloud Functions, Tencent COS conditional-write emulation,
+  and stateless WASM packaging.
+- [Service design decision](../docs/decisions/implemented/2026-10-22-onlion-aml-cloud-service.md)
+  — historical context on the HTTP evidence contract.

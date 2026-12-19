@@ -11,9 +11,15 @@ description: Use NMG as durable memory or temporary multi-Agent coordination whe
 
 ## 安装与连接
 
-需要全局安装或更新时，先确认用户授权，核对现有入口与 `npm prefix -g`，发现冲突先确认目标。在已通过验证的干净检出中运行 `npm ci`，再运行 `npm run deploy:local`。npm 全局安装当前提交的完整打包产物。切换 Node 或 npm 全局目录后可能需要重装。数据库和配置放在包外。迁移旧链接时，确认所有使用方都已迁移后再清理旧目录。用 `nmg --version --json` 核对 `revision` 与 `git rev-parse HEAD`，检查 `runtime` 是否与实际入口一致。开发时直接用仓库命令，无需部署。
+全局 CLI 安装和升级使用同一套流程。只运行仓库内的 HTTP 服务时，按 [HTTP 启动说明](../../onlion/README.zh-CN.md#本地记忆-http) 操作即可。
 
-首次接入 Codex 时仅对部署命令设置 `NMG_DEPLOY_CODEX=1`，托管的 nmg-local 插件源随部署更新，各宿主统一使用 `~/.local/share/nmg/codex/plugin`。按宿主说明复核 Hook 信任和新会话工具。其他宿主按适配器指南接入。若默认 daemon 正在运行，只有获得交接授权后才为部署命令设置 `NMG_DEPLOY_RELOAD=1`。受控重载会清空临时活动图和写入租约。未运行的 daemon 保持关闭。
+1. 确认用户授权和目标提交。用 `node -v` 检查 Node.js 24+，运行 `npm prefix -g`。PowerShell 用 `Get-Command nmg -All`，其他终端用 `command -v nmg` 查找已有入口。若入口与目标 npm 不一致，先核对 PATH 和 Node 版本，避免安装第二份 CLI。
+2. 在干净的仓库根目录运行 `npm ci`。首次接入 Codex 时，只为部署命令设置 `NMG_DEPLOY_CODEX=1`。托管的插件源位于 `~/.local/share/nmg/codex/plugin`，后续随部署更新。其他宿主按适配器指南接入。
+3. 若默认 daemon 正在运行，先协调交接。只有获得授权后才为部署命令设置 `NMG_DEPLOY_RELOAD=1`。受控重载会清空临时活动图和写入租约。未运行的 daemon 保持关闭。
+4. 运行 `npm run deploy:local`。npm 全局安装当前提交的完整打包产物。用 `nmg --version --json` 对照 `git rev-parse HEAD` 和 `npm root -g`，确认 `revision` 和 `runtime`。切换 Node 或 npm 全局目录后可能需要重装。
+5. 运行 `nmg daemon status --json`。宿主需要 daemon 且尚未运行时，按下方说明启动。Codex 用户在 `/hooks` 审核新增或修改的 Hook，再用新会话验证工具。不要自动授信。
+
+数据库和配置放在包外。迁移旧链接时，确认所有使用方都已迁移后再清理旧目录。
 
 如果从持久的本地仓库源码安装，优先把整个 Skill 目录链接（Windows 用目录 junction）到 Agent 的 skills 目录，这样无需额外同步脚本；替换已有安装或本地改动前先向用户确认。
 

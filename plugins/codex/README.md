@@ -24,7 +24,9 @@ so install the generated package.
 
 ## Install
 
-For the generated directory, or extracted archive directory:
+For a local CLI and plugin deployment from this checkout, follow [NMG setup](../../skills/nmg-memory/SKILL.md#setup-and-connections). Set `NMG_DEPLOY_CODEX=1` for the initial deployment. It registers the plugin, so proceed directly to hook review below.
+
+For manual installation of a distributed plugin, use the generated directory or extracted archive directory.
 
 ```text
 codex plugin marketplace add <plugin-directory>

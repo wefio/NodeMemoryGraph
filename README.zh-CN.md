@@ -34,6 +34,8 @@ Get     （展开原始证据）：按选中 ID 读取完整 MemoryRecord、版�
 
 搜索返回的候选目录是精简路由线索，不是最终证明。将 `activeGraphId` 传入 `get` 才会按预算展开无损证据并保留披露归因。
 
+只想运行 [HTTP 服务](onlion/README.zh-CN.md#本地记忆-http) 时，完成 `npm ci` 后按服务说明设置密钥并运行 `npm run http`。可跳过下方的 Agent 安装。
+
 ### 连接你的 Agent
 
 将下面这段提示词发给正在使用的 Agent，让它按当前宿主环境自动接入 NMG：
@@ -50,8 +52,10 @@ skills/nmg-memory/SKILL.md，再选择当前环境支持的最佳接入方式。
 适配器或 MCP 时按对应说明接入；否则使用 CLI 加 Skill。不要覆盖已有
 配置，也不要停止或重启不属于本次安装的共享 daemon。
 
-需要全局 CLI 时，按 nmg-memory 的安装说明使用 npm run deploy:local。
+需要全局 CLI 时，先核对当前 nmg 入口和 npm prefix -g，再按 nmg-memory
+安装说明运行 npm run deploy:local。除非我明确要求，不要启动 HTTP 服务。
 用 nmg --version --json 对照目标提交和实际安装路径，单独验证 daemon 和宿主插件。
+若 Codex 的 Hook 需要信任或重新审核，提醒我在 /hooks 检查，不要自动授权。
 
 完成后请验证：先用仓库的临时库教程检查记忆闭环，再检查当前宿主能否
 发现或调用所配置的工具。明确告诉我安装位置、启用的能力、验证结果，
@@ -85,7 +89,7 @@ flowchart TB
   - **记忆图（Memory Graph，数据模型）**：在单文件五层关系 SQLite 中原生保存语义节点（`MemoryNode`）、显式节点／记忆边、时间／逻辑链（`nmg chain`）、按需多维投影（`projectGraph`），以及双时态与版本有效期字段（`eventTime`、`createdAt`、`validFrom`–`validUntil`、`stateKey` 与 `supersedesId`），无需额外图数据库进程，也不要求每次写入调用 LLM。
   - **计算图（`ComputeGraphSpec`，执行模型）**：将检索、重排、投影和写入管线表达为可替换、可实验、可下推至 SQLite 与 V8 槽位核的算子 DAG。
 - **默认路径与语义隔离**：长期记忆（`LTG`）与协作黑板（`Task Board`）默认位于 `~/.nmg/nmg.sqlite`（`NMG_DATA_DIR` 可覆盖）；项目级短期记忆（`STG`）位于 `<project>/.nmg/stg.sqlite`；共享 L1 配置位于 `NMG_CONFIG_PATH` 或 `<dataDir>/nmg.config.json`（[运行时配置与档位](docs/design/hidden-features-registry/feature-register/runtime-config-and-profiles.zh-CN.md)）。事实、偏好、约束、状态和事件携带独立类型与作用域，避免互串。
-- **数据与运维速查**：查看运行状态与被拒 RPC 诊断计数执行 `npm run cli -- status --json`；热重载或重启本地后台进程执行 `npm run cli -- daemon restart`；备份与迁移可直接复制 `.sqlite` 文件或执行 `npm run cli -- memory export --json`。
+- **数据与运维速查**：查看运行状态与被拒 RPC 诊断计数执行 `npm run cli "--" status --json`；热重载或重启本地后台进程执行 `npm run cli "--" daemon restart`；备份与迁移可直接复制 `.sqlite` 文件或执行 `npm run cli "--" memory export --json`。
 
 ## 基于 NMG 构建与扩展
 
@@ -184,7 +188,7 @@ NMG 从正确性、运行效率与检索质量三个维度维护可复现基准�
 
 ### CLI、Skill 与 HTTP / WASM 运行时
 
-- **独立 CLI**：源码检出内通过 `npm run cli -- <command>`（或全局安装包 `nmg <command>`）运行 `status`、`remember`、`search --compact-json`、`get`、`board`、`chain` 及本地 HTML 图导出（`npm run cli -- graph --out memory-graph.html`）；参数以 `--help` 为准。
+- **独立 CLI**：源码检出内通过 `npm run cli "--" <command>`（或全局安装包 `nmg <command>`）运行 `status`、`remember`、`search --compact-json`、`get`、`board`、`chain` 及本地 HTML 图导出（`npm run cli "--" graph --out memory-graph.html`）；参数以 `--help` 为准。
 - **Agent Skill**：可将 [skills/nmg-memory/SKILL.md](skills/nmg-memory/SKILL.md) 整体链接至通用 Agent 的 skills 目录以启用 CLI + Skill 路径。
 - **HTTP 服务**：按[启动说明](onlion/README.zh-CN.md#本地记忆-http)设置密钥后，通过 `npm run http` 暴露 `/health`、`/add`、`/search`；配置与云端适配参考资料见 [onlion/README.zh-CN.md](onlion/README.zh-CN.md)。
 - **开发评测辅助**：无头 Pi 开发命令（`npm run pi:state`、`npm run pi:prompt`）及 QPP 策略控制见[控制器设计](docs/design/retrieval-confidence-controller/confidence-and-trigger-design.zh-CN.md#不同调用方的默认开启范围)与[可选能力参考](skills/nmg-memory/references/optional-capabilities.zh-CN.md)。
