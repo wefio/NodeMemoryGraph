@@ -36,21 +36,15 @@ are retained by the counters. Refresh manually to take a new sample.
 
 ## Local memory HTTP
 
-From the repository root, use the [loopback configuration](nmg-http.json) to serve both pages at `127.0.0.1:8787` with storage in `memory.sqlite` at the repository root. In PowerShell 7, enter two different keys. If both environment variables are already set, run only the last line.
+From the repository root or the `onlion` directory, use the [loopback configuration](nmg-http.json) to serve both pages at `127.0.0.1:8787` with storage in `memory.sqlite` at the repository root. In PowerShell 7, enter two different keys. If both environment variables are already set, run only the last line.
 
 ```powershell
 $env:NMG_API_KEY = Read-Host "API key" -MaskInput
 $env:NMG_ADMIN_KEY = Read-Host "Admin key" -MaskInput
-node ./src/cli/main.ts http --config ./onlion/nmg-http.json
+npm run http
 ```
 
-If your current directory is `onlion`, set the keys above in that terminal and use this command instead.
-
-```powershell
-node ../src/cli/main.ts http --config ./nmg-http.json
-```
-
-Both commands run the source directly. They avoid `unknown command: http` from an older global CLI and `EUNKNOWNCONFIG` when npm interprets `--config` as its own option.
+For a custom configuration, run `npm run cli "--" http --config ./path/to/config.json` from the root. Quote `"--"` in PowerShell so npm receives the argument separator. An installed CLI with HTTP support also accepts `nmg http --config <path>`.
 
 For an unauthenticated local API without diagnostics, save the following settings to a separate file and pass its path to `--config`.
 

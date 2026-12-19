@@ -19,21 +19,15 @@ NMG 记忆 HTTP 接口暴露 `/health`、`/add` 和 `/search`。本地通过 [`s
 
 ## 本地记忆 HTTP
 
-在仓库根目录使用[本机配置](nmg-http.json)启动调试台和只读后台。它监听 `127.0.0.1:8787`，数据仍写入仓库根目录的 `memory.sqlite`。在 PowerShell 7 中输入两个不同的密钥。如果已经设置了环境变量，只需运行最后一行。
+在仓库根目录或 `onlion` 目录使用[本机配置](nmg-http.json)启动调试台和只读后台。它监听 `127.0.0.1:8787`，数据仍写入仓库根目录的 `memory.sqlite`。在 PowerShell 7 中输入两个不同的密钥。如果已经设置了环境变量，只需运行最后一行。
 
 ```powershell
 $env:NMG_API_KEY = Read-Host "API key" -MaskInput
 $env:NMG_ADMIN_KEY = Read-Host "Admin key" -MaskInput
-node ./src/cli/main.ts http --config ./onlion/nmg-http.json
+npm run http
 ```
 
-如果当前目录是 `onlion`，在同一个终端设置好上述密钥后，用下面的命令启动。
-
-```powershell
-node ../src/cli/main.ts http --config ./nmg-http.json
-```
-
-这两条命令直接运行仓库源码，可避开全局 CLI 报 `unknown command: http` 或 npm 把 `--config` 当作自身选项而报 `EUNKNOWNCONFIG` 的问题。
+自定义配置时，在仓库根目录运行 `npm run cli "--" http --config ./path/to/config.json`。PowerShell 下给 `"--"` 加引号，确保 npm 收到参数分隔符。安装了支持 HTTP 的全局版本时，也可使用 `nmg http --config <配置文件路径>`。
 
 如需在本机免密调用 API，可另存以下配置并通过 `--config` 指定该文件。此配置不启用后台。
 
