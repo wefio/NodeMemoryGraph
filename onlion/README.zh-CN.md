@@ -19,15 +19,15 @@ NMG 记忆 HTTP 接口暴露 `/health`、`/add` 和 `/search`。本地通过 [`s
 
 ## 本地记忆 HTTP
 
-在仓库根目录使用[本机配置](../nmg-http.json)启动调试台和只读后台。它监听 `127.0.0.1:8787`，数据写入 `./memory.sqlite`。在 PowerShell 7 中输入两个不同的密钥。如果已经设置了环境变量，只需运行最后一行。
+在仓库根目录使用[本机配置](nmg-http.json)启动调试台和只读后台。它监听 `127.0.0.1:8787`，数据仍写入仓库根目录的 `memory.sqlite`。在 PowerShell 7 中输入两个不同的密钥。如果已经设置了环境变量，只需运行最后一行。
 
 ```powershell
 $env:NMG_API_KEY = Read-Host "API key" -MaskInput
 $env:NMG_ADMIN_KEY = Read-Host "Admin key" -MaskInput
-npm run cli -- http --config ./nmg-http.json
+npm run cli -- http --config ./onlion/nmg-http.json
 ```
 
-如果 `nmg http` 报 `unknown command: http`，请用 `Get-Command nmg` 查看当前入口。上面的命令直接运行仓库源码，不受全局 CLI 版本影响。支持 `http` 的已安装版本也可以使用 `nmg http --config ./nmg-http.json`。
+如果 `nmg http` 报 `unknown command: http`，请用 `Get-Command nmg` 查看当前入口。上面的命令直接运行仓库源码，不受全局 CLI 版本影响。支持 `http` 的已安装版本也可以使用 `nmg http --config ./onlion/nmg-http.json`。
 
 如需在本机免密调用 API，可另存以下配置并通过 `--config` 指定该文件。此配置不启用后台。
 

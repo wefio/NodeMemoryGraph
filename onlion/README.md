@@ -36,15 +36,15 @@ are retained by the counters. Refresh manually to take a new sample.
 
 ## Local memory HTTP
 
-From the repository root, use the [loopback configuration](../nmg-http.json) to serve both pages at `127.0.0.1:8787` with storage in `./memory.sqlite`. In PowerShell 7, enter two different keys. If both environment variables are already set, run only the last line.
+From the repository root, use the [loopback configuration](nmg-http.json) to serve both pages at `127.0.0.1:8787` with storage in `memory.sqlite` at the repository root. In PowerShell 7, enter two different keys. If both environment variables are already set, run only the last line.
 
 ```powershell
 $env:NMG_API_KEY = Read-Host "API key" -MaskInput
 $env:NMG_ADMIN_KEY = Read-Host "Admin key" -MaskInput
-npm run cli -- http --config ./nmg-http.json
+npm run cli -- http --config ./onlion/nmg-http.json
 ```
 
-If `nmg http` reports `unknown command: http`, check `Get-Command nmg`. The source command above bypasses the global CLI. Installed versions with HTTP support can also run `nmg http --config ./nmg-http.json`.
+If `nmg http` reports `unknown command: http`, check `Get-Command nmg`. The source command above bypasses the global CLI. Installed versions with HTTP support can also run `nmg http --config ./onlion/nmg-http.json`.
 
 For an unauthenticated local API without diagnostics, save the following settings to a separate file and pass its path to `--config`.
 
