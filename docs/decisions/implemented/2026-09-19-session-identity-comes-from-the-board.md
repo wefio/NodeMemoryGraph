@@ -90,9 +90,9 @@ sessions - measured through the product path rather than through the eval driver
    sessions, reporting per-unit verdict, session id, tokens, cache reads and wall clock.
 
 **All four are met**, which is why this note is implemented rather than open. Criteria 1–3 are pinned by
-`tests/integration/ooo-session-facts.test.ts` (resolution returns the board's session, a cancel closes the
+`tests/integration/ooo/ooo-session-facts.test.ts` (resolution returns the board's session, a cancel closes the
 cancelled unit's session and only that one, and a re-read returns the recorded move with its facts) and by
-`tests/integration/ooo-session-chain-contract.test.ts` (a chain drives the same work through one runner,
+`tests/integration/ooo/ooo-session-chain-contract.test.ts` (a chain drives the same work through one runner,
 per-unit tokens reported beside the session total); criterion 4 is the field trial recorded in
 [the fusion trial](../../experiments/execution/ooo-fusion-trial-2026-09-19/README.md), which ran both arms
 on the product path. The permission rule that governs _when_ a run may take this path - and the economics

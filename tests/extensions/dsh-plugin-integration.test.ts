@@ -8,7 +8,7 @@ import test from "node:test";
 import { httpHandler } from "../../src/host/daemon/http-server.ts";
 import { NmgService } from "../../src/host/daemon/service.ts";
 import { assertSnapshotJsonSafe } from "../helpers/json-value-safety.ts";
-import { stripProviderEnv } from "../helpers/test-env.ts";
+import { restoreEnv, saveEnv, stripProviderEnv } from "../helpers/test-env.ts";
 
 stripProviderEnv();
 
@@ -17,22 +17,6 @@ interface RegisteredDshTool {
   description: string;
   parameters: Record<string, unknown>;
   execute(args: Record<string, unknown>, context: unknown): Promise<unknown>;
-}
-
-function saveEnv(next: Record<string, string>): Map<string, string | undefined> {
-  const previous = new Map<string, string | undefined>();
-  for (const [key, value] of Object.entries(next)) {
-    previous.set(key, process.env[key]);
-    process.env[key] = value;
-  }
-  return previous;
-}
-
-function restoreEnv(previous: Map<string, string | undefined>): void {
-  for (const [key, value] of previous) {
-    if (value === undefined) delete process.env[key];
-    else process.env[key] = value;
-  }
 }
 
 function buildMockCordisContext(

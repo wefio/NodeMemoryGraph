@@ -178,8 +178,8 @@ const TARGETS: readonly Target[] = [
       "tests/core/store-transaction-port.test.ts",
       "tests/core/store-readonly-open.test.ts",
       "tests/core/store/task-runs.test.ts",
-      "tests/integration/ooo-managed-fence.test.ts",
-      "tests/integration/ooo-managed-write.test.ts",
+      "tests/integration/ooo/ooo-managed-fence.test.ts",
+      "tests/integration/ooo/ooo-managed-write.test.ts",
     ],
     mutants: [
       {
@@ -291,14 +291,14 @@ const TARGETS: readonly Target[] = [
     suites: [
       "evals/ooo-execution/patch-cycle.test.ts",
       "evals/ooo-execution/board-slots.test.ts",
-      "tests/integration/ooo-run-namespace.test.ts",
-      "tests/integration/ooo-task-tables.test.ts",
-      "tests/integration/ooo-transition-atomicity.test.ts",
-      "tests/integration/ooo-acceptance-one-predicate.test.ts",
-      "tests/integration/ooo-round-query.test.ts",
-      "tests/integration/ooo-ordinary-failure.test.ts",
-      "tests/integration/ooo-read-paths-agree.test.ts",
-      "tests/integration/ooo-managed-fence.test.ts",
+      "tests/integration/ooo/ooo-run-namespace.test.ts",
+      "tests/integration/ooo/ooo-task-tables.test.ts",
+      "tests/integration/ooo/ooo-transition-atomicity.test.ts",
+      "tests/integration/ooo/ooo-acceptance-one-predicate.test.ts",
+      "tests/integration/ooo/ooo-round-query.test.ts",
+      "tests/integration/ooo/ooo-ordinary-failure.test.ts",
+      "tests/integration/ooo/ooo-read-paths-agree.test.ts",
+      "tests/integration/ooo/ooo-managed-fence.test.ts",
     ],
     mutants: [
       {
@@ -408,12 +408,12 @@ const TARGETS: readonly Target[] = [
   {
     target: "src/coordination/tasks/ooo-execution.ts",
     suites: [
-      "tests/integration/ooo-ordinary-failure.test.ts",
-      "tests/integration/ooo-publication-invariants.test.ts",
-      "tests/integration/ooo-advisers.test.ts",
+      "tests/integration/ooo/ooo-ordinary-failure.test.ts",
+      "tests/integration/ooo/ooo-publication-invariants.test.ts",
+      "tests/integration/ooo/ooo-advisers.test.ts",
       "evals/ooo-execution/patch-cycle.test.ts",
       "evals/ooo-execution/narrow-dispatch.test.ts",
-      "tests/integration/ooo-speculation.test.ts",
+      "tests/integration/ooo/ooo-speculation.test.ts",
     ],
     mutants: [
       {
@@ -565,7 +565,7 @@ const TARGETS: readonly Target[] = [
   },
   {
     target: "src/coordination/tasks/ooo-fusion-plan.ts",
-    suites: ["tests/integration/ooo-fusion-plan.test.ts"],
+    suites: ["tests/integration/ooo/ooo-fusion-plan.test.ts"],
     mutants: [
       {
         // The continuation is a constraint the plan declares rather than this planner's default.
@@ -593,7 +593,7 @@ const TARGETS: readonly Target[] = [
   },
   {
     target: "src/coordination/tasks/task-semantics-interleavings.ts",
-    suites: ["tests/integration/ooo-publication-invariants.test.ts"],
+    suites: ["tests/integration/ooo/ooo-publication-invariants.test.ts"],
     mutants: [
       {
         name: "every-budget-is-walked-at-one-slot",
@@ -704,7 +704,7 @@ const TARGETS: readonly Target[] = [
     // drivers were written around: the worker read only one reporter's count format and reported
     // 0/0 for a passing run, and a deliverer could judge its own work.
     target: "evals/ooo-execution/board-worker.ts",
-    suites: ["tests/integration/ooo-evidence-drivers.test.ts"],
+    suites: ["tests/integration/ooo/ooo-evidence-drivers.test.ts"],
     mutants: [
       {
         name: "worker-reads-only-one-reporter-shape",
@@ -716,7 +716,7 @@ const TARGETS: readonly Target[] = [
   },
   {
     target: "evals/ooo-execution/board-judge.ts",
-    suites: ["tests/integration/ooo-evidence-drivers.test.ts"],
+    suites: ["tests/integration/ooo/ooo-evidence-drivers.test.ts"],
     mutants: [
       {
         name: "judge-may-judge-its-own-delivery",
@@ -730,7 +730,7 @@ const TARGETS: readonly Target[] = [
     // The adapter is the only thing between a driver and the file it must not open: without its
     // refusal, a missing daemon reads as a store the driver is free to open itself.
     target: "evals/ooo-execution/round-client.ts",
-    suites: ["tests/integration/ooo-evidence-drivers.test.ts"],
+    suites: ["tests/integration/ooo/ooo-evidence-drivers.test.ts"],
     mutants: [
       {
         name: "the-round-client-does-not-require-a-daemon",
@@ -773,7 +773,7 @@ const TARGETS: readonly Target[] = [
     // The loop's own suite: it drives the loop through a board in memory, so a case costs milliseconds
     // and every job below is asserted there by name. A suite run per mutant is the sweep's cost, and
     // this one is cheap enough that the sweep is seconds rather than an afternoon.
-    suites: ["tests/integration/ooo-dispatch.test.ts"],
+    suites: ["tests/integration/ooo/ooo-dispatch.test.ts"],
     mutants: [
       {
         name: "the-loop-ignores-the-slot-count",
@@ -870,7 +870,7 @@ const TARGETS: readonly Target[] = [
     // a store nothing can serve, which is the same class of failure as a blocked host: the writer is
     // absent and every client's answer depends on it coming back.
     target: "src/host/daemon/http-server.ts",
-    suites: ["tests/integration/ooo-evidence-drivers.test.ts"],
+    suites: ["tests/integration/ooo/ooo-evidence-drivers.test.ts"],
     mutants: [
       {
         name: "the-serving-process-never-releases-its-lease",
@@ -887,7 +887,7 @@ const TARGETS: readonly Target[] = [
     // layer a mutant can reach - which is why the first mutant's `expect` is the case that asserts
     // both an out-of-set task and a soft premise claiming the dependency is satisfied.
     target: "src/coordination/tasks/task-advisers.ts",
-    suites: ["tests/integration/ooo-advisers.test.ts"],
+    suites: ["tests/integration/ooo/ooo-advisers.test.ts"],
     mutants: [
       {
         name: "a-suggestion-outside-the-legal-set-is-scored",
@@ -961,8 +961,8 @@ const TARGETS: readonly Target[] = [
   {
     target: "src/coordination/board/task-coordinator.ts",
     suites: [
-      "tests/integration/ooo-managed-write.test.ts",
-      "tests/integration/ooo-managed-adopt.test.ts",
+      "tests/integration/ooo/ooo-managed-write.test.ts",
+      "tests/integration/ooo/ooo-managed-adopt.test.ts",
       "tests/cli/task-run-surface.test.ts",
     ],
     mutants: [
@@ -1117,7 +1117,10 @@ const TARGETS: readonly Target[] = [
   },
   {
     target: "src/host/daemon/service.ts",
-    suites: ["tests/integration/ooo-managed-write.test.ts", "tests/cli/task-run-surface.test.ts"],
+    suites: [
+      "tests/integration/ooo/ooo-managed-write.test.ts",
+      "tests/cli/task-run-surface.test.ts",
+    ],
     mutants: [
       {
         name: "the-daemon-verb-skips-the-coordinated-path",
@@ -1203,7 +1206,7 @@ const TARGETS: readonly Target[] = [
     // puts on reusing a session, so a condition that stops being enforced fails a test by name rather
     // than quietly widening what a host may run in one session.
     target: "src/coordination/tasks/ooo-execution.ts",
-    suites: ["tests/integration/ooo-fusion.test.ts"],
+    suites: ["tests/integration/ooo/ooo-fusion.test.ts"],
     mutants: [
       {
         name: "fusion-shares-a-session-across-different-capabilities",

@@ -3,13 +3,14 @@
  * computed module paths, and behavioral obligations. */
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { existsSync, globSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 import ts from "typescript";
 
+import { productTestFiles } from "../ci/ci-uncovered-tests.ts";
 import { testOutputPassed } from "../../src/rcp/trusted.ts";
 
 interface ImpactPlan {
@@ -46,25 +47,6 @@ function repositoryFiles(root: string): string[] {
 
 function sourceFiles(files: string[]): string[] {
   return files.filter((path) => /\.(?:c|m)?tsx?$/.test(path));
-}
-
-function productTestFiles(root: string, files: Set<string>): Set<string> {
-  const packageJson = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as {
-    scripts?: Record<string, string>;
-  };
-  const script = packageJson.scripts?.["test:product"];
-  if (!script) throw new Error("test:product script is missing");
-  const patterns = [...script.matchAll(/"(tests\/[^"\s]+\.test\.ts)"/g)].map((match) => match[1]!);
-  if (!patterns.length) throw new Error("test:product has no parseable test globs");
-  const tests = new Set<string>();
-  for (const pattern of patterns) {
-    for (const match of globSync(pattern, { cwd: root })) {
-      const path = match.replaceAll("\\", "/");
-      if (files.has(path)) tests.add(path);
-    }
-  }
-  if (!tests.size) throw new Error("test:product matched no tracked tests");
-  return tests;
 }
 
 function resolveLocalImport(

@@ -117,7 +117,7 @@ Converged 图将匹配、轮次寻址、特征核和有界评分拆为独立节�
 - [邻域卷积](../../../src/engine/operators/offset-response.ts)在同一会话的连续序号内计算，遇到缺口或重复序号就断开。固定窗口滚动保存前缀和，等右边界到达再输出，段尾排空。高斯卷积只暂存一块及两侧所需的邻居，指数核按正反两个方向递推。八列候选响应仍需保留，受限的是卷积临时空间。
 - [融合特征](../../../src/engine/operators/converged-features.ts)从十列倒数排名累加过程中取出前两列的独立快照，避免重复排序。查询分差只需前 20 项和下一项，遇到 NaN 时保留原排序行为。
 
-[算子边界测试](../../../tests/core/retrieval-response-operators.test.ts)对照完整计算和直接卷积，并检查临时数组分配。判断常驻内存时还要单独核算下节的缓存和页副本。
+[算子边界测试](../../../tests/core/retrieval/retrieval-response-operators.test.ts)对照完整计算和直接卷积，并检查临时数组分配。判断常驻内存时还要单独核算下节的缓存和页副本。
 
 ### 分段 SoA 常驻向量投影
 

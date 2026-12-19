@@ -3,6 +3,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { makeSeedResult, NOW } from "../helpers/associative-seed.ts";
 import { ComputeMemoCache, runGraphExperiments } from "../../src/compute/compute-graph.ts";
 import {
   ASSOCIATIVE_CMR_SEARCH_GRAPH,
@@ -34,11 +35,8 @@ import type {
   MemoryNode,
   MemoryRecord,
   MemoryRelationRecord,
-  MemorySearchResult,
 } from "../../src/engine/types.ts";
 import { removeTempDirectory } from "../helpers/temp-directory.ts";
-
-const NOW = "2026-11-27T10:00:00.000Z";
 
 test("associative reranking retains a direct hit beyond the recent subgraph window", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "nmg-assoc-seed-window-"));
@@ -168,38 +166,6 @@ function makeNodeMap(memories: readonly MemoryRecord[]): Map<string, MemoryNode>
       },
     ]),
   );
-}
-
-function makeSeedResult(memory: MemoryRecord, score: number): MemorySearchResult {
-  const node: MemoryNode = {
-    id: memory.nodeId,
-    canonicalName: memory.nodeId,
-    summary: memory.statement,
-    kind: "topic",
-    createdAt: NOW,
-    updatedAt: NOW,
-    status: "active",
-    residence: "ltg",
-  };
-  const ev = {
-    id: memory.evidenceId,
-    sessionId: null,
-    sourceMessageId: null,
-    role: "explicit" as const,
-    content: memory.statement,
-    sourceRef: null,
-    createdAt: NOW,
-  };
-  return {
-    memory,
-    node,
-    evidence: ev,
-    evidenceRecords: [ev],
-    lexicalScore: score * 10,
-    vectorScore: 0,
-    routeScore: 0,
-    combinedScore: score,
-  };
 }
 
 function relEdge(

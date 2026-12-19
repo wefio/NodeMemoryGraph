@@ -1,22 +1,16 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { makeSeedResult, NOW } from "../helpers/associative-seed.ts";
 import {
   associativeMetaMarker,
   buildAssociativeSubgraph,
   type AssociativeSubgraph,
 } from "../../src/engine/operators/associative-activation.ts";
-import type {
-  MemoryNode,
-  MemoryRecord,
-  MemoryRelationRecord,
-  MemorySearchResult,
-} from "../../src/engine/types.ts";
+import type { MemoryRecord, MemoryRelationRecord } from "../../src/engine/types.ts";
 import {
   AssociativeGraphNetwork,
   type AssociativeTrainingSample,
 } from "../../src/lab/associative-gnn.ts";
-
-const NOW = "2026-11-27T10:00:00.000Z";
 
 function makeMem(id: string, statement: string, extra: Partial<MemoryRecord> = {}): MemoryRecord {
   return {
@@ -59,38 +53,6 @@ function makeMem(id: string, statement: string, extra: Partial<MemoryRecord> = {
   };
 }
 
-function makeSeed(memory: MemoryRecord, score: number): MemorySearchResult {
-  const node: MemoryNode = {
-    id: memory.nodeId,
-    canonicalName: memory.nodeId,
-    summary: memory.statement,
-    kind: "topic",
-    createdAt: NOW,
-    updatedAt: NOW,
-    status: "active",
-    residence: "ltg",
-  };
-  const ev = {
-    id: memory.evidenceId,
-    sessionId: null,
-    sourceMessageId: null,
-    role: "explicit" as const,
-    content: memory.statement,
-    sourceRef: null,
-    createdAt: NOW,
-  };
-  return {
-    memory,
-    node,
-    evidence: ev,
-    evidenceRecords: [ev],
-    lexicalScore: score * 10,
-    vectorScore: 0,
-    routeScore: 0,
-    combinedScore: score,
-  };
-}
-
 function rel(
   id: string,
   sourceId: string,
@@ -127,7 +89,7 @@ function buildBridgeSubgraph(suffix: string): {
   const distractor = makeMem(`dist_${suffix}`, `unrelated chatter ${suffix}`);
 
   const memories = [clueA, clueB, bridgeSkill, staleOld, distractor];
-  const nodes = new Map(memories.map((m) => [m.nodeId, makeSeed(m, 0).node]));
+  const nodes = new Map(memories.map((m) => [m.nodeId, makeSeedResult(m, 0).node]));
   const rels = [
     rel(`r1_${suffix}`, clueA.id, bridgeSkill.id, "causes", 0.95),
     rel(`r2_${suffix}`, clueB.id, bridgeSkill.id, "depends_on", 0.95),
@@ -137,7 +99,11 @@ function buildBridgeSubgraph(suffix: string): {
   const subgraph = buildAssociativeSubgraph({
     queryText: `alpha ${suffix} beta ${suffix}`,
     now: NOW,
-    seeds: [makeSeed(clueA, 0.9), makeSeed(clueB, 0.85), makeSeed(staleOld, 0.55)],
+    seeds: [
+      makeSeedResult(clueA, 0.9),
+      makeSeedResult(clueB, 0.85),
+      makeSeedResult(staleOld, 0.55),
+    ],
     memories,
     nodesById: nodes,
     nodeRelations: [],

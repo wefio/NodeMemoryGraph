@@ -52,14 +52,14 @@ below, which exercises store writes.
 
 ## Numeric adopter
 
-[The port fixture](../../../tests/integration/ooo-work-shape.test.ts) declares
+[The port fixture](../../../tests/integration/ooo/ooo-work-shape.test.ts) declares
 `{ digest, values: [2, 3] }`, not patch work. Its execution and named-refusal cases
 failed against the patch-only loop, then passed through the opaque declaration
 port. The carrier is required: a ticket without a declaration field cannot
 silently satisfy the TypeScript port. An unsupported shape returns its name
 before taking a lease or invoking a worker, and is recorded as a slot refusal.
 
-[The real-store fixture](../../../tests/integration/ooo-value-store-board.test.ts)
+[The real-store fixture](../../../tests/integration/ooo/ooo-value-store-board.test.ts)
 adds a numeric adopter without modifying the store's coordination implementation.
 It takes the real lease, delivers an artifact, records an outside verdict from
 `numeric-judge` rather than `numeric-worker`, and releases the accepted result.

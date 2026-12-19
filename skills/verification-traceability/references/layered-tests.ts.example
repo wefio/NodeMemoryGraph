@@ -1,0 +1,133 @@
+// Teaching example only. Split at each File marker and adapt the names and inputs.
+// Import helpers, never another test entry. Only the two entries register tests.
+
+// File: tests/helpers/yesterday.ts
+import assert from "node:assert/strict";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { resolveWriteEventTime } from "../../src/engine/event-time.ts";
+import { removeTempDirectory } from "./temp-directory.ts";
+import { stripProviderEnv } from "./test-env.ts";
+
+type Clock = { referenceTime: string; timeZone: string; expected: string };
+
+export function checkYesterday(clock: Clock) {
+  assert.equal(resolveWriteEventTime("昨天", clock), clock.expected);
+}
+
+export async function checkStoredYesterday(clock: Clock) {
+  stripProviderEnv();
+  const { NmgService } = await import("../../src/host/daemon/service.ts");
+  const directory = mkdtempSync(join(tmpdir(), "nmg-yesterday-"));
+  const options = {
+    dataDirectory: directory,
+    environment: {},
+    memoryBackend: { kind: "sqlite" as const, namespace: "calendar" },
+  };
+  let service = new NmgService(options);
+  try {
+    const { memory } = await service.invoke("remember", {
+      statement: "CalendarMarker 我昨天买了车",
+      nodeName: "历史",
+      eventTime: "昨天",
+      referenceTime: clock.referenceTime,
+      timeZone: clock.timeZone,
+    });
+    await service.close();
+    service = new NmgService(options);
+    const saved = await service.invoke("get", { memoryIds: [memory.id] });
+    assert.equal(saved.results[0]?.memory.eventTime, clock.expected);
+  } finally {
+    await service.close();
+    removeTempDirectory(directory);
+  }
+}
+
+// File: tests/cli/yesterday.scenario.test.ts
+import assert from "node:assert/strict";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { boundary } from "../helpers/boundaries.ts";
+import { scenario } from "../helpers/scenario.ts";
+import { removeTempDirectory } from "../helpers/temp-directory.ts";
+import { stripProviderEnv } from "../helpers/test-env.ts";
+import { checkStoredYesterday, checkYesterday } from "../helpers/yesterday.ts";
+
+scenario("yesterday changes at Shanghai midnight", {
+  cases: boundary(Date.parse("2025-03-01T00:00:00+08:00"), {
+    neighbors: [-1, 1],
+    label: "midnight",
+    unit: "ms",
+  }).map((point) => ({
+    ...point,
+    referenceTime: new Date(point.value).toISOString(),
+    timeZone: "Asia/Shanghai",
+    // Calendar dates are stored at UTC midnight. Keep the oracle independent of the parser.
+    expected: point.kind === "below" ? "2025-02-27T00:00:00.000Z" : "2025-02-28T00:00:00.000Z",
+  })),
+
+  unit(clock) {
+    checkYesterday(clock);
+  },
+
+  integration: {
+    // Persist both distinct dates. The +1 ms case has the same date as midnight.
+    cases: (xs) => xs.filter((x) => x.kind !== "above"),
+    run: (clock) => checkStoredYesterday(clock),
+  },
+
+  e2e: {
+    // One UTC timestamp whose Shanghai date differs detects a dropped --time-zone flag.
+    cases: (xs) => xs.filter((x) => x.kind === "at"),
+    async run(clock) {
+      stripProviderEnv();
+      const { runLauncher } = await import("../helpers/launcher.ts");
+      const directory = mkdtempSync(join(tmpdir(), "nmg-yesterday-cli-"));
+      try {
+        const output = runLauncher([
+          "remember",
+          "CalendarMarker 我昨天买了车",
+          "--node",
+          "历史",
+          "--event-time",
+          "昨天",
+          "--reference-time",
+          clock.referenceTime,
+          "--time-zone",
+          clock.timeZone,
+          "--data-dir",
+          directory,
+          "--json",
+        ]) as { memory: { eventTime: string } };
+        assert.equal(output.memory.eventTime, clock.expected);
+      } finally {
+        removeTempDirectory(directory);
+      }
+    },
+  },
+});
+
+// File: tests/cli/yesterday.regression.scenario.test.ts
+import { scenario } from "../helpers/scenario.ts";
+import { checkStoredYesterday, checkYesterday } from "../helpers/yesterday.ts";
+
+// Fictional incident. Replace DEMO-01 with the actual issue or postmortem reference.
+// Keep the triggering input fixed even if the general boundary matrix changes.
+scenario("DEMO-01: March 1 in a leap year must not skip February 29", {
+  cases: [
+    {
+      referenceTime: "2024-02-29T16:00:00.000Z",
+      timeZone: "Asia/Shanghai",
+      expected: "2024-02-29T00:00:00.000Z",
+    },
+  ],
+  unit: { run: (clock) => checkYesterday(clock) },
+  integration: (clock) => checkStoredYesterday(clock),
+  e2e: {
+    exempt: "Leap-day arithmetic runs in the parser. The CLI only forwards the same clock flags.",
+    evidence:
+      "Unit pins February 29 and Integration reads it after reopen. The midnight scenario checks CLI flag forwarding.",
+  },
+});

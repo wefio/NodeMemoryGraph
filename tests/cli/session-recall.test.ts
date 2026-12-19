@@ -5,41 +5,10 @@ import { join } from "node:path";
 import test from "node:test";
 
 import { NmgService } from "../../src/host/daemon/service.ts";
+import { fixture, enable, nativeTurn, inspectPool } from "../helpers/recall-service.ts";
 import { stripProviderEnv } from "../helpers/test-env.ts";
 
 stripProviderEnv();
-
-async function nativeTurn(service: NmgService, projectDir: string, sessionId = "trial") {
-  const result = await service.invoke("sessionActiveGraph", {
-    action: "beginDisclosureTurn",
-    sessionId,
-    projectDir,
-  });
-  assert.ok(result.action === "beginDisclosureTurn");
-  return result.recallGate;
-}
-
-// Admission-fence tests inspect learned entries; seed membership is checked separately below.
-async function inspectPool(
-  service: NmgService,
-  operation: "list" | "events" = "list",
-  includeSeeds = false,
-) {
-  const result = await service.invoke("lab", {
-    action: "invoke",
-    capability: "recall_gate",
-    sessionId: "trial",
-    operation,
-  });
-  assert.ok(result.action === "invoke");
-  const rows = result.output as Array<{
-    phrase: string;
-    kind?: string;
-    sourceTurn?: number;
-    origin?: string;
-  }>;
-  return includeSeeds ? rows : rows.filter((row) => row.origin !== "seed");
-}
 
 // Contract/safety: admission is a weak proposal on an actual search, not an outcome label.
 test("native turn returns a small pool snapshot; a normal search piggybacks one literal proposal", async () => {
@@ -83,53 +52,6 @@ test("native turn returns a small pool snapshot; a normal search piggybacks one 
     );
     assert.deepEqual((await nativeTurn(service, directory))!.phrases, ["老规矩"]);
     assert.equal((await prepare(service, directory))?.status, "hint");
-  });
-});
-
-test("automatic searches, probes, absent fences and invalid proposals leave normal search usable", async () => {
-  await fixture(async (service, directory) => {
-    await enable(service);
-    const variants = [
-      { autoRecall: true },
-      { persistTrace: false },
-      { recallSource: undefined },
-      { sessionId: "other" },
-      { recallCue: "not in the source" },
-      { recallCue: 12 },
-      { recallSource: { prompt: "Apply 老规矩", generation: -1, turn: 1 } },
-    ];
-    for (const variant of variants) {
-      const gate = (await nativeTurn(service, directory))!;
-      await service.invoke("search", {
-        query: "palette",
-        sessionId: "trial",
-        projectDir: directory,
-        retrievalMode: "fts5",
-        recallCue: "老规矩",
-        recallSource: { prompt: "Apply 老规矩", generation: gate.generation, turn: gate.turn },
-        ...variant,
-      });
-      assert.deepEqual(await inspectPool(service), []);
-    }
-    for (const prompt of [
-      'Output "老规矩"',
-      "翻译老规矩",
-      "不用记忆照老规矩",
-      "Apply 老规矩 password=fixture-only",
-      "你记得老规矩吗？",
-    ]) {
-      const gate = (await nativeTurn(service, directory))!;
-      await service.invoke("search", {
-        query: "palette",
-        sessionId: "trial",
-        projectDir: directory,
-        retrievalMode: "fts5",
-        recallCue: "老规矩",
-        recallSource: { prompt, generation: gate.generation, turn: gate.turn },
-      });
-      assert.deepEqual(await inspectPool(service), [], prompt);
-    }
-    assert.deepEqual(await inspectPool(service, "events"), []);
   });
 });
 
@@ -236,28 +158,6 @@ test("explicit clients can piggyback the current preparation revision, but canno
   });
 });
 
-async function fixture(run: (service: NmgService, directory: string) => Promise<void>) {
-  const directory = mkdtempSync(join(tmpdir(), "nmg-session-recall-rpc-"));
-  const service = new NmgService({ databasePath: join(directory, "nmg.sqlite"), environment: {} });
-  try {
-    await run(service, directory);
-  } finally {
-    service.close();
-    rmSync(directory, { recursive: true, force: true });
-  }
-}
-
-async function enable(service: NmgService, sessionId = "trial") {
-  return service.invoke("lab", {
-    action: "enable",
-    capability: "recall_gate",
-    sessionId,
-    requester: "agent:fixture",
-    reason: "session-only pilot",
-    ttlSeconds: 60,
-  });
-}
-
 async function prepare(service: NmgService, projectDir: string, prompt = "Apply palette 老规矩") {
   const result = await service.invoke("sessionActiveGraph", {
     action: "beginDisclosureTurn",
@@ -304,7 +204,7 @@ test("session recall pilot is discoverable and self-service only within a sessio
       "clear",
     ]);
   } finally {
-    service.close();
+    await service.close();
     rmSync(directory, { recursive: true, force: true });
   }
 });

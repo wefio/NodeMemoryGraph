@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 import ts from "typescript";
 import { parse as parseYaml } from "yaml";
+import { throughPlan } from "../../scripts/ci/test-layers.ts";
 import { testCoverage } from "../../scripts/ci/ci-uncovered-tests.ts";
 
 const packageJson = JSON.parse(
@@ -13,13 +14,32 @@ const packageJson = JSON.parse(
 const workflow = readFileSync(new URL("../../.github/workflows/ci.yml", import.meta.url), "utf8");
 const preCommitHook = readFileSync(new URL("../../.githooks/pre-commit", import.meta.url), "utf8");
 
-test("product and coverage tests exclude research and chaos suites", () => {
+test("product and coverage tests exclude research and chaos suites", async () => {
   for (const name of ["test:product", "test:coverage"]) {
     const script = packageJson.scripts[name];
     assert.ok(script.includes("tests/core/**/*.test.ts"));
     assert.ok(script.includes("tests/guardrails/**/*.test.ts"));
     assert.doesNotMatch(script, /tests\/(benchmarks|evals|official|chaos)/);
   }
+  const root = fileURLToPath(new URL("../../", import.meta.url));
+  const all = await throughPlan(root, "e2e", []);
+  assert.deepEqual(
+    all.map((group) => group.layer),
+    ["unit", "integration", "e2e"],
+  );
+  const files = all.flatMap((group) => group.files);
+  for (const group of all) assert.equal(new Set(group.files).size, group.files.length);
+  assert.ok(files.every((file) => !/^tests\/(benchmarks|evals|official|chaos)\//.test(file)));
+  // The broad route already covers core. Adding core cannot duplicate files or exceed the depth.
+  assert.deepEqual(
+    await throughPlan(root, "integration", ["ci-and-tests", "core-memory"]),
+    all.slice(0, 2),
+  );
+  await assert.rejects(
+    throughPlan(root, "unit", ["ci-and-tests", "evaluation"]),
+    /no product tests/,
+  );
+  await assert.rejects(throughPlan(root, "unit", ["unknown-route"]), /unknown route/);
 });
 
 test("product file concurrency is bounded without changing the coverage test scope", () => {

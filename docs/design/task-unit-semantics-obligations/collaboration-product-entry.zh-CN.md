@@ -10,7 +10,7 @@
 
 | 节点 | 义务 | 状态 | 证据与限制 |
 | --- | --- | --- | --- |
-| G1 | 普通产品 handoff 经共享任务语义、执行与验收到达目标，且不依赖 `ooo_round` | 部分完成 | 普通 Pi 路径使用 `nmg_board`，但 `tests/integration/ooo-ordinary-handoff.test.ts` 构造的是 `BoardAdmission`，证明的是研究工具路径。[产品调用路径审计](product-call-path-audit-2026-09-20.zh-CN.md)未证明产品代码会调用 `dispatchPlan` 或 `task-semantics.ts`。 |
+| G1 | 普通产品 handoff 经共享任务语义、执行与验收到达目标，且不依赖 `ooo_round` | 部分完成 | 普通 Pi 路径使用 `nmg_board`，但 `tests/integration/ooo/ooo-ordinary-handoff.test.ts` 构造的是 `BoardAdmission`，证明的是研究工具路径。[产品调用路径审计](product-call-path-audit-2026-09-20.zh-CN.md)未证明产品代码会调用 `dispatchPlan` 或 `task-semantics.ts`。 |
 | G2 | 只有依赖已接受后，接受产品任务才能释放其后继任务 | 尚欠 | 产品路径审计显示：有依赖 P 的 managed task J 可以经 `taskRun` 被 claim，而无需先生成或接受 P。`BoardAdmission` 的 `deriveStatus` 测试证明的是研究路径，不是产品依赖准入。 |
 | G3 | 产品失败/取消只保留已接受前缀并遵循声明的 fallback 顺序 | 部分完成 | `ooo-ordinary-failure.test.ts` 和有限模型覆盖研究路径。daemon `taskRun` API 会记录 run/task 取消，但其 status 返回原始 facts；产品路径尚未接入研究侧的 dispatch/派生循环。 |
 | G4 | 可通过 daemon 接口查询 run 状态并取消 run | 已证明，仅限原始运行记录 | `tests/cli/task-run-surface.test.ts` 经 service 测试 `taskRun`。`taskRunStatus` 返回 manifest、tasks、facts 和 bindings，不派生 ready/blocked/accepted。`ooo-round-query.test.ts` 是另一条研究工具只读路径测试。 |

@@ -188,7 +188,9 @@ or remove it when its exit criteria are met.
    test strategy, or an on-disk, wire, or configuration format; formatting,
    comment wording, typo fixes, and behavior-free dependency bumps are exempt.
    Follow [`doc-maintenance`](../doc-maintenance/SKILL.md).
-3. Run the targeted test, then `npm run agent:verify`. With no arguments it
+3. Run the targeted test, optionally selecting local cases by
+   [route and depth](../../docs/design/ci-cd-and-quality/verification-tracks.md#when-to-run-tests).
+   Then run `npm run agent:verify`. With no arguments it
    automatically detects Git changes, selects routes, executes the exact blocking
    checks, and overwrites `.nmg/verification/latest.json` with structured evidence.
    In a shared dirty worktree, pass `-- <owned-path>` so unrelated changes

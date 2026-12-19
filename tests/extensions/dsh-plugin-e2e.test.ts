@@ -6,7 +6,7 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import test from "node:test";
 import { assertSnapshotJsonSafe } from "../helpers/json-value-safety.ts";
-import { stripProviderEnv } from "../helpers/test-env.ts";
+import { restoreEnv, saveEnv, stripProviderEnv } from "../helpers/test-env.ts";
 
 stripProviderEnv();
 
@@ -68,22 +68,6 @@ function createRealSubprocessService() {
       };
     },
   };
-}
-
-function saveEnv(next: Record<string, string>): Map<string, string | undefined> {
-  const previous = new Map<string, string | undefined>();
-  for (const [key, value] of Object.entries(next)) {
-    previous.set(key, process.env[key]);
-    process.env[key] = value;
-  }
-  return previous;
-}
-
-function restoreEnv(previous: Map<string, string | undefined>): void {
-  for (const [key, value] of previous) {
-    if (value === undefined) delete process.env[key];
-    else process.env[key] = value;
-  }
 }
 
 async function loadPluginTools(modulePath: string, dataDir: string) {

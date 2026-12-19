@@ -15,7 +15,7 @@
 在这一层上声明**两条** route，按**拥有文档**划分，而不是按目录划分：
 
 - `agent-surface`——呈现与契约边界：`agent-surface.ts`、`chain-projection.ts`、`search.ts`、`search-projection.ts`、`evidence.ts`、`tool-contract.ts`、`config.ts`、`controller-channel.ts`、`reasoning-workspaces.ts`、`lab-capabilities.ts`；拥有文档 `docs/design/design.md`；测试为对应的 `tests/integration/*.test.ts`。
-- `ooo-execution`——执行编排：六个 `ooo-*.ts`、改名后的 `check-ticket.ts` 与 `check-runner.ts`、五个 `task-*.ts`；拥有文档 `docs/design/ooo-execution-bootstrap.md`、`docs/design/task-unit-semantics.md`、`docs/design/ooo-fusion-planning.md`；测试为 `tests/integration/ooo-*.test.ts` 与 `tests/integration/task-semantics*.test.ts`。
+- `ooo-execution`——执行编排：六个 `ooo-*.ts`、改名后的 `check-ticket.ts` 与 `check-runner.ts`、五个 `task-*.ts`；拥有文档 `docs/design/ooo-execution-bootstrap.md`、`docs/design/task-unit-semantics.md`、`docs/design/ooo-fusion-planning.md`；测试为 `tests/integration/ooo/ooo-*.test.ts` 与 `tests/integration/task-semantics*.test.ts`。
 
 两条都声明 `verify: blocking: [check, test:product, build]`、`advisory: []`，与 `core-memory`、`pi-adapter` 已有的声明一致，并保留默认的 `sharedChecks`。
 

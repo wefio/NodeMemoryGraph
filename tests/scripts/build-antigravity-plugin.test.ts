@@ -1,12 +1,13 @@
 import { stripProviderEnv } from "../helpers/test-env.ts";
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { buildAntigravityPlugin } from "../../scripts/build/build-antigravity-plugin.ts";
+import { assertPluginTools, assertUnmanagedOutputPreserved } from "./plugin-distribution.ts";
 
 stripProviderEnv();
 
@@ -54,23 +55,12 @@ test("Antigravity distribution bundles MCP + hooks + rules + skill without sourc
   try {
     await client.connect(transport);
     const { tools } = await client.listTools();
-    assert.deepEqual(tools.map((tool) => tool.name).sort(), [
-      "nmg_get",
-      "nmg_lab",
-      "nmg_remember",
-      "nmg_search",
-      "nmg_state",
-    ]);
+    assertPluginTools(tools);
   } finally {
     await client.close();
   }
 });
 
 test("Antigravity build refuses existing unmanaged output", async (t) => {
-  const output = await mkdtemp(join(tmpdir(), "nmg-ag-unmanaged-"));
-  t.after(() => rm(output, { recursive: true, force: true }));
-  await mkdir(join(output, "plugin"));
-  await writeFile(join(output, "plugin/user-file"), "keep");
-  await assert.rejects(buildAntigravityPlugin({ output }), /unmanaged/);
-  assert.equal(await readFile(join(output, "plugin/user-file"), "utf8"), "keep");
+  await assertUnmanagedOutputPreserved(t, buildAntigravityPlugin);
 });

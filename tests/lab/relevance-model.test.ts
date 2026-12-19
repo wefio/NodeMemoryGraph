@@ -1,7 +1,4 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import test from "node:test";
 
 import {
@@ -9,11 +6,7 @@ import {
   columnsForBlocks,
   RELEVANCE_FEATURE_COUNT,
 } from "../../src/scheduler/orchestration/relevance-features.ts";
-import {
-  RelevanceModel,
-  readRelevanceModel,
-  type RelevanceTrainingExample,
-} from "../../src/lab/relevance-model.ts";
+import { RelevanceModel, type RelevanceTrainingExample } from "../../src/lab/relevance-model.ts";
 
 /** A separable 1-feature problem: label = feature0 > 0. */
 function separable(count = 400): RelevanceTrainingExample[] {
@@ -29,10 +22,8 @@ function separable(count = 400): RelevanceTrainingExample[] {
 
 test("RelevanceModel learns a separable set and ranks classes correctly", () => {
   const model = new RelevanceModel({ hidden: 4 });
-  const low = new Array<number>(RELEVANCE_FEATURE_COUNT).fill(0);
-  const high = new Array<number>(RELEVANCE_FEATURE_COUNT).fill(0);
-  high[0] = 1.5;
-  low[0] = -1.5;
+  const low = probe(-1.5);
+  const high = probe(1.5);
   model.train(separable(), { epochs: 150, learningRate: 0.5 });
   assert.ok(model.predict(high) > 0.9, `high=${model.predict(high)}`);
   assert.ok(model.predict(low) < 0.1, `low=${model.predict(low)}`);
@@ -45,15 +36,6 @@ test("RelevanceModel round-trips through JSON", () => {
   const probe = new Array<number>(RELEVANCE_FEATURE_COUNT).fill(0);
   probe[0] = 1.2;
   assert.equal(restored.predict(probe), model.predict(probe));
-});
-
-test("readRelevanceModel returns null for a missing or malformed file", () => {
-  const directory = mkdtempSync(join(tmpdir(), "relevance-model-"));
-  try {
-    assert.equal(readRelevanceModel(join(directory, "missing.json")), null);
-  } finally {
-    rmSync(directory, { recursive: true, force: true });
-  }
 });
 
 function probe(value: number): number[] {
@@ -123,16 +105,6 @@ test("an embedding-block head is bound to the embedder it was trained on", () =>
   assert.deepEqual(restored.columns, model.columns);
   assert.deepEqual(restored.blocks, model.blocks);
   assert.equal(restored.embedder, model.embedder);
-});
-
-test("a malformed column list is refused at load, not predicted from", () => {
-  const state = new RelevanceModel({ hidden: 4 }).toJSON();
-  assert.throws(() => RelevanceModel.fromJSON({ ...state, columns: [0, 0] }), /unique/u);
-  assert.throws(
-    () => RelevanceModel.fromJSON({ ...state, columns: [RELEVANCE_FEATURE_COUNT] }),
-    /out of range/u,
-  );
-  assert.throws(() => RelevanceModel.fromJSON({ ...state, columns: [] }), /at least one column/u);
 });
 
 test("provenance is written, read back, and gates loading by domain", () => {

@@ -31,7 +31,7 @@ Both storage adapters remain classified policy on the maintained scan surface. M
 
 ## Consequences
 
-Input receipts increase stored bytes, bounded by the existing frozen-work size limits. Legacy attempts without receipts remain readable but cannot be judged by rebuilding live inputs. Declaration retry equality covers the whole normalized definition, including permissions, effect and revision. [Restoration regressions](../../../tests/integration/ooo-declaration-restoration.test.ts) exercise reopening the database, read-only reconstruction, rollback and corrupt receipts.
+Input receipts increase stored bytes, bounded by the existing frozen-work size limits. Legacy attempts without receipts remain readable but cannot be judged by rebuilding live inputs. Declaration retry equality covers the whole normalized definition, including permissions, effect and revision. [Restoration regressions](../../../tests/integration/ooo/ooo-declaration-restoration.test.ts) exercise reopening the database, read-only reconstruction, rollback and corrupt receipts.
 
 ## Deferred
 

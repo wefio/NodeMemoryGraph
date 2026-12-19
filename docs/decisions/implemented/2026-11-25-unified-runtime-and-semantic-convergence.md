@@ -34,7 +34,7 @@ NMG converges public semantics, three-tier capability binding, and event-driven 
 
 - Planner caching, nested subgraph DCE, `fused_chain` invalidation, and frozen container caching are deterministic and covered by `tests/core/compute-architecture-guardrails.test.ts`.
 - All adapters share one parameter schema, provenance API, and `PolicyViolationError` boundary without duplicating tail-capping or HTTP shortcut logic (`tests/integration/unified-semantics-parity.test.ts`).
-- Synchronous microsecond compute chains retain their inline zero-hash fast path while asymmetric async DAGs execute ready branches immediately and multi-worker CPU batches scale through shared scheduler budgets (`tests/core/unified-runtime-scheduler.test.ts` and [convergence benchmark](../../experiments/runtime/unified-runtime-convergence-2026-11-25.md)).
+- Synchronous microsecond compute chains retain their inline zero-hash fast path while asymmetric async DAGs execute ready branches immediately and multi-worker CPU batches scale through shared scheduler budgets (`tests/core/scheduler/unified-runtime-scheduler.test.ts` and [convergence benchmark](../../experiments/runtime/unified-runtime-convergence-2026-11-25.md)).
 
 ## Deferred
 

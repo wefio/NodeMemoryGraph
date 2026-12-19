@@ -87,7 +87,7 @@ description: 安全地修改、测试并提交本仓库。用于任何 NMG 代�
 
 1. 做最小的连贯改动；可选基础设施放在窄接口 adapter 后。新增或修改环境 gate、mode flag 或非默认功能时，同次改动遵循[隐藏功能登记规则](../../docs/decisions/implemented/2026-09-07-register-hidden-features.zh-CN.md)。
 2. 行为或流程变化时更新 owning design。非平凡改动还须在同次提交中新增或更新至少一条 `docs/decisions/` 记录。非平凡包括改变行为、跨文件或 package 共享的 contract、package/module 结构、流程/工具、测试策略或磁盘/wire/configuration 格式；格式调整、注释措辞、错字修正和无行为变化的依赖升级除外。遵循 [`doc-maintenance`](../doc-maintenance/SKILL.zh-CN.md)。
-3. 先运行定向测试，再运行 `npm run agent:verify`。不带参数时，它会自动检测 Git 改动、选择路由、执行确切的阻塞检查，并用结构化证据覆盖 `.nmg/verification/latest.json`。共享 dirty worktree 中传入 `-- <owned-path>`，将无关改动排除在计划外。只有在有意承担研究或 chaos 成本时才使用 `--include-advisory`。
+3. 先运行定向测试，可按[路由和验证深度](../../docs/design/ci-cd-and-quality/verification-tracks.zh-CN.md#何时运行测试)选择本地用例。再运行 `npm run agent:verify`。不带参数时，它会自动检测 Git 改动、选择路由、执行确切的阻塞检查，并用结构化证据覆盖 `.nmg/verification/latest.json`。共享 dirty worktree 中传入 `-- <owned-path>`，将无关改动排除在计划外。只有在有意承担研究或 chaos 成本时才使用 `--include-advisory`。
 4. 仅在还有独立工作时后台执行长检查。记录被测工作树、进程和最终退出状态。验证前检查证据是否对应当前改动。Mutation sweep 改写文件期间暂停在同一工作树的读取、验证、编辑和暂存。运行、进度判定与恢复见[长检查决策](../../docs/decisions/implemented/2026-09-18-detached-long-checks.zh-CN.md)。
 5. 研究 adapter 只用 `npm run test:research`；显式生命周期故障测试用 `npm run test:chaos`。两者都不能代替产品测试。
 6. CI、打包或生成输出改动（见[构建与生成产物](references/builds.zh-CN.md)）应在干净 checkout 上验证，或在等价干净树中使用 `--require-clean`。CI 会在 push 和 pull request 时自动运行命名的 `verify:*` package contracts。

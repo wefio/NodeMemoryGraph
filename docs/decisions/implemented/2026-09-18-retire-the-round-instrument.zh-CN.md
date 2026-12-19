@@ -78,7 +78,7 @@ worker 窗口 1505 ms 完整地落在 A 的检查窗口 3923 ms 之内**，`slot
 
 **台账，同一个改动内：** D10 改写为"无对手可失败"（该行的措辞本就是 `runCycle` 的提前取消分支，而没有轮次
 之后就没有谁借用 store 再关闭它——B7 先例）；D9 的证据改指 board 那条测试；G4 的 cancel 半指向已经覆盖它的
-产品测试（`tests/integration/ooo-round-query.test.ts`，"the terminal decision outlives the host that made
+产品测试（`tests/integration/ooo/ooo-round-query.test.ts`，"the terminal decision outlives the host that made
 it"）；台账末尾那段过时的收尾文字一并修正。除此之外没有行引用被退役的套件：约 84 个用例里只有那三处承载
 义务。
 

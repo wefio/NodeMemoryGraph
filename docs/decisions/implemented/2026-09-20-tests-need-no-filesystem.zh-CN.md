@@ -55,7 +55,7 @@
 
 - **前后都量过。** `evals/ooo-execution/plan-driver.test.ts`：17 个用例，82.5 s → 4.7 s。
   `evals/ooo-execution/families.test.ts`：8 个用例，1.3 s（真 fixture 检查，在内存里）。
-  `tests/integration/ooo-dispatch.test.ts`：8 个用例，0.6 s，不变——它从来没用过文件系统。一个真派发的
+  `tests/integration/ooo/ooo-dispatch.test.ts`：8 个用例，0.6 s，不变——它从来没用过文件系统。一个真派发的
   用例从约 5.0 s 降到 0.17 s；交错那个用例花的是它自己声明的 1.5 s。驱动的变异车道：clean 106.9 s →
   5.5 s，5 个变异全部由各自点名的用例抓住，每个 0.8–1.2 s。
 - **牙齿仍然在。** 两个目标合计 13 个变异全部由各自点名的用例抓住，两棵树都按字节还原：`src/integration/ooo-dispatch.ts`

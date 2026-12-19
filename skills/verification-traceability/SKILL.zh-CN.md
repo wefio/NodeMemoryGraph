@@ -44,6 +44,8 @@ Check 是一个样本，不是覆盖范围。说明证据实际覆盖的上下�
 
 在一个合适的层级完整覆盖同一性质。跨层只补新增的接线、持久化或进程行为。用[边界值和固定种子](../../tests/helpers/boundaries.ts)生成输入，多个独立参数可用[两两组合](../../tests/helpers/combinations.ts)。预期结果独立于被测实现，关键的多参数交互保留明确样例。参见[测试分层](../../docs/design/ci-cd-and-quality.zh-CN.md#测试分层)。
 
+编写分层测试或长期保留的事故回归时，可照着[完整示例](references/layered-tests.ts.example)改写。示例按文件标记分为共享函数、三层普通入口和固定输入的虚构事故入口。同一模块的相关事故放在同一回归文件，每个事故写一个场景。简单测试继续用 `test()`。参见[分层声明](../../docs/design/ci-cd-and-quality/verification-tracks.zh-CN.md#何时使用分层场景)。
+
 | 情况 | `kind` | 原因 |
 | --- | --- | --- |
 | 可以写出预期输出 | `test` | 最直接 |

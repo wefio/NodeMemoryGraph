@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { jsonRpc, writeLease } from "../helpers/lease.ts";
 
 import type { MemoryContext } from "../../src/engine/types.ts";
 import { NmgService } from "../../src/host/daemon/service.ts";
@@ -11,22 +12,6 @@ import { liveLease, runHook } from "../../plugins/workbuddy/nmg-hook.ts";
 import { stripProviderEnv } from "../helpers/test-env.ts";
 
 stripProviderEnv();
-
-function writeLease(directory: string, overrides: Record<string, unknown> = {}): void {
-  mkdirSync(directory, { recursive: true });
-  writeFileSync(
-    join(directory, "nmg.sqlite.server.json"),
-    JSON.stringify({
-      transport: "http",
-      host: "127.0.0.1",
-      port: 28_926,
-      token: "0123456789abcdef0123456789abcdef",
-      pid: process.pid,
-      protocol: "nmg.v9",
-      ...overrides,
-    }),
-  );
-}
 
 function searchContext(): MemoryContext {
   return {
@@ -55,13 +40,6 @@ function searchContext(): MemoryContext {
     activeGraph: { id: "projection-hook" },
     progressiveDisclosure: { deferredMemoryIds: [] },
   } as unknown as MemoryContext;
-}
-
-function jsonRpc(result: unknown): Response {
-  return new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result }), {
-    status: 200,
-    headers: { "content-type": "application/json" },
-  });
 }
 
 test("WorkBuddy recall verifies v9 and never commits disclosure before stdout is consumed", async () => {

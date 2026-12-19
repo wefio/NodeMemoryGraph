@@ -22,7 +22,7 @@ B2 把 round 的任务行拆成三张表并删掉了 `ooo_probe_tasks`。一个�
 而同一个 commit 刚刚把它删掉。按推送出去的样子，这套测试是红的。
 
 它是**偶然**发现的：在跑另一件事之前 stash 工作树，被提交的状态以 `no such table: ooo_probe_tasks` 失败，
-位置是 `tests/integration/ooo-run-namespace.test.ts:93`。修复是 commit `13317c82`，它把这段缺口写在自己的正文里。
+位置是 `tests/integration/ooo/ooo-run-namespace.test.ts:93`。修复是 commit `13317c82`，它把这段缺口写在自己的正文里。
 
 ## Impact
 
@@ -35,7 +35,7 @@ B2 把 round 的任务行拆成三张表并删掉了 `ooo_probe_tasks`。一个�
 ## Timeline
 
 - 准备 B2 的四个 commit，对工作树跑产品套件——绿。
-- 按"我编辑过的文件"选择性暂存提交。`tests/integration/ooo-run-namespace.test.ts` 不在其中，尽管正是 B2 让它失效。
+- 按"我编辑过的文件"选择性暂存提交。`tests/integration/ooo/ooo-run-namespace.test.ts` 不在其中，尽管正是 B2 让它失效。
 - 推送分支并更新 pull request。
 - 之后为跑别的东西 stash 工作树，被提交的状态按名字失败（`no such table: ooo_probe_tasks`）。
 - `13317c82` 修好该套测试，并在提交正文里写明这段缺口。

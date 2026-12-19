@@ -32,6 +32,24 @@ whether a check distinguishes the relevant outcomes. Keeping layers for
 execution avoids maintaining the same case matrix at every layer or adding
 another set of labels.
 
+[Cumulative local runs](../../design/ci-cd-and-quality/verification-tracks.md#when-to-run-tests)
+reuse the product scope, route declarations and layer classifier. Separate
+runner invocations cost a startup per populated layer but preserve unit isolation
+and allow early exit. Depth affects local feedback only. Issuing a full receipt
+for a partial run would overstate its evidence. Repeating cumulative suites in
+each Git hook would add waiting time.
+
+[Layered scenarios](../../design/ci-cd-and-quality/verification-tracks.md#when-to-use-layered-scenarios)
+keep shared inputs near assertions across boundaries. Reading callback names
+statically avoids executing fixtures during discovery or maintaining a second
+list of capabilities. This costs a module load per selected layer and requires
+inline callbacks. Requiring a reason and alternative evidence in each unused
+layer keeps omissions visible without a separate tag registry. Each layer can select
+a nonempty subset before registering tests. This keeps expensive fixtures off
+unselected inputs and prevents a filter from silently removing coverage.
+Discovery reads declarations only, so actual counts require execution.
+Ordinary tests keep file-level classification.
+
 ## Alternatives considered
 
 - Treat the classes as fixed Node worker partitions. Rejected: the measured

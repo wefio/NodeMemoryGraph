@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { naturalFeedback, replayBudget } from "../shadow-events.ts";
 
 import {
   calibrateShadowController,
@@ -110,16 +111,7 @@ function eventsFor(
       nodes: { "node-useful": vector(1), "node-noise": vector(0) },
       edges: {},
     },
-    budget: {
-      maxNodes: 8,
-      maxEdges: 12,
-      maxEvidence: 13,
-      maxTokens: 4_000,
-      maxGraphHops: 1,
-      maxLocalTier: 1,
-      maxTierBudget: 1,
-      maxLatencyMs: 500,
-    },
+    budget: replayBudget(),
     costs: {
       retrievalLatencyMs: 2,
       controllerLatencyMs: 0.1,
@@ -158,22 +150,14 @@ function eventsFor(
       outputTokens: 20,
       endToEndLatencyMs: 25,
     },
-    {
-      version: 1,
-      type: "feedback",
-      collectionOrigin: "natural",
-      graphId,
-      sessionId: retrieval.sessionId,
-      recordedAt,
-      semanticTaskId,
+    naturalFeedback(retrieval, semanticTaskId, {
       taskSuccess: true,
       userCorrection: false,
       evidenceSufficient: true,
       expansionUseful: false,
       excessiveNoise: true,
       noMemoryNeeded: false,
-      memoryMisleading: null,
-    },
+    }),
   ];
 }
 

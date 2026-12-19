@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { naturalFeedback, singleCandidateRetrieval } from "../shadow-events.ts";
 
 import { buildSkillOptPolicyDataset } from "../../../evals/skillopt/dataset.ts";
 import type {
   ShadowEvaluationEvent,
   ShadowFeedbackEvent,
-  ShadowRetrievalEvent,
 } from "../../../src/lab/shadow-evaluation.ts";
 
 test("SkillOpt policy dataset keeps whole tasks split and excludes memory contents", () => {
@@ -193,23 +193,13 @@ function eventsFor(
   noMemoryNeeded: boolean,
 ): ShadowEvaluationEvent[] {
   const graphId = `graph-${suffix}`;
-  const retrieval: ShadowRetrievalEvent = {
-    version: 1,
-    type: "retrieval",
+  const retrieval = singleCandidateRetrieval({
     graphId,
     sessionId: `session-${suffix}`,
+    task,
     recordedAt,
-    origin: "tool",
-    query: `query ${task}`,
-    queryTaskId: `query:${task}`,
-    candidateMemoryIds: ["memory-id-only"],
-    candidateNodeIds: ["node-id-only"],
-    selections: [],
-    qpp: null,
-    baselineNodeIds: ["node-id-only"],
-    learnedNodeIds: ["node-id-only"],
-    changed: false,
-    controllerTrainingSteps: 0,
+    memoryId: "memory-id-only",
+    nodeId: "node-id-only",
     costs: {
       retrievalLatencyMs: 2,
       controllerLatencyMs: 0,
@@ -222,22 +212,14 @@ function eventsFor(
       graphHops: 0,
       deepestTier: 0,
     },
-  };
-  const feedback: ShadowFeedbackEvent = {
-    version: 1,
-    type: "feedback",
-    collectionOrigin: "natural",
-    graphId,
-    sessionId: retrieval.sessionId,
-    recordedAt,
-    semanticTaskId: task,
+  });
+  const feedback = naturalFeedback(retrieval, task, {
     taskSuccess: null,
     userCorrection: null,
     evidenceSufficient,
     expansionUseful,
     excessiveNoise,
     noMemoryNeeded,
-    memoryMisleading: null,
-  };
+  });
   return [retrieval, feedback];
 }

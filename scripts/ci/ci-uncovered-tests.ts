@@ -83,6 +83,26 @@ function scriptGlobs(
   return globs;
 }
 
+/** Intersect the product command with the caller's inventory. */
+export function productTestFiles(root: string, files: Set<string>): Set<string> {
+  const packageJson = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as {
+    scripts?: Record<string, string>;
+  };
+  const script = packageJson.scripts?.["test:product"];
+  if (!script) throw new Error("test:product script is missing");
+  const patterns = [...script.matchAll(/"(tests\/[^"\s]+\.test\.ts)"/g)].map((match) => match[1]!);
+  if (!patterns.length) throw new Error("test:product has no parseable test globs");
+  const tests = new Set<string>();
+  for (const pattern of patterns) {
+    for (const match of globSync(pattern, { cwd: root })) {
+      const path = match.replaceAll("\\", "/");
+      if (files.has(path)) tests.add(path);
+    }
+  }
+  if (!tests.size) throw new Error("test:product matched no tests in the inventory");
+  return tests;
+}
+
 export interface Coverage {
   globs: string[];
   covered: Set<string>;
