@@ -104,7 +104,9 @@ async function prepareCodex(previous: string | undefined, revision: string) {
   const built = await buildCodexPlugin({ output, revision });
   const manifest = join(built.directory, ".codex-plugin/plugin.json");
   const plugin = json(manifest);
-  plugin.version += "+" + revision.slice(0, 12);
+  // A running Windows host can pin an older cache entry. Make each local
+  // install sort after it, even on a rollback or a reinstall of the same SHA.
+  plugin.version += `+local.${Date.now()}.${revision.slice(0, 12)}`;
   writeJsonAtomic(manifest, plugin);
   return { source, next, version: plugin.version };
 }
@@ -123,6 +125,8 @@ if (
   throw Error("The running daemon cannot hand over safely");
 const plugin = await prepareCodex(previous, revision);
 installPackage(target, revision);
+if (status.running)
+  console.log(run(node, [join(target, "bin/nmg.mjs"), "daemon", "reload", "--json"]));
 if (plugin) {
   if (plugin.source !== plugin.next) {
     if (plugin.source) codex("marketplace", "remove", "nmg-local");
@@ -132,5 +136,3 @@ if (plugin) {
   if (installed.version !== plugin.version) throw Error("Codex plugin version mismatch");
   console.log(installed.installedPath);
 }
-if (status.running)
-  console.log(run(node, [join(target, "bin/nmg.mjs"), "daemon", "reload", "--json"]));
