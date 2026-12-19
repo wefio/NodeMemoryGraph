@@ -2,7 +2,7 @@
 
 [English](README.md)
 
-NMG 记忆 HTTP 接口暴露 `/health`、`/add` 和 `/search`。本地通过 [`src/cli/local-memory-http.ts`](../src/cli/local-memory-http.ts)（`nmg http`）运行，底层复用 [`src/integration/memory-http-protocol.ts`](../src/integration/memory-http-protocol.ts) 与 [`src/integration/memory-http-service.ts`](../src/integration/memory-http-service.ts) 中的共享协议与服务实现。
+NMG 记忆 HTTP 接口暴露 `/health`、`/add` 和 `/search`。本地通过 [`src/host/http/local-memory-http.ts`](../src/host/http/local-memory-http.ts)（`nmg http`）运行，底层复用 [`src/host/http/memory-http-protocol.ts`](../src/host/http/memory-http-protocol.ts) 与 [`src/host/http/memory-http-service.ts`](../src/host/http/memory-http-service.ts) 中的共享协议与服务实现。
 
 此前放在此处的旧版 Cloudflare / EdgeOne 无状态 Worker 运行时已移除。`onlion/` 保留为后续云端适配的占位与参考资料目录，未来新适配建议直接基于共享 HTTP 服务重写：
 
@@ -132,7 +132,7 @@ curl http://127.0.0.1:8787/search -H 'Content-Type: application/json' \
 
 - Add 与 Search 接受有序 `text`/`image_url` parts（`type=text` 须非空；仅 Base64 data URL，支持 JPEG/PNG/WebP/GIF；共享协议单图解码至多 10 MiB、单次 Add 解码图片合计至多 30 MiB）。
 - 检索使用随附描述文字加不透明的单图 SHA-256 引用。不要求、也不会调用任何图片描述模型；没有多模态向量。
-- Search 在 `content` 返回原始有序 parts；`raw_content` 是原始证据 JSON。`content` 可能携带共享的条件式时间前缀（[展示策略](../src/integration/temporal-evidence-policy.json)）。
+- Search 在 `content` 返回原始有序 parts；`raw_content` 是原始证据 JSON。`content` 可能携带共享的条件式时间前缀（[展示策略](../src/surface/temporal-evidence-policy.json)）。
 - 归因跟随消息角色；结构化内容标记携带格式、来源角色与内容哈希。
 
 ## 多子句检索

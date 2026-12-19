@@ -3,10 +3,10 @@
 [简体中文](README.zh-CN.md)
 
 The NMG memory HTTP API exposes `/health`, `/add`, and `/search`. Run it locally
-with `nmg http` via [`src/cli/local-memory-http.ts`](../src/cli/local-memory-http.ts),
+with `nmg http` via [`src/host/http/local-memory-http.ts`](../src/host/http/local-memory-http.ts),
 which builds on the shared protocol and service in
-[`src/integration/memory-http-protocol.ts`](../src/integration/memory-http-protocol.ts)
-and [`src/integration/memory-http-service.ts`](../src/integration/memory-http-service.ts).
+[`src/host/http/memory-http-protocol.ts`](../src/host/http/memory-http-protocol.ts)
+and [`src/host/http/memory-http-service.ts`](../src/host/http/memory-http-service.ts).
 
 The legacy Cloudflare / EdgeOne serverless runtime previously stored here has
 been removed. `onlion/` is kept as a lightweight placeholder and reference home
@@ -163,7 +163,7 @@ Embedding & sub-chunk environment variables (`NMG_EMBED_*`):
   no multimodal embedding.
 - Search returns the original ordered parts in `content`; `raw_content` is the
   original evidence JSON. `content` may carry the shared conditional temporal
-  prefix ([the presentation policy](../src/integration/temporal-evidence-policy.json)).
+  prefix ([the presentation policy](../src/surface/temporal-evidence-policy.json)).
 - Attribution follows the message role; the structured-content marker carries
   format, source role and content hash.
 
