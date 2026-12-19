@@ -12,7 +12,7 @@
 
 评测 `run.ts locomo matched 99999` 期间，节点内存被 node 进程打爆（63.7GB 物理内存占用 98.2%，工作集超 100GB）。已定位根因（详见事故分析，归档于 NMG 记忆 `NodeMemoryGraph-eval-daemon-leak`）：
 
-- 每个评测 arm 通过 `src/cli/daemon-client.ts` 以 **`detached: true` + `child.unref()`** 拉起独立 nmg daemon（每个 arm 的 sqlite 路径唯一 → `readyState()` 永远复用不了 → 只增不减）；
+- 每个评测 arm 通过 `src/host/daemon/daemon-client.ts` 以 **`detached: true` + `child.unref()`** 拉起独立 nmg daemon（每个 arm 的 sqlite 路径唯一 → `readyState()` 永远复用不了 → 只增不减）；
 - daemon **没有 idle 超时**，只在收到 HTTP `shutdown` 或 SIGTERM 时退出；唯一清理路径是扩展的 `pi.on("session_shutdown")`，而评测用 `RpcClient.stop()` 强杀子进程（Windows 下 SIGTERM=TerminateProcess），清理处理器不执行；
 - 现场记录：837 个 arm、两个 nmg 模式，以及 **1670 份 `nmg.sqlite.server.json`**；单 daemon 估算 50–200MB，工作集合计约 100GB。
 
@@ -46,7 +46,7 @@
 
 ### 实现位置
 
-`src/cli/http-server.ts` 的 `serveHttp`：
+`src/host/daemon/http-server.ts` 的 `serveHttp`：
 
 `daemonIdleTimeoutMs()` 读取 `NMG_DAEMON_IDLE_TIMEOUT_MS`，非法值回退默认。`options.idleTimeoutMs` 仅测试注入。
 
@@ -131,8 +131,8 @@ stderr 会被 `RpcClient` 子进程捕获并透传到评测主进程，可观测
 
 | 文件 | 改动 |
 | --- | --- |
-| `src/cli/http-server.ts` | 在途 HTTP 请求计数、空闲计时和关闭监听。 |
-| `src/cli/daemon-client.ts` | `DaemonConnection.databasePath`；`connectDaemon` spawn 前调 `countRunningDaemons` + 越限警告（每进程一次）；`invokeDaemon` 连接级失败重连一次；新增 `countRunningDaemons`、memo、环境变量解析 |
+| `src/host/daemon/http-server.ts` | Hono JSON-RPC 处理、在途请求计数、空闲计时和关闭监听。 |
+| `src/host/daemon/daemon-client.ts` | `DaemonConnection.databasePath`；`connectDaemon` spawn 前调 `countRunningDaemons` + 越限警告（每进程一次）；`invokeDaemon` 连接级失败重连一次；新增 `countRunningDaemons`、memo、环境变量解析 |
 | `tests/cli/process.test.ts` | 新增 idle 超时退出、超时后重拉、数量检测/警告的进程级测试 |
 | `tests/cli/http-boundary.test.ts` | 不破坏：`daemon-client.ts` 仍只 import `./http-client.ts`、`./lifecycle.ts`（新增 import 需复核不引入 `../core/*`） |
 | 本设计文档 + `evals/README.md` | 记录 `NMG_DAEMON_IDLE_TIMEOUT_MS`、`NMG_DAEMON_LIMIT` |
@@ -186,7 +186,7 @@ Read the complete responsibility: [受控代码重载](daemon-lifecycle-design/c
 ## Implementation lineage
 
 - **Introduced — `39516537`**：建立 resident CLI daemon 生命周期。
-- **Superseded — `9444a3c1` → `692fe85c`**：gRPC transport 被跨平台 HTTP JSON-RPC 取代；协议语义继续由 `src/cli/protocol.ts` 管理。
+- **Superseded — `9444a3c1` → `692fe85c`**：gRPC transport 被跨平台 HTTP JSON-RPC 取代；协议语义继续由 `src/host/daemon/protocol.ts` 管理。
 - **Hardened — `80167da9`、`a5787cd6`、`30e273e8`**：owned shutdown、idle 退出和重连路径收敛。
 - **Hardened — `11e2101f`**：stale protocol fail-closed，避免旧 daemon 静默接受新客户端。
 - **Hardened — `9a911d00`、`ac2d1114`**：对齐 SQLite 单写者/STG 并发契约，并按最长前缀稳定路由嵌套 CLI 命令。

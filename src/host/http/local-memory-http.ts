@@ -180,7 +180,7 @@ export async function serveLocalMemoryHttp(
         capabilities,
       }),
   );
-  const server = createLocalMemoryHttpServer(config, pool);
+  const server = createLocalMemoryHttpServer(config, pool, { overrideGlobalObjects: true });
   const stop = () => server.close();
   process.once("SIGINT", stop);
   process.once("SIGTERM", stop);
@@ -204,11 +204,12 @@ export async function serveLocalMemoryHttp(
 export function createLocalMemoryHttpServer(
   config: LocalMemoryHttpConfig,
   pool: Pick<LocalBackendPool, "withBackend">,
+  { overrideGlobalObjects = false } = {},
 ) {
   const app = createLocalMemoryApp(config, pool);
   return createServer(
     { requestTimeout: BODY_TIMEOUT_MS },
-    getRequestListener(app.fetch, { overrideGlobalObjects: false }),
+    getRequestListener(app.fetch, { overrideGlobalObjects }),
   );
 }
 

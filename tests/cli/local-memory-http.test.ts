@@ -23,6 +23,33 @@ async function startHttp(
   sharedConfigPath?: string,
   environment?: NodeJS.ProcessEnv,
 ) {
+  // Windows can assign a dynamic port forbidden by fetch.
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const server = await launchHttp(configPath, sharedConfigPath, environment);
+    try {
+      await fetch(server.endpoint + "/health", {
+        method: "HEAD",
+        signal: AbortSignal.timeout(5000),
+      });
+      return server;
+    } catch (error) {
+      await server.stop();
+      if (!(
+        error instanceof TypeError &&
+        error.cause instanceof Error &&
+        error.cause.message === "bad port"
+      ))
+        throw error;
+    }
+  }
+  throw new Error("No usable HTTP fixture port");
+}
+
+async function launchHttp(
+  configPath: string,
+  sharedConfigPath?: string,
+  environment?: NodeJS.ProcessEnv,
+) {
   const child = spawn(
     process.execPath,
     ["--experimental-strip-types", cli, "http", "--config", configPath],

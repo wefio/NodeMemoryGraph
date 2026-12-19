@@ -1,11 +1,11 @@
+import { listenFetchLoopback } from "../helpers/fetch-loopback.ts";
+import { observedRpcServer } from "../helpers/observed-rpc-server.ts";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import test from "node:test";
-import { httpHandler } from "../../src/host/daemon/http-server.ts";
 import { NmgService } from "../../src/host/daemon/service.ts";
 import { assertSnapshotJsonSafe } from "../helpers/json-value-safety.ts";
 import { restoreEnv, saveEnv, stripProviderEnv } from "../helpers/test-env.ts";
@@ -68,22 +68,14 @@ async function withDshHttpFixture(
   });
   const service = new NmgService({ dataDirectory: directory });
   const requests: Array<{ method: string; params: Record<string, unknown> }> = [];
-  const server = createServer((req, res) => {
-    let body = "";
-    req.on("data", (chunk) => {
-      body += chunk;
-    });
-    req.on("end", () => {
-      requests.push(JSON.parse(body));
-    });
-    void httpHandler(service, "integration-token")(req, res);
-  });
+  const server = observedRpcServer(service, "integration-token", (request) =>
+    requests.push(request),
+  );
   let dispose: (() => Promise<void>) | undefined;
   let subprocessCalls = 0;
 
   try {
-    await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
-    const port = (server.address() as { port: number }).port;
+    const port = await listenFetchLoopback(server);
     writeFileSync(
       join(directory, "nmg.sqlite.server.json"),
       JSON.stringify({

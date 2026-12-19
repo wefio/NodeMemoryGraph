@@ -1,3 +1,4 @@
+import { observedRpcServer } from "../helpers/observed-rpc-server.ts";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { mkdtempSync, writeFileSync } from "node:fs";
@@ -72,16 +73,8 @@ test("an uncertain mutation is not replayed when its owner exits after accepting
   assert.ok(owner.pid);
   let accepted = 0;
   let replayed = 0;
-  const newHandler = httpHandler(service, "replacement");
-  const replacement = createServer((request, response) => {
-    let body = "";
-    request.on("data", (chunk) => {
-      body += String(chunk);
-    });
-    request.on("end", () => {
-      if (JSON.parse(body).method === "remember") replayed++;
-    });
-    newHandler(request, response);
+  const replacement = observedRpcServer(service, "replacement", ({ method }) => {
+    if (method === "remember") replayed++;
   });
   let next: ServerState;
   const previous = createServer((request) => {

@@ -62,10 +62,13 @@ historical stub tree stays in Git history solely as one-time verification
 provenance: its runtime lookup keys and the independent signature parse match
 the manifest-derived module 382/382.
 
-The local memory API uses Hono 5 for routing and the Node adapter for request
+The local memory API and daemon JSON-RPC server use Hono 5 for routing
+and the Node adapter for request
 and response conversion. This removes the custom upload stream bridge and lets
 tests exercise the routes without opening a socket. Node still owns the listener
-and request timeout. The adapter leaves global Fetch classes intact. Authentication,
+and request timeout. Dedicated CLI server processes use the adapter’s lightweight
+Request and Response classes to avoid turning JSON strings into temporary streams.
+Embedded listeners preserve the host’s global Fetch classes by default. Authentication,
 body limits and error codes stay in the memory API so the transport can change
 without changing the protocol. The daemon has its own JSON-RPC lifecycle.
 
