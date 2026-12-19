@@ -7,11 +7,27 @@ export const isScenarioFile = (file: string) => file.endsWith(".scenario.test.ts
 
 export type LayerExemption = { exempt: string; evidence: string };
 
-export function validateScenario(name: string, steps: Partial<Record<TestLayer, unknown>>) {
+function isSelection(step: unknown) {
+  return (
+    !!step &&
+    typeof step === "object" &&
+    Object.keys(step).length === 2 &&
+    "cases" in step &&
+    typeof step.cases === "function" &&
+    "run" in step &&
+    typeof step.run === "function"
+  );
+}
+
+export function validateScenario(
+  name: string,
+  steps: Partial<Record<TestLayer, unknown>>,
+  hasCases: boolean,
+) {
   const exemptions = new Map<TestLayer, LayerExemption>();
   for (const layer of LAYERS) {
     const step = steps[layer];
-    if (typeof step === "function") continue;
+    if (typeof step === "function" || (hasCases && isSelection(step))) continue;
     const { exempt, evidence } = (step ?? {}) as Partial<LayerExemption>;
     if (
       typeof exempt !== "string" ||
@@ -20,7 +36,7 @@ export function validateScenario(name: string, steps: Partial<Record<TestLayer, 
       !evidence.trim()
     )
       throw new Error(
-        `${name}: ${layer} requires an inline callback or nonempty { exempt, evidence }`,
+        `${name}: ${layer} requires an inline callback, { cases, run } over shared inputs, or nonempty { exempt, evidence }`,
       );
     exemptions.set(layer, { exempt, evidence });
   }
@@ -34,23 +50,25 @@ type Property = import("typescript").ObjectLiteralElementLike;
 // A function marker lets the same validator check syntax and live definitions.
 function callbackMarker() {}
 
-function inspectStep(ts: TS, property: Property) {
-  if (ts.isMethodDeclaration(property)) return callbackMarker;
-  if (!ts.isPropertyAssignment(property)) return;
-  const value = property.initializer;
+function inspectField(ts: TS, field: Property) {
+  if (ts.isMethodDeclaration(field)) return callbackMarker;
+  if (!ts.isPropertyAssignment(field)) return;
+  const value = field.initializer;
   if (ts.isArrowFunction(value) || ts.isFunctionExpression(value)) return callbackMarker;
-  if (!ts.isObjectLiteralExpression(value) || value.properties.length !== 2) return;
-  const notes: Record<string, string> = {};
-  for (const field of value.properties) {
-    if (
-      !ts.isPropertyAssignment(field) ||
-      !ts.isIdentifier(field.name) ||
-      !ts.isStringLiteralLike(field.initializer)
-    )
-      return;
-    notes[field.name.text] = field.initializer.text;
+  if (ts.isStringLiteralLike(value)) return value.text;
+}
+
+function inspectStep(ts: TS, property: Property) {
+  if (!ts.isPropertyAssignment(property) || !ts.isObjectLiteralExpression(property.initializer))
+    return inspectField(ts, property);
+  const fields = property.initializer.properties;
+  if (fields.length !== 2) return;
+  const step: Record<string, unknown> = Object.create(null);
+  for (const field of fields) {
+    if (!field.name || !ts.isIdentifier(field.name)) return;
+    step[field.name.text] = inspectField(ts, field);
   }
-  return notes;
+  return step;
 }
 
 function inspectDefinition(ts: TS, name: string, properties: readonly Property[]) {
@@ -65,7 +83,7 @@ function inspectDefinition(ts: TS, name: string, properties: readonly Property[]
     if (!layer) throw new Error(`${name}: unexpected layer ${key}`);
     steps[layer] = inspectStep(ts, property);
   }
-  return validateScenario(name, steps);
+  return validateScenario(name, steps, seen.has("cases"));
 }
 
 /** Inspect declarations without importing fixtures or executing test modules. */

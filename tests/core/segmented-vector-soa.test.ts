@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { SharedScan } from "../../src/compute/shared-scan.ts";
 import test from "node:test";
-import { boundaries, seededRandom } from "../helpers/boundaries.ts";
+import { boundary, seededRandom } from "../helpers/boundaries.ts";
 import { pairwise } from "../helpers/combinations.ts";
 import {
   DEFAULT_SEGMENT_CAPACITY,
@@ -527,12 +527,19 @@ test("five scalar anchors preserve each dot reduction and candidate order", () =
 });
 
 test("shared vector scores match scalar dots across segment, SIMD and lane boundaries", () => {
+  const adjacent = (center: number, label: string) =>
+    boundary(center, { label, neighbors: [-1, 1], domain: "positive-int" }).map(
+      (input) => input.value,
+    );
   const cases = pairwise(
-    boundaries(512, DEFAULT_SEGMENT_CAPACITY),
-    boundaries(SIMD_MIN_DIMENSIONS, 512),
+    adjacent(DEFAULT_SEGMENT_CAPACITY, "rows"),
+    [...adjacent(SIMD_MIN_DIMENSIONS, "dimensions"), ...adjacent(512, "dimensions")],
     [2, 3, 4],
     [0, 1],
   );
+  // Exercise the second rollover without multiplying all dimension and lane combinations.
+  for (const rows of adjacent(2 * DEFAULT_SEGMENT_CAPACITY, "rows"))
+    cases.push([rows, SIMD_MIN_DIMENSIONS, 4, 0]);
   for (const [rows, dimensions, width, reverse] of cases) {
     const random = seededRandom(rows * 65537 + dimensions);
     const vector = () => Float32Array.from({ length: dimensions }, () => random() * 2 - 1);

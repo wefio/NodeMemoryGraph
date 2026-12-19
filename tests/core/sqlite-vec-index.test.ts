@@ -1,13 +1,10 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { SegmentedVectorSoa } from "../../src/compute/segmented-vector-soa.ts";
-import test, { type TestContext } from "node:test";
+import test from "node:test";
 import { load } from "sqlite-vec";
-import { boundaries } from "../helpers/boundaries.ts";
+import { boundary, range } from "../helpers/boundaries.ts";
 import type {
   MemoryEntityQuery,
   MemoryReadView,
@@ -18,28 +15,10 @@ import { SqliteMemoryVectors } from "../../src/backends/sqlite/sqlite-vectors.ts
 import { ResidentMemoryBudget, UnifiedRuntimeScheduler } from "../../src/compute/runtime/index.ts";
 import { MemoryEngine } from "../../src/engine/engine.ts";
 import type { MemoryRecord } from "../../src/engine/types.ts";
-import { removeTempDirectory } from "../helpers/temp-directory.ts";
 
-const model = "test-embedding";
-const namespace = "shared-vector-fixtures";
-const semantic = { indexId: model, mode: "hybrid", vector: [1, 0] } as const;
+import { doc, model, namespace, semantic, setup } from "../helpers/sqlite-vector-fixture.ts";
+
 const query = { kind: "memory", limit: 20 } as const;
-
-function setup(t: TestContext, requestScoped = false) {
-  const directory = mkdtempSync(join(tmpdir(), "nmg-sqlite-vec-"));
-  const path = join(directory, "memory.sqlite");
-  const backend = new SqliteMemoryBackend(path, namespace, requestScoped);
-  const engine = new MemoryEngine(backend);
-  t.after(async () => {
-    await backend.close();
-    removeTempDirectory(directory);
-  });
-  return { path, backend, engine };
-}
-
-function doc(memory: MemoryRecord, chunkIndex?: number): MemoryVectorDocument {
-  return { id: memory.id, statement: memory.statement, text: memory.statement, chunkIndex };
-}
 
 function result(backend: SqliteMemoryBackend, view: MemoryReadView, filter: MemoryEntityQuery) {
   return backend.vectorIndex.candidates(view, filter, semantic).map(({ entity, recordScore }) => ({
@@ -228,39 +207,6 @@ test("cached snapshot rehydrates isolated records and respects filters and old v
   await backend.closeRead(fresh);
 });
 
-test("16 simultaneous searches reuse one reader projection and keep distinct results", async (t) => {
-  const { backend, engine } = setup(t);
-  const records = await Promise.all(
-    ["orchard", "winter"].map(
-      async (term) =>
-        (await engine.remember({ statement: term + " signal", nodeName: term })).memory,
-    ),
-  );
-  const directions = [Array(128).fill(1), Array(128).fill(-1)];
-  backend.vectorIndex.save(
-    model,
-    records.map((r) => doc(r)),
-    directions,
-  );
-  const search = (i: number) =>
-    engine.search(
-      i % 2 ? "winter" : "orchard",
-      { limit: 1 },
-      { ...semantic, vector: directions[i % 2]! },
-    );
-  const expected = [(await search(0)).results, (await search(1)).results];
-  assert.notEqual(expected[0]![0]!.memory.id, expected[1]![0]!.memory.id);
-  const pages = t.mock.method(backend, "allHybridCandidates");
-  const results = await Promise.all(Array.from({ length: 16 }, (_, i) => search(i)));
-  const views = pages.mock.calls.map((call) => call.result!);
-  assert.equal(views.length, 16);
-  assert.ok(views[0]!.vectorSoa);
-  assert.equal(new Set(views.map((page) => page.vectorSoa)).size, 1);
-  assert.equal(new Set(views.map((page) => page.candidates[0]!.entity.value)).size, 1);
-  results.forEach((result, i) => assert.deepEqual(result.results, expected[i % 2]));
-  assert.notEqual(results[0]!.results[0]!.memory, results[2]!.results[0]!.memory);
-});
-
 test("queued hybrid queries share admission, vector and anchor scans without mixing scores", async (t) => {
   const { backend, engine } = setup(t);
   const rows = [];
@@ -322,7 +268,11 @@ test("queued hybrid queries share admission, vector and anchor scans without mix
   assert.deepEqual(widths.sharedAnchorWidth, [4, 4, 4, 4]);
   // Every complete group consumes four requests. Pin the tail independently.
   const tails = [[], [1], [2], [2, 1]];
-  for (const count of boundaries(2, 4, 6, 8, 16)) {
+  const requests = { label: "queued requests", domain: "positive-int" } as const;
+  for (const { value: count } of [
+    ...range(1, 9, { ...requests, mode: "all" }),
+    ...boundary(16, { ...requests, neighbors: [-1, 1] }),
+  ]) {
     if (count === 4) continue; // Checked above with a single reader.
     const tiles =
       count === 9

@@ -44,7 +44,11 @@ keep shared inputs near assertions across boundaries. Reading callback names
 statically avoids executing fixtures during discovery or maintaining a second
 list of capabilities. This costs a module load per selected layer and requires
 inline callbacks. Requiring a reason and alternative evidence in each unused
-layer keeps omissions visible without a separate tag registry. Ordinary tests keep file-level classification.
+layer keeps omissions visible without a separate tag registry. Each layer can select
+a nonempty subset before registering tests. This keeps expensive fixtures off
+unselected inputs and prevents a filter from silently removing coverage.
+Discovery reads declarations only, so actual counts require execution.
+Ordinary tests keep file-level classification.
 
 ## Alternatives considered
 

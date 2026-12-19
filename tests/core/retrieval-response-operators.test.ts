@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { boundaries, seededRandom } from "../helpers/boundaries.ts";
+import { boundaries, range, seededRandom } from "../helpers/boundaries.ts";
 import { DEFAULT_SEGMENT_CAPACITY } from "../../src/compute/segmented-vector-soa.ts";
 import {
   standardizedPriorCorrection,
@@ -350,8 +350,11 @@ test("all offset channels preserve both halos and long-run decay across tiles", 
       vectorScore: (i % 23) / 23,
     }));
     const candidates = run.slice().reverse();
+    const samples = length
+      ? range(0, length - 1, { label: "turn", mode: "boundary+sample", max: 5 }).map((x) => x.value)
+      : [];
     const positions = new Set(
-      [...edges, 273, 676, 1023, 1024, 1536, 2048, length - 1].filter((i) => i >= 0 && i < length),
+      [...edges, ...samples, 273, 676, 1023, 1024, 1536, 2048].filter((i) => i >= 0 && i < length),
     );
     const expected = directOffsetColumns(candidates, [run], positions);
     const actual = offsetResponseColumns(candidates);

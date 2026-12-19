@@ -36,7 +36,12 @@ npm run test:through -- e2e daemon-cli
 
 其余各层写内联豁免，例如 `e2e: { exempt: "服务调用前就已算出 ID，服务不参与计算。", evidence: "单元断言比较不同配置的 ID，并检查重复构造时 ID 一致。" }`。说明该层为什么没有额外的相关边界可跨，以及哪项断言替代验证了风险。静态检查要求两项均为非空白字符串字面量，证据是否充分由评审判断。参见[历史写入](../../../tests/cli/source-clock.scenario.test.ts)和[嵌入配置](../../../tests/core/embedding-contract.scenario.test.ts)。
 
-可选的 `cases` 提供各层共用的非空输入列表。每项通过 `structuredClone` 独立复制，回调接收 `(input, t)`。省略列表时，每层执行一次，输入为 `undefined`。适合传入小型参数，在回调中创建和释放资源。文件在各层单独加载，顶层不要启动服务。需要不同测试密度时，在各层回调内选择各自的边界样例。
+可选的 `cases` 提供各层共用的非空输入列表。每项通过 `structuredClone` 独立复制，回调接收 `(input, t)`。省略列表时，每层执行一次，输入为 `undefined`。适合传入小型参数，在回调中创建和释放资源。文件在各层单独加载，顶层不要启动服务。普通回调消费全部输入。需要减少样例时可写 `integration: { cases: xs => xs.filter(x => x.kind === "at"), run(input, t) { ... } }`。只有选中的层会在注册测试前调用筛选器，必须从传入列表返回非空、无重复的子集。空结果会报错。筛选器保持纯函数，数据库和 CLI 夹具在执行回调内加载。参见[并发读取](../../../tests/core/concurrent-reads.scenario.test.ts)。
+
+[整数输入生成器](../../../tests/helpers/boundaries.ts)也可用于普通测试。填写 `label`，按需指定 `domain`，默认 `integer`，也可选 `nonnegative-int` 或 `positive-int`。越界值会报错。时间输入显式写明 `unit`，偏移量使用同一单位，不自动换算。
+
+- `boundary(16, { label: "requests", neighbors: [-1, 1] })` 按值排序、去重，并标记 `below`、`at`、`above`。省略邻域时只生成中心值。原有 `boundaries(...)` 保留相邻尺寸的生成行为。
+- `range(0, 1024, { label: "turn", mode: "boundary+sample", max: 5 })` 保留两端，在预算内按步长索引均匀采样。需要遍历所有步长时用 `mode: "all"`。两种模式都包含终点，最后一步可以缩短。默认步长为 1，上限为 32，预算容不下必选输入时报错。关键邻域另行显式指定。
 
 `npm run test:layers -- --scenarios` 静态列出声明。每个文件在所属的每层只运行一次。矩阵用 `yes` 标记回调，用 `exempt` 标记豁免并显示两项说明。豁免不注册跳过用例。单层和累计命令只注册对应层的回调，单元层照常隔离。直接用 `node --test` 或产品套件会注册全部回调。清单不能证明执行成功，全部跳过也不能作为已通过的证据。
 

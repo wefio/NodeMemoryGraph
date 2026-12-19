@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { emptyCache } from "../helpers/empty-cache.ts";
 import { boundaries } from "../helpers/boundaries.ts";
 import {
   ResidentMemoryBudget,
@@ -193,41 +194,6 @@ test("snapshot scheduling trims idle packing across namespaces before LRU projec
   await assert.rejects(active, /failed read/);
   assert.equal(budget.snapshot().total, 0);
   assert.equal(await request(), 4);
-});
-
-function emptyCache() {
-  return { residentBytes: () => ({ packing: 0, vectors: 0, candidates: 0 }), releaseResident() {} };
-}
-
-test("16 independent reads default to four active snapshots and respect explicit overrides", async () => {
-  for (const [options, expected] of [
-    [{}, 4],
-    [{ maxConcurrentReads: 0 }, 16],
-    [{ maxConcurrentReads: 2 }, 2],
-  ] as const) {
-    const scheduler = new UnifiedRuntimeScheduler(options);
-    let peak = 0;
-    let running = 0;
-    try {
-      await Promise.all(
-        Array.from({ length: 16 }, () =>
-          scheduler.runRead(
-            async () => {
-              peak = Math.max(peak, ++running);
-              await new Promise<void>((resolve) => setImmediate(resolve));
-              running--;
-            },
-            undefined,
-            emptyCache(),
-          ),
-        ),
-      );
-      assert.equal(running, 0);
-      assert.equal(peak, expected);
-    } finally {
-      await scheduler.close();
-    }
-  }
 });
 
 test("busy snapshot owners do not block other backends, descendants or error recovery", async () => {
