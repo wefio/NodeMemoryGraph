@@ -15,7 +15,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import { rows } from "../helpers/sqlite.ts";
 import test from "node:test";
 
 import { SqliteLocalDaemonState } from "../../src/backends/sqlite/legacy/local-daemon-state.ts";
@@ -43,16 +43,6 @@ const specs: Record<string, PatchTaskSpec> = {
     verify: async () => "accept",
   },
 };
-
-/** Raw rows, read with a separate handle: the fence is judged on what is in the file. */
-function rows(path: string, sql: string): Record<string, unknown>[] {
-  const reader = new DatabaseSync(path, { readOnly: true });
-  try {
-    return reader.prepare(sql).all() as Record<string, unknown>[];
-  } finally {
-    reader.close();
-  }
-}
 
 /** A scratch directory whose stores are closed before it is removed. One hook, not two: on
  *  Windows an open handle makes the removal fail instead of the assertion, and hooks run in

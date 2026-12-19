@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { latch } from "../helpers/latch.ts";
+import { OpenAIEmbeddingClient } from "../../src/providers/openai-embedding.ts";
 
 import {
   configuredProvider,
@@ -268,4 +270,56 @@ test("provider configuration reports missing credentials without exposing secret
     () => createEmbeddingClientFromEnv({ NMG_EMBED_PROVIDER: "unknown" }),
     /unknown embedding provider/u,
   );
+});
+
+test("embedding respects Retry-After across calls to the same provider", async (t) => {
+  let attempts = 0;
+  t.mock.method(globalThis, "fetch", async () => {
+    attempts += 1;
+    return new Response("throttled", { status: 429, headers: { "Retry-After": "60" } });
+  });
+  const client = new OpenAIEmbeddingClient({
+    baseUrl: "https://rate-limit.test/v1",
+    timeoutMs: 20,
+  });
+  await assert.rejects(client.embedQueries(["query"]), /returned 429/);
+  await assert.rejects(client.embedDocuments(["document"]), /returned 429/);
+  assert.equal(attempts, 1);
+});
+
+test("queries share the provider limit with documents and queued cancellation skips HTTP", async (t) => {
+  const calls: string[] = [];
+  const documentReleased = latch();
+  const documentStarted = latch();
+  t.mock.method(globalThis, "fetch", async (_url: unknown, init?: RequestInit) => {
+    const { input } = JSON.parse(String(init?.body)) as { input: string[] };
+    const text = input[0]!;
+    calls.push(text);
+    if (text === "first document") {
+      documentStarted.resolve();
+      await documentReleased.promise;
+    }
+    return Response.json({ data: [{ index: 0, embedding: [1] }] });
+  });
+  const config = {
+    baseUrl: "https://shared-limit.test/v1",
+    profile: "plain",
+    chunkConcurrency: 2,
+  } as const;
+  const documents = new OpenAIEmbeddingClient(config);
+  const queries = new OpenAIEmbeddingClient(config);
+  const first = documents.embedDocuments(["first document"]);
+  await documentStarted.promise;
+  try {
+    const controller = new AbortController();
+    const queued = documents.embedDocuments(["queued document"], { signal: controller.signal });
+    const rejected = assert.rejects(queued, { name: "AbortError" });
+    await queries.embedQueries(["query"]);
+    controller.abort();
+    await rejected;
+    assert.deepEqual(calls, ["first document", "query"]);
+  } finally {
+    documentReleased.resolve();
+    await first;
+  }
 });

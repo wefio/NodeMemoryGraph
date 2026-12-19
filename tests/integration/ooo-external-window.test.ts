@@ -12,7 +12,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import { rows } from "../helpers/sqlite.ts";
 import test from "node:test";
 
 import {
@@ -39,15 +39,6 @@ const specs: Record<string, PatchTaskSpec> = {
     verify: async () => "accept",
   },
 };
-
-function rows(path: string, sql: string): Record<string, unknown>[] {
-  const reader = new DatabaseSync(path, { readOnly: true });
-  try {
-    return reader.prepare(sql).all() as Record<string, unknown>[];
-  } finally {
-    reader.close();
-  }
-}
 
 function scratch(t: { after: (fn: () => void) => void }) {
   const directory = mkdtempSync(join(tmpdir(), "nmg-external-window-"));

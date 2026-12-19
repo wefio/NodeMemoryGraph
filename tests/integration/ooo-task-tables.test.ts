@@ -13,6 +13,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { rows } from "../helpers/sqlite.ts";
 import test, { type TestContext } from "node:test";
 
 import {
@@ -44,16 +45,6 @@ const specs: Record<string, PatchTaskSpec> = {
 };
 
 type Rows = Record<string, unknown>[];
-
-/** Raw rows, read through a second handle: these tests are about what is in the file. */
-function rows(path: string, sql: string): Rows {
-  const reader = new DatabaseSync(path, { readOnly: true });
-  try {
-    return reader.prepare(sql).all() as Rows;
-  } finally {
-    reader.close();
-  }
-}
 
 /** A second, writable handle: these tests play the outsider that wipes or corrupts the cache. */
 function write(path: string, sql: string): void {
