@@ -411,11 +411,11 @@ export class SqliteMemoryBackend implements MemoryBackend {
   private resolveHybridChannels(
     db: Parameters<typeof readCrossBm25>[0],
     queryText: string,
-    ids: string[],
+    ids: readonly string[],
     channels: MemoryResponseChannels,
     termPostings: SnapshotResponseExecution["termPostings"],
     trace: SnapshotResponseExecution["trace"],
-    ftsRowidToId?: ReadonlyMap<number, string>,
+    projection?: LiveCandidateProjection,
   ): {
     readonly matchOnly: boolean;
     readonly matched?: ReturnType<typeof readSnapshotTermMatches>;
@@ -425,7 +425,7 @@ export class SqliteMemoryBackend implements MemoryBackend {
     const matched =
       matchOnly && termPostings
         ? measureEvaluation(trace, "sqliteTermPostings", () =>
-            readSnapshotTermMatches(db, this.namespace, queryText, ids),
+            readSnapshotTermMatches(db, this.namespace, queryText, ids, projection),
           )
         : undefined;
     const lexical =
@@ -438,7 +438,7 @@ export class SqliteMemoryBackend implements MemoryBackend {
               ftsExpression(queryText),
               surfaceTrigramExpression(queryText),
               ids,
-              ftsRowidToId,
+              projection,
             ),
           );
     return { matchOnly, matched, lexical };
@@ -562,9 +562,7 @@ export class SqliteMemoryBackend implements MemoryBackend {
         return {
           memories,
           turns: proj.turns,
-          ftsRowidToId: proj.ftsRowidToId,
-          normalizedStatements: proj.normalizedStatements,
-          cjkPostings: proj.cjkPostings,
+          projection: proj,
         };
       }
     }
@@ -607,9 +605,7 @@ export class SqliteMemoryBackend implements MemoryBackend {
     return {
       memories,
       turns: snapshot?.turns,
-      ftsRowidToId: undefined,
-      normalizedStatements: undefined,
-      cjkPostings: undefined,
+      projection: undefined,
     };
   }
 
@@ -623,9 +619,18 @@ export class SqliteMemoryBackend implements MemoryBackend {
     const { vectorRead, termPostings, trace, retainPrimaryVectors } = execution;
     const db = this.reader(view);
     const filter = buildMemoryQueryFilter(this.namespace, query, "m");
-    const { memories, turns, ftsRowidToId, normalizedStatements, cjkPostings } =
-      this.snapshotRecords(db, view, filter, query, execution);
-    const ids = memories.map(({ id }) => id);
+    const { memories, turns, projection } = this.snapshotRecords(
+      db,
+      view,
+      filter,
+      query,
+      execution,
+    );
+    // Projection filtering only removes rows and never reorders or duplicates them.
+    const ids =
+      projection && memories.length === projection.ids.length
+        ? projection.ids
+        : memories.map(({ id }) => id);
     const { matchOnly, matched, lexical } = this.resolveHybridChannels(
       db,
       query.text,
@@ -633,7 +638,7 @@ export class SqliteMemoryBackend implements MemoryBackend {
       channels,
       termPostings,
       trace,
-      ftsRowidToId,
+      projection,
     );
     const {
       primaryVectors,
@@ -660,8 +665,8 @@ export class SqliteMemoryBackend implements MemoryBackend {
       ),
     };
     attachHiddenHandle(page, "vectorSoa", vectorSoa);
-    attachHiddenHandle(page, "normalizedStatements", normalizedStatements);
-    attachHiddenHandle(page, "cjkPostings", cjkPostings);
+    attachHiddenHandle(page, "normalizedStatements", projection?.normalizedStatements);
+    attachHiddenHandle(page, "cjkPostings", projection?.cjkPostings);
     return page;
   }
 
@@ -957,10 +962,21 @@ function collectHybridLexicalHits(
   );
 }
 
-function readSnapshotTermMatches(db: DatabaseSync, namespace: string, text: string, ids: string[]) {
+function eligibleIds(ids: readonly string[], projection?: LiveCandidateProjection) {
+  // The posting index includes every record, including rows with no CJK terms.
+  return ids === projection?.ids ? projection.cjkPostings.idToProjRow : new Set(ids);
+}
+
+function readSnapshotTermMatches(
+  db: DatabaseSync,
+  namespace: string,
+  text: string,
+  ids: readonly string[],
+  projection?: LiveCandidateProjection,
+) {
   const matches = new Map<string, string[]>();
   if (!ids.length) return matches;
-  const eligible = new Set(ids);
+  const eligible = eligibleIds(ids, projection);
   const postings = db.prepare(
     `SELECT substr(r.key, 8) AS id FROM nmg_memory_fts
      CROSS JOIN nmg_memory_fts_rows r ON r.namespace=? AND r.fts_rowid=nmg_memory_fts.rowid
@@ -1002,16 +1018,16 @@ function accumulateProjectedBm25(
   expr: string,
   weight: number,
   ftsRowidToId: ReadonlyMap<number, string>,
-  eligible: ReadonlySet<string>,
+  eligible: Pick<ReadonlySet<string>, "has">,
   scores: Map<string, number>,
 ): void {
   if (!expr) return;
-  for (const row of db
-    .prepare(`SELECT rowid, -rank AS score FROM ${table} WHERE ${table} MATCH ?`)
-    .iterate(expr)) {
-    const id = ftsRowidToId.get(Number(row.rowid));
+  const statement = db.prepare(`SELECT rowid, -rank FROM ${table} WHERE ${table} MATCH ?`);
+  statement.setReturnArrays(true);
+  for (const row of statement.iterate(expr)) {
+    const id = ftsRowidToId.get(Number(row[0]));
     if (id !== undefined && eligible.has(id)) {
-      scores.set(id, (scores.get(id) ?? 0) + Number(row.score) * weight);
+      scores.set(id, (scores.get(id) ?? 0) + Number(row[1]) * weight);
     }
   }
 }
@@ -1021,13 +1037,14 @@ function readCrossBm25(
   namespace: string,
   expression: string,
   surfaceExpr: string,
-  ids: string[],
-  ftsRowidToId?: ReadonlyMap<number, string>,
+  ids: readonly string[],
+  projection?: LiveCandidateProjection,
 ) {
   const scores = new Map<string, number>();
   if (!ids.length || (!expression && !surfaceExpr)) return scores;
-  if (ftsRowidToId) {
-    const eligible = new Set(ids);
+  if (projection) {
+    const { ftsRowidToId } = projection;
+    const eligible = eligibleIds(ids, projection);
     accumulateProjectedBm25(db, "nmg_memory_fts", expression, 1, ftsRowidToId, eligible, scores);
     accumulateProjectedBm25(
       db,

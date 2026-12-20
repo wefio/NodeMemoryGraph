@@ -1,5 +1,12 @@
 import type { MemoryMarker } from "./types.ts";
 
+let wordSegmenter: Intl.Segmenter | undefined;
+
+export function wordSegments(text: string): Intl.Segments {
+  wordSegmenter ??= new Intl.Segmenter(undefined, { granularity: "word" });
+  return wordSegmenter.segment(text);
+}
+
 export function normalize(value: string): string {
   return value.normalize("NFKC").trim().toLocaleLowerCase("en-US");
 }

@@ -16,6 +16,7 @@ import {
   ResidentMemoryBudget,
   UnifiedRuntimeScheduler,
 } from "../../../src/compute/runtime/index.ts";
+import { attachEvidenceToCandidates, createSnapshotPort } from "../../../src/engine/hydration.ts";
 import { MemoryEngine } from "../../../src/engine/engine.ts";
 import type { MemoryRecord } from "../../../src/engine/types.ts";
 
@@ -174,6 +175,50 @@ test("projected search borrows frozen records but returns independent mutable re
   assert.equal(pages.mock.calls[1]!.result!.candidates[0]!.entity.value, rows[0]!.entity.value);
 });
 
+test("full projections reuse IDs while filtered BM25 and term reads agree with SQL", async (t) => {
+  const { backend, engine } = setup(t);
+  const rows = (
+    await engine.rememberMany([
+      { statement: "orchard signal 苹果", nodeName: "tree" },
+      { statement: "other signal 香蕉", nodeName: "fruit" },
+    ])
+  ).map(({ memory }) => memory);
+  backend.vectorIndex.save(
+    model,
+    rows.map((row) => doc(row)),
+    [
+      [1, 0],
+      [0, 1],
+    ],
+  );
+  const scores = t.mock.method(backend.vectorIndex, "scoresWithSoa");
+  const view = await backend.openRead();
+  try {
+    const all = rows.map(({ id }) => id).sort();
+    for (const ids of [undefined, [all[0]!], [all[1]!], [], [...all].reverse()]) {
+      const q = { ...query, ids, text: "orchard 苹果" };
+      const page = backend.allHybridCandidates(view, q, semantic);
+      assert.deepEqual(
+        page.candidates.map(({ entity }) => entity.value.id),
+        ids?.slice().sort() ?? all,
+      );
+      for (const channel of ["bm25", "match"] as const) {
+        const read = (cached: boolean) =>
+          backend.allHybridCandidates(view, q, undefined, channel, {
+            termPostings: true,
+            ...(cached ? { vectorRead: "cached-exact" as const } : {}),
+          }).candidates;
+        assert.deepEqual(read(false), read(true));
+      }
+    }
+    const calls = scores.mock.calls;
+    assert.deepEqual(calls[0]!.arguments[1], all);
+    assert.equal(calls.at(-1)!.arguments[1], calls[0]!.arguments[1]);
+  } finally {
+    await backend.closeRead(view);
+  }
+});
+
 test("cached snapshot rehydrates isolated records and respects filters and old views", async (t) => {
   const { backend, engine } = setup(t);
   const a = (
@@ -208,6 +253,39 @@ test("cached snapshot rehydrates isolated records and respects filters and old v
   const fresh = await backend.openRead();
   assert.equal(read(fresh).length, 2);
   await backend.closeRead(fresh);
+});
+
+test("evidence keeps distinct candidate page order across the SQLite 512-ID boundary", async (t) => {
+  const { backend, engine } = setup(t);
+  await engine.rememberMany([
+    { statement: "orchard signal", nodeName: "tree" },
+    { statement: "orchard fruit", nodeName: "fruit" },
+  ]);
+  const results = (await engine.search("orchard")).results;
+  const [low, high] = results.map((r) => r.evidence.id).sort();
+  assert.ok(low && high && low !== high);
+  const item = results[0]!;
+  const memory = { ...item.memory, evidenceIds: [low, high, low] };
+  const view = await backend.openRead();
+  try {
+    const port = createSnapshotPort(backend, view, new Date().toISOString());
+    for (const count of [511, 512, 513]) {
+      // The repeated high ID consumes only one slot. SQLite sorts inside each page.
+      const prefix = [high, high, ...Array.from({ length: count - 1 }, (_, i) => "unused-" + i)];
+      const [hit] = await attachEvidenceToCandidates(
+        port,
+        [{ ...item, memory }],
+        [{ ...memory, evidenceIds: prefix }, memory],
+      );
+      assert.deepEqual(
+        hit!.evidenceRecords.map((r) => r.id),
+        count < 512 ? [low, high] : [high, low],
+      );
+    }
+    await assert.rejects(attachEvidenceToCandidates(port, [item], []), /Broken memory references/);
+  } finally {
+    await backend.closeRead(view);
+  }
 });
 
 test("queued hybrid queries share admission, vector and anchor scans without mixing scores", async (t) => {
@@ -260,6 +338,7 @@ test("queued hybrid queries share admission, vector and anchor scans without mix
     vectorsSolo.mock.resetCalls();
     anchorsSolo.mock.resetCalls();
   }
+  const scans = t.mock.method(backend, "scan");
   const actual = await Promise.all(expected.map((_, i) => search(i, true)));
   checkScans([4]);
   assert.deepEqual(
@@ -269,6 +348,21 @@ test("queued hybrid queries share admission, vector and anchor scans without mix
   assert.equal(opened.mock.callCount(), 1);
   assert.deepEqual(widths.sharedVectorWidth, [4, 4, 4, 4]);
   assert.deepEqual(widths.sharedAnchorWidth, [4, 4, 4, 4]);
+  const duplicates = await Promise.all(Array.from({ length: 4 }, () => search(0)));
+  checkScans([4]);
+  for (const kind of ["node", "history"]) {
+    const pages = scans.mock.calls
+      .map((call) => call.arguments[1])
+      .filter((q) => q.kind === kind && q.ids);
+    assert.equal(pages.length, 2);
+    assert.equal(pages[1]!.ids!.length, 4);
+  }
+  const first = duplicates[0]!.results[0]!;
+  first.node.canonicalName = "modified outside the snapshot";
+  first.evidence.content = "modified evidence";
+  first.evidenceRecords[0]!.role = "system";
+  for (const other of duplicates.slice(1)) assert.deepEqual(other.results, expected[0]);
+  scans.mock.restore();
   // Every complete group consumes four requests. Pin the tail independently.
   const tails = [[], [1], [2], [2, 1]];
   const requests = { label: "queued requests", domain: "positive-int" } as const;
@@ -304,6 +398,21 @@ test("queued hybrid queries share admission, vector and anchor scans without mix
   assert.deepEqual(normal.results, expected[0]);
   assert.deepEqual(filtered.results, []);
   assert.deepEqual(after.results, expected[1]);
+
+  // A lane can exit before either hydration phase. Its sibling must still flush.
+  const failed = engine.search(
+    "orchard 0",
+    {
+      limit: 4,
+      evaluationTrace: (stage) => {
+        if (stage === "snapshot.openMs") throw new Error("lane stopped");
+      },
+    },
+    { ...semantic, vector: vectors[0]! },
+  );
+  const [survivor] = await Promise.all([search(1), assert.rejects(failed, /lane stopped/)]);
+  assert.equal(opened.mock.callCount() - before, 4);
+  assert.deepEqual(survivor.results, expected[1]);
 });
 
 test("a queued leader can be cancelled without cancelling later readers or accepting a late join", async (t) => {

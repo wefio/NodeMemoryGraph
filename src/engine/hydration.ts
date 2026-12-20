@@ -102,6 +102,7 @@ export interface MemorySnapshotPort {
   readonly backendKind: MemoryBackend["kind"];
   readonly hasVectorIndex: boolean;
   readonly hasRelationalPushdown: boolean;
+  readonly hydrationPage?: (kind: "node" | "history", ids: string[]) => Promise<MemoryEntity[]>;
   readonly scan: (query: MemoryEntityQuery) => Promise<MemoryEntity[]>;
   readonly scanIndexableMemories?: (
     query: MemoryEntityQuery,
@@ -299,6 +300,10 @@ export async function searchNodeIds(
   );
 }
 
+function hydrationPage(port: MemorySnapshotPort, kind: "node" | "history", ids: string[]) {
+  return port.hydrationPage?.(kind, ids) ?? port.scan({ kind, ids, limit: 512 });
+}
+
 export async function readNodesForMemories(
   port: MemorySnapshotPort,
   memories: readonly MemoryRecord[],
@@ -306,9 +311,7 @@ export async function readNodesForMemories(
   const ids = [...new Set(memories.map((memory) => memory.nodeId).filter(Boolean))];
   const nodes: MemoryEntity[] = [];
   for (let offset = 0; offset < ids.length; offset += 512) {
-    nodes.push(
-      ...(await port.scan({ kind: "node", ids: ids.slice(offset, offset + 512), limit: 512 })),
-    );
+    nodes.push(...(await hydrationPage(port, "node", ids.slice(offset, offset + 512))));
   }
   return nodes;
 }
@@ -316,17 +319,60 @@ export async function readNodesForMemories(
 export async function readHistoriesBatch(
   port: MemorySnapshotPort,
   ids: readonly string[],
-  wanted?: ReadonlySet<string>,
 ): Promise<HistoryRecord[]> {
   const result: HistoryRecord[] = [];
   for (let offset = 0; offset < ids.length; offset += 512) {
     const batch = ids.slice(offset, offset + 512);
-    const selected = wanted ? batch.filter((id) => wanted.has(id)) : batch;
-    if (!selected.length) continue;
-    const entities = await port.scan({ kind: "history", ids: selected, limit: 512 });
+    const entities = await hydrationPage(port, "history", batch);
     for (const entity of entities) if (entity.kind === "history") result.push(entity.value);
   }
   return result;
+}
+
+async function selectedHistories(
+  port: MemorySnapshotPort,
+  selected: readonly SearchCandidate[],
+  candidates: readonly MemoryRecord[],
+) {
+  const wanted = new Set<string>();
+  for (const { memory } of selected) for (const id of memory.evidenceIds) wanted.add(id);
+  // A single source per result makes cross-page ordering unobservable.
+  if (selected.every(({ memory }) => memory.evidenceIds.length === 1)) {
+    const ids: string[] = [];
+    for (const memory of candidates) {
+      for (const id of memory.evidenceIds) if (wanted.delete(id)) ids.push(id);
+      if (!wanted.size) break;
+    }
+    return readHistoriesBatch(port, ids);
+  }
+
+  return readOrderedHistories(port, candidates, wanted);
+}
+
+async function readOrderedHistories(
+  port: MemorySnapshotPort,
+  candidates: readonly MemoryRecord[],
+  wanted: Set<string>,
+) {
+  // Preserve the original 512-distinct-ID pages and the backend's order within
+  // each page. Only matching IDs need to reach the reader.
+  const seen = new Set<string>();
+  let page: string[] = [];
+  const histories: HistoryRecord[] = [];
+  for (const memory of candidates) {
+    for (const id of memory.evidenceIds) {
+      if (seen.has(id)) continue;
+      seen.add(id);
+      if (wanted.delete(id)) page.push(id);
+      if (seen.size % 512 === 0 && page.length) {
+        histories.push(...(await readHistoriesBatch(port, page)));
+        page = [];
+      }
+    }
+    if (!wanted.size) break;
+  }
+  if (page.length) histories.push(...(await readHistoriesBatch(port, page)));
+  return histories;
 }
 
 export async function attachEvidenceToCandidates(
@@ -335,9 +381,7 @@ export async function attachEvidenceToCandidates(
   candidates: readonly MemoryRecord[],
 ): Promise<MemorySearchResult[]> {
   if (!selected.length) return [];
-  const wanted = new Set(selected.flatMap(({ memory }) => memory.evidenceIds));
-  const ordered = [...new Set(candidates.flatMap(({ evidenceIds }) => evidenceIds))];
-  const histories = await readHistoriesBatch(port, ordered, wanted);
+  const histories = await selectedHistories(port, selected, candidates);
   const byId = new Map(histories.map((history, index) => [history.id, { history, index }]));
   return selected.map((item) => {
     const { memory } = item;

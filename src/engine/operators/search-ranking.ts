@@ -1,15 +1,13 @@
-import { normalize, normalizeStatement } from "../memory-normalization.ts";
+import { normalize, normalizeStatement, wordSegments } from "../memory-normalization.ts";
 export { normalize };
 import { recallTriggersFromStoredMarkers } from "../../scheduler/orchestration/recall-triggers.ts";
 import type { MemoryNode, MemorySearchResult, MemoryType, RecallCue } from "../types.ts";
 
 export type StoreRow = Record<string, string | number | Uint8Array | null>;
 
-const wordSegmenter = new Intl.Segmenter(undefined, { granularity: "word" });
-
 function wordTerms(text: string): Set<string> {
   const terms = new Set<string>();
-  for (const part of wordSegmenter.segment(text.normalize("NFKC").toLowerCase())) {
+  for (const part of wordSegments(text.normalize("NFKC").toLowerCase())) {
     if (part.isWordLike && Array.from(part.segment).length >= 2) terms.add(part.segment);
   }
   return terms;

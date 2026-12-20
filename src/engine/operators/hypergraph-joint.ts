@@ -1,6 +1,6 @@
 import type { SegmentedVectorSoa, SoaIdLookup } from "../../compute/segmented-vector-soa.ts";
 import { dotF32, squaredL2Norm } from "../../compute/vector-kernels.ts";
-import { normalize } from "../memory-normalization.ts";
+import { normalize, wordSegments } from "../memory-normalization.ts";
 import type { TurnRuns } from "./match-response.ts";
 import type { MarginalSelectionOptions } from "./marginal-selection.ts";
 import type { RerankCandidate, RerankContext, ScoredRanking } from "./rerank-types.ts";
@@ -39,7 +39,6 @@ export interface SmoothHypergraphOptions {
 
 type Edge = readonly number[];
 
-const wordSegmenter = new Intl.Segmenter(undefined, { granularity: "word" });
 const ASCII_WORD_RE = /^[\x20-\x7f]+$/;
 const DIGITS_RE = /^\d+$/;
 const MAX_BRIDGE_CANDIDATES = 64;
@@ -268,7 +267,7 @@ function extractTermsWithZhOov(normalizedText: string, asciiMinLen: number): str
   const seen = new Set<string>();
   const out: string[] = [];
   let oovBuf = "";
-  for (const part of wordSegmenter.segment(normalizedText)) {
+  for (const part of wordSegments(normalizedText)) {
     const seg = part.segment;
     if (part.isWordLike && HAN_SINGLE_RE.test(seg) && !GAP_HARD_BREAK_PARTICLES.has(seg)) {
       oovBuf += seg;
@@ -287,7 +286,7 @@ function extractTermsWithZhOov(normalizedText: string, asciiMinLen: number): str
 function extractTerms(normalizedText: string, asciiMinLen: number): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
-  for (const part of wordSegmenter.segment(normalizedText)) {
+  for (const part of wordSegments(normalizedText)) {
     if (!part.isWordLike) continue;
     const term = part.segment;
     if (DIGITS_RE.test(term)) continue;
