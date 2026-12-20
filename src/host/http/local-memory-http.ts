@@ -1,6 +1,11 @@
 import { once } from "node:events";
-import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { createServer } from "node:http";
 import { dirname } from "node:path";
+
+import { getRequestListener } from "@hono/node-server";
+import { Hono } from "hono";
+import { mountHttpPanels } from "./http-panels.ts";
+import { fileImages, s3Images, type ImageObjects } from "./image-objects.ts";
 
 import { createEmbeddingClientFromEnv } from "../../providers/embedding-provider.ts";
 import { MemoryOperationConflict, type MemoryBackend } from "../../backends/backend.ts";
@@ -14,7 +19,6 @@ import {
   HttpError,
   httpAddReceipt,
   httpHash,
-  memoryHttpOperation,
   readHttpAdd,
   readHttpClauses,
   readHttpJson,
@@ -53,6 +57,8 @@ export class LocalBackendPool {
   private readonly maxSize: number;
   private readonly createService: (backend: MemoryBackend) => HttpMemoryService;
   private readonly entries = new Map<string, PoolEntry>();
+  private hits = 0;
+  private misses = 0;
   private readonly draining = new Set<Promise<void>>();
 
   constructor(
@@ -86,6 +92,10 @@ export class LocalBackendPool {
     }
   }
 
+  snapshot() {
+    return { size: this.entries.size, limit: this.maxSize, hits: this.hits, misses: this.misses };
+  }
+
   async closeAll(): Promise<void> {
     const all = [...this.entries.values()];
     this.entries.clear();
@@ -101,10 +111,12 @@ export class LocalBackendPool {
   private acquire(namespace: string): PoolEntry {
     const existing = this.entries.get(namespace);
     if (existing) {
+      this.hits++;
       this.entries.delete(namespace);
       this.entries.set(namespace, existing);
       return existing;
     }
+    this.misses++;
     const entry: PoolEntry = {
       promise: Promise.resolve(undefined as unknown as MemoryBackend),
       active: 0,
@@ -178,7 +190,7 @@ export async function serveLocalMemoryHttp(
         capabilities,
       }),
   );
-  const server = createLocalMemoryHttpServer(config, pool);
+  const server = createLocalMemoryHttpServer(config, pool, { overrideGlobalObjects: true });
   const stop = () => server.close();
   process.once("SIGINT", stop);
   process.once("SIGTERM", stop);
@@ -202,70 +214,53 @@ export async function serveLocalMemoryHttp(
 export function createLocalMemoryHttpServer(
   config: LocalMemoryHttpConfig,
   pool: Pick<LocalBackendPool, "withBackend">,
+  { overrideGlobalObjects = false } = {},
 ) {
-  return createServer({ requestTimeout: BODY_TIMEOUT_MS }, (incoming, outgoing) => {
-    void respond(incoming, outgoing, config, pool);
-  });
-}
-
-async function respond(
-  incoming: IncomingMessage,
-  outgoing: ServerResponse,
-  config: LocalMemoryHttpConfig,
-  pool: Pick<LocalBackendPool, "withBackend">,
-) {
-  const method = incoming.method ?? "GET";
-  try {
-    const url = new URL(`http://localhost${incoming.url ?? "/"}`);
-    const path = url.pathname.replace(/\/$/u, "") || "/";
-    const operation = memoryHttpOperation(method, path);
-    if (!operation) throw new HttpError(404, "not_found", "Unknown API route");
-    if (operation === "health") {
-      send(outgoing, 200, { status: "ok", storage: "sqlite" }, method === "HEAD");
-      return;
-    }
-    const headers = new Headers();
-    for (const [key, values] of Object.entries(incoming.headersDistinct)) {
-      for (const value of values ?? []) headers.append(key, value);
-    }
-    const init: RequestInit & { duplex: "half" } = {
-      method,
-      headers,
-      duplex: "half",
-      body: requestBody(incoming),
-    };
-    const request = new Request(url, init);
-    if (config.apiKey) requireHttpApiKey(request, config.apiKey);
-    const input = await readHttpJson(request, config.maxRequestBytes, BODY_TIMEOUT_MS);
-    const userId = textField(input.user_id ?? input.userId, "user_id");
-    const result = await pool.withBackend(`http:${httpHash(userId)}`, async (_backend, service) => {
-      return operation === "add" ? addMemory(service, input) : searchMemory(service, input, config);
-    });
-    send(outgoing, 200, result);
-  } catch (error) {
-    if (!outgoing.headersSent) sendError(outgoing, error);
-  }
-}
-
-function requestBody(incoming: IncomingMessage): ReadableStream<Uint8Array> {
-  // A rejected upload can still receive a 4xx on this socket.
-  const chunks = incoming.iterator({ destroyOnReturn: false });
-  return new ReadableStream<Uint8Array>(
-    {
-      async pull(controller) {
-        const { done, value } = await chunks.next();
-        if (done) controller.close();
-        else controller.enqueue(value);
-      },
-      async cancel() {
-        await chunks.return?.();
-      },
-    },
-    { highWaterMark: 0 },
+  const app = createLocalMemoryApp(config, pool);
+  return createServer(
+    { requestTimeout: BODY_TIMEOUT_MS },
+    getRequestListener(app.fetch, { overrideGlobalObjects }),
   );
 }
 
-async function addMemory(service: HttpMemoryService, input: JsonObject) {
+export function createLocalMemoryApp(
+  config: LocalMemoryHttpConfig,
+  pool: Pick<LocalBackendPool, "withBackend">,
+) {
+  const app = new Hono({
+    // Match literal paths, allowing one trailing slash.
+    getPath: (request) => new URL(request.url).pathname.replace(/\/$/u, "") || "/",
+  });
+  app.onError(errorResponse);
+  app.notFound(() => errorResponse(new HttpError(404, "not_found", "Unknown API route")));
+  mountHttpPanels(app, config, pool instanceof LocalBackendPool ? pool : undefined);
+  app.get("/health", () => json({ status: "ok", storage: "sqlite" }));
+  const images = config.imageS3
+    ? s3Images(config.imageS3)
+    : fileImages(config.databasePath + ".images");
+  app.post("/add", (c) =>
+    execute(c.req.raw, (service, input) => addMemory(service, input, images)),
+  );
+  app.post("/search", (c) =>
+    execute(c.req.raw, (service, input) => searchMemory(service, input, config, images)),
+  );
+  return app;
+
+  async function execute(
+    request: Request,
+    operation: (service: HttpMemoryService, input: JsonObject) => Promise<object>,
+  ) {
+    if (config.apiKey) requireHttpApiKey(request, config.apiKey);
+    const input = await readHttpJson(request, config.maxRequestBytes, BODY_TIMEOUT_MS);
+    const userId = textField(input.user_id ?? input.userId, "user_id");
+    const result = await pool.withBackend(`http:${httpHash(userId)}`, (_backend, service) =>
+      operation(service, input),
+    );
+    return json(result);
+  }
+}
+
+async function addMemory(service: HttpMemoryService, input: JsonObject, images: ImageObjects) {
   const { userId, sessionId, requestId, requestHash, messages } = readHttpAdd(input, 128);
   const batch = await Promise.all(
     messages.map(async (message, index) => ({
@@ -275,7 +270,14 @@ async function addMemory(service: HttpMemoryService, input: JsonObject) {
     })),
   );
   const operationId = httpHash(JSON.stringify([userId, requestId]));
-  const result = await service.rememberBatch(userId, sessionId, requestId, batch, operationId);
+  const result = await service.rememberBatch(
+    userId,
+    sessionId,
+    requestId,
+    batch,
+    operationId,
+    images,
+  );
   return httpAddReceipt({ userId, sessionId, requestId }, operationId, result.added);
 }
 
@@ -299,6 +301,7 @@ async function searchMemory(
   service: HttpMemoryService,
   input: JsonObject,
   config: LocalMemoryHttpConfig,
+  images: ImageObjects,
 ) {
   const limit = readHttpTopK(input, config.defaultTopK);
   const now = readHttpNow(input);
@@ -318,8 +321,10 @@ async function searchMemory(
         previewCodePoints: config.searchPreviewCodePoints,
       },
     });
+    const data = emitJson(frame).filter(({ kind }) => kind !== "text_block");
+    await service.attachSelectedEvidence(data, raw, query, images);
     return {
-      data: emitJson(frame).filter(({ kind }) => kind !== "text_block"),
+      data,
       retrieval_mode: raw.retrieval?.mode ?? "lexical",
       rendered: emitText(frame),
     };
@@ -329,7 +334,7 @@ async function searchMemory(
     limit,
     clauses.map((clause) => clause.appendOnly === true),
     undefined,
-    { now },
+    { now, images },
   );
   return {
     data: searchResult.memories,
@@ -338,16 +343,18 @@ async function searchMemory(
   };
 }
 
-function sendError(outgoing: ServerResponse, error: unknown): void {
+function errorResponse(error: unknown): Response {
   if (error instanceof MemoryWriteRejected) {
-    send(outgoing, 422, {
-      error: {
-        code: "memory_write_rejected",
-        message: error.message,
-        rejected_indices: error.rejectedIndices,
+    return json(
+      {
+        error: {
+          code: "memory_write_rejected",
+          message: error.message,
+          rejected_indices: error.rejectedIndices,
+        },
       },
-    });
-    return;
+      422,
+    );
   }
   const failure =
     error instanceof HttpError
@@ -359,10 +366,9 @@ function sendError(outgoing: ServerResponse, error: unknown): void {
             "request_id was already used for different content",
           )
         : new HttpError(500, "internal_error", "Memory HTTP request failed");
-  send(outgoing, failure.status, { error: { code: failure.code, message: failure.message } });
+  return json({ error: { code: failure.code, message: failure.message } }, failure.status);
 }
 
-function send(outgoing: ServerResponse, status: number, body: object, head = false): void {
-  outgoing.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" });
-  outgoing.end(head ? undefined : JSON.stringify(body));
+function json(body: object, status = 200): Response {
+  return Response.json(body, { status, headers: { "cache-control": "no-store" } });
 }

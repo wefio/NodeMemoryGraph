@@ -17,7 +17,6 @@ import {
   eventWindowStart,
   resolveWriteEventTime,
 } from "../../engine/event-time.ts";
-import type { MemoryBackendOptions } from "../../backends/open.ts";
 import {
   LOCAL_MEMORY_NAMESPACE,
   activatedLocalMemory,
@@ -171,9 +170,7 @@ type ActiveGraphStorePart = {
 };
 export interface NmgServiceOptions {
   /** Select a backend directly. Local SQLite follows the activated namespace when omitted. */
-  memoryBackend?:
-    | { kind: "sqlite"; namespace: string; path?: string; local?: true }
-    | Extract<MemoryBackendOptions, { kind: "lancedb" }>;
+  memoryBackend?: { kind: "sqlite"; namespace: string; path?: string; local?: true };
   dataDirectory?: string;
   databasePath?: string;
   environment?: NodeJS.ProcessEnv;
@@ -265,13 +262,11 @@ export class NmgService {
     this.#rpcRejections = new RpcRejections(this.databasePath + ".rpc-rejections.sqlite");
     const memoryBackend = options.memoryBackend ?? localMemorySelection(this.databasePath);
     this.#portableMemory = new PortableMemoryService(
-      memoryBackend.kind === "sqlite"
-        ? {
-            ...memoryBackend,
-            path: memoryBackend.path ? resolve(memoryBackend.path) : this.databasePath,
-          }
-        : memoryBackend,
-      memoryBackend.kind === "sqlite" && memoryBackend.local === true,
+      {
+        ...memoryBackend,
+        path: memoryBackend.path ? resolve(memoryBackend.path) : this.databasePath,
+      },
+      memoryBackend.local === true,
       () => this.#configuredEmbeddingClient(),
       () => this.#embeddingError !== null,
       options.evidenceRanker,

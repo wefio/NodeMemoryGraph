@@ -42,7 +42,7 @@
 3. 用测试两瑞都钉住：对条目上带会话的单元，解析返回该单元的会话 id；同一黑板会话里紧接前一个单元跑的那个单元，从产生它的 runner 报告同一个会话 id。
 4. 实地试验测"同一黑板会话里的两个真实单元"对"两个全新会话做同样的工作"，报告每单元裁定、会话 id、tokens、cache 读取与墙钟。
 
-**四条全部满足**，这也是本记录从提案转为已实施的原因。第 1–3 条由 `tests/integration/ooo-session-facts.test.ts`（解析返回黑板上的会话；取消只关闭被取消单元自己的会话；重读能连同动作所依据的事实取回）与 `tests/integration/ooo-session-chain-contract.test.ts`（同一条链经由一个 runner 驱动同样的工作，每单元 token 与会话总量并列报告）钉住；第 4 条是记录在 [融合实地试验](../../experiments/execution/ooo-fusion-trial-2026-09-19/README.md) 里的实地试验，两个臂都走产品路径。**何时**允许走上这条路径的许可规则——以及本记录有意留空的经济性——[在此决定](2026-09-19-when-the-chain-path-may-be-entered.zh-CN.md)。
+**四条全部满足**，这也是本记录从提案转为已实施的原因。第 1–3 条由 `tests/integration/ooo/ooo-session-facts.test.ts`（解析返回黑板上的会话；取消只关闭被取消单元自己的会话；重读能连同动作所依据的事实取回）与 `tests/integration/ooo/ooo-session-chain-contract.test.ts`（同一条链经由一个 runner 驱动同样的工作，每单元 token 与会话总量并列报告）钉住；第 4 条是记录在 [融合实地试验](../../experiments/execution/ooo-fusion-trial-2026-09-19/README.md) 里的实地试验，两个臂都走产品路径。**何时**允许走上这条路径的许可规则——以及本记录有意留空的经济性——[在此决定](2026-09-19-when-the-chain-path-may-be-entered.zh-CN.md)。
 
 ## 仍可能出错的地方
 

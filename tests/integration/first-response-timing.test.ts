@@ -1,3 +1,4 @@
+import { firstResponseClock, recallWaits } from "../helpers/first-response-clock.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
 
@@ -8,22 +9,17 @@ import {
 } from "../../src/host/ops/first-response-timing.ts";
 
 function fixture(slowOnly = false) {
-  let now = 0;
-  let ids = 0;
+  const { clock, advance, ids } = firstResponseClock();
   const events: FirstResponseTimingEvent[] = [];
   const emit = (event: FirstResponseTimingEvent) => {
     events.push(event);
   };
-  const timing = new FirstResponseTiming(slowOnly ? retainSlowRecallEvents(emit) : emit, {
-    now: () => now,
-    wall: () => new Date(now).toISOString(),
-    id: () => `trace-${++ids}`,
-  });
-  return { timing, events, advance: (ms: number) => (now += ms), ids: () => ids };
+  const timing = new FirstResponseTiming(slowOnly ? retainSlowRecallEvents(emit) : emit, clock);
+  return { timing, events, advance, ids };
 }
 
-test("slow recall retention rejects zero, sub-second and exactly one-second waits", () => {
-  for (const milliseconds of [0, 999, 1_000]) {
+test("slow recall retention requires more than one second even with slow output", () => {
+  for (const milliseconds of recallWaits) {
     const { timing, events, advance } = fixture(true);
     timing.setEnabled(true);
     timing.begin("session", "interactive");
@@ -32,11 +28,8 @@ test("slow recall retention rejects zero, sub-second and exactly one-second wait
     advance(20_000);
     timing.mark("first_text");
     timing.end("stop");
-    assert.deepEqual(
-      events,
-      [],
-      `recall at ${milliseconds}ms is not retained, even with slow output`,
-    );
+    if (milliseconds > 1_000) assert.equal(events.at(-1)?.outcome, "stop");
+    else assert.deepEqual(events, [], `unexpected retention at ${milliseconds} ms`);
   }
 });
 

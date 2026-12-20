@@ -32,6 +32,8 @@ Legacy administrative restart remains distinct.
 The normative boundary, recovery conditions and verification are owned by
 [daemon lifecycle](../../design/daemon-lifecycle-design/controlled-code-reload.md#controlled-code-reload-1).
 
+Agents identify the host and coordinate permission for shared daemon handover. [Setup](../../../skills/nmg-memory/SKILL.md#setup-and-connections) uses a global npm package so checkout edits cannot change the installed CLI. Authorized deployments reuse controlled reload.
+
 ## Alternatives considered
 
 - Rename restart to reload: rejected; that supplies neither drain nor handover fencing.

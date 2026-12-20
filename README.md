@@ -34,6 +34,8 @@ Get      (exact evidence):    Opens the selected MemoryRecord, supersession stat
 
 Search headers are compact routing leads, not proof. Passing `activeGraphId` into `get` opens lossless source evidence and preserves disclosure attribution.
 
+For the [HTTP service](onlion/README.md#local-memory-http) alone, set the keys after `npm ci` and run `npm run http`. You can skip agent setup below.
+
 ### Connect your agent
 
 Send this prompt to your agent and let it configure NMG for its host environment:
@@ -52,6 +54,12 @@ Install the required dependencies, build, and configure the integration while
 preserving existing settings and data. Use a native adapter or MCP when
 supported; otherwise use the CLI and Skill. Do not overwrite existing
 configuration or stop or restart a shared daemon that this setup did not start.
+
+For a global CLI, check the active nmg launcher and npm prefix -g, then follow
+nmg-memory setup and run npm run deploy:local. Start HTTP only if requested.
+Check nmg --version --json against the intended commit and runtime path.
+Verify the daemon and host plugin separately. If Codex hooks need review,
+ask me to inspect /hooks. Leave trust decisions to me.
 
 Verify the memory loop with the repository's temporary-store tutorial, then
 check whether the current host can discover or call the configured tools.
@@ -80,14 +88,14 @@ flowchart TB
   Graph["Logical Compute Graphs (ComputeGraphSpec)<br/>Declared Effect, Resource, State-Stamp & Lowering Contracts"] --> Planner
   Planner["ComputePlanner & ComputeBackendRegistry<br/>CSE · Recursive DCE · Linear Fusion · Convex Lowering · V8 Slot Kernel"] --> Runtime
   Runtime["UnifiedRuntimeScheduler & Sync Inline Fast Path<br/>Event-Driven DAG Readiness · Resource Locks · Host Load Governor · Worker Pool"] --> Backends
-  Backends["Storage & Execution Backends<br/>Relational SQLite v2 · WASM SQLite · LanceDB · Optional Embedding Providers"]
+  Backends["Storage & Execution Backends<br/>Relational SQLite v2 · WASM SQLite · Local or S3 image objects · Optional Embedding Providers"]
 ```
 
 - **Two complementary graphs:**
   - **Memory Graph (data model):** stores semantic nodes (`MemoryNode`), explicit node and memory edges, temporal/logical chains (`nmg chain`), multi-dimensional pivot views (`projectGraph`), and temporal/state validity (`eventTime`, `createdAt`, `validFrom`–`validUntil`, `stateKey` + `supersedesId`) in single-file relational SQLite with zero per-write LLM requirement.
   - **Compute Graph (`ComputeGraphSpec`, execution model):** models retrieval, reranking, projection, and write pipelines as composable operator DAGs that can be swapped, benchmarked, and lowered to SQLite pushdowns or V8 slot kernels.
 - **Default locations & semantic isolation:** `~/.nmg/nmg.sqlite` (`NMG_DATA_DIR` overrides) holds durable memory (`LTG`) and `Task Board`; `<project>/.nmg/stg.sqlite` holds project-local provisional memory (`STG`); `NMG_CONFIG_PATH` or `<dataDir>/nmg.config.json` holds shared `L1` overrides ([runtime options](docs/design/hidden-features-registry/feature-register/runtime-config-and-profiles.md)). Facts, preferences, constraints, states, and events carry explicit types and scopes.
-- **Data & daemon operations at a glance:** Inspect health and rejected RPC counts with `npm run cli -- status --json`; reload or restart the local daemon with `npm run cli -- daemon restart`; back up by copying the `.sqlite` files or running `npm run cli -- memory export --json`.
+- **Data & daemon operations at a glance:** Inspect health and rejected RPC counts with `npm run cli "--" status --json`; reload or restart the local daemon with `npm run cli "--" daemon restart`; back up by copying the `.sqlite` files or running `npm run cli "--" memory export --json`.
 
 ## Build with NMG
 
@@ -163,7 +171,7 @@ NMG tracks correctness, runtime efficiency, and retrieval quality across reprodu
 
 | Dimension | Measured result | Workload & source |
 | --- | --- | --- |
-| **Correctness** | Canonical SHA-256 output parity across SQLite pushdown, portable scan, and `LanceMemoryBackend` over `N = 50..2500`, `+08:00` UTC visibility bounds, and concurrent snapshot isolation | Single-host SQLite & embedded LanceDB corpus ([Backend delegation benchmark](docs/experiments/runtime/backend-optimization-delegation-2026-11-26.md)) |
+| **Historical parity experiment** | Canonical SHA-256 output parity across SQLite pushdown, portable scan, and `LanceMemoryBackend` over `N = 50..2500`, `+08:00` UTC visibility bounds, and concurrent snapshot isolation | Single-host SQLite & embedded LanceDB corpus ([Backend delegation benchmark](docs/experiments/runtime/backend-optimization-delegation-2026-11-26.md)) |
 | **Efficiency (Backend lowering)** | At `N = 2500`, SQLite `projectGraph` p50 `4.223 ms` (`0` JS-scanned entities) vs `49.932 ms` portable (`2640` entities); `lexicalSearch` p50 `10.777 ms` vs `18.074 ms`; selective `5%` `userProfile` stays on fast `1.979 ms` portable scan under cost-ratio gating | Multi-scale SQLite vs portable benchmark ([Backend delegation benchmark](docs/experiments/runtime/backend-optimization-delegation-2026-11-26.md)) |
 | **Efficiency (Scheduler & workers)** | Asymmetric DAG median `76.0–88.1 ms` vs `121.2–123.2 ms` wave barrier; mixed foreground P99 `15.2–15.5 ms` vs `22.7–34.3 ms`; 4-worker synthetic CPU `334.776` vs `94.125` tasks/s (matched 8-concurrent hybrid runs vary `-1.5%` to `-22.9%` by run order) | Same-host PR #190 matched & synthetic suites ([Unified runtime benchmark](docs/experiments/runtime/unified-runtime-convergence-2026-11-25.md)) |
 | **Retrieval quality & packing (Nov 2026)** | Over 1,867 queries (`LoCoMo`, `BEAM`, `LongMemEval`) with SQLite BM25 + local 384-d `BGE-small-en-v1.5` (`0 LLM` calls): 3:1 log-odds fusion reaches **`58.46%` Overall Recall@20** (`58.82%` reachable at `5,500` chars) and **`82.69%` Recall@100** (`70.35%` BEAM@100); knapsack packing (`k=40, floor=400, α=0.5`) reaches **`81.0% / 38.5% / 97.7%`** at `16,000` chars; 5-benchmark (`2,639` queries) piecewise rank-band LODO passes `5/5` | Frozen multi-benchmark replay ([Log-odds fusion](docs/experiments/retrieval/local-log-odds-fusion-2026-11-20.md) · [Knapsack Pareto](docs/experiments/retrieval/fulltext-knapsack-pareto-2026-11-20.md) · [Explicit budget](docs/experiments/retrieval/explicit-search-budget-2026-11-21.md) · [Rank-band LODO](docs/decisions/implemented/2026-11-25-advantage-band-chrono-and-deep-tail-recall.md) · [Eval guide](evals/README.md)) |
@@ -186,9 +194,9 @@ Adapters assemble shared tool schemas and **Agent Surface** behavior (compact di
 
 ### CLI, Skill, and HTTP / WASM runtime
 
-- **Standalone CLI:** Run `npm run cli -- <command>` in a checkout (or `nmg <command>` when installed) for `status`, `remember`, `search --compact-json`, `get`, `board`, `chain`, and interactive HTML graph export (`npm run cli -- graph --out memory-graph.html`). Run `npm run cli -- <command> --help` for full flags.
+- **Standalone CLI:** Run `npm run cli "--" <command>` in a checkout (or `nmg <command>` when installed) for `status`, `remember`, `search --compact-json`, `get`, `board`, `chain`, and interactive HTML graph export (`npm run cli "--" graph --out memory-graph.html`). Run `npm run cli "--" <command> --help` for full flags.
 - **Agent Skill:** Link [skills/nmg-memory/SKILL.md](skills/nmg-memory/SKILL.md) into a generic agent's skills directory for CLI-plus-Skill workflows.
-- **HTTP service:** Start a local HTTP memory service with `nmg http --config ./nmg-http.json` (`/health`, `/add`, `/search`); configuration and cloud-adapter reference notes live in [onlion/README.md](onlion/README.md).
+- **HTTP service:** [Set both keys](onlion/README.md#local-memory-http) and start a local HTTP memory service with `npm run http` (`/health`, `/add`, `/search`); configuration and cloud-adapter reference notes live in [onlion/README.md](onlion/README.md).
 - **Development helpers:** Headless Pi inspection/eval helpers (`npm run pi:state`, `npm run pi:prompt`) and QPP controls are documented in [controller design](docs/design/retrieval-confidence-controller/confidence-and-trigger-design.md#caller-specific-activation) and [optional capabilities](skills/nmg-memory/references/optional-capabilities.md).
 
 ## Security boundary

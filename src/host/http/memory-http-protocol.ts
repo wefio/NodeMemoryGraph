@@ -26,16 +26,6 @@ export function httpHash(text: string): string {
   return createHash("sha256").update(text).digest("hex");
 }
 
-export function memoryHttpOperation(
-  method: string,
-  path: string,
-): "health" | "add" | "search" | undefined {
-  if (path === "/health" && (method === "GET" || method === "HEAD")) return "health";
-  if (method !== "POST") return;
-  if (path === "/add") return "add";
-  if (path === "/search") return "search";
-}
-
 export function readHttpTopK(input: JsonObject, fallback?: number): number {
   const value = input.top_k ?? input.topK ?? fallback;
   if (typeof value !== "number" || !Number.isInteger(value) || value < 1 || value > 100)

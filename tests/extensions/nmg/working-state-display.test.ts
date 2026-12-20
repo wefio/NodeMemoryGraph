@@ -2,55 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { SessionActiveGraphRuntime } from "../../../src/engine/session-active-graph.ts";
 import type { SessionActiveGraphSnapshot } from "../../../src/engine/session-active-graph.ts";
-import { registerWorkingStateView } from "../../../plugins/pi/working-state-view.ts";
+import { workingStateHarness } from "./working-state-harness.ts";
 
-type Handler = (event: never, context: never) => Promise<unknown>;
-function harness(read: (id: string) => Promise<SessionActiveGraphSnapshot | null>) {
-  const hooks = new Map<string, Handler>();
-  const widgets: Array<string[] | undefined> = [];
-  const notices: string[] = [];
-  let sessionId = "display-session";
-  const ctx = {
-    mode: "tui",
-    hasUI: true,
-    sessionManager: { getSessionId: () => sessionId },
-    ui: {
-      setWidget(_key: string, lines: string[] | undefined) {
-        widgets.push(lines);
-      },
-      notify(text: string) {
-        notices.push(text);
-      },
-    },
-  };
-  const view = registerWorkingStateView(
-    {
-      on(name: string, handler: Handler) {
-        hooks.set(name, handler);
-      },
-      registerCommand(name: string) {
-        throw new Error(`the state view must not add a top-level command: ${name}`);
-      },
-    } as never,
-    read,
-  );
-  return {
-    ctx,
-    widgets,
-    notices,
-    view,
-    switchSession(id: string) {
-      sessionId = id;
-    },
-    fire(name: string, event: unknown = {}) {
-      assert.ok(hooks.has(name), `missing ${name} hook`);
-      return hooks.get(name)!(event as never, ctx as never);
-    },
-    show() {
-      return view.readForUser(ctx as never);
-    },
-  };
-}
 function seeded() {
   const runtime = new SessionActiveGraphRuntime();
   const binding = runtime.bindWorkingState("display-session");
@@ -64,7 +17,7 @@ function seeded() {
 test("maintained state is visible on startup and directly readable without semantic search", async () => {
   const { runtime } = seeded();
   let reads = 0;
-  const h = harness(async (id) => {
+  const h = workingStateHarness("display-session", async (id) => {
     reads++;
     return runtime.snapshot(id);
   });
@@ -78,7 +31,7 @@ test("maintained state is visible on startup and directly readable without seman
 
 test("state writes refresh the user view; clear and session switch cannot show the old task", async () => {
   const { runtime, binding } = seeded();
-  const h = harness(async (id) => runtime.snapshot(id));
+  const h = workingStateHarness("display-session", async (id) => runtime.snapshot(id));
   await h.fire("session_start");
   runtime.replaceWorkingState(binding, "当前：已验证展示；下一步：协议");
   await h.fire("tool_result", {
@@ -104,7 +57,7 @@ test("owner failure and foreign snapshots never masquerade as current progress",
   const { runtime } = seeded();
   for (const failure of ["throw", "foreign"] as const) {
     let fail = false;
-    const h = harness(async (id) => {
+    const h = workingStateHarness("display-session", async (id) => {
       if (fail && failure === "throw") throw new Error("owner unavailable");
       if (fail)
         return {
@@ -130,7 +83,7 @@ test("a delayed read cannot overwrite newer progress or repaint after shutdown",
   const { runtime, binding } = seeded();
   let delay: ((snapshot: SessionActiveGraphSnapshot | null) => void) | undefined;
   let slow = false;
-  const h = harness(async (id) =>
+  const h = workingStateHarness("display-session", async (id) =>
     slow
       ? new Promise((resolve) => {
           delay = resolve;
@@ -159,7 +112,7 @@ test("widget clipping is explicit and the direct view returns the complete admit
   const { runtime, binding } = seeded();
   const text = Array.from({ length: 14 }, (_, i) => `状态行 ${i}`).join("\n");
   runtime.replaceWorkingState(binding, text);
-  const h = harness(async (id) => runtime.snapshot(id));
+  const h = workingStateHarness("display-session", async (id) => runtime.snapshot(id));
   await h.fire("session_start");
   assert.match(h.widgets.at(-1)!.join("\n"), /nmg state/u);
   assert.ok(h.widgets.at(-1)!.length <= 8);
@@ -169,7 +122,7 @@ test("widget clipping is explicit and the direct view returns the complete admit
 
 test("the preview switch hides and restores the user view without touching the state", async () => {
   const { runtime, binding } = seeded();
-  const h = harness(async (id) => runtime.snapshot(id));
+  const h = workingStateHarness("display-session", async (id) => runtime.snapshot(id));
   await h.fire("session_start");
   assert.match(h.widgets.at(-1)!.join("\n"), /当前：实现展示/u);
   await h.view.setPreview(false, h.ctx as never);
@@ -189,7 +142,7 @@ test("the preview switch hides and restores the user view without touching the s
 test("unified AG writes refresh the view; board operations and state reads do not", async () => {
   const { runtime, binding } = seeded();
   let reads = 0;
-  const h = harness(async (id) => {
+  const h = workingStateHarness("display-session", async (id) => {
     reads++;
     return runtime.snapshot(id);
   });
@@ -219,7 +172,7 @@ test("unified AG writes refresh the view; board operations and state reads do no
 
 test("a non-interactive host keeps the read-only view without terminal UI", async () => {
   const { runtime } = seeded();
-  const h = harness(async (id) => runtime.snapshot(id));
+  const h = workingStateHarness("display-session", async (id) => runtime.snapshot(id));
   h.ctx.mode = "rpc";
   await h.fire("session_start");
   assert.equal(h.widgets.length, 0);

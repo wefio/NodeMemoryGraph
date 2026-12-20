@@ -431,7 +431,7 @@ routes:
       - docs/design/ooo-fusion-planning.md
     tests:
       [
-        tests/integration/ooo-*.test.ts,
+        tests/integration/ooo/ooo-*.test.ts,
         tests/integration/task-semantics*.test.ts,
         tests/integration/task-refinement*.test.ts,
       ]
@@ -478,12 +478,7 @@ routes:
     owners:
       - docs/design/design.md
       - docs/design/tiered-disclosure-design.md
-    tests:
-      [
-        tests/integration/leaf-summarizer.test.ts,
-        tests/integration/summary-drain.test.ts,
-        tests/core/store/node-summaries.test.ts,
-      ]
+    tests: [tests/core/scheduler/unified-runtime-scheduler.test.ts]
     verify:
       blocking: [check, test:product, build]
       advisory: []

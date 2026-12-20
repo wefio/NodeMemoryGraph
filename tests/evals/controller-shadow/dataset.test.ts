@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { naturalFeedback, replayBudget, singleCandidateRetrieval } from "../shadow-events.ts";
 
 import {
   buildShadowDataset,
@@ -116,22 +117,26 @@ function taskEvents(
   recordedAt: string,
 ): ShadowEvaluationEvent[] {
   const retrieval: ShadowRetrievalEvent = {
-    version: 1,
-    type: "retrieval",
-    graphId,
-    sessionId: `session-${graphId}`,
-    recordedAt,
-    origin: "tool",
-    query: `query ${semanticTaskId}`,
-    queryTaskId: `query:${semanticTaskId}`,
-    candidateMemoryIds: ["memory-1"],
-    candidateNodeIds: ["node-1"],
-    selections: [],
-    qpp: null,
-    baselineNodeIds: ["node-1"],
-    learnedNodeIds: ["node-1"],
-    changed: false,
-    controllerTrainingSteps: 0,
+    ...singleCandidateRetrieval({
+      graphId,
+      sessionId: `session-${graphId}`,
+      task: semanticTaskId,
+      recordedAt,
+      memoryId: "memory-1",
+      nodeId: "node-1",
+      costs: {
+        retrievalLatencyMs: 1,
+        controllerLatencyMs: 0.1,
+        injectedCharacters: 40,
+        injectedEstimatedTokens: 10,
+        recordsRead: 1,
+        estimatedTokens: 20,
+        nodesRead: 1,
+        edgesRead: 0,
+        graphHops: 0,
+        deepestTier: 0,
+      },
+    }),
     controllerFeatures: {
       protocolVersion: 2,
       global: Array<number>(CONTROLLER_FEATURE_COUNT).fill(0),
@@ -139,28 +144,7 @@ function taskEvents(
       nodes: { "node-1": Array<number>(CONTROLLER_FEATURE_COUNT).fill(0) },
       edges: {},
     },
-    budget: {
-      maxNodes: 8,
-      maxEdges: 12,
-      maxEvidence: 13,
-      maxTokens: 4_000,
-      maxGraphHops: 1,
-      maxLocalTier: 1,
-      maxTierBudget: 1,
-      maxLatencyMs: 500,
-    },
-    costs: {
-      retrievalLatencyMs: 1,
-      controllerLatencyMs: 0.1,
-      injectedCharacters: 40,
-      injectedEstimatedTokens: 10,
-      recordsRead: 1,
-      estimatedTokens: 20,
-      nodesRead: 1,
-      edgesRead: 0,
-      graphHops: 0,
-      deepestTier: 0,
-    },
+    budget: replayBudget(),
   };
   return [
     retrieval,
@@ -174,22 +158,14 @@ function taskEvents(
       attributedMemoryIds: ["memory-1"],
       method: "verified_claim_support",
     },
-    {
-      version: 1,
-      type: "feedback",
-      collectionOrigin: "natural",
-      graphId,
-      sessionId: retrieval.sessionId,
-      recordedAt,
-      semanticTaskId,
+    naturalFeedback(retrieval, semanticTaskId, {
       taskSuccess: true,
       userCorrection: false,
       evidenceSufficient: true,
       expansionUseful: false,
       excessiveNoise: false,
       noMemoryNeeded: false,
-      memoryMisleading: null,
-    },
+    }),
   ];
 }
 

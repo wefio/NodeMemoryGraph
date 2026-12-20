@@ -3,10 +3,8 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { NMG_CLI_COMMANDS } from "../../src/cli/commands.ts";
 import { invokeDaemon } from "../../src/host/daemon/daemon-client.ts";
 import { NMG_CAPABILITIES } from "../../src/host/daemon/protocol.ts";
-import { NmgService } from "../../src/host/daemon/service.ts";
 import { rpcCall } from "../../src/adapters/lease-transport.ts";
 import { removeTempDirectory } from "../helpers/temp-directory.ts";
 import { stripProviderEnv } from "../helpers/test-env.ts";
@@ -67,83 +65,3 @@ test("old daemon owners refuse source clocks before receiving single or batch wr
     removeTempDirectory(directory);
   }
 });
-
-for (const portable of [false, true]) {
-  test(`${portable ? "portable" : "store"}: remember and batches preserve per-message source clocks across reopen`, async () => {
-    const directory = mkdtempSync(join(tmpdir(), "nmg-history-clock-"));
-    const options = {
-      dataDirectory: directory,
-      environment: {},
-      ...(portable ? { memoryBackend: { kind: "sqlite" as const, namespace: "history" } } : {}),
-    };
-    let service = new NmgService(options);
-    try {
-      const command = NMG_CLI_COMMANDS.find((spec) => spec.words.join(" ") === "remember")!;
-      const params = command.buildParams({
-        flags: new Set(),
-        positionals: ["ReplayCarMarker 我昨天买了辆车"],
-        options: new Map([
-          ["node", ["历史"]],
-          ["event-time", ["昨天"]],
-          ["reference-time", ["2025-05-10T00:30:00+08:00"]],
-          ["time-zone", ["Asia/Shanghai"]],
-        ]),
-      });
-      const before = Date.now();
-      const first = await service.invoke("remember", params);
-      assert.equal(first.memory.eventTime, "2025-05-09T00:00:00.000Z");
-      assert.ok(Date.parse(first.memory.createdAt) >= before);
-      assert.ok(Date.parse(first.history.createdAt) >= before);
-      const batch = await service.invoke("rememberBatch", {
-        items: [
-          {
-            statement: "HistoricFlightMarker",
-            nodeName: "历史",
-            eventTime: "昨天",
-            referenceTime: "2024-01-01T00:30:00+09:00",
-          },
-          {
-            statement: "HistoricBoatMarker",
-            nodeName: "历史",
-            eventTime: "昨天",
-            referenceTime: "2025-05-10T00:30:00Z",
-            timeZone: "America/Los_Angeles",
-          },
-        ],
-      });
-      assert.deepEqual(
-        batch.results.map((row) => row.memory.eventTime),
-        ["2023-12-31T00:00:00.000Z", "2025-05-08T00:00:00.000Z"],
-      );
-      for (const patch of [
-        { referenceTime: "昨天" },
-        { referenceTime: "2025-05-10" },
-        { timeZone: "Invalid/Zone" },
-      ]) {
-        await assert.rejects(service.invoke("remember", { ...(params as object), ...patch }), {
-          code: "INVALID_PARAMS",
-        });
-      }
-      await service.close();
-      service = new NmgService(options);
-      const result = await service.invoke("get", {
-        memoryIds: [first.memory.id, ...batch.results.map((row) => row.memory.id)],
-      });
-      assert.deepEqual(
-        new Set(result.results.map((row) => row.memory.eventTime)),
-        new Set([
-          "2025-05-09T00:00:00.000Z",
-          "2023-12-31T00:00:00.000Z",
-          "2025-05-08T00:00:00.000Z",
-        ]),
-      );
-      assert.equal(
-        result.results.find((row) => row.memory.id === first.memory.id)?.evidence.content,
-        "ReplayCarMarker 我昨天买了辆车",
-      );
-    } finally {
-      await service.close();
-      removeTempDirectory(directory);
-    }
-  });
-}

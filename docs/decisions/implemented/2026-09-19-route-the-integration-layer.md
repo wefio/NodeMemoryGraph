@@ -30,7 +30,7 @@ directory:
   two renames `check-ticket.ts` and `check-runner.ts`, and the five `task-*.ts`
   files; owners `docs/design/ooo-execution-bootstrap.md`,
   `docs/design/task-unit-semantics.md`, `docs/design/ooo-fusion-planning.md`;
-  tests `tests/integration/ooo-*.test.ts` and
+  tests `tests/integration/ooo/ooo-*.test.ts` and
   `tests/integration/task-semantics*.test.ts`.
 
 Both declare `verify: blocking: [check, test:product, build]` and `advisory: []`,

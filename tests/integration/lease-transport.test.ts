@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { jsonRpc, writeLease } from "../helpers/lease.ts";
 
 import {
   RPC_TIMEOUT_MS,
@@ -14,29 +15,6 @@ import {
   liveLease,
   rpcCall,
 } from "../../src/adapters/lease-transport.ts";
-
-function writeLease(directory: string, overrides: Record<string, unknown> = {}): void {
-  mkdirSync(directory, { recursive: true });
-  writeFileSync(
-    join(directory, "nmg.sqlite.server.json"),
-    JSON.stringify({
-      transport: "http",
-      host: "127.0.0.1",
-      port: 28_926,
-      token: "0123456789abcdef0123456789abcdef",
-      pid: process.pid,
-      protocol: "nmg.v9",
-      ...overrides,
-    }),
-  );
-}
-
-function jsonRpc(result: unknown): Response {
-  return new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result }), {
-    status: 200,
-    headers: { "content-type": "application/json" },
-  });
-}
 
 /** Spawn a node process that exits immediately and reuse its (now dead) pid. */
 function deadNodePid(): number {

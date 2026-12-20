@@ -88,7 +88,7 @@ Bound the embedding path by the invocation:
 | the timeouts were not the arrears window | the 21 provider rejections are all inside 10:44:17-10:45:36, after the last timeout at 10:43:36                          |
 | the path issued one call per text        | before the change, a search over six pending records produced **7 embedding calls with 1/1/1/1/1/1/1 inputs**            |
 | it now issues one call                   | after the change, the same search produces **1 call with 8 inputs**, and the test asserts it                             |
-| a timeout is not retried                 | `tests/core/openai-embedding.test.ts`: a server slower than the budget is contacted exactly once, past both retry delays |
+| a timeout is not retried                 | `tests/core/embedding/openai-embedding.test.ts`: a server slower than the budget is contacted exactly once, past both retry delays |
 | resets still retry                       | same file: a socket destroyed on the first attempt is retried and the embedding succeeds on the second                   |
 
 ## What this does and does not establish

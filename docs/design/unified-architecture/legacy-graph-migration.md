@@ -9,7 +9,7 @@
 
 The legacy path used `NmgService` → `NmgStore` and its write, retrieval, graph,
 and maintenance mixins. The default routes local memory through
-`MemoryEngine` → `MemoryBackend` → SQLite or LanceDB.
+`MemoryEngine` → `MemoryBackend` → SQLite.
 
 | Responsibility                    | Legacy path                                                                                                                                                     | Unified engine and remaining difference                                                                                                                                                                                                                                                                                                                                                                   |
 | --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -19,7 +19,7 @@ and maintenance mixins. The default routes local memory through
 | Node identity and graph           | SQLite graph tables with node redirects, merges/splits, evidence and relation metadata.                                                                         | Node/edge payloads and bounded expansion. Reuses active LTG node IDs by name, including imported IDs. Spelling variants, provisional-node identity, topology transforms and retrieval semantics still differ.                                                                                                                                                                                             |
 | Retrieval                         | Native SQLite candidate queries and indexes, with scope/actor and time filters, vector/FTS, AG and history.                                                     | Lexical, vector and hybrid retrieval, exact get, event-time bounds and project-scoped host recall. Supersession-aware ranking and legacy chain expansion heuristics remain distinct.                                                                                                                                                                                                                      |
 | Lifecycle and surrounding records | Deletion, markers, promotion, retention, chains, tesserae, feedback, session data, audit, and projections.                                                      | Unified lifecycle writes cover withdrawal, resolution, reopening, supersession, relation proposals and claim outcomes. Local SQLite projects existing chain membership and edges and indexes file bookmarks. Explicit search and get can resolve file locations. The daemon owns session projections and feedback. Chain editing and legacy topology and retention operations require separate migration. |
-| Physical layout                   | `memory_records`, `memory_nodes`, `history_records`, `memory_evidence_links`, `node_relations` and auxiliary SQLite tables.                                     | Native SQLite namespace/entity/FTS tables, or Lance entity data plus published head. Both encode node, memory, evidence and edge domain values with the original IDs on import.                                                                                                                                                                                                                           |
+| Physical layout                   | `memory_records`, `memory_nodes`, `history_records`, `memory_evidence_links`, `node_relations` and auxiliary SQLite tables.                                     | Native SQLite namespace/entity/FTS tables encode node, memory, evidence and edge domain values with the original IDs on import.                                                                                                                                                                                                                           |
 | Local coordination                | Task Board, run, events and activity in SQLite behind the store.                                                                                                | Service and orchestration see narrow coordination ports. The existing local SQLite implementation remains the owner. When SQLite also holds memory, both sets of tables use the same file.                                                                                                                                                                                                                |
 
 The retired engine, maintenance tools and experiments are preserved at [the archived revision](https://github.com/wefio/NodeMemoryGraph/tree/3cf3bec2147925f49545775f2ff8aa25e00404f0). Current migration contracts build old fixtures from SQLite rows. The NMG HTTP service uses the same MemoryEngine on request-scoped SQLite snapshots. The object manifest publishes the new image after a successful write.
@@ -27,11 +27,11 @@ The retired engine, maintenance tools and experiments are preserved at [the arch
 ## Rehearse the domain graph
 
 On a disposable copy of a current legacy SQLite file, call
-`readLegacyMemorySnapshot(path)` from `src/core/store/legacy-memory-snapshot.ts`.
+`readLegacyMemorySnapshot(path)` from `src/backends/sqlite/legacy/legacy-memory-snapshot.ts`.
 Its read transaction pins a snapshot without initiating schema upgrades or writes.
 Pass the returned entities and a fresh backend namespace to
-`importMemoryGraph(backend, entities)` from `src/core/memory/graph-import.ts`.
-Use either `SqliteMemoryBackend` or `LanceMemoryBackend`. The SQLite
+`importMemoryGraph(backend, entities)` from `src/engine/graph-import.ts`.
+Use `SqliteMemoryBackend`. The SQLite
 rehearsal can use the same disposable file as the source and its Task Board.
 
 The rehearsal fits in one atomic publication of up to 512 entities. It preserves
@@ -43,12 +43,10 @@ snapshot acknowledges the same publication. Coordination and auxiliary tables st
 outside the import. This is a bounded library exercise on trusted data.
 
 The [migration contract tests](../../../tests/core/legacy-memory-migration.test.ts)
-read back imported payloads from both implementations, check current state
+read back imported payloads from SQLite, check current state
 visibility and session isolation, follow the original edge, and append a successor
 to a migrated state at its original node. They also read the original Task Board
 after import and check that the source graph remains readable with the same data.
-Lance exercises native local objects for this migration. The backend has a
-separate S3 protocol fixture.
 
 ## Full SQLite copy and recovery
 

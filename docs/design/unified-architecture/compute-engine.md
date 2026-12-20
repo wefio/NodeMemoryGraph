@@ -33,7 +33,7 @@ flowchart TB
 `ComputeBackendRegistry` (`src/core/compute-lowering.ts`) separates backend capabilities, conversion rules, and lowering targets (`SQLITE_BACKEND_ADAPTER` `relational-v2`, `PORTABLE_BACKEND_ADAPTER` `portable-v1`, `JS_V8_BACKEND_ADAPTER` `v8-slot-v1`) from core planning:
 
 - **Convexity and cost gating:** `isLegalConvexRegion` checks single-exit dominance, DAG convexity, and effect/lock safety; `shouldApplyLowering` delegates when lowered plus conversion cost clears `estimatedBaselineMs * optimization.costRatioThreshold`.
-- **SQLite pushdowns and parity:** Regions lower into indexed SQL queries (`project_memories_with_topology`, `user_profile_query`, `lexical_search_page`, `ordered_get_page`, `profileEvidenceLinks`, UTC-normalized timestamps) in `src/core/memory/sqlite-relational.ts`, falling back identically to `portable_scan`.
+- **SQLite pushdowns and parity:** Regions lower into indexed SQL queries (`project_memories_with_topology`, `user_profile_query`, `lexical_search_page`, `ordered_get_page`, `profileEvidenceLinks`, UTC-normalized timestamps) in `src/backends/sqlite/sqlite-relational.ts`, falling back identically to `portable_scan`.
 - **JS/V8 kernels:** `compileSyncPlanKernel` compiles lock-free sync DAGs into fixed-slot closures, `compileFusedChainSyncRunner` binds linear `fused_chain` steps without `new Function`, and `RerankCandidateIndex` caches per-batch indices behind a `WeakMap` ([decision](../../decisions/implemented/2026-11-26-backend-optimization-delegation-and-lowering.md)).
 
 ## Runtime policy and resource ownership
@@ -108,9 +108,9 @@ Production memory paths execute registered compute graphs through narrow ports (
 | HTTP turn preprocessing | `DEFAULT_HTTP_WRITE_PREPROCESS_GRAPH` | `HTTP_WRITE_PREPROCESS_REGISTRY` (`src/integration/http-write-preprocess.ts`) |
 | HTTP profile supplement projection | `DEFAULT_HTTP_PROFILE_GRAPH` | `HTTP_PROFILE_COMPUTE_REGISTRY` (`src/integration/http-profile-view.ts`) |
 
-- **Dependency isolation:** `tests/core/compute-architecture-guardrails.test.ts` enforces zero imports from SQLite, LanceDB, or `MemoryEngine` inside core compute, planner, domain graph, and hydration modules, and zero compute imports inside SQLite/LanceDB storage modules.
+- **Dependency isolation:** `tests/core/compute-architecture-guardrails.test.ts` enforces zero imports from SQLite or `MemoryEngine` inside core compute, planner, domain graph, and hydration modules, and zero compute imports inside SQLite storage modules.
 - **Transactional coupling boundary:** `MemoryEngine` retains `openRead`/`closeRead` lifetime control, synchronous pre-read input validation, and optimistic `mutate` retry/receipt replay over `MemoryBackend.commit`. Write graphs only plan entity mutations onto `MemoryPlan` and never commit directly.
-- **Entry points.** CLI, daemon RPC and MCP host adapters reach `PortableMemoryService` and its SQLite/LanceDB engine. WorkBuddy and DSH use shared recall, workspace and coordination helpers on the client side. Local HTTP and Onlion delegate retrieval to `HttpMemoryService`; Onlion owns partition and pending-log visibility. `runGraphExperiments` and decoupled retrieval use the production graph executor. Agent task scheduling in the OoO integration owns session, authorization and task-commit lifecycles.
+- **Entry points.** CLI, daemon RPC and MCP host adapters reach `PortableMemoryService` and its SQLite engine. WorkBuddy and DSH use shared recall, workspace and coordination helpers on the client side. Local HTTP and Onlion delegate retrieval to `HttpMemoryService`; Onlion owns partition and pending-log visibility. `runGraphExperiments` and decoupled retrieval use the production graph executor. Agent task scheduling in the OoO integration owns session, authorization and task-commit lifecycles.
 
 ## Operator onboarding and extension boundaries
 

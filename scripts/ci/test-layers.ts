@@ -1,11 +1,5 @@
-// Which layer of the pyramid a test file belongs to, derived from what it crosses.
-//
-// The pyramid is about cost and isolation, not folder names, so the layer is read from the
-// test's own source: a test that spawns the product binary pays for a process boundary, a
-// test that opens a real SQLite file or a temp directory pays for the filesystem, and what
-// remains runs in process with nothing to fake. A folder-based table would be a second copy
-// of that fact, and `tests/core` alone holds all three (a pure ranking test, a store test on
-// a real database file, and a test that starts the CLI).
+// Ordinary files use their most expensive observed boundary. Scenario files
+// declare independent callbacks and can participate in several layers.
 //
 // Reading the source has one hole: a test that leaves the process through a helper reads as
 // unit. The unit tier therefore runs with `tests/helpers/unit-seal.ts` preloaded, which throws
@@ -14,7 +8,9 @@
 //
 // Modes:
 //   --list <layer>   print that layer's files, one per line
-//   --stats          files and share per layer
+//   --stats --topics [text]  group files and runnable layers by name, optionally filter paths
+//   --stats          files and share per layer, or --stats --scenarios for declared callbacks
+//   --through <layer> [route ...]  local product feedback through this layer
 //   --run <layer>    run the layer through `node --test`; other flags after the layer are
 //                    forwarded, so `--run unit --watch` is the inner loop
 //   --run <layer> --coverage
@@ -24,12 +20,17 @@
 import { globSync, existsSync, readFileSync, rmSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { createRequire } from "node:module";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 
-export type TestLayer = "unit" | "integration" | "e2e";
-
-/** Cheapest first: this is the order the pyramid asks a developer to run. */
-export const LAYERS: readonly TestLayer[] = ["unit", "integration", "e2e"];
+import {
+  scenarioLayers,
+  isScenarioFile,
+  scenarioCondition,
+  LAYERS,
+  type TestLayer,
+} from "./scenario-layers.ts";
+import { productTestFiles } from "./ci-uncovered-tests.ts";
+export { LAYERS, type TestLayer };
 
 /**
  * A child process is the boundary that makes a test end-to-end. Everything the test asserts
@@ -68,10 +69,13 @@ export const OVERRIDES: ReadonlyMap<string, { layer: TestLayer; reason: string }
     { layer: "e2e", reason: "samples the process tree of a live daemon" },
   ],
   [
-    "tests/integration/ooo-post-commit-notification.test.ts",
+    "tests/integration/ooo/ooo-post-commit-notification.test.ts",
     { layer: "e2e", reason: "posts through the committed CLI" },
   ],
-  ["tests/integration/ooo-verification.test.ts", { layer: "e2e", reason: "runs the verifier CLI" }],
+  [
+    "tests/integration/ooo/ooo-verification.test.ts",
+    { layer: "e2e", reason: "runs the verifier CLI" },
+  ],
   ["tests/support/test-runtime.test.ts", { layer: "e2e", reason: "starts a real HTTP daemon" }],
   [
     "tests/scripts/complexity-gate.test.ts",
@@ -136,12 +140,26 @@ export interface LayerReport {
 export function partitionTests(
   root = process.cwd(),
   overrides: ReadonlyMap<string, { layer: TestLayer; reason: string }> = OVERRIDES,
+  files = collectTestFiles(root),
 ): Map<TestLayer, LayerReport> {
   const report = new Map<TestLayer, LayerReport>(
     LAYERS.map((layer) => [layer, { files: [], evidence: new Map() }]),
   );
-  for (const file of collectTestFiles(root)) {
+  for (const file of files) {
     const source = readFileSync(join(root, file), "utf8");
+    if (isScenarioFile(file)) {
+      const scenarios = scenarioLayers(file, source);
+      for (const layer of LAYERS) {
+        const names = [...scenarios]
+          .filter(([, exemptions]) => !exemptions.has(layer))
+          .map(([name]) => name);
+        if (!names.length) continue;
+        const bucket = report.get(layer)!;
+        bucket.files.push(file);
+        bucket.evidence.set(file, names.join(", "));
+      }
+      continue;
+    }
     const layer = classifyTest(file, source, overrides);
     const bucket = report.get(layer)!;
     bucket.files.push(file);
@@ -168,7 +186,7 @@ export function checkLayers(
   const errors: string[] = [];
   const report = partitionTests(root, overrides);
   const files = collectTestFiles(root);
-  const classified = LAYERS.reduce((sum, layer) => sum + report.get(layer)!.files.length, 0);
+  const classified = new Set(LAYERS.flatMap((layer) => report.get(layer)!.files)).size;
   if (classified !== files.length) {
     errors.push(`partition covers ${classified} of ${files.length} test files`);
   }
@@ -190,10 +208,46 @@ function percent(part: number, whole: number): string {
   return whole === 0 ? "0%" : `${Math.round((part / whole) * 100)}%`;
 }
 
+function printScenarios(root: string) {
+  console.log("unit    integration  e2e     file / scenario (declared only)");
+  for (const file of collectTestFiles(root).filter(isScenarioFile)) {
+    for (const [name, exemptions] of scenarioLayers(file, readFileSync(join(root, file), "utf8"))) {
+      const cells = LAYERS.map((layer) =>
+        (exemptions.has(layer) ? "exempt" : "yes").padEnd(Math.max(6, layer.length) + 2),
+      );
+      console.log(cells.join("") + file + " / " + name);
+      for (const [layer, note] of exemptions)
+        console.log(`  ${layer}: ${note.exempt} Evidence: ${note.evidence}`);
+    }
+  }
+}
+
+/** Use filename stems for discovery only. Directory names and layer assignments stay independent. */
+function printTopics(root: string, filter = "") {
+  const needle = filter.replaceAll("\\", "/").toLowerCase();
+  const files = collectTestFiles(root).filter((file) => file.toLowerCase().includes(needle));
+  if (!files.length) throw new Error(`No test files match "${filter}"`);
+  const report = partitionTests(root, OVERRIDES, files);
+  const topics = new Map<string, string[]>();
+  for (const file of files) {
+    const topic = basename(file, ".test.ts").replace(/(?:\.(?:scenario|regression))+$/, "");
+    const layers = LAYERS.filter((layer) => report.get(layer)!.evidence.has(file));
+    const entries = topics.get(topic) ?? [];
+    entries.push(`  ${file} [${layers.join(", ")}]`);
+    topics.set(topic, entries);
+  }
+  console.log(`Topics: ${topics.size}  Files: ${files.length}`);
+  for (const name of [...topics.keys()].sort()) {
+    const entries = topics.get(name)!;
+    console.log(`${name} (${entries.length})`);
+    console.log(entries.join("\n"));
+  }
+}
+
 function printStats(root: string): void {
   const report = partitionTests(root);
-  const total = LAYERS.reduce((sum, layer) => sum + report.get(layer)!.files.length, 0);
-  console.log(`layer        files  share`);
+  const total = new Set(LAYERS.flatMap((layer) => report.get(layer)!.files)).size;
+  console.log("layer        files  share (scenario files can span layers)");
   for (const layer of LAYERS) {
     const files = report.get(layer)!.files.length;
     console.log(`${layer.padEnd(12)} ${String(files).padStart(5)}  ${percent(files, total)}`);
@@ -201,9 +255,12 @@ function printStats(root: string): void {
   console.log(`${"total".padEnd(12)} ${String(total).padStart(5)}`);
 }
 
-function runLayer(root: string, layer: TestLayer, forwarded: string[]): Promise<number> {
-  const report = partitionTests(root);
-  const files = report.get(layer)!.files;
+function runLayer(
+  root: string,
+  layer: TestLayer,
+  forwarded: string[],
+  files = partitionTests(root).get(layer)!.files,
+): Promise<number> {
   if (files.length === 0) {
     console.error(`no test files classified as ${layer}`);
     return Promise.resolve(1);
@@ -226,6 +283,7 @@ function runLayer(root: string, layer: TestLayer, forwarded: string[]): Promise<
  */
 export function testArgs(layer: TestLayer, forwarded: string[], files: string[]): string[] {
   const args = ["--experimental-strip-types", "--test", "--test-concurrency=8"];
+  if (files.some(isScenarioFile)) args.push(scenarioCondition(layer));
   if (layer === "unit") args.push("--import", "./tests/helpers/unit-seal.ts");
   return [...args, ...forwarded, ...files];
 }
@@ -386,15 +444,59 @@ function listCommand(root: string, argument: string): number {
 
 function whyCommand(root: string, argument: string): number {
   const report = partitionTests(root);
+  let found = false;
   for (const layer of LAYERS) {
     const evidence = report.get(layer)!.evidence.get(argument);
     if (evidence) {
       console.log(`${argument}: ${layer} (${evidence})`);
-      return 0;
+      found = true;
     }
   }
+  if (found) return 0;
   console.error(`${argument} is not a test file under tests/`);
   return 1;
+}
+
+/** Local feedback only. Route globs may also name helpers or advisory suites. */
+export async function throughPlan(root: string, depth: TestLayer, routeIds: string[]) {
+  const products = productTestFiles(root, new Set(collectTestFiles(root)));
+  const layers = LAYERS.slice(0, LAYERS.indexOf(depth) + 1);
+  const report = partitionTests(root, OVERRIDES, [...products].sort());
+  const selected = new Set<string>();
+  if (routeIds.length) {
+    const { readRouteDeclarations } = await import("../../src/rcp/planner.ts");
+    const { resolveRouteTestFiles } = await import("../../src/rcp/providers.ts");
+    const routes = readRouteDeclarations(root);
+    for (const id of new Set(routeIds)) {
+      const route = routes.find((r) => r.id === id);
+      if (!route) throw new Error(`unknown route: ${id}`);
+      const matches = new Set(resolveRouteTestFiles(root, route.tests));
+      const files = layers.flatMap((layer) =>
+        report.get(layer)!.files.filter((file) => matches.has(file)),
+      );
+      if (!files.length) throw new Error(`no product tests through ${depth} for route: ${id}`);
+      for (const file of files) selected.add(file);
+    }
+  }
+  return layers
+    .map((layer) => ({
+      layer,
+      files: report.get(layer)!.files.filter((file) => !routeIds.length || selected.has(file)),
+    }))
+    .filter((group) => group.files.length);
+}
+
+async function throughCommand({ root, argument, rest }: Invocation) {
+  const depth = readLayer("--through", argument);
+  if (!depth) return 1;
+  const plan = await throughPlan(root, depth, rest);
+  if (!plan.length) throw new Error(`no product tests through ${depth}`);
+  for (const { layer, files } of plan) {
+    console.log(`Local product tests: ${layer} (${files.length} files)`);
+    const code = await runLayer(root, layer, [], files);
+    if (code) return code;
+  }
+  return 0;
 }
 
 async function runCommand(root: string, argument: string, rest: string[]): Promise<number> {
@@ -408,19 +510,24 @@ async function runCommand(root: string, argument: string, rest: string[]): Promi
 }
 
 const COMMANDS: Record<string, Command> = {
-  "--stats": async ({ root }) => {
-    printStats(root);
+  "--stats": async ({ root, argument, rest }) => {
+    if (argument === "--topics") {
+      if (rest.length > 1) throw new Error(USAGE);
+      printTopics(root, rest[0]);
+    } else if (argument === "--scenarios") printScenarios(root);
+    else printStats(root);
     return 0;
   },
   "--check": async ({ root }) => checkCommand(root),
   "--list": async ({ root, argument }) => listCommand(root, argument),
   "--why": async ({ root, argument }) => whyCommand(root, argument),
+  "--through": throughCommand,
   "--run": async ({ root, argument, rest }) => runCommand(root, argument, rest),
 };
 
 const USAGE =
   "usage: test-layers.ts --list <layer> | --run <layer> [--coverage] [node --test flags] | " +
-  "--stats | --check | --why <file>";
+  "--through <layer> [route ...] | --stats [--scenarios | --topics [text]] | --check | --why <file>";
 
 async function main(argv: string[]): Promise<number> {
   const [flag, argument = "", ...rest] = argv;
@@ -434,5 +541,10 @@ async function main(argv: string[]): Promise<number> {
 
 // Only run when invoked as a program, so the guard test can import the classifier.
 if (process.argv[1]?.replace(/\\/g, "/").endsWith("scripts/ci/test-layers.ts")) {
-  process.exit(await main(process.argv.slice(2)));
+  process.exit(
+    await main(process.argv.slice(2)).catch((error: unknown) => {
+      console.error(error instanceof Error ? error.message : String(error));
+      return 1;
+    }),
+  );
 }

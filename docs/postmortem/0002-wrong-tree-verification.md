@@ -25,7 +25,7 @@ that test file was not one of them - so the version that reached the remote stil
 which that same commit had dropped. The suite was red on the branch as pushed.
 
 It was found by accident, while stashing the working tree before an unrelated run: the stashed (committed)
-state failed with `no such table: ooo_probe_tasks` at `tests/integration/ooo-run-namespace.test.ts:93`. The
+state failed with `no such table: ooo_probe_tasks` at `tests/integration/ooo/ooo-run-namespace.test.ts:93`. The
 repair is commit `13317c82`, whose message states the gap in its own body.
 
 ## Impact
@@ -40,7 +40,7 @@ matters is narrower and does not depend on that answer: a reviewer who trusted m
 ## Timeline
 
 - The four B2 commits are prepared and the product suite is run - green - against the working tree.
-- The commits are staged selectively, by the files I had edited. `tests/integration/ooo-run-namespace.test.ts`
+- The commits are staged selectively, by the files I had edited. `tests/integration/ooo/ooo-run-namespace.test.ts`
   is not among them, although B2 is what invalidated it.
 - The branch is pushed and the pull request updated.
 - A later run stashes the working tree to test something else, and the committed state fails by name

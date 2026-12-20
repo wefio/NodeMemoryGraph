@@ -37,7 +37,7 @@ uses a real Store to verify per-task/attempt/entry session facts. They establish
 write, not a product implementation of `DispatchBoard`. Relevant verification, run from the worktree:
 
 ```sh
-node --experimental-strip-types --test tests/integration/ooo-dispatch.test.ts tests/integration/ooo-fusion-plan.test.ts tests/integration/ooo-session-facts.test.ts tests/cli/task-run-surface.test.ts
+node --experimental-strip-types --test tests/integration/ooo/ooo-dispatch.test.ts tests/integration/ooo/ooo-fusion-plan.test.ts tests/integration/ooo/ooo-session-facts.test.ts tests/cli/task-run-surface.test.ts
 ```
 
 Result: **41 passed, 0 failed**. The service tests invoke the product service in-process; they are not

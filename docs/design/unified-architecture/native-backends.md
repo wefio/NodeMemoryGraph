@@ -7,13 +7,12 @@
 
 ## Application boundary
 
-`src/core/memory/engine.ts` owns admission, evidence, normalized duplicate detection,
+`src/engine/engine.ts` owns admission, evidence, normalized duplicate detection,
 state replacement, session visibility, graph links and bounded retrieval, delegating
 search, view projection, and change planning to composable graphs defined in the
 [compute engine design](compute-engine.md). It uses
 the asynchronous `MemoryBackend` domain port. Transport, credentials and local
-coordination stay outside that engine. The native backend dynamically loads
-`@lancedb/lancedb` 0.41.0; the SQLite backend uses `node:sqlite`.
+coordination stay outside that engine. SQLite uses `node:sqlite`.
 
 ```mermaid
 flowchart TB
@@ -22,9 +21,9 @@ flowchart TB
   Service --> Engine[Memory engine]
   Engine --> Contract[Domain reads and atomic commits]
   Contract --> SQLite[SQLite backend]
-  Contract --> Lance[Lance native backend]
+  HTTP[HTTP service] --> Service
   SQLite --> DB[(SQLite: memory and coordination)]
-  Lance --> Objects[(S3 objects or native local files)]
+  HTTP --> Objects[(Local or S3 image objects)]
   Shared -->|local endpoint only| Coordination[Local coordination]
   Coordination --> DB
 ```
@@ -35,7 +34,7 @@ installs existing SQLite data and selects it by default on reopen. Pure local
 deployment shares one SQLite file between memory and coordination.
 
 ```typescript
-import { NmgService } from "./src/cli/service.ts";
+import { NmgService } from "./src/host/daemon/service.ts";
 
 const service = new NmgService({
   databasePath: "./nmg.sqlite",
@@ -58,11 +57,7 @@ try {
 
 The service's SQLite backend defaults to `databasePath`; the optional backend
 `path` is an explicit override. Separate interfaces and tables retain their own
-ownership and transactions within the shared file. For object memory, select
-`{ kind: "lancedb", uri: "s3://my-bucket/nmg", namespace: "trusted-tenant" }`;
-coordination still uses the local SQLite file. A filesystem directory as the
-Lance URI supports native local development. Supply S3 region/endpoint options
-through `storageOptions` and credentials through the host's provider/environment.
+ownership and transactions within the shared file.
 The caller owns namespace authentication and authorization.
 A namespace or session field is not an authentication mechanism.
 Credentials never belong in model-authored tool arguments.
@@ -103,14 +98,7 @@ to FTS rowids and is updated with the entities and projections. On first writabl
 open, older full-content indexes are replaced in one transaction using the exact
 indexed text and existing rowids. Released SQLite pages are available for reuse.
 
-Lance stores all domain entity kinds and receipts in one data table per namespace.
-A write creates a shallow branch from the pinned version, applies one merge and
-prepares native full-text indexes. A separate head table publishes the branch
-and version through a conditional revision update. Only the winner publishes;
-losers replan from the current head. Readers never query unpublished branches.
-The object store must provide the conditional-write and consistency semantics
-required by Lance's native S3 driver. Arbitrary S3-compatible services need their
-own validation.
+SQLite owns memory, indexes, graph relations and write receipts. HTTP image objects are isolated by user and stored in files or S3. The database keeps only references and metadata for new images. See [image object storage](../../../onlion/README.md#image-object-storage) for setup and recovery.
 
 The same operation ID and hash replay the recorded response; different content
 fails. The engine rechecks current memory availability before replaying a write
@@ -131,7 +119,7 @@ The local run coordinator consumes `CoordinationPort`, containing only board/run
 operations and their transaction boundary. Its existing SQLite implementation
 and tables remain authoritative. Portable memory operations do not initialize
 coordination tables; explicit local board/run operations do. With SQLite memory,
-both table groups share one file; with object memory, only coordination uses it.
+both table groups share one file.
 
 This API supports remember/batch, search, exact get and withdrawal. `MemoryEngine`
 also supports explicit node links and bounded graph expansion. The capability
@@ -199,20 +187,11 @@ migration gates. Native Worker/WASM deployment and the cloud interactive API
 remain separate work.
 
 The [legacy graph migration rehearsal](legacy-graph-migration.md) compares the
-two paths and exercises a bounded import into either backend.
-
-Native branches and receipts are retained; automatic compaction, unreachable
-branch collection and retention administration require a separate maintenance
-contract. FTS is prepared on each memory commit, so small frequent writes and many
-namespaces require cost measurements before production adoption. SQLite and
-Lance may rank candidates differently. Search bounds candidates and graph fanout;
-it does not establish recall completeness over a large filtered corpus.
+two paths and exercises a bounded import into SQLite. Search bounds candidates and graph fanout.
 
 ## Verification boundary
 
-The backend and engine contract tests exercise both implementations. Native S3
-tests use real Lance HTTP object access against an in-process protocol fixture,
-including conditional publication, concurrency, reopening and failed writes.
+Backend and engine contracts exercise SQLite. [Image tests](../../../tests/cli/local-memory-http.test.ts) check isolation, reopening and failed writes with files and an HTTP S3 fixture.
 That fixture is not an AWS authentication, durability or production S3 test.
 Current evidence and unverified deployment gates belong in the
 [completion audit](../completion-audit.md#portable-memory-backend-slice).

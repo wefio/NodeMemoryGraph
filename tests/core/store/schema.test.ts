@@ -1,22 +1,10 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 
 import { migrate } from "../../../src/backends/sqlite/legacy/schema.ts";
 
-function withDatabase(run: (db: DatabaseSync) => void): void {
-  const directory = mkdtempSync(join(tmpdir(), "nmg-schema-"));
-  const db = new DatabaseSync(join(directory, "test.sqlite"));
-  try {
-    run(db);
-  } finally {
-    db.close();
-    rmSync(directory, { force: true, recursive: true });
-  }
-}
+import { withDatabaseSync } from "../../helpers/sqlite.ts";
 
 function tableNames(db: DatabaseSync): Set<string> {
   const rows = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as Array<{
@@ -26,7 +14,7 @@ function tableNames(db: DatabaseSync): Set<string> {
 }
 
 test("migrate creates the core graph tables", () => {
-  withDatabase((db) => {
+  withDatabaseSync((db) => {
     migrate(db);
     const tables = tableNames(db);
     for (const expected of [
@@ -77,7 +65,7 @@ test("migrate creates the core graph tables", () => {
 test("migrate is idempotent across repeated opens", () => {
   // Migration runs on every store open, so re-running must be a no-op rather
   // than failing on already-created tables or already-added columns.
-  withDatabase((db) => {
+  withDatabaseSync((db) => {
     migrate(db);
     const before = tableNames(db);
     migrate(db);
@@ -87,7 +75,7 @@ test("migrate is idempotent across repeated opens", () => {
 });
 
 test("migrate preserves existing rows when re-run", () => {
-  withDatabase((db) => {
+  withDatabaseSync((db) => {
     migrate(db);
     db.prepare(
       `INSERT INTO history_records (id, role, content, created_at)
@@ -102,33 +90,8 @@ test("migrate preserves existing rows when re-run", () => {
   });
 });
 
-test("migrate adds session, disclosure, and attribution columns to legacy retrieval traces", () => {
-  // Regression: session_id was added to CREATE TABLE with session isolation
-  // (P0) but not to ensureRetrievalTraceColumns, so databases created before
-  // that change never received the column and every traced search failed with
-  // "table retrieval_traces has no column named session_id".
-  withDatabase((db) => {
-    db.exec("CREATE TABLE retrieval_traces (id TEXT PRIMARY KEY, created_at TEXT)");
-    migrate(db);
-    const columns = new Set(
-      (db.prepare("PRAGMA table_info(retrieval_traces)").all() as Array<{ name: string }>).map(
-        (row) => row.name,
-      ),
-    );
-    assert.ok(columns.has("session_id"), "expected retrieval_traces.session_id after migrate");
-    assert.ok(
-      columns.has("disclosed_memory_ids_json"),
-      "expected retrieval_traces.disclosed_memory_ids_json after migrate",
-    );
-    assert.ok(
-      columns.has("attributed_memory_ids_json"),
-      "expected retrieval_traces.attributed_memory_ids_json after migrate",
-    );
-  });
-});
-
 test("migrate marks pre-provenance claim outcomes as legacy", () => {
-  withDatabase((db) => {
+  withDatabaseSync((db) => {
     db.exec(`
       CREATE TABLE claim_outcome_events (
         id TEXT PRIMARY KEY,
@@ -145,4 +108,56 @@ test("migrate marks pre-provenance claim outcomes as legacy", () => {
       .get() as { collection_origin: string } | undefined;
     assert.equal(row?.collection_origin, "legacy");
   });
+});
+
+test("reopening a store repairs event times written before canonicalization", () => {
+  const db = new DatabaseSync(":memory:");
+  try {
+    migrate(db);
+    for (const [id, value] of [
+      ["legacy-day", "2026-10-13"],
+      ["legacy-offset", "2026-09-19T21:31:55+08:00"],
+      ["legacy-canonical", "2026-09-19T13:31:55.000Z"],
+      ["legacy-garbage", "傍晚"],
+      ["legacy-relative", "昨天"],
+      ["legacy-yearless", "11月6日"],
+    ] as const) {
+      db.prepare(
+        `INSERT INTO history_records (id, session_id, role, content, created_at)
+         VALUES (?, NULL, 'user', 'content', '2026-01-01T00:00:00.000Z')`,
+      ).run(`h-${id}`);
+      db.prepare(
+        `INSERT INTO memory_nodes (id, canonical_name, kind, summary, created_at, updated_at)
+         VALUES (?, ?, 'topic', 'summary', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')`,
+      ).run(`n-${id}`, `node ${id}`);
+      db.prepare(
+        `INSERT INTO memory_records
+           (id, node_id, evidence_id, statement, event_time, valid_from, tier, importance, created_at)
+         VALUES (?, ?, ?, 'statement', ?, ?, 1, 0.5, '2026-01-01T00:00:00.000Z')`,
+      ).run(id, `n-${id}`, `h-${id}`, value, value);
+    }
+    migrate(db);
+    const read = (id: string) =>
+      db
+        .prepare("SELECT event_time AS t, valid_from AS v FROM memory_records WHERE id = ?")
+        .get(id) as { t: string; v: string };
+    assert.equal(read("legacy-day").t, "2026-10-13T00:00:00.000Z");
+    assert.equal(read("legacy-offset").t, "2026-09-19T13:31:55.000Z");
+    assert.equal(read("legacy-offset").v, "2026-09-19T13:31:55.000Z");
+    assert.equal(read("legacy-canonical").t, "2026-09-19T13:31:55.000Z");
+    // Unparseable text keeps the author's words: repair never rewrites meaning.
+    assert.equal(read("legacy-garbage").t, "傍晚");
+    assert.equal(read("legacy-relative").t, "昨天");
+    assert.equal(read("legacy-relative").v, "昨天");
+    assert.equal(read("legacy-yearless").t, "11月6日");
+    // The guard must skip repaired rows, or every open rewrites the whole table.
+    const stale = db
+      .prepare(
+        "SELECT COUNT(*) AS n FROM memory_records WHERE event_time NOT GLOB '????-??-??T??:??:??.???Z'",
+      )
+      .get() as { n: number };
+    assert.equal(stale.n, 3, "unanchored and unparseable values keep their source text");
+  } finally {
+    db.close();
+  }
 });

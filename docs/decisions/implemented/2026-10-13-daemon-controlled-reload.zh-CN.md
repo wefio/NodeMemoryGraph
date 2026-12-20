@@ -27,6 +27,8 @@
 规范边界、恢复条件与验证由
 [daemon 生命周期](../../design/daemon-lifecycle-design/controlled-code-reload.zh-CN.md#controlled-code-reload-1)拥有。
 
+Agent 负责识别宿主与确认共享进程的交接权限。[安装流程](../../../skills/nmg-memory/SKILL.zh-CN.md#安装与连接)通过 npm 全局安装打包产物，使工作区改动不会直接影响已安装的 CLI。部署仅在获得授权时复用受控重载。
+
 ## Alternatives considered
 
 - 给 restart 换个 reload 名称：不采用，没有 drain 与交接 fencing。

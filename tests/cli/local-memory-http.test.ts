@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { startObjectServer } from "../helpers/s3-object-server.ts";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -19,6 +20,33 @@ const cli = resolve(import.meta.dirname, "../../src/cli/main.ts");
 const apiKey = "fixture-http-key";
 
 async function startHttp(
+  configPath: string,
+  sharedConfigPath?: string,
+  environment?: NodeJS.ProcessEnv,
+) {
+  // Windows can assign a dynamic port forbidden by fetch.
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const server = await launchHttp(configPath, sharedConfigPath, environment);
+    try {
+      await fetch(server.endpoint + "/health", {
+        method: "HEAD",
+        signal: AbortSignal.timeout(5000),
+      });
+      return server;
+    } catch (error) {
+      await server.stop();
+      if (!(
+        error instanceof TypeError &&
+        error.cause instanceof Error &&
+        error.cause.message === "bad port"
+      ))
+        throw error;
+    }
+  }
+  throw new Error("No usable HTTP fixture port");
+}
+
+async function launchHttp(
   configPath: string,
   sharedConfigPath?: string,
   environment?: NodeJS.ProcessEnv,
@@ -68,6 +96,94 @@ function post(endpoint: string, path: string, body: object, key = apiKey) {
     headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(15_000),
+  });
+}
+
+for (const storage of ["files", "s3"]) {
+  test(`AML images use isolated ${storage} objects and survive restart`, async (t) => {
+    const dir = await mkdtemp(join(tmpdir(), "nmg-http-images-"));
+    const s3 = storage === "s3" ? await startObjectServer() : undefined;
+    const config = join(dir, "http.json");
+    const databasePath = join(dir, "memory.sqlite");
+    await writeFile(
+      config,
+      JSON.stringify({
+        databasePath,
+        port: 0,
+        imageS3: s3 && { endpoint: s3.endpoint, bucket: "nmg-test", region: "us-east-1" },
+      }),
+    );
+    const start = () =>
+      startHttp(config, undefined, {
+        AWS_ACCESS_KEY_ID: "test",
+        AWS_SECRET_ACCESS_KEY: "test",
+        AWS_SESSION_TOKEN: "",
+      });
+    let server = await start();
+    t.after(async () => {
+      await server.stop();
+      await s3?.close();
+      removeTempDirectory(dir);
+    });
+    const bytes = Buffer.concat([Buffer.from("ffd8ff", "hex"), Buffer.alloc(1024 * 1024, 97)]);
+    const url = "data:image/jpeg;base64," + bytes.toString("base64");
+    const content = [
+      { type: "text", text: "Cobalt telescope caption" },
+      { type: "image_url", image_url: { url, detail: "high" } },
+      { type: "text", text: "after" },
+    ];
+    const user_id = "eval:run:multimodal:conv-0";
+    const input = {
+      request_id: user_id + ":chunk-0",
+      user_id,
+      session_id: "eval:run:sample:0",
+      messages: [{ role: "user", timestamp: 1704067200000, content }],
+    };
+    const add = (body: object) => post(server.endpoint, "/add", body);
+    const search = (body: object) =>
+      post(server.endpoint, "/search", { user_id, top_k: 1, ...body });
+    if (s3) {
+      s3.fault.rejectWrites = true;
+      assert.equal((await add(input)).status, 500);
+      s3.fault.rejectWrites = false;
+      assert.deepEqual((await (await search({ query: "Cobalt" })).json()).data, []);
+    }
+    const first = await add(input);
+    assert.equal(first.status, 200, await first.text());
+    assert.equal((await add(input)).status, 200);
+    assert.equal((await add({ ...input, session_id: "changed" })).status, 409);
+    assert.equal((await add({ ...input, user_id: "another-user" })).status, 200);
+    await server.stop();
+    for (const file of await readdir(dir)) {
+      if (/\.sqlite(?:-wal)?$/.test(file)) {
+        const data = await readFile(join(dir, file));
+        assert.ok(!data.includes(url.slice(0, 100)) && !data.includes(bytes.subarray(0, 128)));
+      }
+    }
+    if (s3) {
+      assert.equal(s3.objects.size, 2);
+      for (const object of s3.objects.values()) assert.ok(object.body.equals(bytes));
+    } else {
+      const root = databasePath + ".images";
+      const files = await readdir(root, { recursive: true, withFileTypes: true });
+      const objects = files.filter((f) => f.isFile());
+      assert.equal(objects.length, 2);
+      for (const f of objects)
+        assert.ok((await readFile(join(f.parentPath, f.name))).equals(bytes));
+    }
+    server = await start();
+    for (const query of [{ query: "Cobalt" }, { queries: ["Cobalt", "telescope"] }]) {
+      const response = await search(query);
+      assert.equal(response.status, 200);
+      const { data, rendered } = await response.json();
+      assert.ok(data[0].raw_content === JSON.stringify(content));
+      assert.ok(JSON.stringify(data[0].content.slice(-3)) === JSON.stringify(content));
+      assert.ok(!rendered?.includes("base64"));
+    }
+    if (s3) {
+      for (const object of s3.objects.values()) object.body[5] = 1;
+      assert.equal((await search({ query: "Cobalt" })).status, 500);
+    }
   });
 }
 
@@ -198,6 +314,18 @@ test(
       try {
         // Requests use the shared config resolved before the listener starts.
         await writeFile(sharedConfigPath, "{broken");
+        const panel = await fetch(active.endpoint);
+        assert.equal(panel.status, 200);
+        assert.match(panel.headers.get("content-type")!, /^text\/html/);
+        assert.match(panel.headers.get("content-security-policy")!, /connect-src 'self'/);
+        const html = await panel.text();
+        assert.ok(!html.includes(apiKey));
+        assert.match(html, /src="\/api-panel\.js"/);
+        const script = await fetch(active.endpoint + "/api-panel.js");
+        assert.equal(script.status, 200);
+        assert.match(script.headers.get("content-type")!, /javascript/);
+        assert.ok(!(await script.text()).includes(apiKey));
+        assert.equal((await fetch(active.endpoint + "/admin")).status, 404);
         const health = await fetch(active.endpoint + "/health", {
           signal: AbortSignal.timeout(5000),
         });
@@ -299,9 +427,46 @@ test(
         await active.stop();
       }
       await writeFile(sharedConfigPath, "{}");
-      const restarted = await startHttp(configPath, sharedConfigPath);
+      const adminKey = "fixture-admin-key";
+      await writeFile(
+        configPath,
+        JSON.stringify({
+          port: 0,
+          databasePath: "memory.sqlite",
+          apiKeyEnv: "NMG_TEST_LOCAL_HTTP_KEY",
+          adminKeyEnv: "NMG_TEST_ADMIN_KEY",
+          defaultTopK: 1,
+        }),
+      );
+      const restarted = await startHttp(configPath, sharedConfigPath, {
+        NMG_TEST_ADMIN_KEY: adminKey,
+      });
       try {
-        await assertStored(restarted.endpoint);
+        const base = restarted.endpoint;
+        const admin = await fetch(base + "/admin");
+        assert.equal(admin.status, 200);
+        assert.ok(!(await admin.text()).includes(adminKey));
+        const status = (key: string) =>
+          fetch(base + "/admin/status", { headers: { authorization: "Bearer " + key } });
+        assert.equal((await status(apiKey)).status, 401);
+        assert.equal((await fetch(base + "/admin/status")).status, 401);
+        assert.equal((await post(base, "/search", query, adminKey)).status, 401);
+        await assertStored(base);
+        await assertStored(base);
+        const response = await status(adminKey);
+        assert.equal(response.status, 200);
+        assert.equal(response.headers.get("cache-control"), "no-store");
+        const report = await response.json();
+        assert.equal(report.search.completed, 3);
+        assert.equal(report.search.errors, 1);
+        assert.equal(report.search.active, 0);
+        assert.ok(report.search.p95 >= report.search.p50 && report.search.p50 >= 0);
+        assert.equal(report.add.p50, null);
+        assert.equal(report.pool.hits, 1);
+        assert.equal(report.pool.misses, 1);
+        assert.ok(report.rss > 0 && report.cache.limit >= 0 && report.scheduler.activeReads === 0);
+        for (const secret of [apiKey, adminKey, query.user_id, query.query, dir])
+          assert.ok(!JSON.stringify(report).includes(secret));
       } finally {
         await restarted.stop();
       }

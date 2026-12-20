@@ -9,7 +9,7 @@
 
 This design defines target boundaries for the memory engine, replaceable memory backends, local multi-Agent coordination, and Harness plugins. The [portable backend contract](unified-architecture/native-backends.md) owns the opt-in implementation slice and its limits.
 
-SQLite and native object storage are parallel memory backends. The object backend stores domain data and indexes without SQLite files, SQLite WASM, or a SQLite query executor. LanceDB is the first candidate to validate; choosing it is conditional on the gates below. Existing retrieval implementations need not be preserved when a backend supplies suitable retrieval.
+SQLite owns memory, indexes, graph relations and write receipts. HTTP image objects are isolated by user and stored in files or S3. The database keeps only references and metadata for new images.
 
 The engine retains graph organization and memory meaning. [Graph activation and consolidation rules](design/active-graph-activation-and-consolidation.md) still govern optional features; this refactor enables or promotes no Lab feature.
 
@@ -26,14 +26,14 @@ flowchart TB
   Daemon --> Engine
   Engine --> Port[Memory backend contract]
   Port --> SQL[SQLite backend]
-  Port --> Native[Native object backend: LanceDB candidate]
+  HTTP[HTTP service] --> Engine
   SQL --> LocalDB[(Local SQLite)]
-  Native --> Objects[(Object storage)]
+  HTTP --> Objects[(Local or S3 image objects)]
   Daemon --> Coordination[Local coordination service]
   Coordination --> LocalDB
 ```
 
-The diagram shows memory integration, not model traffic routing. Pure local SQLite memory and coordination share one database file with separate table ownership. Object memory leaves coordination in local SQLite. The cloud API and memory backends do not create coordination services. Transport stays outside the engine; a local daemon can select either backend if its runtime supports it.
+Local memory and coordination share a SQLite file with separate tables. Transport and image storage stay outside the engine.
 
 | Module | Owns | Delegates |
 | --- | --- | --- |
@@ -92,17 +92,9 @@ Backends may use different analyzers, indexes, ranking and approximate vector se
 
 Use native transactions, indexes and queries. Extract the memory-facing boundary from the store assembly, base transaction ownership, and memory writes. Preserve the single owner of each transaction and the synchronous callback rule. Schema migration remains backend-owned. Shared domain invariants move behind the engine boundary rather than being copied into an object adapter.
 
-### Native object backend
+### Image object storage
 
-Reuse a maintained engine for object storage, indexing, queries and recovery. The adapter maps domain requests to it. NMG need not build general SQL, another vector engine or commit coordination already supplied by that engine.
-
-LanceDB is the first candidate for its embedded object storage, filters, text and vector search. Its [project](https://github.com/lancedb/lancedb) and [transaction specification](https://lance.org/format/table/transaction/) identify capabilities, not NMG compatibility evidence. Table-version atomicity does not establish atomicity across memory, evidence, version and edge tables.
-
-The adapter must demonstrate either one supported atomic representation of a complete change set or a supported transaction across its representations. If neither works without rebuilding a transaction system above LanceDB, reject the layout or candidate. Bulk append support alone is insufficient for state replacement, graph transformations and withdrawal.
-
-SlateDB is the fallback storage foundation when a retrieval-oriented engine cannot satisfy the mutation contract. Its [single-writer/multi-reader model](https://slatedb.io/) requires an explicit writer owner; text/vector retrieval and graph indexes would need additional components. Do not combine both engines by default: two authoritative stores create another consistency boundary.
-
-The existing `cloud adapter` and `snapshot storage` are migration sources. Snapshot export is not the native backend's format. Runtime packaging must be verified against the actual deployment target; native Node bindings do not establish Worker compatibility. A separate service/container is a deployment choice with an explicit cost, not an invisible adapter detail.
+Store images before committing SQLite references. Search reads images only for selected memories. [Configuration and recovery](../../onlion/README.md#image-object-storage) cover both the database and the objects.
 
 ## Local coordination
 
@@ -121,13 +113,11 @@ Local plugins use the daemon; the pi durable plugin uses the authenticated cloud
 | Gate | Required evidence | Failure response |
 | --- | --- | --- |
 | Domain contract | Run identical write/replay/conflict, evidence, versions, node/edge mutation, withdrawal, scope and snapshot cases against each backend | Fix the adapter or reject the backend; do not weaken memory invariants |
-| LanceDB fit | Pin library/SDK versions; demonstrate the complete mutation's atomic boundary, repeated updates, graph lookup and index readiness | Revisit representation, then evaluate the fallback |
+| Image storage | Verify file and S3 round trips, isolation and failure handling | Reject writes or fail reads |
 | Deployment | Build and boot the intended Node/cloud target; exercise real object-store access without a live model | Choose an explicit supported runtime or keep the candidate unselected |
 | Cost and retrieval | Compare many small namespaces and fewer large ones, cold/warm reads, frequent updates and concurrent writers; measure quality, P95 latency, requests, transferred bytes, memory and compaction | Adjust partition/batch/cache policy or retain SQLite for that workload |
 | Harness | Exercise a local host and pi durable through shared integration, including cancellation, session changes, unsupported capabilities, durable replay and rejected delivery | Keep host-specific contracts explicit and repair the shared seam |
 | Data migration | Check identity/counts, evidence, versions, graph integrity and representative query coverage; preserve the source and a tested rollback path | Stop cutover and continue on the source |
-
-Start with the contract, a SQLite adapter and characterization tests. Validate the native candidate before porting all features. Route a bounded workload through it, extract coordination ownership, then migrate a local host and pi durable to shared integration. Keep one authoritative writer per slice; compare through shadow reads, not uncoordinated dual writes.
 
 Migration takes a consistent source snapshot or establishes a catch-up boundary, imports stable IDs and relations, catches up writes and cuts over one namespace with its writer fenced. Carry forward the supported idempotency window or explicitly drain outstanding operations before switching. Keep the source for rollback; once new writes reach the target, rollback needs a tested reverse catch-up or a writer pause, not a blind pointer switch. No format conversion deletes the only retained evidence.
 

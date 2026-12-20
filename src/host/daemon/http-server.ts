@@ -1,6 +1,10 @@
 import { createServer, type Server } from "node:http";
 import { randomBytes } from "node:crypto";
 
+import { getRequestListener } from "@hono/node-server";
+import { Hono } from "hono";
+import { bodyLimit } from "hono/body-limit";
+
 import { requireReloadTicket, type ServerLease } from "./lifecycle.ts";
 import type { NmgMethod } from "./protocol.ts";
 import { NMG_METHODS, NMG_PROTOCOL_VERSION, NmgProtocolError } from "./protocol.ts";
@@ -10,7 +14,7 @@ const MAX_REQUEST_BYTES = 1_048_576;
 const DEFAULT_IDLE_TIMEOUT_MS = 300_000;
 
 /**
- * The NMG daemon's JSON-RPC-over-HTTP transport (Node built-in http).
+ * The NMG daemon's JSON-RPC-over-HTTP transport (Hono on Node).
  *
  * Endpoint: `POST /` with a JSON-RPC 2.0 body `{ jsonrpc, method, params, id }`,
  * protected by a per-launch bearer token. Responds `{ jsonrpc, result, id }` on
@@ -23,7 +27,7 @@ const DEFAULT_IDLE_TIMEOUT_MS = 300_000;
 export async function serveHttp(
   service: NmgService,
   lease: ServerLease,
-  options: { idleTimeoutMs?: number } = {},
+  options: { idleTimeoutMs?: number; overrideGlobalObjects?: boolean } = {},
 ): Promise<void> {
   const idleTimeoutMs = options.idleTimeoutMs ?? daemonIdleTimeoutMs();
   const token = randomBytes(32).toString("base64url");
@@ -58,11 +62,16 @@ export async function serveHttp(
     idleTimer = setTimeout(() => close("idle"), idleTimeoutMs);
   };
 
-  const shutdown = () => close("shutdown");
+  const handle = httpHandler(
+    service,
+    token,
+    () => close("shutdown"),
+    options.overrideGlobalObjects,
+  );
   const server = createServer((req, res) => {
     if (idleTimer) clearTimeout(idleTimer);
     activeRequests += 1;
-    void handle(service, token, req, res, shutdown).finally(() => {
+    void handle(req, res).finally(() => {
       activeRequests -= 1;
       armIdleTimer();
     });
@@ -105,107 +114,61 @@ export function httpHandler(
   service: NmgService,
   token: string,
   onShutdown: () => void = () => {},
-): (req: import("node:http").IncomingMessage, res: import("node:http").ServerResponse) => void {
-  return (req, res) => {
-    void handle(service, token, req, res, onShutdown);
-  };
-}
-
-async function handle(
-  service: NmgService,
-  token: string,
-  req: import("node:http").IncomingMessage,
-  res: import("node:http").ServerResponse,
-  onShutdown: () => void,
-): Promise<void> {
-  const send = (status: number, payload: unknown) => {
-    res.writeHead(status, { "content-type": "application/json" });
-    res.end(JSON.stringify(payload));
-  };
-
-  if (req.method !== "POST") {
-    send(405, jsonRpcError(undefined, -32600, "method not allowed"));
-    return;
-  }
-  if (req.headers.authorization !== `Bearer ${token}`) {
-    send(401, jsonRpcError(undefined, -32001, "unauthenticated"));
-    return;
-  }
-
-  const raw = await readBody(req, send);
-  if (raw === undefined) return;
-
-  let request: { method?: unknown; params?: unknown; id?: unknown };
-  try {
-    request = parseRequest(raw);
-  } catch {
-    send(400, jsonRpcError(undefined, -32700, "parse error"));
-    return;
-  }
-  const method = request.method;
-  if (typeof method !== "string" || !isKnownMethod(method)) {
-    service.recordUnknownRpcMethod();
-    send(400, jsonRpcError(request.id, -32601, `method not found: ${String(method)}`));
-    return;
-  }
-
-  try {
-    validateReloadShutdown(service.databasePath, method, request.params);
-    const signal = method === "search" ? clientSignal(res) : undefined;
-    const result = await service.invoke(method as NmgMethod, request.params, signal);
-    if (method === "shutdown") {
-      await prepareReloadIfRequested(service, request.params);
-      send(200, { jsonrpc: "2.0", result, id: request.id ?? null });
-      setImmediate(onShutdown);
-      return;
-    }
-    send(200, { jsonrpc: "2.0", result, id: request.id ?? null });
-  } catch (error) {
-    if (res.destroyed) return;
-    const protocol = error instanceof NmgProtocolError;
-    send(
-      protocol ? 400 : 500,
-      jsonRpcError(request.id, protocol ? -32602 : -32603, errorMessage(error)),
-    );
-  }
-}
-
-async function readBody(
-  req: import("node:http").IncomingMessage,
-  send: (status: number, payload: unknown) => void,
-): Promise<string | undefined> {
-  let raw = "";
-  let bytes = 0;
-  try {
-    for await (const chunk of req) {
-      const text = typeof chunk === "string" ? chunk : chunk.toString("utf8");
-      bytes += Buffer.byteLength(text);
-      if (bytes > MAX_REQUEST_BYTES) {
-        req.resume();
-        send(413, jsonRpcError(undefined, -32600, "request too large"));
-        return undefined;
+  overrideGlobalObjects = false,
+) {
+  const app = new Hono();
+  const tooLarge = () => rpcFailure(413, -32600, "request too large");
+  const limitStream = bodyLimit({ maxSize: MAX_REQUEST_BYTES, onError: tooLarge });
+  // The RPC method is in the envelope. Preserve the path-independent POST endpoint.
+  app.all(
+    "*",
+    async (c, next) => {
+      if (c.req.method !== "POST") return rpcFailure(405, -32600, "method not allowed");
+      if (c.req.header("authorization") !== `Bearer ${token}`)
+        return rpcFailure(401, -32001, "unauthenticated");
+      // Node enforces Content-Length framing. Touching raw.body here would
+      // materialize a Web stream and disable the adapter's direct JSON reader.
+      const size = c.req.header("content-length");
+      if (size === undefined || c.req.header("transfer-encoding")) return limitStream(c, next);
+      if (Number(size) > MAX_REQUEST_BYTES) return tooLarge();
+      await next();
+    },
+    async (c) => {
+      let request: { method?: unknown; params?: unknown; id?: unknown };
+      try {
+        request = (await c.req.json()) ?? {};
+      } catch {
+        return rpcFailure(400, -32700, "parse error");
       }
-      raw += text;
-    }
-    return raw;
-  } catch {
-    send(400, jsonRpcError(undefined, -32700, "parse error"));
-    return undefined;
-  }
+      const { method, params, id } = request;
+      if (typeof method !== "string" || !isKnownMethod(method)) {
+        service.recordUnknownRpcMethod();
+        return rpcFailure(400, -32601, `method not found: ${String(method)}`, id);
+      }
+      try {
+        validateReloadShutdown(service.databasePath, method, params);
+        const signal = method === "search" ? c.req.raw.signal : undefined;
+        const result = await service.invoke(method as NmgMethod, params, signal);
+        if (method === "shutdown") await prepareReloadIfRequested(service, params);
+        const response = Response.json({ jsonrpc: "2.0", result, id: id ?? null });
+        if (method === "shutdown") setImmediate(onShutdown);
+        return response;
+      } catch (error) {
+        const protocol = error instanceof NmgProtocolError;
+        return rpcFailure(
+          protocol ? 400 : 500,
+          protocol ? -32602 : -32603,
+          errorMessage(error),
+          id,
+        );
+      }
+    },
+  );
+  return getRequestListener(app.fetch, { overrideGlobalObjects });
 }
 
-function clientSignal(response: import("node:http").ServerResponse): AbortSignal {
-  const controller = new AbortController();
-  if (response.destroyed) controller.abort();
-  else
-    response.once("close", () => {
-      if (!response.writableFinished) controller.abort();
-    });
-  return controller.signal;
-}
-
-function parseRequest(raw: string): { method?: unknown; params?: unknown; id?: unknown } {
-  return JSON.parse(raw) ?? {};
+function rpcFailure(status: number, code: number, message: string, id?: unknown) {
+  return Response.json({ jsonrpc: "2.0", error: { code, message }, id: id ?? null }, { status });
 }
 
 async function prepareReloadIfRequested(service: NmgService, params: unknown): Promise<void> {
@@ -223,10 +186,6 @@ function isReloadShutdown(params: unknown): boolean {
     params !== null &&
     (params as { reload?: unknown }).reload === true
   );
-}
-
-function jsonRpcError(id: unknown, code: number, message: string) {
-  return { jsonrpc: "2.0", error: { code, message }, id: id ?? null };
 }
 
 function errorMessage(error: unknown): string {

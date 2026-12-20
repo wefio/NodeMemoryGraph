@@ -17,7 +17,7 @@
 抽取出的 loop 有八个测试用 `StubBoard` 检查候选选择、claim 和 verdict；其中一个还用真实 Store 验证按 task/attempt/entry 记录的 session facts。这些测试证明 loop 与事实写入，不证明产品已实现 `DispatchBoard`。相关验证在 worktree 中运行：
 
 ```sh
-node --experimental-strip-types --test tests/integration/ooo-dispatch.test.ts tests/integration/ooo-fusion-plan.test.ts tests/integration/ooo-session-facts.test.ts tests/cli/task-run-surface.test.ts
+node --experimental-strip-types --test tests/integration/ooo/ooo-dispatch.test.ts tests/integration/ooo/ooo-fusion-plan.test.ts tests/integration/ooo/ooo-session-facts.test.ts tests/cli/task-run-surface.test.ts
 ```
 
 结果：**41 通过，0 失败**。service 测试在进程内调用产品 service；它们不是对用户正在运行的 daemon 进行网络调用。fusion-plan 测试提供的是纯规则证据。

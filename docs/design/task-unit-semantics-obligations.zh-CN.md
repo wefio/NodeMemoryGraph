@@ -32,10 +32,10 @@
 
 | 节点 | 义务 | 状态 | 证据 |
 | --- | --- | --- | --- |
-| C1 | 删除所有派生缓存后得到相同视图 | 已证明 | `tests/integration/ooo-task-tables.test.ts`；mutant `derived-rebuild-is-a-no-op`。 |
+| C1 | 删除所有派生缓存后得到相同视图 | 已证明 | `tests/integration/ooo/ooo-task-tables.test.ts`；mutant `derived-rebuild-is-a-no-op`。 |
 | C2 | lease 越过边界时旧视图失效 | 已证明 | `evals/ooo-execution/recovery.test.ts`；mutant `stale-claim-may-deliver-again`。 |
-| C3 | 多个读取者同时看到一个 ready task 时，只能有一个合法 claim | 已证明 | `tests/integration/ooo-managed-fence.test.ts` 现在也直接检查 board：round 自身的 `live()` 首先拒绝，若只破坏 Store，原测试会漏掉；第二个连接上的读取者调用 `claimTaskBoardEntry` 后被拒绝，这才证明“只有一个合法 claim”是 Store 性质，而不只是单一调用方遵守纪律。此处是研究工具证据，不证明 daemon 产品 `taskRun` 路径。tooth `a-live-claim-can-be-taken-by-another-agent` 曾被捕获，后于 2026-09-24 退役；用例 `one reader of the same ready task is given the claim, the second is refused` 断言拒绝，并以 raw row 回读 owner。 |
-| C4 | 崩溃窗口中的未知外部结果不得靠猜测填补 | 已证明 | `tests/integration/ooo-external-window.test.ts`。某任务尚有未完成检查时，`externalReady` 会拒绝将事件设为 ready（“managed check requires bound terminal evidence”），因此不能通过宣告事件关闭该窗口。重启后持久化事实仍是 `external_ready = 0` 且无 artifact；虚构的事件名也会被拒绝。 |
+| C3 | 多个读取者同时看到一个 ready task 时，只能有一个合法 claim | 已证明 | `tests/integration/ooo/ooo-managed-fence.test.ts` 现在也直接检查 board：round 自身的 `live()` 首先拒绝，若只破坏 Store，原测试会漏掉；第二个连接上的读取者调用 `claimTaskBoardEntry` 后被拒绝，这才证明“只有一个合法 claim”是 Store 性质，而不只是单一调用方遵守纪律。此处是研究工具证据，不证明 daemon 产品 `taskRun` 路径。tooth `a-live-claim-can-be-taken-by-another-agent` 曾被捕获，后于 2026-09-24 退役；用例 `one reader of the same ready task is given the claim, the second is refused` 断言拒绝，并以 raw row 回读 owner。 |
+| C4 | 崩溃窗口中的未知外部结果不得靠猜测填补 | 已证明 | `tests/integration/ooo/ooo-external-window.test.ts`。某任务尚有未完成检查时，`externalReady` 会拒绝将事件设为 ready（“managed check requires bound terminal evidence”），因此不能通过宣告事件关闭该窗口。重启后持久化事实仍是 `external_ready = 0` 且无 artifact；虚构的事件名也会被拒绝。 |
 
 ## D. 生命周期与接入前置条件
 

@@ -1041,74 +1041,70 @@ for (const first of ["memory", "coordination"] as const) {
   });
 }
 
-for (const kind of ["sqlite", "lancedb"] as const) {
-  test(`${kind}: service routes memory through the backend and keeps coordination local`, async () => {
-    const directory = mkdtempSync(join(tmpdir(), "nmg-portable-service-"));
-    const coordinationPath = join(directory, "coordination.sqlite");
-    const service = new NmgService({
-      databasePath: coordinationPath,
-      environment: {},
-      memoryBackend:
-        kind === "sqlite"
-          ? { kind, path: join(directory, "memory.sqlite"), namespace: "owner" }
-          : { kind, uri: join(directory, "native-objects"), namespace: "owner" },
-    });
-    try {
-      const hello = await service.invoke("hello");
-      assert.ok(hello.capabilities.includes("portable-memory"));
-      assert.ok(!hello.methods?.includes("sessionActiveGraph"));
-      assert.equal(existsSync(coordinationPath), false);
-      const input = {
-        statement: "Atlas uses native object memory",
-        nodeName: "Atlas",
-        operationId: "stable-write",
-      };
-      const vaulted = await service.invoke("remember", {
-        statement: "Gateway integration uses api_key=fake-example",
-        nodeName: "Gateway",
-        evidenceSource: { actor: "user", content: "api_key=fake-example", sourceMessageId: "m1" },
-        unsafe: true,
-        operationId: "vaulted-secret-write",
-      });
-      assert.doesNotMatch(vaulted.memory.statement, /fake-example/);
-      assert.doesNotMatch(vaulted.history.content, /fake-example/);
-      const pointerMatch = /NMG_REF:[a-f0-9]{12}/.exec(vaulted.memory.statement);
-      assert.ok(pointerMatch);
-      const revealed = await service.invoke("get", { memoryIds: [pointerMatch[0]] });
-      assert.match(revealed.results[0]?.memory.statement ?? "", /fake-example/);
-      const first = await service.invoke("remember", input);
-      assert.equal((await service.invoke("remember", input)).memory.id, first.memory.id);
-      assert.equal((await service.invoke("search", { query: "Atlas" })).results.length, 1);
-      assert.equal(
-        (await service.invoke("get", { memoryIds: [first.memory.id] })).results[0]?.memory.id,
-        first.memory.id,
-      );
-      assert.equal(
-        existsSync(coordinationPath),
-        false,
-        "memory operations must not open coordination SQLite",
-      );
-      await assert.rejects(
-        service.invoke("search", { query: "Atlas", retrievalMode: "qwen3" }),
-        /does not support/,
-      );
-      await assert.rejects(service.invoke("chainList", {}), /not supported/);
-      await service.invoke("taskBoard", {
-        action: "put",
-        taskId: "local",
-        agentId: "test",
-        content: "Local coordination",
-        ttlSeconds: 600,
-      });
-      assert.equal(existsSync(coordinationPath), true);
-      await service.invoke("deleteMemory", { memoryId: first.memory.id });
-      assert.equal(
-        (await service.invoke("get", { memoryIds: [first.memory.id] })).results.length,
-        0,
-      );
-    } finally {
-      await service.close();
-      removeTempDirectory(directory);
-    }
+test(`sqlite: service routes memory through the backend and keeps coordination local`, async () => {
+  const directory = mkdtempSync(join(tmpdir(), "nmg-portable-service-"));
+  const coordinationPath = join(directory, "coordination.sqlite");
+  const service = new NmgService({
+    databasePath: coordinationPath,
+    environment: {},
+    memoryBackend: {
+      kind: "sqlite" as const,
+      path: join(directory, "memory.sqlite"),
+      namespace: "owner",
+    },
   });
-}
+  try {
+    const hello = await service.invoke("hello");
+    assert.ok(hello.capabilities.includes("portable-memory"));
+    assert.ok(!hello.methods?.includes("sessionActiveGraph"));
+    assert.equal(existsSync(coordinationPath), false);
+    const input = {
+      statement: "Atlas uses native object memory",
+      nodeName: "Atlas",
+      operationId: "stable-write",
+    };
+    const vaulted = await service.invoke("remember", {
+      statement: "Gateway integration uses api_key=fake-example",
+      nodeName: "Gateway",
+      evidenceSource: { actor: "user", content: "api_key=fake-example", sourceMessageId: "m1" },
+      unsafe: true,
+      operationId: "vaulted-secret-write",
+    });
+    assert.doesNotMatch(vaulted.memory.statement, /fake-example/);
+    assert.doesNotMatch(vaulted.history.content, /fake-example/);
+    const pointerMatch = /NMG_REF:[a-f0-9]{12}/.exec(vaulted.memory.statement);
+    assert.ok(pointerMatch);
+    const revealed = await service.invoke("get", { memoryIds: [pointerMatch[0]] });
+    assert.match(revealed.results[0]?.memory.statement ?? "", /fake-example/);
+    const first = await service.invoke("remember", input);
+    assert.equal((await service.invoke("remember", input)).memory.id, first.memory.id);
+    assert.equal((await service.invoke("search", { query: "Atlas" })).results.length, 1);
+    assert.equal(
+      (await service.invoke("get", { memoryIds: [first.memory.id] })).results[0]?.memory.id,
+      first.memory.id,
+    );
+    assert.equal(
+      existsSync(coordinationPath),
+      false,
+      "memory operations must not open coordination SQLite",
+    );
+    await assert.rejects(
+      service.invoke("search", { query: "Atlas", retrievalMode: "qwen3" }),
+      /does not support/,
+    );
+    await assert.rejects(service.invoke("chainList", {}), /not supported/);
+    await service.invoke("taskBoard", {
+      action: "put",
+      taskId: "local",
+      agentId: "test",
+      content: "Local coordination",
+      ttlSeconds: 600,
+    });
+    assert.equal(existsSync(coordinationPath), true);
+    await service.invoke("deleteMemory", { memoryId: first.memory.id });
+    assert.equal((await service.invoke("get", { memoryIds: [first.memory.id] })).results.length, 0);
+  } finally {
+    await service.close();
+    removeTempDirectory(directory);
+  }
+});

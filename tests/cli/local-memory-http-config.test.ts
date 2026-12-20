@@ -99,3 +99,21 @@ test("HTTP config validates presentationOrder modes", () => {
     /presentationOrder/u,
   );
 });
+
+test("HTTP diagnostics require a separate key and loopback binding", () => {
+  const config = { ...base, apiKeyEnv: "API", adminKeyEnv: "ADMIN" };
+  const env = { API: "user", ADMIN: "operator" };
+  assert.throws(() => parseLocalMemoryHttpConfig(config, path, { API: "user" }), /empty: ADMIN/);
+  assert.throws(
+    () => parseLocalMemoryHttpConfig(config, path, { ...env, ADMIN: env.API }),
+    /different key/,
+  );
+  assert.throws(
+    () => parseLocalMemoryHttpConfig({ ...config, host: "0.0.0.0" }, path, env),
+    /loopback/,
+  );
+  assert.equal(
+    parseLocalMemoryHttpConfig({ ...config, host: "::1" }, path, env).adminKey,
+    env.ADMIN,
+  );
+});

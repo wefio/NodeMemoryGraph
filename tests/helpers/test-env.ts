@@ -25,3 +25,19 @@ export function stripProviderEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.P
   }
   return env;
 }
+
+export function saveEnv(next: Record<string, string>): Map<string, string | undefined> {
+  const previous = new Map<string, string | undefined>();
+  for (const [key, value] of Object.entries(next)) {
+    previous.set(key, process.env[key]);
+    process.env[key] = value;
+  }
+  return previous;
+}
+
+export function restoreEnv(previous: Map<string, string | undefined>): void {
+  for (const [key, value] of previous) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+}

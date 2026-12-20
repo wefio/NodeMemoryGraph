@@ -2,17 +2,37 @@
 
 [English](README.md)
 
-NMG 记忆 HTTP 接口暴露 `/health`、`/add` 和 `/search`。本地通过 [`src/cli/local-memory-http.ts`](../src/cli/local-memory-http.ts)（`nmg http`）运行，底层复用 [`src/integration/memory-http-protocol.ts`](../src/integration/memory-http-protocol.ts) 与 [`src/integration/memory-http-service.ts`](../src/integration/memory-http-service.ts) 中的共享协议与服务实现。
-
-此前放在此处的旧版 Cloudflare / EdgeOne 无状态 Worker 运行时已移除。`onlion/` 保留为后续云端适配的占位与参考资料目录，未来新适配建议直接基于共享 HTTP 服务重写：
-
-- [管理面板 HTML/CSS 模板](admin-panel-template.html) — 保留的暗色主题样式、请求调试区与诊断/回收页面骨架。
-- [云端部署与 EdgeOne / COS 避坑参考](cloud-edgeone-notes.md) — 提炼自旧版迁移记录的 EdgeOne 函数限制、COS 条件写模拟与无状态 WASM 注意事项。
-- [服务设计决策](../docs/decisions/implemented/2026-10-22-onlion-aml-cloud-service.zh-CN.md) — HTTP 证据契约的历史设计背景。
+NMG 记忆 HTTP 接口暴露 `/health`、`/add` 和 `/search`。本地通过 [`src/host/http/local-memory-http.ts`](../src/host/http/local-memory-http.ts)（`npm run http`）运行，底层复用 [`src/host/http/memory-http-protocol.ts`](../src/host/http/memory-http-protocol.ts) 与 [`src/host/http/memory-http-service.ts`](../src/host/http/memory-http-service.ts) 中的共享协议与服务实现。
 
 ## 本地记忆 HTTP
 
-在 `nmg-http.json` 中设置数据库和监听地址，然后运行 `nmg http --config ./nmg-http.json`。从源码运行时使用 `npm run cli -- http --config ./nmg-http.json`。
+使用 Node.js 24+，首次在仓库根目录运行 `npm ci`。HTTP 服务直接运行仓库源码，无需全局 CLI、Agent 插件或独立的 NMG daemon。
+
+在仓库根目录或 `onlion` 目录打开 PowerShell 7，输入两个不同的非空密钥。当前终端已设置这两个变量时，只运行最后一行。
+
+```powershell
+$env:NMG_API_KEY = Read-Host "API key" -MaskInput
+$env:NMG_ADMIN_KEY = Read-Host "Admin key" -MaskInput
+npm run http
+```
+
+[默认配置](nmg-http.json)写入仓库根目录的 `memory.sqlite`。先打开[健康检查](http://127.0.0.1:8787/health)，再用 API 密钥访问 [API 调试台](http://127.0.0.1:8787/)，或用管理密钥查看[只读诊断](http://127.0.0.1:8787/admin)。在启动终端按 Ctrl+C 停止服务。
+
+### API 调试台与本机诊断
+
+访问 HTTP 服务的 `/` 打开 [API 调试台](admin-panel-template.html)。页面向同源服务发送真实请求，写入成功后数据立即持久化。密钥仅保留在当前页面，复制的 cURL 命令用环境变量 `NMG_API_KEY` 代替密钥。远程访问时请使用 HTTPS。
+
+仓库配置已开启只读诊断。自定义配置时，加入 `"adminKeyEnv": "NMG_ADMIN_KEY"`，启动前把该环境变量设为独立的管理密钥。仅支持回环监听，请勿通过反向代理向外转发 `/admin` 及其子路径。打开 `/admin`，输入管理密钥后即可读取 `GET /admin/status`。未配置时这些路由返回 404。
+
+手动刷新可查看当前 HTTP 进程的内存、调度器、常驻缓存和 SQLite 后端池。命中率指后端复用率。各接口的服务端耗时取最近 128 次已完成请求，包含错误响应。统计不保留请求正文和用户标识。
+
+### 选择配置文件
+
+从仓库根目录运行 `npm run cli "--" http --config ./onlion/nmg-http.json`，将路径替换为自己的配置文件。PowerShell 中保留 `"--"` 的引号，以便 npm 转发后面的参数。
+
+已[安装全局 CLI](../skills/nmg-memory/SKILL.zh-CN.md#安装与连接) 时，先用 `nmg --version --json` 核对版本和路径。在仓库根目录运行 `nmg http --config ./onlion/nmg-http.json`，在 `onlion` 内运行 `nmg http --config ./nmg-http.json`。全局命令使用已安装的代码，仓库改动随下次部署生效。
+
+如需在本机免密调用 API，可另存以下配置并通过 `--config` 指定该文件。此配置不启用后台。
 
 ```json
 {
@@ -46,6 +66,7 @@ curl http://127.0.0.1:8787/search -H 'Content-Type: application/json' \
 | `host`                    | `string`（`"127.0.0.1"`） | 监听地址；绑定非回环地址时必须配置 `apiKeyEnv`。                             |
 | `port`                    | `integer`（`8787`）       | 监听端口（`0..65535`，`0` 由系统分配临时端口）。                             |
 | `apiKeyEnv`               | `string`（未设置）        | 存放 Bearer 密钥的环境变量名，用于保护 `/add` 与 `/search`。                 |
+| `adminKeyEnv` | `string`（未设置） | 存放独立诊断密钥的环境变量名，仅用于回环监听。 |
 | `defaultTopK`             | `integer`（`20`）         | `/search` 省略 `top_k` 时的默认条数（`1..100`）。                            |
 | `maxRequestBytes`         | `integer`（`50331648`）   | 单次 HTTP JSON 请求体字节上限（默认 `48 MiB`）。                             |
 | `searchPreviewCodePoints` | `integer`（`240`）        | 单条聚焦预览字符上限（`0..100000`，`0` 表示不截断）。                        |
@@ -132,8 +153,26 @@ curl http://127.0.0.1:8787/search -H 'Content-Type: application/json' \
 
 - Add 与 Search 接受有序 `text`/`image_url` parts（`type=text` 须非空；仅 Base64 data URL，支持 JPEG/PNG/WebP/GIF；共享协议单图解码至多 10 MiB、单次 Add 解码图片合计至多 30 MiB）。
 - 检索使用随附描述文字加不透明的单图 SHA-256 引用。不要求、也不会调用任何图片描述模型；没有多模态向量。
-- Search 在 `content` 返回原始有序 parts；`raw_content` 是原始证据 JSON。`content` 可能携带共享的条件式时间前缀（[展示策略](../src/integration/temporal-evidence-policy.json)）。
+- Search 在 `content` 返回原始有序 parts；`raw_content` 是原始证据 JSON。`content` 可能携带共享的条件式时间前缀（[展示策略](../src/surface/temporal-evidence-policy.json)）。
 - 归因跟随消息角色；结构化内容标记携带格式、来源角色与内容哈希。
+
+### 图片对象存储
+
+`/add` 的格式保持不变。服务端解码 `image_url.url`，默认将原图放入数据库旁的 `<databasePath>.images/`，例如 `memory.sqlite.images/`。SQLite 保存文字、顺序、图片类型、摘要和引用。同一用户的相同图片共用对象。查询图片只用于检索，不会保存。单条检索仅为入选的结构化证据补充 `content` 和 `raw_content`，`rendered` 保留文字预览。
+
+使用 S3 时先建好私有桶，向 HTTP 配置合并以下字段。端点须支持路径式访问，除本机回环外使用 HTTPS。启动前设置 `AWS_ACCESS_KEY_ID`、`AWS_SECRET_ACCESS_KEY`，临时凭据还需 `AWS_SESSION_TOKEN`。仅需在桶内 `nmg/images/` 下读写对象。
+
+```json
+{
+  "imageS3": {
+    "endpoint": "https://s3.us-east-1.amazonaws.com",
+    "bucket": "my-private-images",
+    "region": "us-east-1"
+  }
+}
+```
+
+备份和恢复时同时保留数据库与图片。更换存储位置前复制对象，保留用户目录和文件名。旧数据保持原状，升级后重放旧版内联图片请求可能返回 409。对象写入失败时不会提交对应记忆。数据库提交失败可能留下未引用的图片，删除记忆也不会自动清除共享对象。图片缺失或校验失败时查询返回错误。
 
 ## 多子句检索
 
@@ -142,3 +181,8 @@ Search 接受两种形状：旧形态的单 `query`（可带 `options`，每条�
 ## 非目标
 
 远端删除、异步 Add、HaluMem 操作级评分和流式运行暂未支持。面向本 HTTP 契约的评测适配器见[集成边界](../evals/omnimemeval/README.zh-CN.md#集成边界)。
+
+## 云端参考资料
+
+- [云端部署与 EdgeOne / COS 避坑参考](cloud-edgeone-notes.md) — 提炼自旧版迁移记录的 EdgeOne 函数限制、COS 条件写模拟与无状态 WASM 注意事项。
+- [服务设计决策](../docs/decisions/implemented/2026-10-22-onlion-aml-cloud-service.zh-CN.md) — HTTP 证据契约的历史设计背景。

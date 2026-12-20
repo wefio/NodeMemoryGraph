@@ -76,7 +76,7 @@ new LLM-generated features merely to run the small router.
 `src/core/autodiff.ts` is the substrate used by the current 132-parameter
 `ContextRouter` prototype; that primitive does not show that this candidate
 policy is fully integrated, fast, or effective. The component test
-`tests/core/context-router.test.ts` checks observed-action updates and finite-
+`tests/core/context/context-router.test.ts` checks observed-action updates and finite-
 difference gradients across changing samples and actions, but does not establish
 end-to-end policy efficacy. Before using the head for training, check forward
 values and finite-difference gradients for the exact network and observed-action

@@ -203,10 +203,10 @@ export class PortableMemoryService {
   }
 
   get storageStatus() {
-    const path = this.options.kind === "sqlite" ? this.options.path : undefined;
+    const path = this.options.path;
     const file = path && existsSync(path) ? statSync(path) : undefined;
     return {
-      databasePath: this.options.kind === "sqlite" ? this.options.path : this.options.uri,
+      databasePath: path,
       exists: file !== undefined || this.backend !== undefined,
       loaded: this.backend !== undefined,
       bytes: file?.size ?? 0,
@@ -809,7 +809,7 @@ export class PortableMemoryService {
   }
 
   private async open(options: MemoryBackendOptions): Promise<MemoryBackend> {
-    if (!this.local || options.kind !== "sqlite") return openMemoryBackend(options);
+    if (!this.local) return openMemoryBackend(options);
     return (await openLocalMemory(options.path, options.namespace)).backend;
   }
 
@@ -821,7 +821,7 @@ export class PortableMemoryService {
     projectDir: string | undefined,
     create = false,
   ): Promise<MemoryEngine> | undefined {
-    if (!this.local || !projectDir || this.options.kind !== "sqlite") return undefined;
+    if (!this.local || !projectDir) return undefined;
     const path = stgStorePath(resolve(projectDir));
     if (path === this.options.path) return undefined;
     const found = this.projects.get(path);

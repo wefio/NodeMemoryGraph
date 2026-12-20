@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 
 import {
@@ -12,7 +11,6 @@ import {
   normalizeEventTime,
   parseEventTime,
 } from "../../src/engine/event-time.ts";
-import { migrate } from "../../src/backends/sqlite/legacy/schema.ts";
 
 const NOW = new Date("2026-11-07T10:30:00+08:00");
 
@@ -103,58 +101,6 @@ test("extractChineseEventWindow reads 之前/之后 as an open side", () => {
   assert.deepEqual(extractChineseEventWindow("9月19日之前去过哪里", NOW), {
     to: "2026-09-19T23:59:59.999Z",
   });
-});
-
-test("reopening a store repairs event times written before canonicalization", () => {
-  const db = new DatabaseSync(":memory:");
-  try {
-    migrate(db);
-    for (const [id, value] of [
-      ["legacy-day", "2026-10-13"],
-      ["legacy-offset", "2026-09-19T21:31:55+08:00"],
-      ["legacy-canonical", "2026-09-19T13:31:55.000Z"],
-      ["legacy-garbage", "傍晚"],
-      ["legacy-relative", "昨天"],
-      ["legacy-yearless", "11月6日"],
-    ] as const) {
-      db.prepare(
-        `INSERT INTO history_records (id, session_id, role, content, created_at)
-         VALUES (?, NULL, 'user', 'content', '2026-01-01T00:00:00.000Z')`,
-      ).run(`h-${id}`);
-      db.prepare(
-        `INSERT INTO memory_nodes (id, canonical_name, kind, summary, created_at, updated_at)
-         VALUES (?, ?, 'topic', 'summary', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')`,
-      ).run(`n-${id}`, `node ${id}`);
-      db.prepare(
-        `INSERT INTO memory_records
-           (id, node_id, evidence_id, statement, event_time, valid_from, tier, importance, created_at)
-         VALUES (?, ?, ?, 'statement', ?, ?, 1, 0.5, '2026-01-01T00:00:00.000Z')`,
-      ).run(id, `n-${id}`, `h-${id}`, value, value);
-    }
-    migrate(db);
-    const read = (id: string) =>
-      db
-        .prepare("SELECT event_time AS t, valid_from AS v FROM memory_records WHERE id = ?")
-        .get(id) as { t: string; v: string };
-    assert.equal(read("legacy-day").t, "2026-10-13T00:00:00.000Z");
-    assert.equal(read("legacy-offset").t, "2026-09-19T13:31:55.000Z");
-    assert.equal(read("legacy-offset").v, "2026-09-19T13:31:55.000Z");
-    assert.equal(read("legacy-canonical").t, "2026-09-19T13:31:55.000Z");
-    // Unparseable text keeps the author's words: repair never rewrites meaning.
-    assert.equal(read("legacy-garbage").t, "傍晚");
-    assert.equal(read("legacy-relative").t, "昨天");
-    assert.equal(read("legacy-relative").v, "昨天");
-    assert.equal(read("legacy-yearless").t, "11月6日");
-    // The guard must skip repaired rows, or every open rewrites the whole table.
-    const stale = db
-      .prepare(
-        "SELECT COUNT(*) AS n FROM memory_records WHERE event_time NOT GLOB '????-??-??T??:??:??.???Z'",
-      )
-      .get() as { n: number };
-    assert.equal(stale.n, 3, "unanchored and unparseable values keep their source text");
-  } finally {
-    db.close();
-  }
 });
 
 test("futureDueDays extracts future day commitments relative to the statement's event day", () => {

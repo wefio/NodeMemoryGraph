@@ -1,3 +1,4 @@
+import { firstResponseClock, recallWaits } from "../../helpers/first-response-clock.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
 
@@ -35,8 +36,7 @@ function host() {
   let idle = false;
   let waits = 0;
   let sessionReads = 0;
-  let now = 0;
-  let ids = 0;
+  const { clock, advance } = firstResponseClock();
   const api = {
     on(name: string, handler: Hook) {
       hooks.set(name, handler);
@@ -49,11 +49,7 @@ function host() {
       records.push(data);
     },
   };
-  const timing = registerFirstResponseTiming(api as never, {
-    now: () => now,
-    wall: () => new Date(now).toISOString(),
-    id: () => `trace-${++ids}`,
-  });
+  const timing = registerFirstResponseTiming(api as never, clock);
   const context = {
     sessionManager: {
       getSessionId: () => {
@@ -74,12 +70,10 @@ function host() {
     setIdle: (value: boolean) => (idle = value),
     waits: () => waits,
     sessionReads: () => sessionReads,
-    advance: (milliseconds: number) => {
-      now += milliseconds;
-    },
+    advance,
     recall: (milliseconds = 1_001) => {
       timing.mark("nmg_start");
-      now += milliseconds;
+      advance(milliseconds);
       timing.mark("nmg_end");
     },
     fire: (name: string, event: unknown = {}) => hooks.get(name)!(event as never, context as never),
@@ -87,18 +81,21 @@ function host() {
   };
 }
 
-test("Pi does not persist a fast input-to-recall trace", async () => {
-  const h = host();
-  await h.command("on");
-  h.fire("input", { source: "interactive" });
-  h.recall(1_000);
-  h.advance(20_000);
-  h.fire("agent_start");
-  h.fire("message_update", { assistantMessageEvent: { type: "text_delta", delta: "response" } });
-  h.fire("agent_end", { messages: [{ role: "assistant", stopReason: "stop" }] });
-  h.fire("agent_settled");
-  assert.ok(h.timing.snapshot().phases.nmg_end! <= 1_000);
-  assert.deepEqual(h.records, [], "fast recall metadata stays out of the session log");
+test("Pi persists a trace only above the recall threshold", async () => {
+  for (const milliseconds of recallWaits) {
+    const h = host();
+    await h.command("on");
+    h.fire("input", { source: "interactive" });
+    h.recall(milliseconds);
+    h.advance(20_000);
+    h.fire("agent_start");
+    h.fire("message_update", { assistantMessageEvent: { type: "text_delta", delta: "response" } });
+    h.fire("agent_end", { messages: [{ role: "assistant", stopReason: "stop" }] });
+    h.fire("agent_settled");
+    assert.equal(h.timing.snapshot().phases.nmg_end, milliseconds);
+    if (milliseconds > 1_000) assert.equal(h.records.at(-1)?.outcome, "stop");
+    else assert.deepEqual(h.records, [], `unexpected Pi retention at ${milliseconds} ms`);
+  }
 });
 
 test("preparation timing awaits the original work and preserves its exact result or error", async () => {

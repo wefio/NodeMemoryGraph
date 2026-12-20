@@ -3,28 +3,50 @@
 [简体中文](README.zh-CN.md)
 
 The NMG memory HTTP API exposes `/health`, `/add`, and `/search`. Run it locally
-with `nmg http` via [`src/cli/local-memory-http.ts`](../src/cli/local-memory-http.ts),
+with `npm run http` via [`src/host/http/local-memory-http.ts`](../src/host/http/local-memory-http.ts),
 which builds on the shared protocol and service in
-[`src/integration/memory-http-protocol.ts`](../src/integration/memory-http-protocol.ts)
-and [`src/integration/memory-http-service.ts`](../src/integration/memory-http-service.ts).
-
-The legacy Cloudflare / EdgeOne serverless runtime previously stored here has
-been removed. `onlion/` is kept as a lightweight placeholder and reference home
-for future cloud adapters built directly on the shared HTTP service:
-
-- [Admin panel HTML/CSS template](admin-panel-template.html) — dark-theme UI
-  layout, request tester, and diagnostics/reclaim sections preserved for reuse.
-- [Cloud & EdgeOne notes](cloud-edgeone-notes.md) — distilled constraints and
-  pitfalls for EdgeOne Cloud Functions, Tencent COS conditional-write emulation,
-  and stateless WASM packaging.
-- [Service design decision](../docs/decisions/implemented/2026-10-22-onlion-aml-cloud-service.md)
-  — historical context on the HTTP evidence contract.
+[`src/host/http/memory-http-protocol.ts`](../src/host/http/memory-http-protocol.ts)
+and [`src/host/http/memory-http-service.ts`](../src/host/http/memory-http-service.ts).
 
 ## Local memory HTTP
 
-Set the database and listener in `nmg-http.json`, then run
-`nmg http --config ./nmg-http.json`. From a source checkout, use
-`npm run cli -- http --config ./nmg-http.json`.
+Use Node.js 24+ and run `npm ci` once at the repository root. The HTTP service runs from source without a global CLI, agent plugin or separate NMG daemon.
+
+In PowerShell 7, start from the repository root or the `onlion` directory and enter two distinct, nonempty keys. If both variables are set in this terminal, run only the last line.
+
+```powershell
+$env:NMG_API_KEY = Read-Host "API key" -MaskInput
+$env:NMG_ADMIN_KEY = Read-Host "Admin key" -MaskInput
+npm run http
+```
+
+The [default configuration](nmg-http.json) writes to `memory.sqlite` at the repository root. Check [health](http://127.0.0.1:8787/health), then use the API key in the [API console](http://127.0.0.1:8787/) or the admin key in [read-only diagnostics](http://127.0.0.1:8787/admin). Press Ctrl+C in the launching terminal to stop the service.
+
+### API console and local diagnostics
+
+Open `/` on the HTTP listener to use the [API console](admin-panel-template.html).
+The page sends real requests to the same origin. A write persists immediately.
+The console keeps keys in memory only and substitutes `NMG_API_KEY` in copied
+shell commands. Use HTTPS when connecting remotely.
+
+The supplied configuration enables diagnostics. Add `"adminKeyEnv": "NMG_ADMIN_KEY"` to a custom
+HTTP configuration and set that environment variable to a separate secret
+before starting the service. Use a loopback listener and keep `/admin` and its
+subpaths out of public reverse proxies. Open `/admin` and enter the admin key
+to read `GET /admin/status`. Without this setting the routes return 404.
+
+The report covers this HTTP process, scheduler, resident cache and SQLite pool.
+Pool hits count backend reuse. Server processing times include errors and use
+the last 128 completed requests per operation. No request bodies or identifiers
+are retained by the counters. Refresh manually to take a new sample.
+
+### Select a configuration file
+
+From the repository root, run `npm run cli "--" http --config ./onlion/nmg-http.json` and substitute your configuration path. Keep the quotes around `"--"` in PowerShell so npm forwards the remaining arguments.
+
+With a [global CLI installation](../skills/nmg-memory/SKILL.md#setup-and-connections), check the revision and path with `nmg --version --json`. Use `nmg http --config ./onlion/nmg-http.json` from the root or `nmg http --config ./nmg-http.json` inside `onlion`. The global command picks up checkout changes on the next deployment.
+
+For an unauthenticated local API without diagnostics, save the following settings to a separate file and pass its path to `--config`.
 
 ```json
 {
@@ -70,6 +92,7 @@ Optional fields in `nmg-http.json`:
 | `host`                    | `string` (`"127.0.0.1"`) | Listener bind address; non-loopback requires `apiKeyEnv`.                               |
 | `port`                    | `integer` (`8787`)       | TCP port (`0..65535`; `0` lets the OS pick an ephemeral port).                          |
 | `apiKeyEnv`               | `string` (unset)         | Env var holding the Bearer token required by `/add` and `/search`.                      |
+| `adminKeyEnv` | `string` (unset) | Environment variable for the separate loopback diagnostics key. |
 | `defaultTopK`             | `integer` (`20`)         | Default `top_k` when omitted on `/search` (`1..100`).                                   |
 | `maxRequestBytes`         | `integer` (`50331648`)   | Maximum HTTP JSON body size in bytes (`48 MiB`).                                        |
 | `searchPreviewCodePoints` | `integer` (`240`)        | Per-record focused preview cap (`0..100000`; `0` disables clipping).                    |
@@ -163,9 +186,27 @@ Embedding & sub-chunk environment variables (`NMG_EMBED_*`):
   no multimodal embedding.
 - Search returns the original ordered parts in `content`; `raw_content` is the
   original evidence JSON. `content` may carry the shared conditional temporal
-  prefix ([the presentation policy](../src/integration/temporal-evidence-policy.json)).
+  prefix ([the presentation policy](../src/surface/temporal-evidence-policy.json)).
 - Attribution follows the message role; the structured-content marker carries
   format, source role and content hash.
+
+### Image object storage
+
+Keep sending data URLs in `image_url.url` to `/add`. By default the service decodes images into `<databasePath>.images/` beside the database, for example `memory.sqlite.images/`. SQLite stores text, ordering, media types, hashes and references. Identical images share an object within one user. Query images are never stored. Single-clause search adds `content` and `raw_content` only to admitted structured evidence. The `rendered` field keeps text previews.
+
+For S3, create a private bucket and merge these fields into the HTTP configuration. Use a path-style endpoint with HTTPS except on loopback. Set `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` before launch, plus `AWS_SESSION_TOKEN` for temporary credentials. Grant object reads and writes under `nmg/images/` in that bucket.
+
+```json
+{
+  "imageS3": {
+    "endpoint": "https://s3.us-east-1.amazonaws.com",
+    "bucket": "my-private-images",
+    "region": "us-east-1"
+  }
+}
+```
+
+Back up and restore the database and images together. Copy objects with their user directories and filenames before changing stores. Existing data stays in place. Replaying an old inline image request after upgrading can return 409. An upload failure prevents the memory commit. A failed database commit can leave unreferenced images. Removing a memory does not automatically delete shared objects. Missing or corrupt images fail the search.
 
 ## Multi-clause search
 
@@ -188,3 +229,11 @@ Remote deletion, async Add, HaluMem materialized-operation scoring, and
 streaming lifecycles are out of scope; see
 [the integration boundary](../evals/omnimemeval/README.md#integration-boundary)
 for the evaluation adapter that targets this HTTP contract.
+
+## Cloud references
+
+- [Cloud & EdgeOne notes](cloud-edgeone-notes.md) — distilled constraints and
+  pitfalls for EdgeOne Cloud Functions, Tencent COS conditional-write emulation,
+  and stateless WASM packaging.
+- [Service design decision](../docs/decisions/implemented/2026-10-22-onlion-aml-cloud-service.md)
+  — historical context on the HTTP evidence contract.

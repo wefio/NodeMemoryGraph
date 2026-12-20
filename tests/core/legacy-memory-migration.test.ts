@@ -6,7 +6,6 @@ import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { MemoryEngine } from "../../src/engine/engine.ts";
 import { importMemoryGraph } from "../../src/engine/graph-import.ts";
-import { LanceMemoryBackend } from "../../src/backends/lance/lance-backend.ts";
 import { SqliteMemoryBackend } from "../../src/backends/sqlite/sqlite-backend.ts";
 import { SqliteLocalDaemonState } from "../../src/backends/sqlite/legacy/local-daemon-state.ts";
 import { LegacySqliteFixture } from "../helpers/legacy-sqlite-fixture.ts";
@@ -136,96 +135,89 @@ function seedLegacy(path: string) {
   }
 }
 
-for (const kind of ["sqlite", "lancedb"] as const) {
-  test(`legacy graph rehearsal preserves identity, evidence and state on ${kind}`, async () => {
-    const directory = mkdtempSync(join(tmpdir(), "nmg-migrate-"));
-    const path = join(directory, "source.sqlite");
+test(`legacy graph rehearsal preserves identity, evidence and state on sqlite`, async () => {
+  const directory = mkdtempSync(join(tmpdir(), "nmg-migrate-"));
+  const path = join(directory, "source.sqlite");
+  try {
+    const { previous, current, dependency, edge } = seedLegacy(path);
+    const db = new DatabaseSync(path);
     try {
-      const { previous, current, dependency, edge } = seedLegacy(path);
-      const db = new DatabaseSync(path);
-      try {
-        db.prepare("INSERT INTO memory_evidence_links (memory_id, history_id) VALUES (?, ?)").run(
-          current.memory.id,
-          previous.history.id,
-        );
-      } finally {
-        db.close();
-      }
-      const snapshot = readLegacyMemorySnapshot(path);
-      const backend =
-        kind === "sqlite"
-          ? new SqliteMemoryBackend(path, "rehearsal")
-          : await LanceMemoryBackend.open(join(directory, "objects"), "rehearsal");
-      try {
-        const broken = snapshot.filter((entity) => entity.value.id !== current.history.id);
-        await assert.rejects(importMemoryGraph(backend, broken), /missing history/);
-        const receipt = await importMemoryGraph(backend, snapshot);
-        assert.equal(receipt.revision, 1);
-        assert.deepEqual(await importMemoryGraph(backend, snapshot), receipt);
-        const read = await backend.openRead();
-        try {
-          for (const entity of snapshot) {
-            assert.deepEqual(
-              await backend.scan(read, {
-                kind: entity.kind,
-                ids: [entity.value.id],
-                sessionId: "session-one",
-              }),
-              [entity],
-            );
-          }
-        } finally {
-          await backend.closeRead(read);
-        }
-        const engine = new MemoryEngine(backend);
-        const search = await engine.search("Atlas", { graphHops: 1 });
-        assert.deepEqual(
-          search.relations.map((relation) => relation.id),
-          [edge.id],
-        );
-        assert.ok(search.results.some((item) => item.memory.id === dependency.memory.id));
-        const ids = snapshot.flatMap((entity) =>
-          entity.kind === "memory" ? [entity.value.id] : [],
-        );
-        const shared = await engine.get(ids);
-        assert.deepEqual(
-          new Set(shared.results.map((item) => item.memory.id)),
-          new Set([current.memory.id, dependency.memory.id]),
-        );
-        const source = new SqliteLocalDaemonState(path);
-        try {
-          const imported = shared.results.find((item) => item.memory.id === current.memory.id);
-          const original = snapshot.find(
-            (item) => item.kind === "memory" && item.value.id === current.memory.id,
-          );
-          assert.ok(imported && original?.kind === "memory");
-          assert.deepEqual(imported.memory, original.value);
-          assert.deepEqual(
-            new Set(imported.memory.evidenceIds),
-            new Set([current.history.id, previous.history.id]),
-          );
-          assert.equal(
-            source.readTaskBoard({ taskId: "delivery" }).entries[0]?.content,
-            "CoordinationMarker",
-          );
-        } finally {
-          source.close();
-        }
-        assert.equal((await engine.get(ids, { sessionId: "session-one" })).results.length, 3);
-        const update = await engine.remember({ ...state, statement: "Atlas region is central" });
-        assert.equal(update.node.id, current.node.id);
-        assert.equal(update.memory.supersedesId, current.memory.id);
-        assert.equal(update.memory.evidenceRole, "update");
-        assert.equal((await engine.get([current.memory.id])).results.length, 0);
-        assert.deepEqual(readLegacyMemorySnapshot(path), snapshot);
-      } finally {
-        await backend.close();
-      }
+      db.prepare("INSERT INTO memory_evidence_links (memory_id, history_id) VALUES (?, ?)").run(
+        current.memory.id,
+        previous.history.id,
+      );
     } finally {
-      removeTempDirectory(directory);
+      db.close();
     }
-  });
-}
+    const snapshot = readLegacyMemorySnapshot(path);
+    const backend = new SqliteMemoryBackend(path, "rehearsal");
+    try {
+      const broken = snapshot.filter((entity) => entity.value.id !== current.history.id);
+      await assert.rejects(importMemoryGraph(backend, broken), /missing history/);
+      const receipt = await importMemoryGraph(backend, snapshot);
+      assert.equal(receipt.revision, 1);
+      assert.deepEqual(await importMemoryGraph(backend, snapshot), receipt);
+      const read = await backend.openRead();
+      try {
+        for (const entity of snapshot) {
+          assert.deepEqual(
+            await backend.scan(read, {
+              kind: entity.kind,
+              ids: [entity.value.id],
+              sessionId: "session-one",
+            }),
+            [entity],
+          );
+        }
+      } finally {
+        await backend.closeRead(read);
+      }
+      const engine = new MemoryEngine(backend);
+      const search = await engine.search("Atlas", { graphHops: 1 });
+      assert.deepEqual(
+        search.relations.map((relation) => relation.id),
+        [edge.id],
+      );
+      assert.ok(search.results.some((item) => item.memory.id === dependency.memory.id));
+      const ids = snapshot.flatMap((entity) => (entity.kind === "memory" ? [entity.value.id] : []));
+      const shared = await engine.get(ids);
+      assert.deepEqual(
+        new Set(shared.results.map((item) => item.memory.id)),
+        new Set([current.memory.id, dependency.memory.id]),
+      );
+      const source = new SqliteLocalDaemonState(path);
+      try {
+        const imported = shared.results.find((item) => item.memory.id === current.memory.id);
+        const original = snapshot.find(
+          (item) => item.kind === "memory" && item.value.id === current.memory.id,
+        );
+        assert.ok(imported && original?.kind === "memory");
+        assert.deepEqual(imported.memory, original.value);
+        assert.deepEqual(
+          new Set(imported.memory.evidenceIds),
+          new Set([current.history.id, previous.history.id]),
+        );
+        assert.equal(
+          source.readTaskBoard({ taskId: "delivery" }).entries[0]?.content,
+          "CoordinationMarker",
+        );
+      } finally {
+        source.close();
+      }
+      assert.equal((await engine.get(ids, { sessionId: "session-one" })).results.length, 3);
+      const update = await engine.remember({ ...state, statement: "Atlas region is central" });
+      assert.equal(update.node.id, current.node.id);
+      assert.equal(update.memory.supersedesId, current.memory.id);
+      assert.equal(update.memory.evidenceRole, "update");
+      assert.equal((await engine.get([current.memory.id])).results.length, 0);
+      assert.deepEqual(readLegacyMemorySnapshot(path), snapshot);
+    } finally {
+      await backend.close();
+    }
+  } finally {
+    removeTempDirectory(directory);
+  }
+});
 
 test("rehearsal rejects unsupported retention state and an unrelated nonempty target", async () => {
   const directory = mkdtempSync(join(tmpdir(), "nmg-migrate-"));

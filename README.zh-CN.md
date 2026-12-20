@@ -34,6 +34,8 @@ Get     （展开原始证据）：按选中 ID 读取完整 MemoryRecord、版�
 
 搜索返回的候选目录是精简路由线索，不是最终证明。将 `activeGraphId` 传入 `get` 才会按预算展开无损证据并保留披露归因。
 
+只想运行 [HTTP 服务](onlion/README.zh-CN.md#本地记忆-http) 时，完成 `npm ci` 后按服务说明设置密钥并运行 `npm run http`。可跳过下方的 Agent 安装。
+
 ### 连接你的 Agent
 
 将下面这段提示词发给正在使用的 Agent，让它按当前宿主环境自动接入 NMG：
@@ -49,6 +51,11 @@ skills/nmg-memory/SKILL.md，再选择当前环境支持的最佳接入方式。
 请完成必要的依赖安装、构建和配置，保留已有配置与数据。能使用原生
 适配器或 MCP 时按对应说明接入；否则使用 CLI 加 Skill。不要覆盖已有
 配置，也不要停止或重启不属于本次安装的共享 daemon。
+
+需要全局 CLI 时，先核对当前 nmg 入口和 npm prefix -g，再按 nmg-memory
+安装说明运行 npm run deploy:local。除非我明确要求，不要启动 HTTP 服务。
+用 nmg --version --json 对照目标提交和实际安装路径，单独验证 daemon 和宿主插件。
+若 Codex 的 Hook 需要信任或重新审核，提醒我在 /hooks 检查，不要自动授权。
 
 完成后请验证：先用仓库的临时库教程检查记忆闭环，再检查当前宿主能否
 发现或调用所配置的工具。明确告诉我安装位置、启用的能力、验证结果，
@@ -75,14 +82,14 @@ flowchart TB
   Graph["逻辑计算图（ComputeGraphSpec）<br/>声明副作用、资源锁、状态戳与下推契约"] --> Planner
   Planner["ComputePlanner 与 ComputeBackendRegistry<br/>CSE · 递归 DCE · 线性融合 · 凸区域下推 · V8 槽位核"] --> Runtime
   Runtime["UnifiedRuntimeScheduler 与同步内联快路径<br/>事件驱动 DAG 就绪 · 资源锁仲裁 · 负载治理 · Worker 线程池"] --> Backends
-  Backends["存储与执行后端<br/>五层关系 SQLite v2 · WASM SQLite · LanceDB · 可选 Embedding 服务"]
+  Backends["存储与执行后端<br/>五层关系 SQLite v2 · WASM SQLite · 本地或 S3 图片对象 · 可选 Embedding 服务"]
 ```
 
 - **数据层与执行层的两张图：**
   - **记忆图（Memory Graph，数据模型）**：在单文件五层关系 SQLite 中原生保存语义节点（`MemoryNode`）、显式节点／记忆边、时间／逻辑链（`nmg chain`）、按需多维投影（`projectGraph`），以及双时态与版本有效期字段（`eventTime`、`createdAt`、`validFrom`–`validUntil`、`stateKey` 与 `supersedesId`），无需额外图数据库进程，也不要求每次写入调用 LLM。
   - **计算图（`ComputeGraphSpec`，执行模型）**：将检索、重排、投影和写入管线表达为可替换、可实验、可下推至 SQLite 与 V8 槽位核的算子 DAG。
 - **默认路径与语义隔离**：长期记忆（`LTG`）与协作黑板（`Task Board`）默认位于 `~/.nmg/nmg.sqlite`（`NMG_DATA_DIR` 可覆盖）；项目级短期记忆（`STG`）位于 `<project>/.nmg/stg.sqlite`；共享 L1 配置位于 `NMG_CONFIG_PATH` 或 `<dataDir>/nmg.config.json`（[运行时配置与档位](docs/design/hidden-features-registry/feature-register/runtime-config-and-profiles.zh-CN.md)）。事实、偏好、约束、状态和事件携带独立类型与作用域，避免互串。
-- **数据与运维速查**：查看运行状态与被拒 RPC 诊断计数执行 `npm run cli -- status --json`；热重载或重启本地后台进程执行 `npm run cli -- daemon restart`；备份与迁移可直接复制 `.sqlite` 文件或执行 `npm run cli -- memory export --json`。
+- **数据与运维速查**：查看运行状态与被拒 RPC 诊断计数执行 `npm run cli "--" status --json`；热重载或重启本地后台进程执行 `npm run cli "--" daemon restart`；备份与迁移可直接复制 `.sqlite` 文件或执行 `npm run cli "--" memory export --json`。
 
 ## 基于 NMG 构建与扩展
 
@@ -158,7 +165,7 @@ NMG 从正确性、运行效率与检索质量三个维度维护可复现基准�
 
 | 维度 | 实测结果 | 评测条件与出处 |
 | --- | --- | --- |
-| **正确性** | 在 `N = 50..2500` 语料、`+08:00` 时区过期过滤与并发快照隔离测试中，SQLite 下推、便携扫描与 `LanceMemoryBackend` 规范化 SHA-256 输出一致 | 单机 SQLite 与嵌入式 LanceDB 语料（[后端优化委托实验](docs/experiments/runtime/backend-optimization-delegation-2026-11-26.zh-CN.md)） |
+| **历史对照实验** | 在 `N = 50..2500` 语料、`+08:00` 时区过期过滤与并发快照隔离测试中，SQLite 下推、便携扫描与 `LanceMemoryBackend` 规范化 SHA-256 输出一致 | 单机 SQLite 与嵌入式 LanceDB 语料（[后端优化委托实验](docs/experiments/runtime/backend-optimization-delegation-2026-11-26.zh-CN.md)） |
 | **效率（后端下推）** | `N = 2500` 时，SQLite `projectGraph` p50 `4.223 ms`（JS 扫描 `0` 实体）对比便携回退 `49.932 ms`（`2640` 实体）；`lexicalSearch` p50 `10.777 ms` 对比 `18.074 ms`；高选择性（`5%`）`userProfile` 经成本门控保持 `1.979 ms` 便携扫描 | 多规模 SQLite 对照（[后端优化委托实验](docs/experiments/runtime/backend-optimization-delegation-2026-11-26.zh-CN.md)） |
 | **效率（调度与线程）** | 非对称 DAG 中位 `76.0–88.1 ms` 对比波次屏障 `121.2–123.2 ms`；混合负载前台 P99 `15.2–15.5 ms` 对比 `22.7–34.3 ms`；4 线程合成 CPU 批 `334.776` 对 `94.125` tasks/s（8 并发混合检索随顺序低 `1.5%` 至 `22.9%`） | 同机 PR #190 配对与合成套件（[统一运行时收敛实验](docs/experiments/runtime/unified-runtime-convergence-2026-11-25.zh-CN.md)） |
 | **检索质量与预算打包（2026-11）** | SQLite BM25 + 本地 384 维 `BGE-small-en-v1.5`（**0 LLM 调用**）在 1,867 题（`LoCoMo`、`BEAM`、`LongMemEval`）回放上：3:1 对数几率融合达 **`58.46%` 总体 Recall@20**（5,500 字符可达覆盖 `58.82%`）与 **`82.69%` Recall@100**（`BEAM@100` `70.35%`）；背包打包（`k=40, floor=400, α=0.5`）在 16,000 字符下未截断召回达 **`81.0% / 38.5% / 97.7%`**；五基准（`2,639` 题）分段重排 LODO 通过 `5/5` | 冻结多基准回放（[对数几率融合](docs/experiments/retrieval/local-log-odds-fusion-2026-11-20.zh-CN.md) · [背包帕累托](docs/experiments/retrieval/fulltext-knapsack-pareto-2026-11-20.zh-CN.md) · [搜索字符预算](docs/experiments/retrieval/explicit-search-budget-2026-11-21.zh-CN.md) · [优势段与深尾重排](docs/decisions/implemented/2026-11-25-advantage-band-chrono-and-deep-tail-recall.zh-CN.md) · [评测指南](evals/README.zh-CN.md)） |
@@ -181,9 +188,9 @@ NMG 从正确性、运行效率与检索质量三个维度维护可复现基准�
 
 ### CLI、Skill 与 HTTP / WASM 运行时
 
-- **独立 CLI**：源码检出内通过 `npm run cli -- <command>`（或全局安装包 `nmg <command>`）运行 `status`、`remember`、`search --compact-json`、`get`、`board`、`chain` 及本地 HTML 图导出（`npm run cli -- graph --out memory-graph.html`）；参数以 `--help` 为准。
+- **独立 CLI**：源码检出内通过 `npm run cli "--" <command>`（或全局安装包 `nmg <command>`）运行 `status`、`remember`、`search --compact-json`、`get`、`board`、`chain` 及本地 HTML 图导出（`npm run cli "--" graph --out memory-graph.html`）；参数以 `--help` 为准。
 - **Agent Skill**：可将 [skills/nmg-memory/SKILL.md](skills/nmg-memory/SKILL.md) 整体链接至通用 Agent 的 skills 目录以启用 CLI + Skill 路径。
-- **HTTP 服务**：通过 `nmg http --config ./nmg-http.json` 暴露 `/health`、`/add`、`/search`；配置与云端适配参考资料见 [onlion/README.zh-CN.md](onlion/README.zh-CN.md)。
+- **HTTP 服务**：按[启动说明](onlion/README.zh-CN.md#本地记忆-http)设置密钥后，通过 `npm run http` 暴露 `/health`、`/add`、`/search`；配置与云端适配参考资料见 [onlion/README.zh-CN.md](onlion/README.zh-CN.md)。
 - **开发评测辅助**：无头 Pi 开发命令（`npm run pi:state`、`npm run pi:prompt`）及 QPP 策略控制见[控制器设计](docs/design/retrieval-confidence-controller/confidence-and-trigger-design.zh-CN.md#不同调用方的默认开启范围)与[可选能力参考](skills/nmg-memory/references/optional-capabilities.zh-CN.md)。
 
 ## 安全边界

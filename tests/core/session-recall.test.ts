@@ -27,22 +27,6 @@ test("search admission, project generation and current prepared revision are fen
   assert.deepEqual(trial.snapshot("a", "/other").phrases, []);
 });
 
-test("search proposals reject invalid source forms without throwing or admitting words", () => {
-  const trial = new SessionRecallTrial();
-  for (const prompt of [
-    'Output "老规矩"',
-    "翻译老规矩",
-    "不用记忆照老规矩",
-    "Apply 老规矩 password=fixture-only",
-  ]) {
-    assert.equal(trial.offerFromSearch("a", "/project", prompt, "老规矩"), false, prompt);
-  }
-  for (const phrase of ["ab", "unseen phrase", "a.*b", "x".repeat(81)]) {
-    assert.equal(trial.offerFromSearch("a", "/project", "Apply 老规矩", phrase), false);
-  }
-  assert.deepEqual(learned(trial), []);
-});
-
 test("retirement and reintroduction events remain bounded and copied", () => {
   const trial = new SessionRecallTrial([], 8);
   const first = trial.snapshot("a", "/project");

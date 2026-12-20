@@ -11,6 +11,92 @@ characterization and fault injection are not interchangeable evidence. Running
 one track does not imply the others ran. `package.json` owns exact command sets;
 [the CI contract](../ci-cd-and-quality.md#ci-contract) owns triggering and aggregation.
 
+### When to run tests
+
+| Stage | What to run |
+| --- | --- |
+| During development | Start with the smallest case that distinguishes the outcomes. Use the cumulative command below for broader feedback. |
+| Agent completion before commit | Follow the [development workflow](../../../skills/repo-development/SKILL.md#classify-tests) for targeted tests and `npm run agent:verify`. Routes determine the applicable gate. |
+| Local commit and push | With [hooks enabled](../../../skills/repo-development/references/builds.md), commits format staged TypeScript in scope. Pushes run `check` and `check:tests` unless all refs are deletions. |
+| PRs targeting main and pushes to main | [CI](../ci-cd-and-quality.md#ci-contract) verifies the checkout independently by change scope. Performance, memory and dataset claims require their own benchmarks. |
+
+Use `npm run test:through -- <layer> [route ...]` during development. With no
+route, selection starts from all `test:product` files. Route names select the
+union of their `tests` patterns in [agent-context.yaml](../../../agent-context.yaml),
+intersected with the product files and deduplicated. The runner visits `unit`,
+`integration` and `e2e` up to the requested layer, preserving unit isolation.
+It skips empty layers and stops on the first failed layer. An unknown route or
+any named route with no product files within the requested depth fails before execution.
+
+```sh
+npm run test:through -- unit core-store
+npm run test:through -- integration core-store board-coordination
+npm run build
+npm run test:through -- e2e daemon-cli
+```
+
+Build before end-to-end runs. This command provides local feedback only. It
+issues no RCP receipt and cannot satisfy the pre-commit verification gate.
+For a single layer use the [individual commands](../ci-cd-and-quality.md#test-layers).
+
+### When to use layered scenarios
+
+Start with the [complete example](../../../skills/verification-traceability/references/layered-tests.ts.example).
+Split it at the file markers. The regression entry uses the same
+`.scenario.test.ts` suffix and imports only ordinary helpers.
+
+Use [scenario](../../../tests/helpers/scenario.ts) when several layers check the same
+behaviour with shared inputs. Keep ordinary tests on `test()`. In a
+`*.scenario.test.ts` file write one top-level `scenario("name", { ... })`
+call per scenario with a unique literal name within the file. Declare all three
+keys (`unit`, `integration`, `e2e`). Supply at least one inline callback.
+It can call an imported helper. Avoid importing modules that register tests.
+
+For each other layer write an inline object such as
+`e2e: { exempt: "The ID is computed before any service call.", evidence: "Unit compares IDs across profiles and repeated construction." }`.
+Explain why that layer crosses no additional relevant boundary and which
+assertion covers the risk. Discovery requires two nonblank string literals.
+Reviewers assess whether the evidence suffices.
+See [historical writes](../../../tests/cli/source-clock.scenario.test.ts) and
+[embedding configuration](../../../tests/core/embedding/embedding-contract.scenario.test.ts).
+
+Optional `cases` supplies a nonempty list for all declared layers. Each callback
+receives `(input, t)` with an independent `structuredClone` of the input.
+Omit the list to run once per layer with `undefined`. Pass small parameters.
+Set up and release resources in callbacks since each layer loads the module
+separately. A callback such as `unit(input, t) { ... }` is shorthand for
+`unit: { run(input, t) { ... } }`. Both run once without shared inputs or
+once per input when supplied. Only a layer with shared inputs may add a selector.
+To run fewer cases, use
+`integration: { cases: xs => xs.filter(x => x.kind === "at"), run(input, t) { ... } }`.
+Only the selected layer invokes its selector, before registering tests. Return
+a nonempty subset of the supplied items without duplicates. An empty selection
+fails. Explain in a comment why omitted neighbors exercise the same behavior
+or where the difference is checked. Keep selectors pure and load database or
+CLI fixtures inside the callback. [Concurrent reads](../../../tests/core/scheduler/concurrent-reads.scenario.test.ts)
+keeps both neighbors because partial batches can affect result isolation.
+
+[Integer inputs](../../../tests/helpers/boundaries.ts) work in ordinary tests too.
+Supply a `label` and choose the appropriate domain (`integer` by default,
+`nonnegative-int` or `positive-int`). Invalid values fail. For time, record the
+unit explicitly. Offsets use that unit without conversion.
+
+- `boundary(16, { label: "requests", neighbors: [-1, 1] })` returns sorted,
+  distinct values tagged `below`, `at`, or `above`. Omitting neighbors produces
+  only the center. The older `boundaries(...)` keeps its adjacent size behavior.
+- `range(0, 1024, { label: "turn", mode: "boundary+sample", max: 5 })` keeps both
+  endpoints and samples evenly spaced step indices within budget. Use `mode: "all"`
+  for every step. Both modes include the end even after a short final step.
+  The default step is one and the default maximum is 32. Required inputs exceeding
+  the maximum fail. Add any critical neighbors explicitly.
+
+`npm run test:layers -- --scenarios` reads declarations statically. Each file
+runs once per participating layer. The matrix shows `yes` for callbacks and
+`exempt` with both notes for exemptions. Exemptions register no skipped test. Individual and cumulative commands register only the current
+layer's callbacks and preserve unit isolation. Direct `node --test` and product
+runs register all callbacks. Neither the inventory nor an all-skipped
+run proves a pass.
+
 ### Choose a test or combined verification entry
 
 | Command | Surface | Purpose |
