@@ -1,3 +1,5 @@
+import { MIMEType } from "node:util";
+
 export const JSON_UTF8 = "application/json; charset=utf-8";
 
 export function jsonResponse(body: object, status = 200): Response {
@@ -7,23 +9,18 @@ export function jsonResponse(body: object, status = 200): Response {
   });
 }
 
-// JSON defaults to UTF-8. Reject conflicting declarations before parsing the bytes.
-export function acceptsUtf8(contentType: string | null): boolean {
-  return (
-    !contentType ||
-    contentType
-      .split(";")
-      .slice(1)
-      .every(
-        (parameter) =>
-          !/^\s*charset\s*=/iu.test(parameter) ||
-          /^\s*charset\s*=\s*(?:utf-?8|"utf-?8")\s*$/iu.test(parameter),
-      )
-  );
-}
+const utf8 = new TextDecoder("utf-8", { fatal: true });
 
-const decoder = new TextDecoder("utf-8", { fatal: true });
-
-export function decodeUtf8(bytes: ArrayBuffer | Uint8Array): string {
-  return decoder.decode(bytes);
+// Decode directly to the string consumed by JSON.parse. Never guess an encoding
+// from the payload or substitute replacement characters for invalid input.
+export function jsonDecoder(contentType?: string | null): TextDecoder | undefined {
+  if (!contentType || contentType === JSON_UTF8 || contentType === "application/json") return utf8;
+  try {
+    const charset = new MIMEType(contentType).params.get("charset");
+    return charset === null || charset.toLowerCase() === "utf-8"
+      ? utf8
+      : new TextDecoder(charset, { fatal: true });
+  } catch {
+    return undefined;
+  }
 }

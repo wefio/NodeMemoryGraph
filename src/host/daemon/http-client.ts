@@ -1,4 +1,4 @@
-import { acceptsUtf8, decodeUtf8, JSON_UTF8 } from "../http/json-utf8.ts";
+import { jsonDecoder, JSON_UTF8 } from "../http/json-utf8.ts";
 import type { ServerState } from "./lifecycle.ts";
 import type { NmgMethod } from "./protocol.ts";
 
@@ -69,9 +69,12 @@ async function responseResult(
   method: NmgMethod,
   signal?: AbortSignal,
 ): Promise<unknown> {
-  const text = decodeUtf8(await response.arrayBuffer());
-  if (!acceptsUtf8(response.headers.get("content-type")))
-    throw new Error("RPC JSON requires UTF-8");
+  const decoder = jsonDecoder(response.headers.get("content-type"));
+  if (!decoder) {
+    await response.body?.cancel();
+    throw new Error("Unsupported RPC JSON charset");
+  }
+  const text = decoder.decode(await response.arrayBuffer());
   signal?.throwIfAborted();
   if (!response.ok) throw new Error(text || `nmg ${method} failed (${response.status})`);
   const parsed = JSON.parse(text) as {

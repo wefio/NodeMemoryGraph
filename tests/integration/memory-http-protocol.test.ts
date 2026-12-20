@@ -208,8 +208,14 @@ test("HTTP JSON accepts complete objects within the byte limit and rejects malfo
     input.headers.set("content-type", "application/json; charset=" + charset);
     assert.deepEqual(await readHttpJson(input, bytes, 1000), value);
   }
+  const gbk = new Request(endpoint + "/add", {
+    method: "POST",
+    headers: { "content-type": 'application/json; charset="GBK"' },
+    body: Buffer.from("7b226e6f7465223a22d6d0cec4227d", "hex"),
+  });
+  assert.deepEqual(await readHttpJson(gbk, 15, 1000), { note: "中文" });
   const conflicting = request(serialized);
-  conflicting.headers.set("content-type", "application/json; charset=gbk");
+  conflicting.headers.set("content-type", "application/json; charset=unknown-encoding");
   await assert.rejects(readHttpJson(conflicting, bytes, 1000), {
     status: 415,
     code: "unsupported_charset",

@@ -5,7 +5,7 @@ import { getRequestListener } from "@hono/node-server";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 
-import { acceptsUtf8, jsonResponse, decodeUtf8 } from "../http/json-utf8.ts";
+import { jsonDecoder, jsonResponse } from "../http/json-utf8.ts";
 import { requireReloadTicket, type ServerLease } from "./lifecycle.ts";
 import type { NmgMethod } from "./protocol.ts";
 import { NMG_METHODS, NMG_PROTOCOL_VERSION, NmgProtocolError } from "./protocol.ts";
@@ -127,8 +127,6 @@ export function httpHandler(
       if (c.req.method !== "POST") return rpcFailure(405, -32600, "method not allowed");
       if (c.req.header("authorization") !== `Bearer ${token}`)
         return rpcFailure(401, -32001, "unauthenticated");
-      if (!acceptsUtf8(c.req.header("content-type") ?? null))
-        return rpcFailure(415, -32700, "JSON requires UTF-8");
       // Keep the adapter's direct body reader for requests with a known length.
       const size = c.req.header("content-length");
       if (size === undefined || c.req.header("transfer-encoding")) return limitStream(c, next);
@@ -136,9 +134,11 @@ export function httpHandler(
       await next();
     },
     async (c) => {
+      const decoder = jsonDecoder(c.req.header("content-type"));
+      if (!decoder) return rpcFailure(415, -32700, "Unsupported JSON charset");
       let request: { method?: unknown; params?: unknown; id?: unknown };
       try {
-        request = JSON.parse(decodeUtf8(await c.req.arrayBuffer())) ?? {};
+        request = JSON.parse(decoder.decode(await c.req.arrayBuffer())) ?? {};
       } catch {
         return rpcFailure(400, -32700, "parse error");
       }

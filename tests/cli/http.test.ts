@@ -302,7 +302,7 @@ test("JSON-RPC over HTTP surfaces protocol validation errors", async () => {
   });
 });
 
-test("RPC client sends UTF-8 and rejects conflicting or corrupt replies", async (t) => {
+test("RPC client sends UTF-8, decodes declared encodings and rejects corrupt replies", async (t) => {
   const state: ServerState = {
     pid: process.pid,
     startedAt: new Date().toISOString(),
@@ -313,8 +313,11 @@ test("RPC client sends UTF-8 and rejects conflicting or corrupt replies", async 
   };
   const replies = [
     new Response('{"result":"中文 🧠"}', { headers: { "content-type": "application/json" } }),
-    new Response('{"result":"ok"}', {
-      headers: { "content-type": "application/json; charset=gbk" },
+    new Response(Buffer.from('{"result":"中文"}', "utf16le"), {
+      headers: { "content-type": "application/json; charset=utf-16le" },
+    }),
+    new Response("{}", {
+      headers: { "content-type": "application/json; charset=unknown-encoding" },
     }),
     new Response(new Uint8Array([123, 34, 120, 34, 58, 34, 255, 34, 125])),
   ];
@@ -323,7 +326,8 @@ test("RPC client sends UTF-8 and rejects conflicting or corrupt replies", async 
     return replies.shift()!;
   });
   assert.equal(await httpCall(state, "hello"), "中文 🧠");
-  await assert.rejects(httpCall(state, "hello"), /requires UTF-8/);
+  assert.equal(await httpCall(state, "hello"), "中文");
+  await assert.rejects(httpCall(state, "hello"), /Unsupported RPC JSON charset/);
   await assert.rejects(httpCall(state, "hello"), TypeError);
 });
 
@@ -382,6 +386,14 @@ test("RPC checks method and credentials before accepting a bounded JSON body", a
   await withServer(async ({ host, port, token }) => {
     const url = `http://${host}:${port}/`;
     const headers = { authorization: `Bearer ${token}` };
+    const legacy = await fetch(url, {
+      method: "POST",
+      headers: { ...headers, "content-type": "application/json; charset=utf-16le" },
+      body: Buffer.from(JSON.stringify({ method: "hello", id: "中文 🧠" }), "utf16le"),
+    });
+    assert.equal(legacy.status, 200);
+    assert.equal(legacy.headers.get("content-type"), "application/json; charset=utf-8");
+    assert.equal((await legacy.json()).id, "中文 🧠");
     const chunked = new ReadableStream({
       start(controller) {
         controller.enqueue(new Uint8Array(524288));
@@ -396,7 +408,7 @@ test("RPC checks method and credentials before accepting a bounded JSON body", a
       [
         {
           method: "POST",
-          headers: { ...headers, "content-type": "application/json; charset=gbk" },
+          headers: { ...headers, "content-type": "application/json; charset=unknown-encoding" },
           body: "{}",
         },
         415,
