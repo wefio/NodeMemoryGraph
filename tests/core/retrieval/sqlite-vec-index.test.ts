@@ -174,6 +174,50 @@ test("projected search borrows frozen records but returns independent mutable re
   assert.equal(pages.mock.calls[1]!.result!.candidates[0]!.entity.value, rows[0]!.entity.value);
 });
 
+test("full projections reuse IDs while filtered BM25 and term reads agree with SQL", async (t) => {
+  const { backend, engine } = setup(t);
+  const rows = (
+    await engine.rememberMany([
+      { statement: "orchard signal 苹果", nodeName: "tree" },
+      { statement: "other signal 香蕉", nodeName: "fruit" },
+    ])
+  ).map(({ memory }) => memory);
+  backend.vectorIndex.save(
+    model,
+    rows.map((row) => doc(row)),
+    [
+      [1, 0],
+      [0, 1],
+    ],
+  );
+  const scores = t.mock.method(backend.vectorIndex, "scoresWithSoa");
+  const view = await backend.openRead();
+  try {
+    const all = rows.map(({ id }) => id).sort();
+    for (const ids of [undefined, [all[0]!], [all[1]!], [], [...all].reverse()]) {
+      const q = { ...query, ids, text: "orchard 苹果" };
+      const page = backend.allHybridCandidates(view, q, semantic);
+      assert.deepEqual(
+        page.candidates.map(({ entity }) => entity.value.id),
+        ids?.slice().sort() ?? all,
+      );
+      for (const channel of ["bm25", "match"] as const) {
+        const read = (cached: boolean) =>
+          backend.allHybridCandidates(view, q, undefined, channel, {
+            termPostings: true,
+            ...(cached ? { vectorRead: "cached-exact" as const } : {}),
+          }).candidates;
+        assert.deepEqual(read(false), read(true));
+      }
+    }
+    const calls = scores.mock.calls;
+    assert.deepEqual(calls[0]!.arguments[1], all);
+    assert.equal(calls.at(-1)!.arguments[1], calls[0]!.arguments[1]);
+  } finally {
+    await backend.closeRead(view);
+  }
+});
+
 test("cached snapshot rehydrates isolated records and respects filters and old views", async (t) => {
   const { backend, engine } = setup(t);
   const a = (

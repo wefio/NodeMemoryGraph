@@ -1,3 +1,4 @@
+import { wordSegments } from "../../engine/memory-normalization.ts";
 import type { MemorySearchResult } from "../../engine/types.ts";
 import {
   isSubstantiveTaskPrompt,
@@ -10,7 +11,6 @@ interface RecallContextState {
   project: string;
   prompts: string[];
 }
-const segmenter = new Intl.Segmenter(undefined, { granularity: "word" });
 const stopWords = new Set(
   "the a an is are was were this that it and or to of in for with can you i we please 继续 开始 可以 好的 什么 怎么 如何 我 你 的 了 是 在 和 与".split(
     " ",
@@ -25,7 +25,7 @@ function terms(text: string): Set<string> {
     .replace(/```[\s\S]*?```/gu, " ")
     .replace(/\b[0-9a-f]{8,}\b/gu, " ");
   return new Set(
-    [...segmenter.segment(clean)]
+    [...wordSegments(clean)]
       .filter((part) => part.isWordLike)
       .map((part) => part.segment)
       .filter((term) => !stopWords.has(term) && !/^\d+$/u.test(term)),

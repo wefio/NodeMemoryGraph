@@ -32,6 +32,7 @@ export interface LiveCandidateProjection {
   readonly changes: number;
   readonly revision: number;
   readonly records: readonly MemoryRecord[];
+  readonly ids: readonly string[];
   readonly rawEventTime: readonly (string | null)[];
   readonly isCanonicalEventTime: Uint8Array;
   readonly rawSessionId: readonly string[];
@@ -238,6 +239,7 @@ export function buildLiveCandidateProjection(
   const turns = loadTurns(records.map((r) => r.evidenceId));
   const ftsRowidToId = loadFtsRowidMap(db, namespace);
   const normalizedStatements = new Map<string, string>();
+  const ids = new Array<string>(records.length);
   const rawEventTime = new Array<string | null>(rows.length);
   const isCanonicalEventTime = new Uint8Array(rows.length);
   const rawSessionId = new Array<string>(rows.length);
@@ -247,6 +249,7 @@ export function buildLiveCandidateProjection(
   for (let i = 0; i < rows.length; i++) {
     const row = rows[i]!;
     const rec = records[i]!;
+    ids[i] = rec.id;
     freezeProjectedMemory(rec);
     normalizedStatements.set(rec.id, normalize(rec.statement));
     const et = rawStrOrNull(row.event_time);
@@ -258,7 +261,8 @@ export function buildLiveCandidateProjection(
     rawSupersedesId[i] = rawStrOrNull(row.supersedes_id);
   }
   const cjkPostings = buildCjkBigramPostings(records, normalizedStatements);
-  let estimatedBytes = estimateCandidateBytes(rows);
+  // IDs share the record strings. Charge the resident array of references.
+  let estimatedBytes = estimateCandidateBytes(rows) + ids.length * 8;
   for (const list of cjkPostings.postings.values()) estimatedBytes += list.byteLength + 128;
   return {
     estimatedBytes,
@@ -267,6 +271,7 @@ export function buildLiveCandidateProjection(
     changes,
     revision,
     records,
+    ids: Object.freeze(ids),
     rawEventTime,
     isCanonicalEventTime,
     rawSessionId,
