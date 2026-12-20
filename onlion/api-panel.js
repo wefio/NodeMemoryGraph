@@ -1,3 +1,4 @@
+/* global document, location, window */
 "use strict";
 const $ = (id) => document.getElementById(id);
 const pretty = (value) => JSON.stringify(value, null, 2);
