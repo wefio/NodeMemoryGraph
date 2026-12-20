@@ -1,0 +1,81 @@
+[lint]
+ignorePatterns = ["plugins/dsh/dsh-nmg/lib/**", "plugins/dsh/dsh-nmg/node_modules/**"]
+
+# DSH loads its client body as a function with a top-level return.
+[lint.parserOptions]
+ecmaFeatures = { globalReturn = true }
+
+[lint.rules]
+"no-console" = "warn"
+"no-useless-assignment" = "error"
+"@typescript-eslint/no-unused-vars" = ["error", { argsIgnorePattern = "^_", varsIgnorePattern = "(?!)", caughtErrorsIgnorePattern = "(?!)", destructuredArrayIgnorePattern = "(?!)", ignoreRestSiblings = false }]
+
+# Preserve blocking checks that Bun's recommended presets leave at warning or off.
+"@typescript-eslint/ban-ts-comment" = "error"
+"@typescript-eslint/no-array-constructor" = "error"
+"@typescript-eslint/no-duplicate-enum-values" = "error"
+"@typescript-eslint/no-empty-object-type" = "error"
+"@typescript-eslint/no-explicit-any" = "error"
+"@typescript-eslint/no-extra-non-null-assertion" = "error"
+"@typescript-eslint/no-namespace" = "error"
+"@typescript-eslint/no-non-null-asserted-optional-chain" = "error"
+"@typescript-eslint/no-require-imports" = "error"
+"@typescript-eslint/no-this-alias" = "error"
+"@typescript-eslint/no-unnecessary-type-constraint" = "error"
+"@typescript-eslint/no-unsafe-declaration-merging" = "error"
+"@typescript-eslint/no-unsafe-function-type" = "error"
+"@typescript-eslint/no-unused-expressions" = "error"
+"@typescript-eslint/no-wrapper-object-types" = "error"
+"@typescript-eslint/prefer-as-const" = "error"
+"@typescript-eslint/prefer-namespace-keyword" = "error"
+"@typescript-eslint/triple-slash-reference" = "error"
+"no-case-declarations" = "error"
+"no-cond-assign" = "error"
+"no-constant-condition" = "error"
+"no-control-regex" = "error"
+"no-delete-var" = "error"
+"no-empty" = "error"
+"no-empty-character-class" = "error"
+"no-empty-pattern" = "error"
+"no-empty-static-block" = "error"
+"no-ex-assign" = "error"
+"no-extra-boolean-cast" = "error"
+"no-global-assign" = "error"
+"no-nonoctal-decimal-escape" = "error"
+"no-octal" = "error"
+"no-prototype-builtins" = "error"
+"no-regex-spaces" = "error"
+"no-self-assign" = "error"
+"no-shadow-restricted-names" = "error"
+"no-unassigned-vars" = "error"
+"no-unused-labels" = "error"
+"no-unused-private-class-members" = "error"
+"no-useless-backreference" = "error"
+"no-useless-catch" = "error"
+"no-useless-escape" = "error"
+"no-var" = "error"
+"prefer-const" = "error"
+"prefer-rest-params" = "error"
+"prefer-spread" = "error"
+"preserve-caught-error" = "error"
+"require-yield" = "error"
+
+# A liveness warning can signal a missing assertion in a test or harness.
+[[lint.overrides]]
+files = ["tests/**/*.ts", "evals/**/*.ts", "evals/**/*.mjs", "scripts/**/*.ts", "scripts/**/*.mts"]
+[lint.overrides.rules]
+"no-console" = "off"
+"@typescript-eslint/no-unused-vars" = "warn"
+"no-useless-assignment" = "warn"
+
+[[lint.overrides]]
+files = ["plugins/dsh/nmg-plugin.client.js"]
+[lint.overrides.rules]
+"@typescript-eslint/no-unused-vars" = "warn"
+
+[[lint.overrides]]
+files = ["plugins/dsh/dsh-nmg/src/**/*.ts", "plugins/dsh/dsh-nmg/src/**/*.tsx"]
+[lint.overrides.rules]
+"@typescript-eslint/no-explicit-any" = "off"
+"@typescript-eslint/no-unused-vars" = "warn"
+"no-empty" = "off"

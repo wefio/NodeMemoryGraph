@@ -140,7 +140,7 @@ of copying command lists into every job. Local and CI execution share owners:
 - `static`: build, package, types, lint, format, docs, glossary, traceability,
   Agent context and production dependency audit. `verify:static` runs blocking
   `check:tests`, not a duplicate advisory type step. The two development-surface
-  ESLint liveness rules remain warnings, separate from TypeScript type/unused
+  Bun lint liveness rules remain warnings, separate from TypeScript type/unused
   checking; see [static coverage](../decisions/implemented/2026-09-16-ci-static-coverage.md).
 - `tests`: Node 26 product tests and coverage.
 - `research-tests`: visible non-blocking research/benchmark characterization.

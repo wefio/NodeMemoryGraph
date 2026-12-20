@@ -173,4 +173,4 @@ evidence behind the advisory severity above:
 
 ## Bun development checks
 
-Bun reads the existing ESLint and formatting rules to reduce startup work for local checks. npm retains the root lockfile, TypeScript emits the release build, and prompt generation and complexity analysis retain their dependencies. Node runs the full product suite. Bun reuses HTTP, JSON-RPC and SQLite cases to check UTF-8 JSON, rejection of invalid encodings and existing byte limits without maintaining a second implementation or test suite.
+Bun reads lint rules from `bunfig.toml` and the existing formatting configuration. The complexity gate consumes Bun JSON diagnostics. Node emits prompts directly from YAML. npm retains the root lockfile and TypeScript emits the release build. Keeping esbuild lets Node-only installations bundle the Codex plugin during local deployment. Node runs the full product suite. Bun reuses HTTP, JSON-RPC and SQLite cases to check UTF-8 JSON, rejection of invalid encodings and existing byte limits without maintaining a second implementation or test suite.

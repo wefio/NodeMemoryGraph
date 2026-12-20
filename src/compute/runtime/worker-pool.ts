@@ -345,6 +345,8 @@ export class SchedulingDomain implements RuntimeWorker {
     this.workers.push(worker);
   }
 
+  // Bun 1.5 misses the cross-instance call in addWorker above.
+  // eslint-disable-next-line @typescript-eslint/no-unused-private-class-members
   private contains(domain: SchedulingDomain): boolean {
     return (
       this === domain ||

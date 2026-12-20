@@ -153,17 +153,12 @@
   "devDependencies": {
     "@deepseek-ai/cordis": "4.0.1",
     "@earendil-works/pi-coding-agent": "^1.7.0",
-    "@eslint/js": "^10.0.1",
     "@mizchi/server-faults": "^1.0.0",
     "@types/node": "24.12.4",
     "c8": "^12.0.0",
     "esbuild": "^0.28.2",
-    "eslint": "^10.7.0",
-    "globals": "^17.12.0",
-    "prettier": "^3.9.5",
     "typebox": "1.1.38",
-    "typescript": "^5.9.3",
-    "typescript-eslint": "^8.64.0"
+    "typescript": "^5.9.3"
   },
   "peerDependencies": {
     "@earendil-works/pi-coding-agent": "*",

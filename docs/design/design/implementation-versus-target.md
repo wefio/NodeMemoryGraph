@@ -79,7 +79,7 @@ Implemented and verified in the current prototype:
   the Active Graph rather than discarded;
 - Pi RPC regression tests, initial LongMemEval development runs, and scale
   experiments.
-- local quality automation for type checking, ESLint, Prettier verification,
+- local quality automation for Bun type checking, linting and formatting,
   Node test execution, and C8 coverage, with a matching GitHub Actions workflow.
 
 Important gaps between the prototype and the target plugin:

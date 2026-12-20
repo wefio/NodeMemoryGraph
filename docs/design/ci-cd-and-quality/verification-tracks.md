@@ -118,7 +118,7 @@ for routing and failure handling.
 ### Use local analysis and automatic fixes deliberately
 
 Three commands are intentionally local-only, not CI tracks: `npm run lint:fix`
-uses the same ESLint surface as `lint` with `--fix`; `npm run hotspot:modules`
+uses the same Bun lint surface as `lint` with `--fix`; `npm run hotspot:modules`
 counts static call sites of store methods; `npm run perf:hotspots` prints
 segmented latency shares from a store's `perf_aggregates`.
 
@@ -126,12 +126,12 @@ Bun uses `--no-script` for built-in type checking and linting to avoid dispatchi
 
 ### Interpret lint and formatting coverage
 
-`npm run lint` scans
+`npm run lint` uses `bunfig.toml` to scan
 `src/ .pi/extensions/ plugins/ tests/ evals/ scripts/`.
 Account for these exceptions:
 
 - `@typescript-eslint/no-unused-vars` and `no-useless-assignment` both detect
-  values never read. In `tests/`, `evals/`, `scripts/` and `tools/`, they report
+  values never read. In `tests/`, `evals/`, and `scripts/`, they report
   `warn`; in `src/`, they remain errors. Other rules use the same standard on
   development surfaces and `src/`.
 - Tests, research harnesses, scripts and tools print by design, so `no-console`
@@ -143,13 +143,13 @@ delete the clue to silence them. Three unused bindings in
 for not promoting these two development-surface rules to blocking errors. See
 [the static-coverage decision](../../decisions/implemented/2026-09-16-ci-static-coverage.md).
 
-`tests/tools/eslint-config-coverage.test.ts` protects scanning coverage:
+`tests/scripts/lint-config-coverage.test.ts` protects scanning coverage:
 `lint` and `lint:fix` have the same surface, and every directory-anchored `files:`
-block is covered and still matches files. ESLint supplies effective severities;
+block is covered and still matches files. `bun lint --print-config` supplies effective severities;
 promoting a rule is a deliberate policy change.
 
 `format` and `format:check` cover `**/*.ts` under `src/`, `.pi/`,
-`plugins/workbuddy/`, `tests/`, `evals/`, `scripts/` and `tools/`. The staged format
+`plugins/`, `tests/`, `evals/`, and `scripts/`. The staged format
 hook shares that surface; subpackages retain their own workflow. Guard tests bind
 both commands and the hook. Formatting does not repair deliberately incorrect
 behavior in evaluation fixtures; the same decision owns this boundary.
@@ -157,12 +157,12 @@ behavior in evaluation fixtures; the same decision owns this boundary.
 ### Separate type checking from mechanism-word checking
 
 `npm run check:tests` runs
-`tsc -p tsconfig.tests.json --noUnusedLocals --noUnusedParameters` and belongs to
+`bun check --no-script --incremental -p tsconfig.tests.json --noUnusedLocals --noUnusedParameters` and belongs to
 the blocking `verify:static` and `ci-and-tests` sets. It checks `tests/`, standalone
 `evals/ooo-execution/*.test.ts` harnesses, explicitly included source and imported
 dependencies. Frozen `evals/ooo-execution/fixtures/` and archived evidence are not
 independent compiler entries. Type-check inclusion does not imply default product
-execution. `tests/tools/test-groups.test.ts` compares real compiler entries with
+execution. `tests/scripts/test-groups.test.ts` compares real compiler entries with
 the on-demand selection list. This is not coverage of every `evals/`, `scripts/`
 or `tools/` file; see the [recovery-test decision](../../decisions/implemented/2026-10-13-recovery-tests-use-frozen-declarations.md).
 
@@ -175,7 +175,7 @@ policy decisions.
 ### Separate mutation-anchor resolution from mutation testing
 
 `mutation:anchors` in `verify:static` runs
-`tools/mutation-teeth.ts --anchors-only`: it resolves every named mutant location
+`scripts/ci/mutation-teeth.ts --anchors-only`: it resolves every named mutant location
 without running cases or writing files. Anchor resolution is not evidence that
 mutation tests passed.
 
@@ -195,11 +195,11 @@ owns its rationale and historical defects.
    changes; `HEAD` compares only uncommitted changes and can falsely report no
    change in a clean CI checkout.
 2. **Which method?** AST object/class owners distinguish same-named methods,
-   independently of line numbers. A map keyed only by ESLint's bare method name
+   independently of line numbers. A map keyed only by Bun lint's bare method name
    can reuse the wrong baseline. Dropping one method below the reporting threshold
    must not transfer its baseline to another; another owner's complexity debt
    must not mask growth. Existing thresholds and growth limits remain unchanged.
-3. **Which changes were unmeasured?** Name them. ESLint rejection or parse failure
+3. **Which changes were unmeasured?** Name them. Bun lint rejection or parse failure
    can also yield zero findings; unmeasured is not measured-and-clean.
 
 ### Keep keyless tests isolated from ambient providers

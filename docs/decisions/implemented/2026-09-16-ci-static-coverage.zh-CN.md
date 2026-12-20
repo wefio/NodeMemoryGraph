@@ -144,4 +144,4 @@ severity。
 
 ## Bun 开发检查
 
-Bun 复用已有 ESLint 配置和格式规则，减少本地验证的启动开销。npm 继续管理根锁文件，TypeScript 负责发布构建，提示词生成和复杂度检查保留各自依赖。Node 产品测试仍负责全量覆盖。Bun 复用其中的 HTTP、JSON-RPC 和 SQLite 用例，验证两端都能处理 UTF-8 JSON、拒绝错误编码，并保留原来的字节限制。这样无需为每个运行时维护独立的实现和测试。
+Bun 读取 `bunfig.toml` 中的检查规则和现有格式配置。复杂度门禁使用 Bun 的 JSON 诊断，提示词由 Node 直接从 YAML 生成。npm 管理根锁文件，TypeScript 负责发布构建。保留 esbuild 让仅安装 Node 的用户也能在本地部署时打包 Codex 插件。Node 产品测试仍负责全量覆盖。Bun 复用其中的 HTTP、JSON-RPC 和 SQLite 用例，验证两端都能处理 UTF-8 JSON、拒绝错误编码，并保留原来的字节限制。这样无需为每个运行时维护独立的实现和测试。

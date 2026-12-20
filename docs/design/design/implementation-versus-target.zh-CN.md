@@ -37,7 +37,7 @@
 - 带观察阈值、增益阈值、冷却滞后、持久评审状态与显式 accept/reject 应用的延迟证据支撑连接/拆分提案；
 - 可独立选择的 QPP1 分配、QPP2 渐进局部折叠与面向模型的搜索建议，被折叠的候选保留在 Active Graph 中而不是丢弃；
 - Pi RPC 回归测试、初步的 LongMemEval 开发运行与规模实验。
-- 类型检查、ESLint、Prettier 校验、Node 测试执行与 C8 覆盖率的本地质量自动化，以及与之匹配的 GitHub Actions 工作流。
+- Bun 类型检查、静态检查和格式校验、Node 测试执行与 C8 覆盖率的本地质量自动化，以及与之匹配的 GitHub Actions 工作流。
 
 原型与目标插件之间的重要缺口：
 

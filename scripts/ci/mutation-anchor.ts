@@ -134,7 +134,7 @@ function containsText(haystack: string, fragment: string): boolean {
 
 /** Whitespace-normalized text search: exact bytes first, then reflowed form.
  *
- *  The commit hook runs prettier, so a reflowed anchor must not retire a tooth. More than one match
+ *  The commit hook runs bun fmt, so a reflowed anchor must not retire a tooth. More than one match
  *  is still refused, because replacing the first would leave the rule intact somewhere else. */
 export function matchText(
   haystack: string,
@@ -485,7 +485,7 @@ function conditionSite(
   const conditions = decisionExpressions(member);
   // Matched with the same whitespace normalization as everything else: a condition written across
   // lines is still one condition, and a fragment that names it must not have to reproduce the line
-  // breaks prettier chose.
+  // breaks the formatter chose.
   const mentions = (condition: ts.Expression): boolean =>
     derive.condition === undefined || containsText(condition.getText(source), derive.condition);
   const matching = conditions.filter(mentions);

@@ -67,18 +67,18 @@ npm run test:through -- e2e daemon-cli
 
 ### 本地分析与自动修复
 
-以下三个命令只用于本地，刻意不作为 CI 轨道：`npm run lint:fix`（与 `lint` 同一 ESLint 范围，加 `--fix`）、`npm run hotspot:modules`（对 store 各方法做静态调用点计数）、`npm run perf:hotspots`（从某个 store 的 `perf_aggregates` 打印分段延迟占比）。
+以下三个命令只用于本地，刻意不作为 CI 轨道：`npm run lint:fix`（与 `lint` 同一 Bun lint 范围，加 `--fix`）、`npm run hotspot:modules`（对 store 各方法做静态调用点计数）、`npm run perf:hotspots`（从某个 store 的 `perf_aggregates` 打印分段延迟占比）。
 
 Bun 通过 `--no-script` 调用内置类型检查和 lint，避免递归执行同名脚本。两个 TypeScript 项目分别增量检查。提交钩子和格式检查共用 `bun fmt`。验证器每次收集实际退出状态。
 
 ### 判断 lint 与格式检查覆盖了哪里
 
-`npm run lint` 扫描
+`npm run lint` 根据 `bunfig.toml` 扫描
 `src/ .pi/extensions/ plugins/ tests/ evals/ scripts/`。
 解释结果时区分以下例外：
 
 - `@typescript-eslint/no-unused-vars` 和 `no-useless-assignment` 两条活性规则都判断
-  “值从未被读取”。在 `tests/`、`evals/`、`scripts/`、`tools/` 上，两者只报告 `warn`；
+  “值从未被读取”。在 `tests/`、`evals/`、`scripts/` 上，两者只报告 `warn`；
   在 `src/` 上仍为 error。其余规则对开发面与 `src/` 使用相同标准。
 - 测试、研究 harness、脚本和仓库工具按设计打印，因此这些面的 `no-console` 关闭。
 
@@ -87,21 +87,21 @@ Bun 通过 `--no-script` 调用内置类型检查和 lint，避免递归执行�
 这两条规则升级为阻塞错误的理由。完整取舍见
 [静态覆盖面决策](../../decisions/implemented/2026-09-16-ci-static-coverage.md)。
 
-`tests/tools/eslint-config-coverage.test.ts` 检查扫描面的完整性：`lint` 与 `lint:fix` 同面；
+`tests/scripts/lint-config-coverage.test.ts` 检查扫描面的完整性：`lint` 与 `lint:fix` 同面；
 config 中每个以目录锚定的 `files:` 块均落在扫描面内，且仍能匹配文件。
-生效 severity 由 ESLint 自己回答；提升规则级别必须是刻意的规则变更。
+生效级别由 `bun lint --print-config` 给出；提升规则级别必须是刻意的规则变更。
 
-`format` 与 `format:check` 的 `**/*.ts` 面为 `src/`、`.pi/`、`plugins/workbuddy/`、`tests/`、`evals/`、`scripts/`、`tools/`；暂存格式 hook 与它们同面，子包保留独立流程。守卫测试锁定两条命令及 hook 一致，评估 fixture 的故意错误行为不因格式化而修正（[静态覆盖面决策](../../decisions/implemented/2026-09-16-ci-static-coverage.md)）。
+`format` 与 `format:check` 的 `**/*.ts` 面为 `src/`、`.pi/`、`plugins/`、`tests/`、`evals/`、`scripts/`；暂存格式 hook 与它们同面，子包保留独立流程。守卫测试锁定两条命令及 hook 一致，评估 fixture 的故意错误行为不因格式化而修正（[静态覆盖面决策](../../decisions/implemented/2026-09-16-ci-static-coverage.md)）。
 
 ### 区分类型检查与机制词检查
 
-`npm run check:tests`（`tsc -p tsconfig.tests.json --noUnusedLocals --noUnusedParameters`）进入 `verify:static` 与 `ci-and-tests` 的阻塞集合。它检查 `tests/`、独立 `evals/ooo-execution/*.test.ts` harness、配置显式包含的源文件及其导入依赖；冻结的 `evals/ooo-execution/fixtures/` 与归档证据不作为独立编译入口。纳入类型检查不等于默认产品执行；`tests/tools/test-groups.test.ts` 对照真实编译器入口和按需选择清单。它不声明覆盖全部 `evals/`、`scripts/`、`tools/`；见[恢复测试决策](../../decisions/implemented/2026-10-13-recovery-tests-use-frozen-declarations.zh-CN.md)。
+`npm run check:tests`（`bun check --no-script --incremental -p tsconfig.tests.json --noUnusedLocals --noUnusedParameters`）进入 `verify:static` 与 `ci-and-tests` 的阻塞集合。它检查 `tests/`、独立 `evals/ooo-execution/*.test.ts` harness、配置显式包含的源文件及其导入依赖；冻结的 `evals/ooo-execution/fixtures/` 与归档证据不作为独立编译入口。纳入类型检查不等于默认产品执行；`tests/scripts/test-groups.test.ts` 对照真实编译器入口和按需选择清单。它不声明覆盖全部 `evals/`、`scripts/`；见[恢复测试决策](../../decisions/implemented/2026-10-13-recovery-tests-use-frozen-declarations.zh-CN.md)。
 
 `check:policy-words` 在 `verify:static` 与 `ci-and-tests` 的阻塞集合中执行一次；维护词表、分类记录和扫描面由[机制，不是策略](../../decisions/implemented/2026-09-21-mechanism-not-policy.zh-CN.md#决策)拥有。它阻止未登记的命中与记录漂移，不证明机制层已无策略。
 
 ### 区分 mutant 锚点解析与实际 mutation 测试
 
-`verify:static` 中的 `mutation:anchors`（`tools/mutation-teeth.ts --anchors-only`）
+`verify:static` 中的 `mutation:anchors`（`scripts/ci/mutation-teeth.ts --anchors-only`）
 解析全部具名 mutant 的位置，不运行用例，也不写入文件。它只检查每个锚点能否解析，
 不能用作实际 mutation 测试通过的证据。
 
@@ -118,10 +118,10 @@ mutant 会在 sweep 报告中被列为“不可应用”并排除出分母。全
 1. **用了哪个基线？** 每次运行必须报告基线。基线应为 merge base，而不是 `HEAD`：
    `HEAD` 只比较未提交内容，会漏掉已经提交到分支的改动，在干净 CI 检出上误报“无改动”。
 2. **比较的是不是同一个方法？** 同名方法按 object/class owner 区分，身份由 AST owner
-   推导，不依赖行号。不能只用 ESLint 的裸方法名覆盖 map；一个方法降到报告阈值以下，
+   推导，不依赖行号。不能只用 Bun lint 的裸方法名覆盖 map；一个方法降到报告阈值以下，
    不得让另一个未变方法套用它的基线，也不能用另一 owner 的高复杂度债务掩盖增长。
    阈值和增长限制不变。
-3. **哪些改动没有测量？** 报告必须点名这些文件。ESLint 拒绝某路径或无法解析文件时，
+3. **哪些改动没有测量？** 报告必须点名这些文件。Bun lint 拒绝某路径或无法解析文件时，
    同样可能产出“零发现”；没有测量不能解释为“量过且干净”。
 
 ### 保持 keyless 测试与 provider 环境隔离

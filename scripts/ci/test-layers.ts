@@ -79,11 +79,11 @@ export const OVERRIDES: ReadonlyMap<string, { layer: TestLayer; reason: string }
   ["tests/support/test-runtime.test.ts", { layer: "e2e", reason: "starts a real HTTP daemon" }],
   [
     "tests/scripts/complexity-gate.test.ts",
-    { layer: "e2e", reason: "shells out to tsc for real complexity output" },
+    { layer: "e2e", reason: "runs Bun lint to measure complexity" },
   ],
   [
     "tests/scripts/complexity-registration.test.ts",
-    { layer: "e2e", reason: "shells out to tsc for real complexity output" },
+    { layer: "e2e", reason: "runs Bun lint to measure complexity" },
   ],
   ["tests/scripts/test-groups.test.ts", { layer: "e2e", reason: "runs Node itself as a child" }],
 ] as const);

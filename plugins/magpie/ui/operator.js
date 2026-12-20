@@ -1,4 +1,3 @@
-/* global window, document, parent, addEventListener */
 (() => {
   let revision = 0;
   let period = "today";

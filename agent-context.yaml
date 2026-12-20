@@ -212,7 +212,7 @@ routes:
       advisory: [test:research]
 
   - id: ci-and-tests
-    paths: [tests/**, .github/**, scripts/check/verify-docs.mts, package.json]
+    paths: [tests/**, .github/**, scripts/check/verify-docs.mts, package.json, bunfig.toml, .prettierrc.json]
     owners:
       - docs/design/ci-cd-and-quality.md
       - docs/README.md
