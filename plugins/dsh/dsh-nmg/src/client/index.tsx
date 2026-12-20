@@ -17,6 +17,61 @@
 
 import React from 'react'
 
+type ToolCall = { name?: string; argsRaw?: unknown }
+type CardProps = {
+  callId?: string
+  toolName?: string
+  block?: ToolCall & { kind: string; call?: ToolCall; content?: unknown; isError?: boolean }
+}
+type PanelProps = {
+  sessionId?: string
+  useSessions?: (select: (state: { current: string | null }) => string | null) => string | null
+}
+type Activity = { at: string; candidates: number } & (
+  | { kind: 'recall'; tokens?: number }
+  | { kind: 'search'; query: string }
+  | { kind: 'get'; requested: number }
+)
+type RecallFeed = {
+  recalls: Array<{
+    generation: number
+    tokens?: number
+    candidates: Array<{ id: string; node: string; type: string; tier: number; preview: string }>
+  }>
+  activity: Activity[]
+}
+
+type Dispose = () => void
+type SlotProps = {
+  'tool.call.toolview': CardProps
+  'sidebar.right.pane.tab': PanelProps
+  'sidebar.right.pane.tab.title': unknown
+}
+type Slots = {
+  inject(name: keyof SlotProps, setup: () => Dispose): Dispose
+  register<K extends keyof SlotProps>(
+    slot: { name: K; key: string },
+    render: (props: SlotProps[K]) => React.ReactNode,
+  ): Dispose
+}
+type SidebarScope = {
+  slots: Slots
+  sidebarRightTabs?: {
+    register(tab: {
+      id: string
+      kind: string
+      title: () => string
+      guide: Array<{ order: number; title: () => string; description: () => string }>
+    }): Dispose | void
+  }
+}
+type ClientContext = {
+  slots: Slots
+  theme: { getTheme(): { active?: { colorScheme?: string } } }
+  on(event: 'theme/change', handler: () => void): Dispose
+  inject?(services: string[], setup: (scope: SidebarScope) => Dispose): Dispose
+}
+
 const CSS = `
   .nmg-tool-card {
     display: block;
@@ -299,7 +354,7 @@ const KEYS = ['nmg_search', 'nmg_get', 'nmg_remember', 'nmg_board', 'nmg_daemon'
 
 function extractText(content: unknown): string {
   return (Array.isArray(content) ? content : [])
-    .map((block: any) => (block && block.type === 'text' ? block.text : ''))
+    .map((block: { type?: string; text?: string }) => (block && block.type === 'text' ? block.text : ''))
     .join('')
     .replace(/\s+/g, ' ')
     .trim()
@@ -329,7 +384,7 @@ function truncateResult(text: string): string {
   return text.length <= 420 ? text : text.slice(0, 419) + '…'
 }
 
-function CardInner(props: any): any {
+function CardInner(props: CardProps & { nmgDark: boolean }) {
   const block = props.block
   const settled = !!(block && block.kind === 'tool-result')
   const toolName = props.toolName || (block && (block.name || (block.call && block.call.name))) || 'nmg'
@@ -365,7 +420,7 @@ function CardInner(props: any): any {
   )
 }
 
-const MemoCard = React.memo(CardInner, (prev: any, next: any) =>
+const MemoCard = React.memo(CardInner, (prev, next) =>
   prev.callId === next.callId &&
   prev.toolName === next.toolName &&
   prev.block === next.block &&
@@ -374,7 +429,7 @@ const MemoCard = React.memo(CardInner, (prev: any, next: any) =>
 
 export const inject = ['slots', 'theme']
 
-export function apply(ctx: any): () => void {
+export function apply(ctx: ClientContext): () => void {
   const theme = ctx.theme
 
   // Theme-mode subscription: mirror the active colorScheme into React state for
@@ -405,7 +460,7 @@ export function apply(ctx: any): () => void {
     return mode
   }
 
-  function NmgToolCard(props: any): any {
+  function NmgToolCard(props: CardProps) {
     const dark = useThemeMode() === 'dark'
     return React.createElement(MemoCard, Object.assign({}, props, { nmgDark: dark }))
   }
@@ -413,8 +468,8 @@ export function apply(ctx: any): () => void {
   // Right-pane tab: the same recall ledger the floating pill used to show, now
   // inside the side panel. The host serves /nmg/recall?session=; the panel polls
   // it while mounted and shows the newest recall first.
-  function useRecallFeed(current: string | null): any {
-    const [recall, setRecall] = React.useState<any>(null)
+  function useRecallFeed(current: string | null) {
+    const [recall, setRecall] = React.useState<RecallFeed | null>(null)
     React.useEffect(() => {
       if (!current) {
         setRecall(null)
@@ -440,7 +495,7 @@ export function apply(ctx: any): () => void {
     return recall
   }
 
-  function activityText(entry: any): string {
+  function activityText(entry: Activity): string {
     if (!entry) return ''
     if (entry.kind === 'recall') {
       return (entry.candidates || 0) + ' 条 · ~' + (entry.tokens != null ? entry.tokens : '?') + ' token'
@@ -455,17 +510,17 @@ export function apply(ctx: any): () => void {
     return ''
   }
 
-  function NmgRecallPanel(props: any): any {
+  function NmgRecallPanel(props: PanelProps) {
     const dark = useThemeMode() === 'dark'
     const fromProps = typeof props.sessionId === 'string' ? props.sessionId : ''
     const current = fromProps || (typeof props.useSessions === 'function'
-      ? props.useSessions((s: any) => s && s.current)
+      ? props.useSessions((s) => s && s.current)
       : '')
     const recall = useRecallFeed(current)
     const recalls = recall && Array.isArray(recall.recalls) ? recall.recalls : []
     const activity = recall && Array.isArray(recall.activity) ? recall.activity : []
     const totalCandidates = recalls.reduce(
-      (sum: number, round: any) => sum + ((round.candidates || []).length),
+      (sum, round) => sum + ((round.candidates || []).length),
       0,
     )
     const vars = dark ? DARK : LIGHT
@@ -486,7 +541,7 @@ export function apply(ctx: any): () => void {
         'div',
         { className: 'nmg-recall-scroll' },
         recalls.length > 0
-          ? recalls.map((round: any, r: number) =>
+          ? recalls.map((round, r) =>
               React.createElement(
                 'div',
                 { key: 'round-' + (round.generation != null ? round.generation : r), className: 'nmg-round' },
@@ -502,7 +557,7 @@ export function apply(ctx: any): () => void {
                   React.createElement('span', { className: 'nmg-round-stat' }, (round.candidates || []).length + ' 条'),
                   React.createElement('span', { className: 'nmg-round-stat' }, '~' + (round.tokens != null ? round.tokens : '?') + ' tok'),
                 ),
-                (round.candidates || []).map((c: any, i: number) =>
+                (round.candidates || []).map((c, i) =>
                   React.createElement(
                     'div',
                     { key: (round.generation || r) + ':' + (c.id || i), className: 'nmg-item' },
@@ -525,7 +580,7 @@ export function apply(ctx: any): () => void {
         { className: 'nmg-activity' },
         React.createElement('div', { className: 'nmg-activity-head' }, '活动'),
         activity.length > 0
-          ? activity.map((entry: any, i: number) =>
+          ? activity.map((entry, i) =>
               React.createElement(
                 'div',
                 { key: String(entry.at || '') + ':' + i, className: 'nmg-activity-row' },
@@ -547,18 +602,18 @@ export function apply(ctx: any): () => void {
   for (const key of KEYS) {
     disposers.push(ctx.slots.inject('tool.call.toolview', () => ctx.slots.register(
       { name: 'tool.call.toolview', key },
-      (props: any) => React.createElement(NmgToolCard, props),
+      (props) => React.createElement(NmgToolCard, props),
     )))
   }
 
   // Right-pane tab entry (sidebarRightTabs) instead of the floating overlay: the
   // recall ledger sits with the other side panels and nothing floats over the
   // conversation any more.
-  if (typeof ctx.inject === 'function') disposers.push(ctx.inject(['sidebarRightTabs'], (scope: any) => {
+  if (typeof ctx.inject === 'function') disposers.push(ctx.inject(['sidebarRightTabs'], (scope) => {
     const tabs = scope.sidebarRightTabs
     if (!tabs || typeof tabs.register !== 'function') return () => {}
     const inner: Array<() => void> = []
-    const collect = (value: any) => {
+    const collect = (value: Dispose | void) => {
       if (typeof value === 'function') inner.push(value)
     }
     collect(tabs.register({
@@ -569,7 +624,7 @@ export function apply(ctx: any): () => void {
     }))
     collect(scope.slots.inject('sidebar.right.pane.tab', () => scope.slots.register(
       { name: 'sidebar.right.pane.tab', key: 'nmg-recall' },
-      (props: any) => React.createElement(NmgRecallPanel, props),
+      (props) => React.createElement(NmgRecallPanel, props),
     )))
     collect(scope.slots.inject('sidebar.right.pane.tab.title', () => scope.slots.register(
       { name: 'sidebar.right.pane.tab.title', key: 'nmg-recall' },
