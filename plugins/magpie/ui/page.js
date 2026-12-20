@@ -1,4 +1,4 @@
-/* global document, location, magpie */
+/* global magpie */
 (async () => {
   try {
     await magpie.ready;

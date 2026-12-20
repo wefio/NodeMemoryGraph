@@ -15,7 +15,7 @@ NMG 是面向 AI Agent 的本地优先、可扩展**记忆基础设施（Memory 
 
 ## 快速开始
 
-环境要求 **Node.js 24 或更新版本**与本地仓库检出。开发和主要 CI 任务使用 Node.js 26。NMG 基于 Node 内置 `node:sqlite` 直接读写本地 SQLite 单文件，可在 Windows、macOS 与 Linux 原生运行——无需安装 Docker、独立图／向量数据库服务或 Python／C++ 编译环境。在仓库根目录运行：
+环境要求 **Node.js 24 或更新版本**与本地仓库检出。开发请安装 Node.js 26 和 Bun 1.5，参见[构建与验证](skills/repo-development/references/builds.zh-CN.md)。NMG 基于 Node 内置 `node:sqlite` 直接读写本地 SQLite 单文件，可在 Windows、macOS 与 Linux 原生运行——无需安装 Docker、独立图／向量数据库服务或 Python／C++ 编译环境。在仓库根目录运行：
 
 ```sh
 npm ci

@@ -152,7 +152,7 @@ test("out-of-scope files are not reported as unmeasured", () => {
 });
 
 test("a file that cannot be parsed is unmeasured, not clean", async (t) => {
-  // A syntax error comes back from ESLint as one fatal message and no rule, so a naive
+  // A syntax error comes back from Bun lint as one fatal message and no rule, so a naive
   // "no complexity findings means fine" reading would report a broken file as clean.
   const broken = await complexitiesFor(probePath, "export function broken( { return 1\n");
   assert.equal(broken.measured, false);

@@ -20,15 +20,14 @@ description: 降低 NMG 代码的圈复杂度（CodeFactor Complex Method，或�
 找出哪些方法超过阈值，以及它们是否由本次改动引入：
 
 ```text
-npx eslint --no-config-lookup --format json \
-  --rule '{"complexity": ["error", 15]}' <file>                 # 每方法复杂度
+bun lint --no-script --format json \
+  --rule 'complexity: ["error", 15]' <file>                 # 每方法复杂度
 
-git show <base>:<file> | npx eslint --no-config-lookup --format json \
-  --stdin --stdin-filename <file> --rule '{"complexity": ["error", 15]}'   # 基线（此前是否已超限？）
+git show <base>:<file> | bun lint --no-script --format json \
+  --stdin --stdin-filename <file> --rule 'complexity: ["error", 15]'   # 基线（此前是否已超限？）
 ```
 
-仅加规则的运行必须传 `--no-config-lookup`（ESLint 9 否则会把仓库配置合并进
-来），并用 `--format json`（文本格式不稳定、难以解析）。
+保留仓库的解析配置。`--no-script` 直接运行 Bun 内置检查，避免执行同名 npm 脚本。读取 JSON 报告中 `ruleId` 为 `complexity` 的诊断。
 
 ### 基线陷阱：在 main 上 gate 是自引用的
 

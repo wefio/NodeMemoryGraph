@@ -4,6 +4,7 @@ import { dirname } from "node:path";
 
 import { getRequestListener } from "@hono/node-server";
 import { Hono } from "hono";
+import { jsonResponse as json } from "./json-utf8.ts";
 import { mountHttpPanels } from "./http-panels.ts";
 import { fileImages, s3Images, type ImageObjects } from "./image-objects.ts";
 
@@ -367,8 +368,4 @@ function errorResponse(error: unknown): Response {
           )
         : new HttpError(500, "internal_error", "Memory HTTP request failed");
   return json({ error: { code: failure.code, message: failure.message } }, failure.status);
-}
-
-function json(body: object, status = 200): Response {
-  return Response.json(body, { status, headers: { "cache-control": "no-store" } });
 }

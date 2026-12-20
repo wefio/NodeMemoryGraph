@@ -1,3 +1,4 @@
+import { jsonDecoder, JSON_UTF8 } from "../http/json-utf8.ts";
 import type { ServerState } from "./lifecycle.ts";
 import type { NmgMethod } from "./protocol.ts";
 
@@ -39,7 +40,7 @@ export async function httpCall(
     const response = await fetch(`http://${state.host}:${state.port}/`, {
       method: "POST",
       headers: {
-        "content-type": "application/json",
+        "content-type": JSON_UTF8,
         authorization: `Bearer ${state.token}`,
       },
       body: JSON.stringify({ jsonrpc: "2.0", method, params, id: 1 }),
@@ -68,7 +69,12 @@ async function responseResult(
   method: NmgMethod,
   signal?: AbortSignal,
 ): Promise<unknown> {
-  const text = await response.text();
+  const decoder = jsonDecoder(response.headers.get("content-type"));
+  if (!decoder) {
+    await response.body?.cancel();
+    throw new Error("Unsupported RPC JSON charset");
+  }
+  const text = decoder.decode(await response.arrayBuffer());
   signal?.throwIfAborted();
   if (!response.ok) throw new Error(text || `nmg ${method} failed (${response.status})`);
   const parsed = JSON.parse(text) as {

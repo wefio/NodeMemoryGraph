@@ -25,16 +25,14 @@ threshold on the PR diff; the local
 Identify which methods are over the threshold and whether you introduced them:
 
 ```text
-npx eslint --no-config-lookup --format json \
-  --rule '{"complexity": ["error", 15]}' <file>                 # per-method complexity
+bun lint --no-script --format json \
+  --rule 'complexity: ["error", 15]' <file>                 # per-method complexity
 
-git show <base>:<file> | npx eslint --no-config-lookup --format json \
-  --stdin --stdin-filename <file> --rule '{"complexity": ["error", 15]}'   # baseline (was it already complex?)
+git show <base>:<file> | bun lint --no-script --format json \
+  --stdin --stdin-filename <file> --rule 'complexity: ["error", 15]'   # baseline (was it already complex?)
 ```
 
-Rule-only runs must pass `--no-config-lookup` (ESLint 9 otherwise merges the
-repo config into the run) and `--format json` (the text formatters are not
-stable to parse).
+Keep the repository parser configuration. Use `--no-script` to run the built-in linter directly. Read diagnostics with `ruleId` equal to `complexity` in the JSON report.
 
 ### Baseline gotcha: the gate is self-referential on main
 

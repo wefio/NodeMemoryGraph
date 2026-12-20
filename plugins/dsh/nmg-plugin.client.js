@@ -1,3 +1,4 @@
+/* global React, styles */
 // NMG tool cards — Client half (canonical source, theme-aware version).
 //
 // Custom conversation cards for the five NMG tools, registered as keyed

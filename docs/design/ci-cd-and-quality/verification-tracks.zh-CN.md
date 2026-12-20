@@ -30,6 +30,22 @@ npm run test:through -- e2e daemon-cli
 
 运行端到端测试前先构建。命令只提供本地反馈，不签发 RCP 回执，也不替代提交前验证。单独重跑某一层时使用[单层命令](../ci-cd-and-quality.zh-CN.md#测试分层)。
 
+### 用 Bun 快速检查共享用例
+
+首次运行前执行 `npm run build`。以下命令只在 `test:bun` 指定的 HTTP、JSON-RPC 和 SQLite 文件内选择测试。
+
+```sh
+bun run test:bun --changed=HEAD
+bun run test:bun --seed=512 --rerun-each=2
+bun run test:bun --timings=.nmg/bun-timings.json --update-timings
+bun run test:bun --timings=.nmg/bun-timings.json --shard=1/2
+bun run test:bun --timings=.nmg/bun-timings.json --shard=2/2
+```
+
+- `--changed=HEAD` 按工作区差异和导入关系选测。检查分支时改用 `--changed=origin/main`。零用例也能正常退出，报告时明确写“未执行用例”。配置、动态依赖及进程边界仍需按验证路由检查。
+- 首次探索用 `--randomize`，记录种子并用 `--seed` 重放。`--rerun-each` 重复执行每个文件。要比较各层的逐例结果，用 `npm run test:flake`。
+- 先记录本机耗时，再分别运行两个分片。单文件耗时波动会影响均衡。CI 仍跑完整的 `test:bun`。这些本地命令不提供 Node 单元层的进程隔离，也不替代 `agent:verify`。
+
 ### 何时使用分层场景
 
 可从[完整示例](../../../skills/verification-traceability/references/layered-tests.ts.example)开始，按文件标记拆分。回归入口同样以 `.scenario.test.ts` 结尾，只导入普通函数。
@@ -55,6 +71,7 @@ npm run test:through -- e2e daemon-cli
 | --- | --- | --- |
 | `npm run test:product` | core、CLI、adapter、docs、Skill、工具与 test support | 产品正确性 |
 | `npm run test:coverage` | 与 product 相同的集合并生成覆盖率 | 阻塞 CI |
+| `npm run test:bun` | Bun 下运行共享的 HTTP、JSON-RPC 和 SQLite 用例 | 阻塞 CI |
 | `npm run test:research` | `tests/benchmarks`、`tests/evals`、`tests/official` | 非阻塞研究表征 |
 | `npm run test:chaos` | Windows 故障注入与进程/文件锁生命周期 | 独立阻塞轨道 |
 | `npm test` | 所有 `tests/**/*.test.ts` | 本地完整兼容入口 |
@@ -66,21 +83,18 @@ npm run test:through -- e2e daemon-cli
 
 ### 本地分析与自动修复
 
-以下三个命令只用于本地，刻意不作为 CI 轨道：`npm run lint:fix`（与 `lint` 同一 ESLint 范围，加 `--fix`）、`npm run hotspot:modules`（对 store 各方法做静态调用点计数）、`npm run perf:hotspots`（从某个 store 的 `perf_aggregates` 打印分段延迟占比）。
+用 `npm run perf:profile` 查看检索热点，参见[报告解读](../../../skills/repo-development/references/builds.zh-CN.md#读取-bun-性能报告)。查看现有库的分段耗时用 `npm run perf:hotspots`，统计静态调用点用 `npm run hotspot:modules`，修复 lint 问题用 `npm run lint:fix`。
 
-重复静态检查使用各工具在 `node_modules/.cache` 下维护的状态。两个不生成产物的
-TypeScript 项目分别保存增量编译信息，ESLint 和 Prettier 按文件内容判定失效。
-用 `npm ci` 重装依赖会重置上述状态。构建和测试仍照常执行，验证器每次收集
-实际退出状态，先前的验证凭据不会跳过命令。
+Bun 通过 `--no-script` 调用内置类型检查和 lint，避免递归执行同名脚本。两个 TypeScript 项目分别增量检查。提交钩子和格式检查共用 `bun fmt`。验证器每次收集实际退出状态。
 
 ### 判断 lint 与格式检查覆盖了哪里
 
-`npm run lint` 扫描
-`src/ .pi/extensions/ claude-plugins/ plugins/workbuddy/ tests/ evals/ scripts/ tools/`。
+`npm run lint` 根据 `bunfig.toml` 扫描
+`src/ .pi/extensions/ plugins/ tests/ evals/ scripts/`。
 解释结果时区分以下例外：
 
 - `@typescript-eslint/no-unused-vars` 和 `no-useless-assignment` 两条活性规则都判断
-  “值从未被读取”。在 `tests/`、`evals/`、`scripts/`、`tools/` 上，两者只报告 `warn`；
+  “值从未被读取”。在 `tests/`、`evals/`、`scripts/` 上，两者只报告 `warn`；
   在 `src/` 上仍为 error。其余规则对开发面与 `src/` 使用相同标准。
 - 测试、研究 harness、脚本和仓库工具按设计打印，因此这些面的 `no-console` 关闭。
 
@@ -89,21 +103,21 @@ TypeScript 项目分别保存增量编译信息，ESLint 和 Prettier 按文件�
 这两条规则升级为阻塞错误的理由。完整取舍见
 [静态覆盖面决策](../../decisions/implemented/2026-09-16-ci-static-coverage.md)。
 
-`tests/tools/eslint-config-coverage.test.ts` 检查扫描面的完整性：`lint` 与 `lint:fix` 同面；
+`tests/scripts/lint-config-coverage.test.ts` 检查扫描面的完整性：`lint` 与 `lint:fix` 同面；
 config 中每个以目录锚定的 `files:` 块均落在扫描面内，且仍能匹配文件。
-生效 severity 由 ESLint 自己回答；提升规则级别必须是刻意的规则变更。
+生效级别由 `bun lint --print-config` 给出；提升规则级别必须是刻意的规则变更。
 
-`format` 与 `format:check` 的 `**/*.ts` 面为 `src/`、`.pi/`、`plugins/workbuddy/`、`tests/`、`evals/`、`scripts/`、`tools/`；暂存格式 hook 与它们同面，子包保留独立流程。守卫测试锁定两条命令及 hook 一致，评估 fixture 的故意错误行为不因格式化而修正（[静态覆盖面决策](../../decisions/implemented/2026-09-16-ci-static-coverage.md)）。
+`format` 与 `format:check` 的 `**/*.ts` 面为 `src/`、`.pi/`、`plugins/`、`tests/`、`evals/`、`scripts/`；暂存格式 hook 与它们同面，子包保留独立流程。守卫测试锁定两条命令及 hook 一致，评估 fixture 的故意错误行为不因格式化而修正（[静态覆盖面决策](../../decisions/implemented/2026-09-16-ci-static-coverage.md)）。
 
 ### 区分类型检查与机制词检查
 
-`npm run check:tests`（`tsc -p tsconfig.tests.json --noUnusedLocals --noUnusedParameters`）进入 `verify:static` 与 `ci-and-tests` 的阻塞集合。它检查 `tests/`、独立 `evals/ooo-execution/*.test.ts` harness、配置显式包含的源文件及其导入依赖；冻结的 `evals/ooo-execution/fixtures/` 与归档证据不作为独立编译入口。纳入类型检查不等于默认产品执行；`tests/tools/test-groups.test.ts` 对照真实编译器入口和按需选择清单。它不声明覆盖全部 `evals/`、`scripts/`、`tools/`；见[恢复测试决策](../../decisions/implemented/2026-10-13-recovery-tests-use-frozen-declarations.zh-CN.md)。
+`npm run check:tests`（`bun check --no-script --incremental -p tsconfig.tests.json --noUnusedLocals --noUnusedParameters`）进入 `verify:static` 与 `ci-and-tests` 的阻塞集合。它检查 `tests/`、独立 `evals/ooo-execution/*.test.ts` harness、配置显式包含的源文件及其导入依赖；冻结的 `evals/ooo-execution/fixtures/` 与归档证据不作为独立编译入口。纳入类型检查不等于默认产品执行；`tests/scripts/test-groups.test.ts` 对照真实编译器入口和按需选择清单。它不声明覆盖全部 `evals/`、`scripts/`；见[恢复测试决策](../../decisions/implemented/2026-10-13-recovery-tests-use-frozen-declarations.zh-CN.md)。
 
 `check:policy-words` 在 `verify:static` 与 `ci-and-tests` 的阻塞集合中执行一次；维护词表、分类记录和扫描面由[机制，不是策略](../../decisions/implemented/2026-09-21-mechanism-not-policy.zh-CN.md#决策)拥有。它阻止未登记的命中与记录漂移，不证明机制层已无策略。
 
 ### 区分 mutant 锚点解析与实际 mutation 测试
 
-`verify:static` 中的 `mutation:anchors`（`tools/mutation-teeth.ts --anchors-only`）
+`verify:static` 中的 `mutation:anchors`（`scripts/ci/mutation-teeth.ts --anchors-only`）
 解析全部具名 mutant 的位置，不运行用例，也不写入文件。它只检查每个锚点能否解析，
 不能用作实际 mutation 测试通过的证据。
 
@@ -120,10 +134,10 @@ mutant 会在 sweep 报告中被列为“不可应用”并排除出分母。全
 1. **用了哪个基线？** 每次运行必须报告基线。基线应为 merge base，而不是 `HEAD`：
    `HEAD` 只比较未提交内容，会漏掉已经提交到分支的改动，在干净 CI 检出上误报“无改动”。
 2. **比较的是不是同一个方法？** 同名方法按 object/class owner 区分，身份由 AST owner
-   推导，不依赖行号。不能只用 ESLint 的裸方法名覆盖 map；一个方法降到报告阈值以下，
+   推导，不依赖行号。不能只用 Bun lint 的裸方法名覆盖 map；一个方法降到报告阈值以下，
    不得让另一个未变方法套用它的基线，也不能用另一 owner 的高复杂度债务掩盖增长。
    阈值和增长限制不变。
-3. **哪些改动没有测量？** 报告必须点名这些文件。ESLint 拒绝某路径或无法解析文件时，
+3. **哪些改动没有测量？** 报告必须点名这些文件。Bun lint 拒绝某路径或无法解析文件时，
    同样可能产出“零发现”；没有测量不能解释为“量过且干净”。
 
 ### 保持 keyless 测试与 provider 环境隔离

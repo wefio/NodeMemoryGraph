@@ -12,7 +12,7 @@
 //      pre-existing complexity debt is not this PR's responsibility.
 //
 // Usage:
-//   node --experimental-strip-types tools/complexity-gate.ts [--base <ref>]
+//   node --experimental-strip-types scripts/check/complexity-gate.ts [--base <ref>]
 //   --base defaults to `git merge-base HEAD origin/main`, so work already committed on a
 //   branch is part of the diff. A checkout with no merge base to use falls back to the
 //   working tree against HEAD.
@@ -117,7 +117,7 @@ export interface ComplexityMeasure {
   measured: boolean;
 }
 
-/** The probe keeps the file's own extension. ESLint selects the parser and the module
+/** The probe keeps the file's own extension. Bun lint selects the parser and the module
  *  kind from it, so a `.mts` source written as `.js` fails with a syntax error — which
  *  the gate then reports as "could not measure", a blind spot dressed as an honest
  *  signal. (`.mts` does not end in `.ts`, which is how the earlier `endsWith(".ts")`
@@ -181,37 +181,21 @@ function probeBatches(probes: readonly string[]): string[][] {
   return batches;
 }
 
-interface EslintReport {
+interface LintReport {
   filePath: string;
   messages: Array<{
     line: number;
-    ruleId: string;
+    ruleId: string | null;
     message: string;
     fatal?: boolean;
   }>;
 }
 
-/** A spawn that produced nothing measured nothing: an unparseable stdout is the same
- *  evidence as no stdout, and both mean "not measured". */
-function parseEslintReports(stdout: string): EslintReport[] {
-  try {
-    const parsed: unknown = JSON.parse(stdout);
-    return Array.isArray(parsed) ? (parsed as EslintReport[]) : [];
-  } catch {
-    return [];
-  }
-}
-
-/** Complexity of many files through as few ESLint processes as the command line
- *  allows. The CLI resolves the repository's flat config (parser, TS support)
- *  correctly; lintText with an override config does not. One process per file cost
- *  about 0.8 s of process start each, so a 64-file diff spent roughly 100 s here — the
- *  single slowest check in the repository, for a measurement ESLint already reports per
- *  file in one run. */
+/** Batch probe paths to stay below the Windows command-line limit. */
 export async function complexitiesForMany(
   entries: readonly ComplexityProbe[],
 ): Promise<ComplexityMeasure[]> {
-  // eslint needs a real file on disk for config matching, and the name is unique so
+  // Bun lint needs a real file on disk for config matching, and the name is unique so
   // concurrent gate runs (the test suite runs files in parallel) cannot collide.
   probeCounter += 1;
   const run = probeCounter;
@@ -221,22 +205,21 @@ export async function complexitiesForMany(
     path: resolve(directory, `probe-${process.pid}-${run}-${index}${probeExtension(entry.file)}`),
   }));
   const byName = new Map(probes.map((probe) => [basename(probe.path), probe]));
-  const messagesByProbe = new Map<string, EslintReport["messages"]>();
+  const messagesByProbe = new Map<string, LintReport["messages"]>();
   try {
     mkdirSync(directory, { recursive: true });
     for (const probe of probes) {
       writeFileSync(probe.path, probe.entry.source, "utf8");
       activeProbes.add(probe.path);
     }
-    // Run eslint through node directly (npx.cmd does not spawn reliably from Node on
-    // Windows). eslint exits non-zero when it finds errors, so read stdout regardless.
-    const eslintEntry = resolve(root, "node_modules", "eslint", "bin", "eslint.js");
+    // Diagnostics also produce a nonzero exit. Only a complete JSON report is evidence.
     for (const batch of probeBatches(probes.map((probe) => probe.path))) {
       const result = spawnSync(
-        process.execPath,
+        "bun",
         [
-          eslintEntry,
-          "--no-warn-ignored",
+          "lint",
+          "--no-script",
+          "--no-ignore",
           "--format",
           "json",
           "--rule",
@@ -245,7 +228,11 @@ export async function complexitiesForMany(
         ],
         { cwd: root, encoding: "utf8", maxBuffer: 16 * 1024 * 1024 },
       );
-      for (const report of parseEslintReports(result.stdout ?? "")) {
+      if (result.error) throw result.error;
+      if (result.status !== 0 && result.status !== 1)
+        throw new Error("Bun lint could not measure complexity: " + result.stderr);
+      const reports = JSON.parse(result.stdout) as LintReport[];
+      for (const report of reports) {
         const probe = byName.get(basename(report.filePath));
         if (probe) messagesByProbe.set(probe.path, report.messages);
       }
@@ -255,12 +242,8 @@ export async function complexitiesForMany(
   }
   return probes.map((probe) => {
     const messages = messagesByProbe.get(probe.path);
-    // Three outcomes have to be told apart, because only one of them is evidence: linted
-    // with findings, linted with none, and never really linted. ESLint emits no entry at
-    // all when it refuses a path, and a file it cannot parse comes back as a fatal
-    // message with no rule. Both are "not measured", and reporting either as "measured
-    // and clean" is how this gate produced false greens before.
-    if (!messages || messages.some((message) => message.fatal)) {
+    // An ignored or unparseable file must not look like a clean measurement.
+    if (!messages || messages.some((message) => message.fatal || !message.ruleId)) {
       return { findings: [], measured: false };
     }
     return {
@@ -283,7 +266,7 @@ function extractComplexityFindings(
   filePath: string,
   source: string,
   reports: Array<{
-    messages: Array<{ line: number; ruleId: string; message: string }>;
+    messages: Array<{ line: number; ruleId: string | null; message: string }>;
   }>,
 ): ComplexityFinding[] {
   const findings: ComplexityFinding[] = [];
@@ -525,7 +508,7 @@ async function main(): Promise<void> {
 }
 
 // Only run when this file IS the entry point. Imported by
-// tests/tools/complexity-gate.test.ts, an unguarded `main()` re-runs the whole
+// tests/scripts/complexity-gate.test.ts, an unguarded `main()` re-runs the whole
 // gate inside the test process, where `process.argv` is the test runner's and
 // the ref argument is not a revision — the verdict then depends on which files
 // the bogus ref happens to select.

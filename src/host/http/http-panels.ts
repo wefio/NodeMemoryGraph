@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { getConnInfo } from "@hono/node-server/conninfo";
 import type { Hono } from "hono";
 import { getRuntimeScheduler } from "../../compute/runtime/scheduler.ts";
+import { jsonResponse } from "./json-utf8.ts";
 import { requireHttpApiKey } from "./memory-http-protocol.ts";
 import { isLoopbackHost, type LocalMemoryHttpConfig } from "./local-memory-http-config.ts";
 import type { LocalBackendPool } from "./local-memory-http.ts";
@@ -82,18 +83,15 @@ export function mountHttpPanels(app: Hono, config: LocalMemoryHttpConfig, pool?:
     requireHttpApiKey(c.req.raw, key);
     const scheduler = getRuntimeScheduler();
     const { rss, heapUsed } = process.memoryUsage();
-    return Response.json(
-      {
-        uptimeSeconds: Math.floor(process.uptime()),
-        rss,
-        heapUsed,
-        cache: scheduler.residentMemory.snapshot(),
-        scheduler: scheduler.activeCounts,
-        pool: pool?.snapshot() ?? null,
-        add: add.snapshot(),
-        search: search.snapshot(),
-      },
-      { headers: { "cache-control": "no-store" } },
-    );
+    return jsonResponse({
+      uptimeSeconds: Math.floor(process.uptime()),
+      rss,
+      heapUsed,
+      cache: scheduler.residentMemory.snapshot(),
+      scheduler: scheduler.activeCounts,
+      pool: pool?.snapshot() ?? null,
+      add: add.snapshot(),
+      search: search.snapshot(),
+    });
   });
 }

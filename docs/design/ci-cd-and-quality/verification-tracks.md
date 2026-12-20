@@ -39,6 +39,22 @@ Build before end-to-end runs. This command provides local feedback only. It
 issues no RCP receipt and cannot satisfy the pre-commit verification gate.
 For a single layer use the [individual commands](../ci-cd-and-quality.md#test-layers).
 
+### Get quick feedback on shared Bun cases
+
+After `npm run build`, try these shortcuts within `test:bun`.
+
+```sh
+bun run test:bun --changed=HEAD
+bun run test:bun --seed=512 --rerun-each=2
+bun run test:bun --timings=.nmg/bun-timings.json --update-timings
+bun run test:bun --timings=.nmg/bun-timings.json --shard=1/2
+bun run test:bun --timings=.nmg/bun-timings.json --shard=2/2
+```
+
+- `--changed` follows imports. Compare with `origin/main` for branch changes. Report zero cases as untested even on exit 0.
+- Replay a `--randomize` seed with `--seed`. For per-case comparisons across layers use `npm run test:flake`.
+- Record timings before running both shards. CI keeps the full set. Use `agent:verify` for Node isolation and changes beyond static imports.
+
 ### When to use layered scenarios
 
 Start with the [complete example](../../../skills/verification-traceability/references/layered-tests.ts.example).
@@ -103,6 +119,7 @@ run proves a pass.
 | --- | --- | --- |
 | `npm run test:product` | Core, CLI, adapters, docs, Skills, tools and test support | Product correctness. |
 | `npm run test:coverage` | The product set plus coverage evidence | Blocking CI. |
+| `npm run test:bun` | Shared HTTP, JSON-RPC and SQLite cases on Bun | Blocking CI. |
 | `npm run test:research` | `tests/benchmarks`, `tests/evals`, `tests/official` | Non-blocking research characterization. |
 | `npm run test:chaos` | Windows fault injection and process/file-lock lifecycle | Separate blocking track. |
 | `npm test` | All `tests/**/*.test.ts` | Complete local compatibility entry. |
@@ -116,25 +133,20 @@ for routing and failure handling.
 
 ### Use local analysis and automatic fixes deliberately
 
-Three commands are intentionally local-only, not CI tracks: `npm run lint:fix`
-uses the same ESLint surface as `lint` with `--fix`; `npm run hotspot:modules`
-counts static call sites of store methods; `npm run perf:hotspots` prints
-segmented latency shares from a store's `perf_aggregates`.
+See [Bun profile reports](../../../skills/repo-development/references/builds.md#read-bun-profiles) for `npm run perf:profile`. Use `npm run perf:hotspots` for stored
+timing shares, `npm run hotspot:modules` for static call counts and
+`npm run lint:fix` for local fixes.
 
-Repeated static checks use the tools' own state under `node_modules/.cache`.
-The two no-emit TypeScript projects keep separate incremental build information.
-ESLint and Prettier use file content for cache invalidation. Reinstalling dependencies
-with `npm ci` resets this state. Builds and tests still run, and the verifier always
-collects fresh exit statuses. An earlier verification receipt never skips a command.
+Bun uses `--no-script` to avoid recursion in lint and type checks. Both TypeScript projects run incrementally. Each verification collects fresh exit statuses.
 
 ### Interpret lint and formatting coverage
 
-`npm run lint` scans
-`src/ .pi/extensions/ claude-plugins/ plugins/workbuddy/ tests/ evals/ scripts/ tools/`.
+`npm run lint` uses `bunfig.toml` to scan
+`src/ .pi/extensions/ plugins/ tests/ evals/ scripts/`.
 Account for these exceptions:
 
 - `@typescript-eslint/no-unused-vars` and `no-useless-assignment` both detect
-  values never read. In `tests/`, `evals/`, `scripts/` and `tools/`, they report
+  values never read. In `tests/`, `evals/`, and `scripts/`, they report
   `warn`; in `src/`, they remain errors. Other rules use the same standard on
   development surfaces and `src/`.
 - Tests, research harnesses, scripts and tools print by design, so `no-console`
@@ -146,13 +158,13 @@ delete the clue to silence them. Three unused bindings in
 for not promoting these two development-surface rules to blocking errors. See
 [the static-coverage decision](../../decisions/implemented/2026-09-16-ci-static-coverage.md).
 
-`tests/tools/eslint-config-coverage.test.ts` protects scanning coverage:
+`tests/scripts/lint-config-coverage.test.ts` protects scanning coverage:
 `lint` and `lint:fix` have the same surface, and every directory-anchored `files:`
-block is covered and still matches files. ESLint supplies effective severities;
+block is covered and still matches files. `bun lint --print-config` supplies effective severities;
 promoting a rule is a deliberate policy change.
 
 `format` and `format:check` cover `**/*.ts` under `src/`, `.pi/`,
-`plugins/workbuddy/`, `tests/`, `evals/`, `scripts/` and `tools/`. The staged format
+`plugins/`, `tests/`, `evals/`, and `scripts/`. The staged format
 hook shares that surface; subpackages retain their own workflow. Guard tests bind
 both commands and the hook. Formatting does not repair deliberately incorrect
 behavior in evaluation fixtures; the same decision owns this boundary.
@@ -160,12 +172,12 @@ behavior in evaluation fixtures; the same decision owns this boundary.
 ### Separate type checking from mechanism-word checking
 
 `npm run check:tests` runs
-`tsc -p tsconfig.tests.json --noUnusedLocals --noUnusedParameters` and belongs to
+`bun check --no-script --incremental -p tsconfig.tests.json --noUnusedLocals --noUnusedParameters` and belongs to
 the blocking `verify:static` and `ci-and-tests` sets. It checks `tests/`, standalone
 `evals/ooo-execution/*.test.ts` harnesses, explicitly included source and imported
 dependencies. Frozen `evals/ooo-execution/fixtures/` and archived evidence are not
 independent compiler entries. Type-check inclusion does not imply default product
-execution. `tests/tools/test-groups.test.ts` compares real compiler entries with
+execution. `tests/scripts/test-groups.test.ts` compares real compiler entries with
 the on-demand selection list. This is not coverage of every `evals/`, `scripts/`
 or `tools/` file; see the [recovery-test decision](../../decisions/implemented/2026-10-13-recovery-tests-use-frozen-declarations.md).
 
@@ -178,7 +190,7 @@ policy decisions.
 ### Separate mutation-anchor resolution from mutation testing
 
 `mutation:anchors` in `verify:static` runs
-`tools/mutation-teeth.ts --anchors-only`: it resolves every named mutant location
+`scripts/ci/mutation-teeth.ts --anchors-only`: it resolves every named mutant location
 without running cases or writing files. Anchor resolution is not evidence that
 mutation tests passed.
 
@@ -198,11 +210,11 @@ owns its rationale and historical defects.
    changes; `HEAD` compares only uncommitted changes and can falsely report no
    change in a clean CI checkout.
 2. **Which method?** AST object/class owners distinguish same-named methods,
-   independently of line numbers. A map keyed only by ESLint's bare method name
+   independently of line numbers. A map keyed only by Bun lint's bare method name
    can reuse the wrong baseline. Dropping one method below the reporting threshold
    must not transfer its baseline to another; another owner's complexity debt
    must not mask growth. Existing thresholds and growth limits remain unchanged.
-3. **Which changes were unmeasured?** Name them. ESLint rejection or parse failure
+3. **Which changes were unmeasured?** Name them. Bun lint rejection or parse failure
    can also yield zero findings; unmeasured is not measured-and-clean.
 
 ### Keep keyless tests isolated from ambient providers

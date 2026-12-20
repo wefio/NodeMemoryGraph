@@ -5,6 +5,7 @@ import { getRequestListener } from "@hono/node-server";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 
+import { jsonDecoder, jsonResponse } from "../http/json-utf8.ts";
 import { requireReloadTicket, type ServerLease } from "./lifecycle.ts";
 import type { NmgMethod } from "./protocol.ts";
 import { NMG_METHODS, NMG_PROTOCOL_VERSION, NmgProtocolError } from "./protocol.ts";
@@ -126,17 +127,18 @@ export function httpHandler(
       if (c.req.method !== "POST") return rpcFailure(405, -32600, "method not allowed");
       if (c.req.header("authorization") !== `Bearer ${token}`)
         return rpcFailure(401, -32001, "unauthenticated");
-      // Node enforces Content-Length framing. Touching raw.body here would
-      // materialize a Web stream and disable the adapter's direct JSON reader.
+      // Keep the adapter's direct body reader for requests with a known length.
       const size = c.req.header("content-length");
       if (size === undefined || c.req.header("transfer-encoding")) return limitStream(c, next);
       if (Number(size) > MAX_REQUEST_BYTES) return tooLarge();
       await next();
     },
     async (c) => {
+      const decoder = jsonDecoder(c.req.header("content-type"));
+      if (!decoder) return rpcFailure(415, -32700, "Unsupported JSON charset");
       let request: { method?: unknown; params?: unknown; id?: unknown };
       try {
-        request = (await c.req.json()) ?? {};
+        request = JSON.parse(decoder.decode(await c.req.arrayBuffer())) ?? {};
       } catch {
         return rpcFailure(400, -32700, "parse error");
       }
@@ -150,7 +152,7 @@ export function httpHandler(
         const signal = method === "search" ? c.req.raw.signal : undefined;
         const result = await service.invoke(method as NmgMethod, params, signal);
         if (method === "shutdown") await prepareReloadIfRequested(service, params);
-        const response = Response.json({ jsonrpc: "2.0", result, id: id ?? null });
+        const response = jsonResponse({ jsonrpc: "2.0", result, id: id ?? null });
         if (method === "shutdown") setImmediate(onShutdown);
         return response;
       } catch (error) {
@@ -168,7 +170,7 @@ export function httpHandler(
 }
 
 function rpcFailure(status: number, code: number, message: string, id?: unknown) {
-  return Response.json({ jsonrpc: "2.0", error: { code, message }, id: id ?? null }, { status });
+  return jsonResponse({ jsonrpc: "2.0", error: { code, message }, id: id ?? null }, status);
 }
 
 async function prepareReloadIfRequested(service: NmgService, params: unknown): Promise<void> {

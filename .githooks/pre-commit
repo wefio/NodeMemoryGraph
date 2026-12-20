@@ -1,27 +1,2 @@
 #!/bin/sh
-# Auto-format staged TypeScript files with Prettier before commit.
-#
-# Zero-dependency guard so formatting drift never reaches CI (format:check).
-# Runs only on the files this commit stages; other authors' files are untouched,
-# so it is safe in a shared worktree. Requires prettier (devDependency).
-#
-# Scoped to the root Prettier surface — the exact paths `format:check` verifies, and
-# tests/scripts/test-groups.test.ts asserts the two surfaces agree, so this comment
-# cannot drift from the check without a red test. Sub-packages with their own
-# style/format pipeline (e.g. dsh/dsh-nmg) are deliberately excluded: root Prettier
-# would reformat the whole file and break their tooling/tests.
-#
-# Configure once per clone:
-#   git config core.hooksPath .githooks
-set -eu
-
-# Staged files this commit actually changes (added/copied/modified). Deleted
-# files are excluded: prettier has nothing to format on a path that is gone.
-# Keep only paths under the root Prettier surface.
-files="$(git diff --cached --name-only --diff-filter=ACM -- '*.ts' \
-  | grep -E '^(src|\\.pi|plugins|tests|evals|scripts)/' || true)"
-[ -z "$files" ] && exit 0
-
-# Format only files still present on disk, then re-stage what prettier rewrote.
-echo "$files" | tr '\n' '\0' | xargs -0 -r npx --no-install prettier --write
-echo "$files" | tr '\n' '\0' | xargs -0 -r git add
+exec bun run format --staged

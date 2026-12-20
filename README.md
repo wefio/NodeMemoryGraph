@@ -15,7 +15,7 @@ Core memory operations run with **zero external LLM calls**, without locking you
 
 ## Try it
 
-You need **Node.js 24 or newer** and a local checkout of this repository. Development and the primary CI jobs use Node.js 26. NMG runs natively on Windows, macOS, and Linux via built-in `node:sqlite` over local SQLite files—no Docker, separate graph/vector database server, or Python/C++ toolchain is required. From the checkout root:
+You need **Node.js 24 or newer** and a local checkout of this repository. For development, install Node.js 26 and Bun 1.5. See [builds and checks](skills/repo-development/references/builds.md). NMG runs natively on Windows, macOS, and Linux via built-in `node:sqlite` over local SQLite files—no Docker, separate graph/vector database server, or Python/C++ toolchain is required. From the checkout root:
 
 ```sh
 npm ci

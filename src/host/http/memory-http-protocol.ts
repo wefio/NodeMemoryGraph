@@ -1,3 +1,4 @@
+import { jsonDecoder } from "./json-utf8.ts";
 import { createHash, timingSafeEqual } from "node:crypto";
 import {
   ContentValidationError,
@@ -205,6 +206,8 @@ export async function readHttpJson(
   maxBytes: number,
   timeoutMs: number,
 ): Promise<JsonObject> {
+  const decoder = jsonDecoder(request.headers.get("content-type"));
+  if (!decoder) throw new HttpError(415, "unsupported_charset", "Unsupported JSON charset");
   if (Number(request.headers.get("content-length")) > maxBytes)
     throw new HttpError(
       413,
@@ -251,7 +254,7 @@ export async function readHttpJson(
     offset += c.length;
   }
   try {
-    const v: unknown = JSON.parse(new TextDecoder().decode(body));
+    const v: unknown = JSON.parse(decoder.decode(body));
     if (!isJsonObject(v)) throw new Error("Expected object");
     return v;
   } catch {
