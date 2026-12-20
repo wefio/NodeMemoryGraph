@@ -173,7 +173,35 @@ export const MEMORY_PREVIOUS_TURN_SQL = `(SELECT prev.content
             WHERE l.memory_id = m.id
             ORDER BY CAST(prev.source_message_id AS INTEGER) DESC LIMIT 1)`;
 
-export const MEMORY_EMBEDDING_REPRESENTATION = "rep3-no-node";
+export const MEMORY_EMBEDDING_REPRESENTATION = "rep4-ctx-blend";
+export const CONTEXTUAL_TURN_BLEND_WEIGHT = 0.5;
+const CONTEXTUAL_TURN_BODY_LIMIT = 800;
+const CONTEXTUAL_PREV_SLICE = 360;
+const CONTEXTUAL_REPLY_SLICE = 600;
+
+export interface ContextualTurnEmbeddingContext {
+  role?: unknown;
+  previousTurn?: unknown;
+  previousRole?: unknown;
+}
+
+/** Build the auxiliary contextual turn text for dual-vector blending when the
+ *  adjacent turn in the same session switched speakers and the reply is short. */
+export function contextualTurnEmbeddingText(
+  statement: unknown,
+  context: ContextualTurnEmbeddingContext = {},
+): string | undefined {
+  const role = typeof context.role === "string" ? context.role.trim() : "";
+  const prevRole = typeof context.previousRole === "string" ? context.previousRole.trim() : "";
+  if (!role || !prevRole || role === prevRole) return undefined;
+  const body = String(statement);
+  if (body.length === 0 || body.length >= CONTEXTUAL_TURN_BODY_LIMIT) return undefined;
+  const prev = typeof context.previousTurn === "string" ? context.previousTurn : "";
+  if (prev.trim().length === 0) return undefined;
+  return wellFormed(
+    `Context: ${prev.slice(0, CONTEXTUAL_PREV_SLICE)}\nReply: ${body.slice(0, CONTEXTUAL_REPLY_SLICE)}`,
+  );
+}
 
 /** The identity a memory vector is stored and looked up under. Two texts that
  *  differ must never share this id, which is why the representation version is

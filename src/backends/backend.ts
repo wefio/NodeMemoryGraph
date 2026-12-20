@@ -349,6 +349,8 @@ export interface MemoryVectorDocument {
   id: string;
   statement: string;
   text: string;
+  readonly contextText?: string;
+  readonly contextWeight?: number;
   readonly chunkIndex?: number;
 }
 

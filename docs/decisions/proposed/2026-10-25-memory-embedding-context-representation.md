@@ -210,3 +210,35 @@ The residual ~3pp gap has three identified candidates, all cheap to test:
 3. **Ranking path.** The offline numbers rank every stored record by cosine; the
    product path here still ranks stored vectors by cosine, so this one is not a
    difference — it is listed to record that it was checked.
+
+## Dual-vector contextual blending (2026-12-20, representation `rep4-ctx-blend`)
+
+Single-text concatenation mixes the previous turn directly into the primary
+string and diluted direct-entity ranking on multi-session retrieval. In
+`rep4-ctx-blend`, each memory embeds its plain statement (`memoryEmbeddingText(statement)`).
+When the immediately preceding numeric turn in the same session has a different
+non-null `role` and the current statement is shorter than 800 characters,
+`SqliteMemoryVectors.pending()` also attaches an auxiliary `contextText`
+(`Context: <prev[:360]>\nReply: <statement[:600]>`) with `contextWeight: 0.5`.
+`saveEmbeddedDocuments()` deduplicates primary and auxiliary texts inside a
+single embedding batch and stores the L2-normalized 50/50 interpolation in the
+existing primary vector slot (`nmg_memory_vectors`). Query-time scanning adds
+zero extra rows or storage.
+
+Full 5-dataset English paired ablation (2,639 questions, 5,365 gold evidences,
+`BAAI/bge-small-en-v1.5`, `converged-bidir-cross-v1`, 10,000 user-stratified
+bootstrap resamples, `budget=8192` identical to unbounded top-20):
+
+| Arm | Hits / Golds | Micro R@20 | Δ vs plain [95% CI] | any@20 | all@20 | MRR@20 | Avg chars |
+| --- | ---: | ---: | --- | ---: | ---: | ---: | ---: |
+| `plain` | 2233 / 5365 | 41.62% | — | 65.02% | 46.12% | 38.87% | 3037 |
+| `rep3` (`rep3-no-node`) | 2275 / 5365 | 42.40% | +0.78 pp `[0.17, 1.40]` | 66.58% | 46.49% | 39.01% | 2998 |
+| `blend035` | 2285 / 5365 | 42.59% | +0.97 pp `[0.53, 1.43]` | 66.50% | 46.53% | 39.77% | 2950 |
+| **`blend050` (`rep4-ctx-blend`)** | **2299 / 5365** | **42.85%** | **+1.23 pp `[0.74, 1.73]`** | **66.81%** | **46.91%** | **40.09%** | **2932** |
+| `chunk_blend050` | 2279 / 5365 | 42.48% | +0.86 pp `[0.44, 1.29]` | 66.12% | 46.68% | 39.88% | 2932 |
+
+On HaluMem (no role switching), `rep3` moved −0.40 pp `[-0.76, 0]` while
+`blend050` was strictly `0 [0, 0]`. On BEAM, `blend050` gained +2.64 pp
+`[1.09, 4.33]` versus +0.24 pp `[-1.50, 1.89]` for `rep3`. The write-time cost
+is +52.7% distinct embedded texts across the five corpora (0% on non-dialogue
+stores without role switches).

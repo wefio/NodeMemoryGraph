@@ -846,18 +846,19 @@ test("SQLite pages missing vectors in order, scopes previous turns, and saves on
   });
   const engine = new MemoryEngine(backend, () => "2026-11-17T00:00:00.000Z");
   const inputs = [
-    ["session-one", "1", "same-session previous turn"],
-    ["session-other", "2", "unrelated turn"],
-    ["session-one", "3", "the current turn"],
-    ["session-one", "4", "the subsequent turn"],
+    ["session-one", "1", "user", "same-session previous turn"],
+    ["session-other", "2", "user", "unrelated turn"],
+    ["session-one", "3", "assistant", "the current turn"],
+    ["session-one", "4", "assistant", "the subsequent turn"],
   ] as const;
   const records = await engine.rememberMany(
-    inputs.map(([sessionId, sourceMessageId, statement]) => ({
+    inputs.map(([sessionId, sourceMessageId, actor, statement]) => ({
       nodeName: "Example",
       statement,
       sessionId,
       residence: "stg",
-      evidenceSource: { actor: "user", sourceMessageId, content: statement },
+      sourceActor: actor,
+      evidenceSource: { actor, sourceMessageId, content: statement },
     })),
     "source",
   );
@@ -894,9 +895,12 @@ test("SQLite pages missing vectors in order, scopes previous turns, and saves on
   );
   assert.deepEqual(index.pending("test", 2, second.at(-1)), []);
   const current = [...first, ...second].find(({ id }) => id === records[2]!.memory.id)!;
-  assert.match(current.text, /same-session previous turn/);
+  assert.equal(current.text, "the current turn");
+  assert.equal(current.contextWeight, 0.5);
+  assert.match(current.contextText ?? "", /same-session previous turn/);
   const subsequent = [...first, ...second].find(({ id }) => id === records[3]!.memory.id)!;
-  assert.match(subsequent.text, /the current turn/);
+  assert.equal(subsequent.text, "the subsequent turn");
+  assert.equal(subsequent.contextText, undefined);
 
   const [withdrawn] = first;
   const sessionId = records.find(({ memory }) => memory.id === withdrawn!.id)!.memory.sessionId!;

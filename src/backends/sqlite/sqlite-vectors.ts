@@ -10,6 +10,8 @@ import {
   squaredL2Norm,
 } from "../../compute/vector-kernels.ts";
 import {
+  CONTEXTUAL_TURN_BLEND_WEIGHT,
+  contextualTurnEmbeddingText,
   memoryEmbeddingModelId,
   memoryEmbeddingText,
   type StoreRow,
@@ -1065,6 +1067,7 @@ const PREVIOUS_TURN = `(SELECT prev.content
   )
   WHERE ev.namespace=m.namespace AND ev.memory_id=m.id
     AND h.source_message_id GLOB '[0-9]*'
+    AND prev.role IS NOT NULL AND h.role IS NOT NULL AND prev.role != h.role
   ORDER BY prev.ordinal DESC, ev.ordinal LIMIT 1)`;
 
 function expandPendingRow(
@@ -1075,14 +1078,19 @@ function expandPendingRow(
   const createdAt = String(row.createdAt);
   const statement = String(row.statement);
   const eventTime = row.eventTime ? String(row.eventTime) : null;
+  const contextText = row.previousTurn
+    ? contextualTurnEmbeddingText(statement, {
+        role: "reply",
+        previousRole: "context",
+        previousTurn: row.previousTurn,
+      })
+    : undefined;
   const primary: MemoryVectorDocument & MemoryVectorCursor = {
     id,
     createdAt,
     statement,
-    text: memoryEmbeddingText(statement, {
-      eventTime,
-      previousTurn: row.previousTurn as string | null | undefined,
-    }),
+    text: memoryEmbeddingText(statement),
+    ...(contextText ? { contextText, contextWeight: CONTEXTUAL_TURN_BLEND_WEIGHT } : {}),
   };
   if (chunkChars <= 0) return [primary];
   const extraWindows = planEmbeddingWindows(statement, { windowChars: chunkChars });

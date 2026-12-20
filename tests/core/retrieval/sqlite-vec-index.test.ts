@@ -12,6 +12,7 @@ import type {
 } from "../../../src/backends/backend.ts";
 import { SqliteMemoryBackend } from "../../../src/backends/sqlite/sqlite-backend.ts";
 import { SqliteMemoryVectors } from "../../../src/backends/sqlite/sqlite-vectors.ts";
+import { saveEmbeddedDocuments } from "../../../src/backends/vector-backfill.ts";
 import {
   ResidentMemoryBudget,
   UnifiedRuntimeScheduler,
@@ -1142,4 +1143,99 @@ test("SoA caches rejected builds by SQLite stamp, retries after deletion and rem
   assert.equal(read().scores.get(memory.id), 1);
   assert.equal(scans(), 5);
   await backend.closeRead(view);
+});
+
+test("pending attaches contextText only on short role-switching turns and saveEmbeddedDocuments blends unit vectors", async (t) => {
+  const { backend, engine } = setup(t);
+  const [s1, s2, s3, s4] = await engine.rememberMany(
+    [
+      {
+        sessionId: "ctx-session",
+        residence: "stg",
+        sourceActor: "user",
+        statement: "When did you move to Chengdu?",
+        evidenceSource: {
+          actor: "user",
+          sourceMessageId: "1",
+          content: "When did you move to Chengdu?",
+        },
+      },
+      {
+        sessionId: "ctx-session",
+        residence: "stg",
+        sourceActor: "assistant",
+        statement: "Second year after graduation.",
+        evidenceSource: {
+          actor: "assistant",
+          sourceMessageId: "2",
+          content: "Second year after graduation.",
+        },
+      },
+      {
+        sessionId: "ctx-session",
+        residence: "stg",
+        sourceActor: "assistant",
+        statement: "Same speaker follow-up.",
+        evidenceSource: {
+          actor: "assistant",
+          sourceMessageId: "3",
+          content: "Same speaker follow-up.",
+        },
+      },
+      {
+        sessionId: "ctx-session",
+        residence: "stg",
+        sourceActor: "user",
+        statement: "L".repeat(800),
+        evidenceSource: {
+          actor: "user",
+          sourceMessageId: "4",
+          content: "L".repeat(800),
+        },
+      },
+    ],
+    "source",
+  );
+
+  const pending = backend.vectorIndex.pending(model, 20);
+  const byId = new Map(pending.map((item) => [item.id, item]));
+  assert.equal(byId.get(s1!.memory.id)?.contextText, undefined);
+  assert.equal(
+    byId.get(s2!.memory.id)?.contextText,
+    "Context: When did you move to Chengdu?\nReply: Second year after graduation.",
+  );
+  assert.equal(byId.get(s2!.memory.id)?.contextWeight, 0.5);
+  assert.equal(byId.get(s3!.memory.id)?.contextText, undefined);
+  assert.equal(byId.get(s4!.memory.id)?.contextText, undefined);
+
+  const calls: string[][] = [];
+  const fakeVectors: Record<string, number[]> = {
+    "When did you move to Chengdu?": [1, 0],
+    "Second year after graduation.": [1, 0],
+    "Context: When did you move to Chengdu?\nReply: Second year after graduation.": [0, 1],
+    "Same speaker follow-up.": [0, 1],
+    ["L".repeat(800)]: [1, 0],
+  };
+  await saveEmbeddedDocuments(
+    backend.vectorIndex,
+    {
+      indexId: model,
+      embedDocuments: async (inputs) => {
+        calls.push(inputs);
+        return inputs.map((text) => fakeVectors[text]!);
+      },
+    },
+    pending,
+    new AbortController().signal,
+  );
+  // Primary and auxiliary texts are deduplicated into one embedding batch.
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0]!.length, new Set(calls[0]).size);
+
+  const saved = await current(backend, { ...query, sessionId: "ctx-session", limit: 10 });
+  const scoreS2 = saved.find((row) => row.id === s2!.memory.id)?.recordScore ?? 0;
+  // Query [1, 0] dot unit([0.5, 0.5]) === 1 / sqrt(2).
+  assert.ok(Math.abs(scoreS2 - Math.SQRT1_2) < 1e-6, `expected ~0.7071, got ${scoreS2}`);
+  const scoreS3 = saved.find((row) => row.id === s3!.memory.id)?.recordScore ?? 0;
+  assert.ok(Math.abs(scoreS3) < 1e-6, `expected 0 for unblended [0, 1], got ${scoreS3}`);
 });

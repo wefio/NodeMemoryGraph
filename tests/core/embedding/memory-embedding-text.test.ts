@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  CONTEXTUAL_TURN_BLEND_WEIGHT,
+  contextualTurnEmbeddingText,
   MEMORY_EMBEDDING_REPRESENTATION,
   memoryEmbeddingModelId,
   memoryEmbeddingText,
@@ -78,4 +80,61 @@ test("unpaired surrogates in the previous turn are replaced too", () => {
   });
   assert.equal(text, "2023-05-27 continue\nprevious: thanks \uFFFD");
   assert.doesNotThrow(() => Buffer.from(text, "utf8").toString("utf8"));
+});
+
+test("contextualTurnEmbeddingText triggers only on short role-switching turns", () => {
+  assert.equal(CONTEXTUAL_TURN_BLEND_WEIGHT, 0.5);
+  assert.equal(MEMORY_EMBEDDING_REPRESENTATION, "rep4-ctx-blend");
+  assert.equal(
+    contextualTurnEmbeddingText("Second year after graduation.", {
+      role: "assistant",
+      previousRole: "user",
+      previousTurn: "When did you move to Chengdu?",
+    }),
+    "Context: When did you move to Chengdu?\nReply: Second year after graduation.",
+  );
+  // Same role, missing roles, blank previous turn, or >= 800-char replies skip blending.
+  assert.equal(
+    contextualTurnEmbeddingText("Follow up.", {
+      role: "user",
+      previousRole: "user",
+      previousTurn: "First message.",
+    }),
+    undefined,
+  );
+  assert.equal(
+    contextualTurnEmbeddingText("No roles.", { previousTurn: "First message." }),
+    undefined,
+  );
+  assert.equal(
+    contextualTurnEmbeddingText("Blank prev.", {
+      role: "assistant",
+      previousRole: "user",
+      previousTurn: "   ",
+    }),
+    undefined,
+  );
+  assert.equal(
+    contextualTurnEmbeddingText("x".repeat(800), {
+      role: "assistant",
+      previousRole: "user",
+      previousTurn: "Question?",
+    }),
+    undefined,
+  );
+  // Slices context to 360 chars, reply to 600 chars, and sanitizes lone surrogates.
+  const bounded = contextualTurnEmbeddingText(`${"r".repeat(700)}\uD800`, {
+    role: "assistant",
+    previousRole: "user",
+    previousTurn: `${"c".repeat(400)}\uD800`,
+  });
+  assert.equal(bounded, `Context: ${"c".repeat(360)}\nReply: ${"r".repeat(600)}`);
+  assert.equal(
+    contextualTurnEmbeddingText("ok \uD800", {
+      role: "assistant",
+      previousRole: "user",
+      previousTurn: "ask \uD800",
+    }),
+    "Context: ask \uFFFD\nReply: ok \uFFFD",
+  );
 });
