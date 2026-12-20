@@ -1,3 +1,4 @@
+/* global document */
 "use strict";
 const $ = (id) => document.getElementById(id);
 const mib = (value) => (value / 1048576).toFixed(1) + " MiB";

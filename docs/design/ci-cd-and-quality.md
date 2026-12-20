@@ -132,6 +132,10 @@ review or unrun tracks.
 
 ## CI contract
 
+CI runs on pushes to `main` and on opening, updating the head, reopening or
+retargeting a PR against any branch. Title and description edits skip validation
+and leave active runs alone.
+
 `.github/workflows/ci.yml` calls named package contracts—`verify:static`,
 `verify:product-ci`, `verify:research`, `verify:node-compat`, `verify:chaos`—instead
 of copying command lists into every job. Local and CI execution share owners:

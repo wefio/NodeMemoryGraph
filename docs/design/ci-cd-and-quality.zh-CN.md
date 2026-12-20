@@ -90,6 +90,8 @@ exit_criteria: Replace with a stable contract test or remove after the redesign 
 
 ## CI 契约
 
+推送到 `main` 时运行 CI。任何目标分支的 PR 在创建、更新提交、重新打开或更换目标分支时也运行 CI。仅修改标题或描述会跳过验证，且不会取消正在运行的检查。
+
 `.github/workflows/ci.yml` 使用以下 job。各 job 不复制底层命令清单，而是调用
 `verify:static`、`verify:product-ci`、`verify:research`、`verify:node-compat` 和
 `verify:chaos` 这些命名 package contract，使本地可复现入口和远程 CI 保持同源：
