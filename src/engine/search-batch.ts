@@ -4,7 +4,7 @@ import type { MemoryEngineGraphOptions } from "./engine.ts";
 import type { EvaluationTrace } from "../compute/evaluation-timing.ts";
 import { getRuntimeScheduler, withSharedScan } from "../compute/runtime/scheduler.ts";
 import { SharedScan } from "../compute/shared-scan.ts";
-import type { MemoryVectorQuery } from "../backends/backend.ts";
+import type { MemoryEntity, MemoryVectorQuery } from "../backends/backend.ts";
 import type { MemoryQueryOptions, MemorySnapshotPort } from "./hydration.ts";
 import type { MemoryContext } from "./types.ts";
 
@@ -57,14 +57,69 @@ export function supportsSharedSearch(
   );
 }
 
+// Coalesce only ready hydration pages in one admitted snapshot. Keep each page
+// intact so filtering SQLite's ORDER BY id preserves the original result order.
+function shareHydration(port: MemorySnapshotPort, width: number): MemorySnapshotPort {
+  type Page = {
+    ids: Set<string>;
+    rows: Promise<MemoryEntity[]>;
+    claimed: Set<string>;
+    remaining: number;
+    flush: () => void;
+  };
+  const pending = new Map<string, Page>();
+  return {
+    ...port,
+    async hydrationPage(kind, ids) {
+      const current = pending.get(kind);
+      let page: Page;
+      if (
+        !current ||
+        (current.ids.size + ids.length > 512 && new Set([...current.ids, ...ids]).size > 512)
+      ) {
+        current?.flush();
+        const union = new Set<string>();
+        let release!: () => void;
+        const ready = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        const rows = ready.then(() => port.scan({ kind, ids: [...union], limit: 512 }));
+        const flush = () => {
+          pending.delete(kind);
+          clearImmediate(timer);
+          release();
+        };
+        // Empty or failed lanes can skip either phase.
+        const timer = setImmediate(flush);
+        page = { ids: union, rows, claimed: new Set(), remaining: width, flush };
+        pending.set(kind, page);
+      } else page = current;
+      for (const id of ids) page.ids.add(id);
+      if (--page.remaining === 0) page.flush();
+      const requested = new Set(ids);
+      const result: MemoryEntity[] = [];
+      for (const row of await page.rows) {
+        if (row.kind !== "node" && row.kind !== "history") continue;
+        const id = row.value.id;
+        if (!requested.has(id)) continue;
+        result.push(page.claimed.has(id) ? structuredClone(row) : row);
+        page.claimed.add(id);
+      }
+      return result;
+    },
+  };
+}
+
 async function runGroup(group: Lane[], port: MemorySnapshotPort, admitted: number, opened: number) {
+  const reader =
+    group.length > 1 && port.backendKind === "sqlite" ? shareHydration(port, group.length) : port;
   const run = () =>
     Promise.allSettled(
       group.map(async (item) => {
         item.trace?.("snapshot.queueMs", admitted - item.start);
         item.trace?.("snapshot.openMs", opened);
         item.trace?.count?.("scanWidth", group.length);
-        return item.search(port);
+        return item.search(reader);
       }),
     );
   return group.length === 1

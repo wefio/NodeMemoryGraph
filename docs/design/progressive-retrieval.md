@@ -8,6 +8,8 @@ Snapshot scoring may borrow frozen records from the live projection. Selected ev
 
 When filtering preserves every row in projection order, SQLite scoring borrows the frozen ID array and the existing ID lookup. A subset gets its own IDs and membership set. The resident budget counts eight bytes per ID reference. Projected BM25 reads stream row ID and score pairs from SQLite.
 
+Within an admitted SQLite search group, node and history reads share distinct IDs in pages of at most 512. Each request receives only its own rows and owns its mutable results. Single-source results collect matching IDs until all are found. Multiple sources retain the original distinct-ID page boundaries and the backend order within each page.
+
 ## Ranking implementation boundary
 
 A ranking graph may change candidate order and combined scores, but it does not own candidate eligibility, evidence provenance, version priority, graph expansion or memory writes. Those remain with the retrieval and assembly stages. Query-time features may be derived from the selected candidate pool and query text. Dataset labels and evaluation golds are never part of the live ranking inputs.

@@ -45,6 +45,8 @@ packed production recipe remains the regression control for these recipes.
 
 The projection owns the ordered IDs for its lifetime. This saves repeated full-query allocations without caching arbitrary filters. Ranking, hypergraph matching and recall context share one lazily initialized word segmenter per module instance. Each call retains its own input and iterator.
 
+Group hydration reads by entity kind inside one snapshot. Flush when all lanes arrive or on the next event loop turn if a lane exits early. Keep each input page intact when combining reads so SQLite ordering remains stable. Release the page after distribution to bound the lifetime of shared rows.
+
 ## Alternatives considered
 
 The alternate eligible SQL vector scan preserves exact scores, but its vector
