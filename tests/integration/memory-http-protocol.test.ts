@@ -46,7 +46,7 @@ test("memory HTTP routes enforce their methods before authentication", async () 
     const response = await app.request(path, { method });
     assert.equal(response.status, status, method + " " + path);
     assert.equal(response.headers.get("cache-control"), "no-store");
-    assert.equal(response.headers.get("content-type"), "application/json");
+    assert.equal(response.headers.get("content-type"), "application/json; charset=utf-8");
     if (method === "HEAD") assert.equal(await response.text(), "");
     else if (status === 200)
       assert.deepEqual(await response.json(), { status: "ok", storage: "sqlite" });
@@ -56,6 +56,32 @@ test("memory HTTP routes enforce their methods before authentication", async () 
         status === 401 ? "unauthorized" : "not_found",
       );
   }
+});
+
+test("HTTP JSON preserves UTF-8 error messages", async () => {
+  const message = "记忆写入失败 🧠";
+  const app = createLocalMemoryApp(
+    {
+      host: "127.0.0.1",
+      port: 0,
+      databasePath: ":memory:",
+      defaultTopK: 10,
+      maxRequestBytes: 128,
+      apiKey: "test-key",
+    },
+    {
+      withBackend: async () => {
+        throw new HttpError(400, "invalid_request", message);
+      },
+    },
+  );
+  const response = await app.request("/add", {
+    method: "POST",
+    headers: { authorization: "Bearer test-key", "content-type": "application/json" },
+    body: JSON.stringify({ user_id: "测试" }),
+  });
+  assert.equal(response.status, 400);
+  assert.equal((await response.json()).error.message, message);
 });
 
 test("HTTP authentication accepts all supported schemes and distinguishes configuration errors", () => {
@@ -177,6 +203,22 @@ test("HTTP JSON accepts complete objects within the byte limit and rejects malfo
   const serialized = JSON.stringify(value);
   const bytes = new TextEncoder().encode(serialized).length;
   assert.deepEqual(await readHttpJson(request(serialized), bytes, 1000), value);
+  for (const charset of ["UTF-8", '"utf-8"']) {
+    const input = request(serialized);
+    input.headers.set("content-type", "application/json; charset=" + charset);
+    assert.deepEqual(await readHttpJson(input, bytes, 1000), value);
+  }
+  const conflicting = request(serialized);
+  conflicting.headers.set("content-type", "application/json; charset=gbk");
+  await assert.rejects(readHttpJson(conflicting, bytes, 1000), {
+    status: 415,
+    code: "unsupported_charset",
+  });
+  const invalid = new Request(endpoint + "/add", {
+    method: "POST",
+    body: new Uint8Array([123, 34, 120, 34, 58, 34, 255, 34, 125]),
+  });
+  await assert.rejects(readHttpJson(invalid, 100, 1000), { status: 400, code: "invalid_json" });
   await assert.rejects(readHttpJson(request(serialized), bytes - 1, 1000), {
     status: 413,
     code: "request_too_large",

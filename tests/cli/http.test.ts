@@ -302,6 +302,31 @@ test("JSON-RPC over HTTP surfaces protocol validation errors", async () => {
   });
 });
 
+test("RPC client sends UTF-8 and rejects conflicting or corrupt replies", async (t) => {
+  const state: ServerState = {
+    pid: process.pid,
+    startedAt: new Date().toISOString(),
+    transport: "http",
+    host: "127.0.0.1",
+    port: 1,
+    token: "fixture",
+  };
+  const replies = [
+    new Response('{"result":"中文 🧠"}', { headers: { "content-type": "application/json" } }),
+    new Response('{"result":"ok"}', {
+      headers: { "content-type": "application/json; charset=gbk" },
+    }),
+    new Response(new Uint8Array([123, 34, 120, 34, 58, 34, 255, 34, 125])),
+  ];
+  t.mock.method(globalThis, "fetch", async (_url: unknown, init: RequestInit) => {
+    assert.equal(new Headers(init.headers).get("content-type"), "application/json; charset=utf-8");
+    return replies.shift()!;
+  });
+  assert.equal(await httpCall(state, "hello"), "中文 🧠");
+  await assert.rejects(httpCall(state, "hello"), /requires UTF-8/);
+  await assert.rejects(httpCall(state, "hello"), TypeError);
+});
+
 test(
   "an operation deadline aborts HTTP response-body consumption after headers arrive",
   { timeout: 10_000 },
@@ -368,11 +393,26 @@ test("RPC checks method and credentials before accepting a bounded JSON body", a
       [{ method: "GET" }, 405, -32600],
       [{ method: "POST", body: "{" }, 401, -32001],
       [{ method: "POST", headers, body: "{" }, 400, -32700],
+      [
+        {
+          method: "POST",
+          headers: { ...headers, "content-type": "application/json; charset=gbk" },
+          body: "{}",
+        },
+        415,
+        -32700,
+      ],
+      [
+        { method: "POST", headers, body: new Uint8Array([123, 34, 120, 34, 58, 34, 255, 34, 125]) },
+        400,
+        -32700,
+      ],
       [{ method: "POST", headers, body: chunked, duplex: "half" }, 413, -32600],
     ];
     for (const [init, status, code] of cases) {
       const response = await fetch(url, init);
       assert.equal(response.status, status);
+      assert.equal(response.headers.get("content-type"), "application/json; charset=utf-8");
       const error = await response.json();
       assert.equal(error.jsonrpc, "2.0");
       assert.equal(error.id, null);
