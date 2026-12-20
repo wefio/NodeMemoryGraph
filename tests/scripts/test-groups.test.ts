@@ -81,26 +81,8 @@ test("format and format:check cover the same declared developer TypeScript surfa
   }
 });
 
-test("the pre-commit formatter surface is the format:check surface", () => {
-  // Two surfaces decide which TypeScript Bun rewrites: the commit hook (staged
-  // files, so drift cannot land) and `format:check` (the whole tree, so CI can report
-  // it). They disagreed once — the hook took every staged `.ts` while the check took
-  // three directories — and the hook then reformatted files CI could never report on
-  // again. This asserts they are the same set, instead of a comment claiming so.
-  const strip = (value: string) => value.replaceAll("\\", "");
-  const fromCheck = [
-    ...packageJson.scripts["format:check"]!.matchAll(/"([^"]+)\/\*\*\/\*\.ts"/gu),
-  ].map((match) => match[1]!);
-  assert.ok(fromCheck.length > 0, "format:check names no TypeScript surface");
-  const alternation = /grep -E '\^\(([^']+)\)\/'/u.exec(preCommitHook)?.[1];
-  assert.ok(alternation, "the pre-commit hook has no top-level path filter to compare");
-  assert.deepEqual(
-    alternation.split("|").map(strip).sort(),
-    fromCheck.map(strip).sort(),
-    "the pre-commit hook and format:check must cover the same top-level directories",
-  );
-  assert.match(preCommitHook, /--diff-filter=ACM/u);
-  assert.match(preCommitHook, /'\*\.ts'/u, "the hook must stay limited to TypeScript");
+test("the commit hook delegates staged files to the shared format script", () => {
+  assert.match(preCommitHook, /^exec bun run format --staged$/mu);
 });
 
 test("local and CI verification groups share named package contracts", () => {

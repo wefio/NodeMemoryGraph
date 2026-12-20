@@ -173,4 +173,9 @@ evidence behind the advisory severity above:
 
 ## Bun development checks
 
+Native staged formatting reuses the `format` file selection and protects unstaged edits.
+Changed-file selection can return no cases and sharding depends on local timings, so
+both stay local. Development reloads restart the process to reopen database connections.
+Profiling reuses retrieval tests so agents can inspect report summaries on demand.
+
 Bun reads lint rules from `bunfig.toml` and the existing formatting configuration. The complexity gate consumes Bun JSON diagnostics. Node emits prompts directly from YAML. npm retains the root lockfile and TypeScript emits the release build. Keeping esbuild lets Node-only installations bundle the Codex plugin during local deployment. Node runs the full product suite. Bun reuses HTTP, JSON-RPC and SQLite cases to check UTF-8 JSON, rejection of invalid encodings and existing byte limits without maintaining a second implementation or test suite.

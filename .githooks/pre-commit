@@ -1,14 +1,2 @@
 #!/bin/sh
-# Format staged TypeScript in the same directories as format:check.
-set -eu
-
-# Staged files this commit actually changes (added/copied/modified). Deleted
-# files are excluded: Bun has nothing to format on a path that is gone.
-# Keep only paths under the root formatter surface.
-files="$(git diff --cached --name-only --diff-filter=ACM -- '*.ts' \
-  | grep -E '^(src|\\.pi|plugins|tests|evals|scripts)/' || true)"
-[ -z "$files" ] && exit 0
-
-# Format only files still present on disk, then re-stage what Bun rewrote.
-echo "$files" | tr '\n' '\0' | xargs -0 -r bun fmt
-echo "$files" | tr '\n' '\0' | xargs -0 -r git add
+exec bun run format --staged

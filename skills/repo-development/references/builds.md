@@ -5,7 +5,11 @@
 Use Node.js 26, npm and Bun 1.5.0 for development checks. Run `npm ci` at the root using the single `package-lock.json`. The `check`, `check:tests`, `lint` and `format:check` npm scripts call Bun. Node installations and `npm run build` work without Bun. After building, run `npm run test:bun` for shared HTTP, JSON-RPC and SQLite cases.
 
 Configure the formatting hook once per clone: `git config core.hooksPath .githooks`.
-The pre-commit hook runs `bun fmt` on staged `.ts` files.
+The hook runs `bun run format --staged`. Bun stops the commit if a partially
+staged file needs formatting. Set aside the unstaged edits first to preserve the intended commit.
+
+Use `bun run test:bun --changed=HEAD` for local feedback and `npm run perf:profile`
+for Markdown CPU and heap reports. See [selection and replay](../../../docs/design/ci-cd-and-quality/verification-tracks.md#get-quick-feedback-on-shared-bun-cases).
 
 Regenerable outputs are **not** tracked (see the rejected decision
 [Track build artifacts in version control](../../../docs/decisions/rejected/2026-09-02-track-build-artifacts-in-git.md)):
@@ -33,3 +37,17 @@ Reproduce locally, in this order:
 When a change touches a subpackage's `src/`, `package.json`, or its lockfile,
 `npm run agent:verify` covers it through `verify:static` →
 `verify:packages`/`check:lock`.
+
+## Read Bun profiles
+
+`npm run perf:profile` runs the SQLite vector index tests in Bun and writes two
+local Markdown reports. Each run replaces the previous reports. Check test success
+and timestamps before reading summaries. To focus on shared scans, use
+`bun run perf:profile --test-name-pattern="queued hybrid"`.
+
+- Read the first 30 lines of `.nmg/profiles/cpu.md` for hotspots before following call chains.
+- Read the first 80 lines of `.nmg/profiles/heap.md` for heap size at exit and retained sizes. Look up retainer chains by object ID. Keep the full report local because it may contain sensitive values.
+
+The cases include database setup and teardown. The heap snapshot cannot measure
+peak RSS or all native SQLite memory. Keep the runtime and cases fixed for
+comparisons and measure Node separately.

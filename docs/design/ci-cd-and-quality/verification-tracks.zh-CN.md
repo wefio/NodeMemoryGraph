@@ -30,6 +30,22 @@ npm run test:through -- e2e daemon-cli
 
 运行端到端测试前先构建。命令只提供本地反馈，不签发 RCP 回执，也不替代提交前验证。单独重跑某一层时使用[单层命令](../ci-cd-and-quality.zh-CN.md#测试分层)。
 
+### 用 Bun 快速检查共享用例
+
+首次运行前执行 `npm run build`。以下命令只在 `test:bun` 指定的 HTTP、JSON-RPC 和 SQLite 文件内选择测试。
+
+```sh
+bun run test:bun --changed=HEAD
+bun run test:bun --seed=512 --rerun-each=2
+bun run test:bun --timings=.nmg/bun-timings.json --update-timings
+bun run test:bun --timings=.nmg/bun-timings.json --shard=1/2
+bun run test:bun --timings=.nmg/bun-timings.json --shard=2/2
+```
+
+- `--changed=HEAD` 按工作区差异和导入关系选测。检查分支时改用 `--changed=origin/main`。零用例也能正常退出，报告时明确写“未执行用例”。配置、动态依赖及进程边界仍需按验证路由检查。
+- 首次探索用 `--randomize`，记录种子并用 `--seed` 重放。`--rerun-each` 重复执行每个文件。要比较各层的逐例结果，用 `npm run test:flake`。
+- 先记录本机耗时，再分别运行两个分片。单文件耗时波动会影响均衡。CI 仍跑完整的 `test:bun`。这些本地命令不提供 Node 单元层的进程隔离，也不替代 `agent:verify`。
+
 ### 何时使用分层场景
 
 可从[完整示例](../../../skills/verification-traceability/references/layered-tests.ts.example)开始，按文件标记拆分。回归入口同样以 `.scenario.test.ts` 结尾，只导入普通函数。
@@ -67,7 +83,7 @@ npm run test:through -- e2e daemon-cli
 
 ### 本地分析与自动修复
 
-以下三个命令只用于本地，刻意不作为 CI 轨道：`npm run lint:fix`（与 `lint` 同一 Bun lint 范围，加 `--fix`）、`npm run hotspot:modules`（对 store 各方法做静态调用点计数）、`npm run perf:hotspots`（从某个 store 的 `perf_aggregates` 打印分段延迟占比）。
+用 `npm run perf:profile` 查看检索热点，参见[报告解读](../../../skills/repo-development/references/builds.zh-CN.md#读取-bun-性能报告)。查看现有库的分段耗时用 `npm run perf:hotspots`，统计静态调用点用 `npm run hotspot:modules`，修复 lint 问题用 `npm run lint:fix`。
 
 Bun 通过 `--no-script` 调用内置类型检查和 lint，避免递归执行同名脚本。两个 TypeScript 项目分别增量检查。提交钩子和格式检查共用 `bun fmt`。验证器每次收集实际退出状态。
 

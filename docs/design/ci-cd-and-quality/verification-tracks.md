@@ -39,6 +39,22 @@ Build before end-to-end runs. This command provides local feedback only. It
 issues no RCP receipt and cannot satisfy the pre-commit verification gate.
 For a single layer use the [individual commands](../ci-cd-and-quality.md#test-layers).
 
+### Get quick feedback on shared Bun cases
+
+After `npm run build`, try these shortcuts within `test:bun`.
+
+```sh
+bun run test:bun --changed=HEAD
+bun run test:bun --seed=512 --rerun-each=2
+bun run test:bun --timings=.nmg/bun-timings.json --update-timings
+bun run test:bun --timings=.nmg/bun-timings.json --shard=1/2
+bun run test:bun --timings=.nmg/bun-timings.json --shard=2/2
+```
+
+- `--changed` follows imports. Compare with `origin/main` for branch changes. Report zero cases as untested even on exit 0.
+- Replay a `--randomize` seed with `--seed`. For per-case comparisons across layers use `npm run test:flake`.
+- Record timings before running both shards. CI keeps the full set. Use `agent:verify` for Node isolation and changes beyond static imports.
+
 ### When to use layered scenarios
 
 Start with the [complete example](../../../skills/verification-traceability/references/layered-tests.ts.example).
@@ -117,12 +133,11 @@ for routing and failure handling.
 
 ### Use local analysis and automatic fixes deliberately
 
-Three commands are intentionally local-only, not CI tracks: `npm run lint:fix`
-uses the same Bun lint surface as `lint` with `--fix`; `npm run hotspot:modules`
-counts static call sites of store methods; `npm run perf:hotspots` prints
-segmented latency shares from a store's `perf_aggregates`.
+See [Bun profile reports](../../../skills/repo-development/references/builds.md#read-bun-profiles) for `npm run perf:profile`. Use `npm run perf:hotspots` for stored
+timing shares, `npm run hotspot:modules` for static call counts and
+`npm run lint:fix` for local fixes.
 
-Bun uses `--no-script` for built-in type checking and linting to avoid dispatching to the same package scripts. Both TypeScript projects run incrementally. The commit hook and format check share `bun fmt`. The verifier collects fresh exit statuses on every run.
+Bun uses `--no-script` to avoid recursion in lint and type checks. Both TypeScript projects run incrementally. Each verification collects fresh exit statuses.
 
 ### Interpret lint and formatting coverage
 
