@@ -16,6 +16,10 @@ $env:NMG_ADMIN_KEY = Read-Host "Admin key" -MaskInput
 npm run http
 ```
 
+使用 Bun 1.5 时，把最后一行换成 `npm run http:bun`。两个入口读取同一份配置，安装依赖和生成提示词仍使用 Node.js 与 npm。
+
+JSON 请求和响应均使用 UTF-8。请求可省略 `charset`。声明其他编码返回 415，非法 UTF-8 字节返回 400。JSON 响应统一声明 `application/json; charset=utf-8`。
+
 [默认配置](nmg-http.json)写入仓库根目录的 `memory.sqlite`。先打开[健康检查](http://127.0.0.1:8787/health)，再用 API 密钥访问 [API 调试台](http://127.0.0.1:8787/)，或用管理密钥查看[只读诊断](http://127.0.0.1:8787/admin)。在启动终端按 Ctrl+C 停止服务。
 
 ### API 调试台与本机诊断

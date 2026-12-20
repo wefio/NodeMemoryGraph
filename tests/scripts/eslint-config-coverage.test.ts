@@ -34,8 +34,9 @@ const config = (await import(new URL("eslint.config.js", rootUrl).href)) as {
 /** Directory arguments of an ESLint script, e.g. `["src/", "tests/"]`. */
 function lintedRoots(script: string): string[] {
   const args = script.split(/\s+/u).filter((token) => token.length > 0 && !token.startsWith("-"));
-  assert.equal(args[0], "eslint", `${script} does not start with eslint`);
-  const roots = args.slice(1);
+  assert.deepEqual(args.slice(0, 2), ["bun", "lint"]);
+  assert.ok(script.includes("--no-script"));
+  const roots = args.slice(2);
   for (const root of roots) {
     assert.ok(
       root.endsWith("/"),

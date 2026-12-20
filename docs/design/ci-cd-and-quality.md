@@ -136,12 +136,13 @@ review or unrun tracks.
 `verify:product-ci`, `verify:research`, `verify:node-compat`, `verify:chaos`—instead
 of copying command lists into every job. Local and CI execution share owners:
 
+- `static` also runs `test:bun` to exercise shared HTTP, JSON-RPC and SQLite product cases under Bun.
 - `static`: build, package, types, lint, format, docs, glossary, traceability,
   Agent context and production dependency audit. `verify:static` runs blocking
   `check:tests`, not a duplicate advisory type step. The two development-surface
   ESLint liveness rules remain warnings, separate from TypeScript type/unused
   checking; see [static coverage](../decisions/implemented/2026-09-16-ci-static-coverage.md).
-- `tests`: Node 24 product tests and coverage.
+- `tests`: Node 26 product tests and coverage.
 - `research-tests`: visible non-blocking research/benchmark characterization.
   It is excluded from `all-checks-passed`; failure does not block merge, but no
   `continue-on-error` hides it, so the PR check is red on failure. See

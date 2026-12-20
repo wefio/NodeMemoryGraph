@@ -2,8 +2,10 @@
 
 [简体中文](builds.zh-CN.md) · [Terms used](builds.terms.yaml)
 
+Use Node.js 26, npm and Bun 1.5.0 for development checks. Run `npm ci` at the root using the single `package-lock.json`. The `check`, `check:tests`, `lint` and `format:check` npm scripts call Bun. Node installations and `npm run build` work without Bun. After building, run `npm run test:bun` for shared HTTP, JSON-RPC and SQLite cases.
+
 Configure the formatting hook once per clone: `git config core.hooksPath .githooks`.
-The pre-commit hook runs Prettier on staged `.ts` files.
+The pre-commit hook runs `bun fmt` on staged `.ts` files.
 
 Regenerable outputs are **not** tracked (see the rejected decision
 [Track build artifacts in version control](../../../docs/decisions/rejected/2026-09-02-track-build-artifacts-in-git.md)):

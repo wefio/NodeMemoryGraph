@@ -171,3 +171,6 @@ evidence behind the advisory severity above:
   nor imported by `tsconfig.json` or `tsconfig.tests.json` remain outside their type
   checks. Full-directory type-check coverage is a separate scope.
 
+## Bun development checks
+
+Bun reads the existing ESLint and formatting rules to reduce startup work for local checks. npm retains the root lockfile, TypeScript emits the release build, and prompt generation and complexity analysis retain their dependencies. Node runs the full product suite. Bun reuses HTTP, JSON-RPC and SQLite cases to check UTF-8 JSON, rejection of invalid encodings and existing byte limits without maintaining a second implementation or test suite.

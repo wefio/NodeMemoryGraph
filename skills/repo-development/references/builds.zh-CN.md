@@ -2,7 +2,9 @@
 
 [English](builds.md) · [使用的术语](builds.terms.yaml)
 
-每个 clone 只需配置一次格式化 hook：`git config core.hooksPath .githooks`。Pre-commit hook 会对 staged `.ts` 文件运行 Prettier。
+开发检查使用 Node.js 26、npm 和 Bun 1.5.0。根目录用 `npm ci` 安装依赖，保留唯一的 `package-lock.json`。`npm run check`、`npm run check:tests`、`npm run lint` 和 `npm run format:check` 调用 Bun。`npm run build` 及 Node 产品安装无需 Bun。构建后运行 `npm run test:bun`，用 Bun 验证共享的 HTTP、JSON-RPC 和 SQLite 用例。
+
+每个 clone 只需配置一次格式化 hook：`git config core.hooksPath .githooks`。Pre-commit hook 会对 staged `.ts` 文件运行 `bun fmt`。
 
 可重新生成的输出**不**纳入版本控制（见被否决的决策[将构建产物纳入版本控制](../../../docs/decisions/rejected/2026-09-02-track-build-artifacts-in-git.zh-CN.md)）：
 

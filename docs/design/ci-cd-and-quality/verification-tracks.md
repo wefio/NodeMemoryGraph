@@ -103,6 +103,7 @@ run proves a pass.
 | --- | --- | --- |
 | `npm run test:product` | Core, CLI, adapters, docs, Skills, tools and test support | Product correctness. |
 | `npm run test:coverage` | The product set plus coverage evidence | Blocking CI. |
+| `npm run test:bun` | Shared HTTP, JSON-RPC and SQLite cases on Bun | Blocking CI. |
 | `npm run test:research` | `tests/benchmarks`, `tests/evals`, `tests/official` | Non-blocking research characterization. |
 | `npm run test:chaos` | Windows fault injection and process/file-lock lifecycle | Separate blocking track. |
 | `npm test` | All `tests/**/*.test.ts` | Complete local compatibility entry. |
@@ -121,16 +122,12 @@ uses the same ESLint surface as `lint` with `--fix`; `npm run hotspot:modules`
 counts static call sites of store methods; `npm run perf:hotspots` prints
 segmented latency shares from a store's `perf_aggregates`.
 
-Repeated static checks use the tools' own state under `node_modules/.cache`.
-The two no-emit TypeScript projects keep separate incremental build information.
-ESLint and Prettier use file content for cache invalidation. Reinstalling dependencies
-with `npm ci` resets this state. Builds and tests still run, and the verifier always
-collects fresh exit statuses. An earlier verification receipt never skips a command.
+Bun uses `--no-script` for built-in type checking and linting to avoid dispatching to the same package scripts. Both TypeScript projects run incrementally. The commit hook and format check share `bun fmt`. The verifier collects fresh exit statuses on every run.
 
 ### Interpret lint and formatting coverage
 
 `npm run lint` scans
-`src/ .pi/extensions/ claude-plugins/ plugins/workbuddy/ tests/ evals/ scripts/ tools/`.
+`src/ .pi/extensions/ plugins/ tests/ evals/ scripts/`.
 Account for these exceptions:
 
 - `@typescript-eslint/no-unused-vars` and `no-useless-assignment` both detect

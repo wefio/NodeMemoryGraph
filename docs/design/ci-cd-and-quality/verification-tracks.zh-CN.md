@@ -55,6 +55,7 @@ npm run test:through -- e2e daemon-cli
 | --- | --- | --- |
 | `npm run test:product` | core、CLI、adapter、docs、Skill、工具与 test support | 产品正确性 |
 | `npm run test:coverage` | 与 product 相同的集合并生成覆盖率 | 阻塞 CI |
+| `npm run test:bun` | Bun 下运行共享的 HTTP、JSON-RPC 和 SQLite 用例 | 阻塞 CI |
 | `npm run test:research` | `tests/benchmarks`、`tests/evals`、`tests/official` | 非阻塞研究表征 |
 | `npm run test:chaos` | Windows 故障注入与进程/文件锁生命周期 | 独立阻塞轨道 |
 | `npm test` | 所有 `tests/**/*.test.ts` | 本地完整兼容入口 |
@@ -68,15 +69,12 @@ npm run test:through -- e2e daemon-cli
 
 以下三个命令只用于本地，刻意不作为 CI 轨道：`npm run lint:fix`（与 `lint` 同一 ESLint 范围，加 `--fix`）、`npm run hotspot:modules`（对 store 各方法做静态调用点计数）、`npm run perf:hotspots`（从某个 store 的 `perf_aggregates` 打印分段延迟占比）。
 
-重复静态检查使用各工具在 `node_modules/.cache` 下维护的状态。两个不生成产物的
-TypeScript 项目分别保存增量编译信息，ESLint 和 Prettier 按文件内容判定失效。
-用 `npm ci` 重装依赖会重置上述状态。构建和测试仍照常执行，验证器每次收集
-实际退出状态，先前的验证凭据不会跳过命令。
+Bun 通过 `--no-script` 调用内置类型检查和 lint，避免递归执行同名脚本。两个 TypeScript 项目分别增量检查。提交钩子和格式检查共用 `bun fmt`。验证器每次收集实际退出状态。
 
 ### 判断 lint 与格式检查覆盖了哪里
 
 `npm run lint` 扫描
-`src/ .pi/extensions/ claude-plugins/ plugins/workbuddy/ tests/ evals/ scripts/ tools/`。
+`src/ .pi/extensions/ plugins/ tests/ evals/ scripts/`。
 解释结果时区分以下例外：
 
 - `@typescript-eslint/no-unused-vars` 和 `no-useless-assignment` 两条活性规则都判断

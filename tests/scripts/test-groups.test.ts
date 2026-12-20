@@ -60,21 +60,15 @@ test("research and chaos suites remain explicit execution groups", () => {
   assert.match(packageJson.scripts["test:chaos"], /tests\/chaos/);
 });
 
-test("repeated static checks isolate compiler projects and key file results by content", () => {
+test("Bun checks both TypeScript projects without dispatching to the check script", () => {
   const scripts = packageJson.scripts;
-  const files = ["check", "check:tests"].map((name) => {
-    assert.match(scripts[name]!, /--incremental\b/u);
-    const path = /--tsBuildInfoFile (node_modules\/\.cache\/[^ ]+\.tsbuildinfo)/u.exec(
-      scripts[name]!,
-    )?.[1];
-    assert.ok(path);
-    return path;
-  });
-  assert.notEqual(files[0], files[1]);
-  for (const name of ["lint", "format:check"]) {
-    assert.match(scripts[name]!, /--cache(?:\s|$)/u);
-    assert.match(scripts[name]!, /--cache-strategy=content(?:\s|$)/u);
+  for (const [name, project] of [
+    ["check", "tsconfig.json"],
+    ["check:tests", "tsconfig.tests.json"],
+  ]) {
+    assert.ok(scripts[name]!.includes("bun check --no-script --incremental -p " + project));
   }
+  assert.match(scripts["check:tests"]!, /--noUnusedLocals --noUnusedParameters/u);
 });
 
 test("format and format:check cover the same declared developer TypeScript surfaces", () => {
@@ -88,7 +82,7 @@ test("format and format:check cover the same declared developer TypeScript surfa
 });
 
 test("the pre-commit formatter surface is the format:check surface", () => {
-  // Two surfaces decide which TypeScript Prettier rewrites: the commit hook (staged
+  // Two surfaces decide which TypeScript Bun rewrites: the commit hook (staged
   // files, so drift cannot land) and `format:check` (the whole tree, so CI can report
   // it). They disagreed once — the hook took every staged `.ts` while the check took
   // three directories — and the hook then reformatted files CI could never report on
@@ -194,6 +188,11 @@ test("agent checks cover the CI static contract and sealed unit layer without du
   const staticChecks = [
     ...packageJson.scripts["verify:static"]!.matchAll(/npm run ([\w:-]+)/gu),
   ].map((match) => match[1]!);
-  assert.deepEqual(route.verify.blocking, [...staticChecks, "test:unit", "test:product"]);
+  assert.deepEqual(route.verify.blocking, [
+    ...staticChecks,
+    "test:bun",
+    "test:unit",
+    "test:product",
+  ]);
   assert.equal(new Set(route.verify.blocking).size, route.verify.blocking.length);
 });

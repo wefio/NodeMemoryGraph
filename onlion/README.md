@@ -20,6 +20,10 @@ $env:NMG_ADMIN_KEY = Read-Host "Admin key" -MaskInput
 npm run http
 ```
 
+For Bun 1.5, replace the last line with `npm run http:bun`. Both commands use the same configuration. Installation and prompt generation still use Node.js and npm.
+
+Send and receive JSON in UTF-8. Requests may omit `charset`. A conflicting charset returns 415 and invalid UTF-8 bytes return 400. JSON responses declare `application/json; charset=utf-8`.
+
 The [default configuration](nmg-http.json) writes to `memory.sqlite` at the repository root. Check [health](http://127.0.0.1:8787/health), then use the API key in the [API console](http://127.0.0.1:8787/) or the admin key in [read-only diagnostics](http://127.0.0.1:8787/admin). Press Ctrl+C in the launching terminal to stop the service.
 
 ### API console and local diagnostics
