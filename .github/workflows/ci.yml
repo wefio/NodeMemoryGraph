@@ -8,10 +8,11 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: [main]
+    types: [opened, synchronize, reopened, edited]
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  # A title or body edit must never cancel a running check on the same PR.
+  group: ci-${{ github.workflow }}-${{ github.event.action == 'edited' && !github.event.changes.base.ref.from && github.run_id || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -22,6 +23,7 @@ jobs:
   # (2026-11-05-chaos-on-main-pushes).
   changes:
     name: Change scope
+    if: github.event.action != 'edited' || github.event.changes.base.ref.from
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -206,8 +208,9 @@ jobs:
       - run: node --experimental-strip-types --test "tests/docs/**/*.test.ts"
 
   all-checks-passed:
-    name: All checks passed
-    if: ${{ always() }}
+    # Keep skipped metadata edits out of the required check's name.
+    name: ${{ needs.changes.result == 'skipped' && 'Metadata edit' || 'All checks passed' }}
+    if: ${{ always() && needs.changes.result != 'skipped' }}
     needs: [changes, static, tests, node-compat, chaos, docs]
     runs-on: ubuntu-latest
     steps:
