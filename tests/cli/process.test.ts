@@ -9,6 +9,8 @@ import { pathToFileURL } from "node:url";
 
 import { runLauncher } from "../helpers/launcher.ts";
 import { LegacySqliteFixture } from "../helpers/legacy-sqlite-fixture.ts";
+import { httpCall } from "../../src/host/daemon/http-client.ts";
+import { readServerState, serverStatePath } from "../../src/host/daemon/lifecycle.ts";
 import { NMG_PROTOCOL_VERSION } from "../../src/host/daemon/protocol.ts";
 import { removeTempDirectory } from "../helpers/temp-directory.ts";
 import { stripProviderEnv } from "../helpers/test-env.ts";
@@ -541,15 +543,14 @@ test("daemon re-spawns on the same database after idle exit with data intact", a
       NMG_DAEMON_IDLE_TIMEOUT_MS: "1000",
     }) as { started: boolean; pid: number };
     assert.equal(first.started, true);
-    runLauncher([
-      "remember",
-      "Idle-respawn probe memory",
-      "--node",
-      "idle-respawn",
-      "--json",
-      "--data-dir",
-      directory,
-    ]);
+    // Write to this exact daemon without spending its idle window starting another CLI.
+    const state = readServerState(serverStatePath(join(directory, "nmg.sqlite")));
+    assert.ok(state);
+    assert.equal(state.pid, first.pid);
+    await httpCall(state, "remember", {
+      statement: "Idle-respawn probe memory",
+      nodeName: "idle-respawn",
+    });
     await waitForLeaseRelease(directory);
     const gone = runLauncher(["daemon", "status", "--json", "--data-dir", directory]) as {
       running: boolean;
