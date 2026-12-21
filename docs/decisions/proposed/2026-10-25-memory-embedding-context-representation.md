@@ -210,3 +210,40 @@ The residual ~3pp gap has three identified candidates, all cheap to test:
 3. **Ranking path.** The offline numbers rank every stored record by cosine; the
    product path here still ranks stored vectors by cosine, so this one is not a
    difference — it is listed to record that it was checked.
+
+## Retrieval-side adjacent role-switch blend (2026-12-21, representation `rep4-plain`)
+
+Write-time context blending (`blend050`, +52.7% embedding cost) hurt PersonaMem
+under untruncated full-text evaluation because boosting `<800`-char replies
+displaced longer replies carrying the gold answer past character 240. Keeping
+stored vectors strictly pure (`rep4-plain`, `memoryEmbeddingText(statement)`)
+and moving the blend to retrieval time solves both problems at **0% extra
+write-time encoding cost**.
+
+In `src/engine/search-compute-graph.ts`, `blendAdjacentRoleSwitchSignals()`
+performs a non-cascading 1-step spherical interpolation across consecutive
+same-session turns whose `sourceActor` switched (no length cap, `w = 0.25`),
+reusing already-computed dot products and normalized vectors:
+
+$$
+q^\top \operatorname{norm}\!\big((1-w)v_i + w v_{i-1}\big)
+= \frac{(1-w)(q^\top v_i) + w(q^\top v_{i-1})}{\sqrt{(1-w)^2 + w^2 + 2w(1-w)(v_i^\top v_{i-1})}}
+$$
+
+Full 5-dataset English paired ablation on current `origin/main` defaults
+(`engine-unified-search-snapshot-deferred-v1` / `converged-bidir-cross-v2`,
+2,639 questions, 5,365 gold evidences, `BAAI/bge-small-en-v1.5`, 10,000
+user-stratified bootstrap resamples):
+
+| Mode | Arm | Write cost | Hits / Golds | R@20 | Δ vs plain [95% CI] | MRR@20 | Avg chars |
+| --- | --- | ---: | ---: | ---: | --- | ---: | ---: |
+| `full` | `plain` | 0% | 3188 / 5365 | 59.42% | — | 50.35% | 8773 |
+| `full` | `rep3` (`rep3-no-node`) | 0% | 3201 / 5365 | 59.66% | +0.24 pp `[-0.53, 1.01]` | 50.09% | 8346 |
+| `full` | `blend050` (write-time) | +52.7% | 3196 / 5365 | 59.57% | +0.15 pp `[-0.55, 0.83]` | 50.31% | 7290 |
+| `full` | **`adj_all_025` (`rep4-plain`)** | **0%** | **3214 / 5365** | **59.91%** | **+0.48 pp `[-0.04, 1.01]`** | 50.07% | 8060 |
+| `http_default` | `plain` | 0% | 2234 / 5365 | 41.64% | — | 38.86% | 3022 |
+| `http_default` | `rep3` (`rep3-no-node`) | 0% | 2276 / 5365 | 42.42% | +0.78 pp `[0.16, 1.40]` | 39.02% | 2985 |
+| `http_default` | **`adj_all_025` (`rep4-plain`)** | **0%** | **2276 / 5365** | **42.42%** | **+0.78 pp `[0.38, 1.18]`** | **39.28%** | 2972 |
+
+Under `full`, `adj_all_025` has zero per-dataset regressions (LoCoMo +0.04,
+LongMemEval 0, BEAM +1.56, PersonaMem +0.79, HaluMem 0).

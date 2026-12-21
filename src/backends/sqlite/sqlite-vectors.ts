@@ -188,8 +188,7 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
     const rows = this.db
       .prepare(
         `WITH ${selection}
-      SELECT m.id, m.statement, m.createdAt, m.eventTime,
-        ${PREVIOUS_TURN} previousTurn
+      SELECT m.id, m.statement, m.createdAt, m.eventTime
       FROM pending m ORDER BY m.createdAt DESC, m.id`,
       )
       .all(...bind);
@@ -1052,21 +1051,6 @@ function pendingSelection(boundary = "", limit = "?", order = "m.created_at DESC
     ORDER BY ${order} LIMIT ${limit}`;
 }
 
-const PREVIOUS_TURN = `(SELECT prev.content
-  FROM nmg_memory_evidence ev
-  CROSS JOIN nmg_sources h ON h.namespace=m.namespace AND h.id=ev.source_id
-  CROSS JOIN nmg_sources prev ON prev.rowid=(
-    SELECT candidate.rowid FROM nmg_sources candidate
-    WHERE candidate.namespace=m.namespace
-      AND candidate.session_id=h.session_id
-      AND candidate.source_message_id GLOB '[0-9]*'
-      AND candidate.ordinal<h.ordinal
-    ORDER BY candidate.ordinal DESC, candidate.id LIMIT 1
-  )
-  WHERE ev.namespace=m.namespace AND ev.memory_id=m.id
-    AND h.source_message_id GLOB '[0-9]*'
-  ORDER BY prev.ordinal DESC, ev.ordinal LIMIT 1)`;
-
 function expandPendingRow(
   row: Record<string, unknown>,
   chunkChars: number,
@@ -1079,10 +1063,7 @@ function expandPendingRow(
     id,
     createdAt,
     statement,
-    text: memoryEmbeddingText(statement, {
-      eventTime,
-      previousTurn: row.previousTurn as string | null | undefined,
-    }),
+    text: memoryEmbeddingText(statement),
   };
   if (chunkChars <= 0) return [primary];
   const extraWindows = planEmbeddingWindows(statement, { windowChars: chunkChars });

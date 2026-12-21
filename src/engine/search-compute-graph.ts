@@ -7,6 +7,7 @@ import {
   type PhysicalPlanOptions,
 } from "../compute/compute-graph.ts";
 import { traceGraphExecution } from "../compute/evaluation-timing.ts";
+import { dotF32 } from "../compute/vector-kernels.ts";
 import { calendarDay, eventWindowEnd, eventWindowStart, futureDueDays } from "./event-time.ts";
 import { normalize } from "./memory-normalization.ts";
 import { recallTriggersFromStoredMarkers } from "../scheduler/orchestration/recall-triggers.ts";
@@ -151,6 +152,112 @@ const tailPick = Symbol("tailPick");
 type TailSelection = { readonly [tailPick]?: true };
 type RankableMemory = Pick<SearchCandidate, "memory" | "combinedScore">;
 type HybridSignals = ReadonlyMap<string, MemoryHybridPage["candidates"][number]>;
+
+export const ADJACENT_ROLE_SWITCH_VECTOR_WEIGHT = 0.25;
+
+type HybridCandidateRow = MemoryHybridPage["candidates"][number];
+
+function unitCosine(a: Float32Array, b: Float32Array): number | undefined {
+  if (a.length !== b.length || a.length === 0) return undefined;
+  let dot = 0;
+  let normA = 0;
+  let normB = 0;
+  for (let i = 0; i < a.length; i++) {
+    const va = a[i]!;
+    const vb = b[i]!;
+    dot += va * vb;
+    normA += va * va;
+    normB += vb * vb;
+  }
+  const denom = Math.sqrt(normA * normB);
+  return denom > 1e-12 ? dot / denom : undefined;
+}
+
+function adjacentUnitCosine(
+  prevId: string,
+  curId: string,
+  vectorSoa: MemoryHybridPage["vectorSoa"],
+  primaryVectors: MemoryHybridPage["primaryVectors"],
+): number {
+  if (vectorSoa?.has(prevId) && vectorSoa.has(curId)) {
+    const prevRow = vectorSoa.getNormalizedRow(prevId);
+    const curRow = vectorSoa.getNormalizedRow(curId);
+    if (prevRow && curRow && prevRow.length === curRow.length) return dotF32(curRow, prevRow);
+  }
+  const prevVec = primaryVectors?.get(prevId);
+  const curVec = primaryVectors?.get(curId);
+  return prevVec && curVec ? (unitCosine(curVec, prevVec) ?? 0.5) : 0.5;
+}
+
+function groupSessionTurns(page: MemoryHybridPage): Map<string, HybridCandidateRow[]> {
+  const bySession = new Map<string, HybridCandidateRow[]>();
+  for (const row of page.candidates) {
+    if (row.vectorObserved === false || typeof row.turnOrdinal !== "number") continue;
+    const sid =
+      row.entity.value.sourceSessionId ?? row.entity.value.sessionId ?? row.sourceSessionId;
+    if (!sid || !row.entity.value.sourceActor) continue;
+    const list = bySession.get(sid);
+    if (list) list.push(row);
+    else bySession.set(sid, [row]);
+  }
+  return bySession;
+}
+
+function blendSessionRow(
+  prev: HybridCandidateRow,
+  cur: HybridCandidateRow,
+  weight: number,
+  page: MemoryHybridPage,
+): number | undefined {
+  if (prev.turnOrdinal! >= cur.turnOrdinal!) return undefined;
+  if (prev.entity.value.sourceActor === cur.entity.value.sourceActor) return undefined;
+  const cos = adjacentUnitCosine(
+    prev.entity.value.id,
+    cur.entity.value.id,
+    page.vectorSoa,
+    page.primaryVectors,
+  );
+  const keep = 1 - weight;
+  const denom = Math.sqrt(keep * keep + weight * weight + 2 * keep * weight * cos);
+  if (!(denom > 1e-6)) return undefined;
+  return (keep * cur.recordScore + weight * prev.recordScore) / denom;
+}
+
+/**
+ * Retrieval-side 1-step spherical interpolation across consecutive same-session
+ * turns whose speaker role switched. Operates purely on already-computed dot
+ * products and normalized vectors with zero extra write-time encoding.
+ */
+export function blendAdjacentRoleSwitchSignals(
+  page: MemoryHybridPage,
+  signals: HybridSignals,
+  weight = ADJACENT_ROLE_SWITCH_VECTOR_WEIGHT,
+): HybridSignals {
+  if (
+    weight <= 0 ||
+    weight >= 1 ||
+    !page.exhaustive ||
+    page.independentMatch ||
+    page.candidates.length < 2
+  ) {
+    return signals;
+  }
+  let updates: Map<string, HybridCandidateRow> | undefined;
+  for (const list of groupSessionTurns(page).values()) {
+    if (list.length < 2) continue;
+    list.sort(
+      (a, b) => a.turnOrdinal! - b.turnOrdinal! || (a.entity.value.id < b.entity.value.id ? -1 : 1),
+    );
+    for (let i = 1; i < list.length; i++) {
+      const blended = blendSessionRow(list[i - 1]!, list[i]!, weight, page);
+      if (blended === undefined) continue;
+      if (!updates) updates = new Map(signals);
+      const cur = list[i]!;
+      updates.set(cur.entity.value.id, { ...cur, recordScore: blended });
+    }
+  }
+  return updates ?? signals;
+}
 
 function indexHybridSignals(page: MemoryHybridPage): HybridSignals {
   const signals = new Map<string, MemoryHybridPage["candidates"][number]>();
@@ -454,7 +561,7 @@ function evaluateHybridPage(
           backfill: params.budgetBackfill === true,
         }
       : undefined;
-  const signals = indexHybridSignals(page);
+  const signals = blendAdjacentRoleSwitchSignals(page, indexHybridSignals(page));
   const vocabulary = params.cacheVocabulary === true ? port.retrievalVocabulary : undefined;
   const queryVector = semantic?.vector ? Float32Array.from(semantic.vector) : undefined;
   if (page.exhaustive && params.deferredNodes === true) {
