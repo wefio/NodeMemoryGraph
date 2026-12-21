@@ -38,6 +38,7 @@ import type {
 } from "../backends/backend.ts";
 import { searchableMemory, unboundMemoryNode } from "./model.ts";
 import type { ImplicitCfNeighbor } from "./operators/implicit-cf-graph.ts";
+import type { RegisterShiftOptions } from "./operators/query-register-shift.ts";
 
 export interface MemoryQueryOptions {
   /** Cancel a search without aborting other readers of the same snapshot. */
@@ -85,6 +86,8 @@ export interface MemoryQueryOptions {
   associativeModel?: unknown;
   /** Optional per-call parameter overrides for associative activation operators. */
   associativeParams?: Readonly<Record<string, unknown>>;
+  /** Enable causal online query register-mismatch shift (arXiv:2612.20045) for hybrid search. */
+  queryRegisterShift?: boolean | RegisterShiftOptions;
 }
 
 export type SearchCandidate = Omit<MemorySearchResult, "evidence" | "evidenceRecords">;
@@ -149,6 +152,7 @@ export interface MemorySnapshotPort {
     indexId: string,
     dimensions: number,
   ) => Map<string, Float32Array>;
+  readonly vectorMean?: (indexId: string, dimensions: number) => Float64Array | undefined;
 }
 
 /** Construct a narrow read-only snapshot port stamped with namespace, revision, and clock. */
@@ -203,6 +207,12 @@ export function createSnapshotPort(
             ? {
                 vectorEmbeddings: (ids, indexId, dimensions) =>
                   backend.vectorIndex!.vectorsForIds!(view, ids, indexId, dimensions),
+              }
+            : {}),
+          ...(backend.vectorIndex.meanVector
+            ? {
+                vectorMean: (indexId, dimensions) =>
+                  backend.vectorIndex!.meanVector!(view, indexId, dimensions),
               }
             : {}),
         }

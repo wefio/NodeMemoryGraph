@@ -47,6 +47,7 @@ export function supportsSharedSearch(
     query.vector.length % 4 === 0 &&
     !query.precomputedLexical &&
     !options.searchGraph &&
+    !options.queryRegisterShift &&
     options.rerankGraph === undefined &&
     !options.evidenceShortlist &&
     !graphs.searchGraph &&

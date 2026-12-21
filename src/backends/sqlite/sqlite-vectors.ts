@@ -3,6 +3,7 @@ import type { EvaluationTrace } from "../../compute/evaluation-timing.ts";
 import type { DatabaseSync } from "node:sqlite";
 import { cosineScorerWithNorm } from "../../compute/vector.ts";
 import { SegmentedVectorSoa } from "../../compute/segmented-vector-soa.ts";
+import { MIN_REGISTER_SHIFT_DOCS } from "../../engine/operators/query-register-shift.ts";
 import {
   dotF32,
   normalizeF32,
@@ -527,6 +528,16 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
       scores: scoreWithSoaProjection(state.soa, state.chunks, ids, semantic, primary, trace),
       vectorSoa: state.soa,
     };
+  }
+
+  meanVector(view: MemoryReadView, indexId: string, dimensions: number): Float64Array | undefined {
+    const db = this.reader(view);
+    if (dimensions < SIMD_MIN_DIMENSIONS || (db === this.db && db.isTransaction !== false)) {
+      return undefined;
+    }
+    const state = this.ensureSoaState(db, indexId, dimensions);
+    if (!state || state.soa.aliveCount < MIN_REGISTER_SHIFT_DOCS) return undefined;
+    return state.soa.computeMean();
   }
 
   private ensureSoaState(db: DatabaseSync, model: string, dimensions: number) {
