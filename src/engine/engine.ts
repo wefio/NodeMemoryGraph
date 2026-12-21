@@ -13,6 +13,7 @@ import type {
   PhysicalPlanOptions,
 } from "../compute/compute-graph.ts";
 import type { ExactLookupAnchor } from "./operators/search-ranking.ts";
+import type { ForgetTopicInput, ForgetTopicResult } from "./operators/forget-closure.ts";
 import { MemoryWriteRejected } from "./write-policy.ts";
 import type {
   LinkMemoriesInput,
@@ -601,16 +602,46 @@ export class MemoryEngine {
     memoryId: string,
     operationId: string = randomUUID(),
     sessionId?: string,
-  ): Promise<{ memoryId: string; memory: MemoryRecord }> {
-    const result = await this.mutate<{ memoryId: string; memory: MemoryRecord }>(
+    options?: { readonly cascadeLineage?: boolean },
+  ): Promise<{ memoryId: string; memory: MemoryRecord; withdrawnIds?: string[] }> {
+    const cascadeLineage = options?.cascadeLineage === true;
+    const result = await this.mutate<{
+      memoryId: string;
+      memory: MemoryRecord;
+      withdrawnIds?: string[];
+    }>(
       operationId,
-      { action: "withdraw", memoryId, sessionId },
+      { action: "withdraw", memoryId, sessionId, ...(cascadeLineage ? { cascadeLineage } : {}) },
       (plan, graphs) =>
-        this.runLifecyclePlan(plan, graphs, { action: "withdraw", memoryId, sessionId }),
-      async (_view, receipt) => receipt.result as { memoryId: string; memory: MemoryRecord },
+        this.runLifecyclePlan(plan, graphs, {
+          action: "withdraw",
+          memoryId,
+          sessionId,
+          ...(cascadeLineage ? { cascadeLineage } : {}),
+        }),
+      async (_view, receipt) =>
+        receipt.result as { memoryId: string; memory: MemoryRecord; withdrawnIds?: string[] },
     );
-    await this.backend.secretStore?.deleteByMemoryIds([memoryId]);
-    this.secretPointers.forgetMemory(memoryId);
+    const withdrawnIds = result.withdrawnIds ?? [memoryId];
+    await this.backend.secretStore?.deleteByMemoryIds(withdrawnIds);
+    for (const id of withdrawnIds) this.secretPointers.forgetMemory(id);
+    return result;
+  }
+
+  async forgetTopic(
+    input: ForgetTopicInput,
+    operationId: string = randomUUID(),
+  ): Promise<ForgetTopicResult> {
+    const result = await this.mutate<ForgetTopicResult>(
+      operationId,
+      { action: "forgetTopic", input },
+      (plan, graphs) => this.runLifecyclePlan(plan, graphs, { action: "forgetTopic", input }),
+      async (_view, receipt) => receipt.result as ForgetTopicResult,
+    );
+    if (result.withdrawnIds.length > 0) {
+      await this.backend.secretStore?.deleteByMemoryIds(result.withdrawnIds);
+      for (const id of result.withdrawnIds) this.secretPointers.forgetMemory(id);
+    }
     return result;
   }
 

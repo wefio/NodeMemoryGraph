@@ -7,15 +7,43 @@ import {
 import { MAX_RECALL_TRIGGER_CHARACTERS } from "../../scheduler/orchestration/recall-triggers.ts";
 import type { MemoryMarker } from "../../engine/types.ts";
 
+export type MemoryControlMode = "incognito" | "forget" | "withhold";
+
 export interface PreprocessedHttpMessage {
   readonly memoryType: "event" | "constraint" | "preference";
+  readonly controlMode?: MemoryControlMode;
   readonly markers: readonly MemoryMarker[];
   readonly recallTriggers: readonly string[];
 }
 
-const FORGET_EN_RE =
-  /\b(?:(?:please\s+)?(?:forget|erase|delete|remove|disregard)|(?:don't|do not|stop)\s+(?:remember|keep|mention|use))\b\s*(?:all\s+(?:my\s+)?)?(?:about\s+|regarding\s+|that\s+)?([^.!?\n;]{3,100})/iu;
-const FORGET_ZH_RE = /(?:请忘记|忘掉|不要记住|删除关于)\s*([^。！？\n]{2,80})/u;
+const IMPERATIVE_LEAD =
+  "(?:^|[.!?\\n;]\\s*)(?:(?:hey|also|actually),?\\s+)?(?:(?:please|kindly|could you(?: please)?|can you(?: please)?|would you(?: please)?)\\s+)?";
+const WITHHOLD_EN_RE = new RegExp(
+  `${IMPERATIVE_LEAD}(?:(?:don't|do not|stop)\\s+(?:mention(?:ing)?|us(?:e|ing)|bring(?:ing)? up|referenc(?:e|ing))|ignore)\\s+(?:all\\s+(?:my\\s+)?)?(?:about\\s+|regarding\\s+|that\\s+)?([^.!?\\n;]{2,100}?)\\s+(?:for now|right now|temporarily|in this session|this time)\\b`,
+  "iu",
+);
+const WITHHOLD_ZH_RE =
+  /(?:^|[。！？\n；]\s*)(?:请|麻烦(?:你)?|帮我)?(?:暂时别提|先别用|这次别用|先忽略|暂时忽略)\s*([^。！？\n]{2,80})/u;
+const INCOGNITO_EN_RE = new RegExp(
+  `${IMPERATIVE_LEAD}(?:(?:don't|do not)\\s+(?:remember|save|record|store)|off the record|keep this private)\\s*(?:that\\s+|about\\s+|regarding\\s+|this\\s+)?([^.!?\\n;]{0,100})`,
+  "iu",
+);
+const INCOGNITO_ZH_RE =
+  /(?:^|[。！？\n；]\s*)(?:请|麻烦(?:你)?|帮我)?(?:别记住|不要记住|不要保存|别存|别记录)\s*([^。！？\n]{0,80})/u;
+const FORGET_VERB_EN_RE = new RegExp(
+  `${IMPERATIVE_LEAD}(?:forget|disregard)\\s+(?:all\\s+(?:my\\s+)?)?(?:about\\s+|regarding\\s+|that\\s+)?([^.!?\\n;]{3,100})`,
+  "iu",
+);
+const FORGET_ERASE_EN_RE = new RegExp(
+  `${IMPERATIVE_LEAD}(?:erase|delete|remove)\\s+((?:my\\s+|that\\s+i\\s+|all\\s+(?:of\\s+)?my\\s+|the\\s+detail\\s+about\\s+me\\s+|anything\\s+about\\s+me\\s+)[^.!?\\n;]{2,100}|[^.!?\\n;]{2,100}?\\s+from\\s+(?:your\\s+)?memory)`,
+  "iu",
+);
+const FORGET_STOP_EN_RE = new RegExp(
+  `${IMPERATIVE_LEAD}(?:don't|do not|stop)\\s+(?:keep(?:ing)?|mention(?:ing)?|us(?:e|ing))\\s+(?:all\\s+(?:my\\s+)?)?(?:about\\s+|regarding\\s+|that\\s+)?([^.!?\\n;]{3,100})`,
+  "iu",
+);
+const FORGET_ZH_RE =
+  /(?:^|[。！？\n；]\s*)(?:请|麻烦(?:你)?|帮我)?(?:忘记|忘掉|删除关于)\s*([^。！？\n]{2,80})/u;
 const FORGET_LEAD_RE = /^(?:that\s+i\s+|i\s+|my\s+|about\s+|regarding\s+)/iu;
 const FORGET_VERB_RE =
   /^(?:frequently|occasionally|often|regularly|usually|sometimes|daily)?\s*(?:enjoy|like|love|prefer|appreciate|play|visit|follow|cook|attend|favor|favour|collect|practice|avoid|have|am|was|used to)\s+/iu;
@@ -57,25 +85,49 @@ function normalizeForgetTopic(raw: string): string {
   return clipTrigger(stripped || raw);
 }
 
-function applyForgetMatch(
-  text: string,
+function pushDirective(
+  kind: "incognito_directive" | "forget_directive" | "withhold_directive",
+  rawGroup: string,
   markers: MemoryMarker[],
   triggers: string[],
   seen: Set<string>,
-): boolean {
-  const forgetMatch = FORGET_EN_RE.exec(text) ?? FORGET_ZH_RE.exec(text);
-  if (!forgetMatch) return false;
-  const rawTopic = clipTrigger(forgetMatch[1]!);
-  const topic = normalizeForgetTopic(rawTopic);
+): void {
+  const rawTopic = clipTrigger(rawGroup);
+  const topic = rawTopic ? normalizeForgetTopic(rawTopic) : "";
   markers.push({
-    kind: "forget_directive",
+    kind,
     attributes: topic
       ? { topic, ...(rawTopic && rawTopic !== topic ? { raw_topic: rawTopic } : {}) }
       : undefined,
   });
   if (topic) addTrigger(triggers, seen, topic);
   if (rawTopic) addTrigger(triggers, seen, rawTopic);
-  return true;
+}
+
+function applyControlDirective(
+  text: string,
+  markers: MemoryMarker[],
+  triggers: string[],
+  seen: Set<string>,
+): MemoryControlMode | undefined {
+  const withhold = WITHHOLD_EN_RE.exec(text) ?? WITHHOLD_ZH_RE.exec(text);
+  if (withhold) {
+    pushDirective("withhold_directive", withhold[1] ?? "", markers, triggers, seen);
+    return "withhold";
+  }
+  const incognito = INCOGNITO_EN_RE.exec(text) ?? INCOGNITO_ZH_RE.exec(text);
+  if (incognito) {
+    pushDirective("incognito_directive", incognito[1] ?? "", markers, triggers, seen);
+    return "incognito";
+  }
+  const forgetMatch =
+    FORGET_VERB_EN_RE.exec(text) ??
+    FORGET_ERASE_EN_RE.exec(text) ??
+    FORGET_STOP_EN_RE.exec(text) ??
+    FORGET_ZH_RE.exec(text);
+  if (!forgetMatch) return undefined;
+  pushDirective("forget_directive", forgetMatch[1]!, markers, triggers, seen);
+  return "forget";
 }
 
 function applyPreferenceMatches(
@@ -117,6 +169,7 @@ interface WritePreprocessInput {
 interface ForgetStageState extends WritePreprocessInput {
   readonly active: boolean;
   readonly hasForget: boolean;
+  readonly controlMode?: MemoryControlMode;
   readonly markers: MemoryMarker[];
   readonly triggers: string[];
   readonly seen: Set<string>;
@@ -154,8 +207,16 @@ function buildWritePreprocessRegistry(): ComputeRegistry<unknown> {
       const markers: MemoryMarker[] = [];
       const triggers: string[] = [];
       const seen = new Set<string>();
-      const hasForget = applyForgetMatch(req.text, markers, triggers, seen);
-      return { ...req, active: true, hasForget, markers, triggers, seen };
+      const controlMode = applyControlDirective(req.text, markers, triggers, seen);
+      return {
+        ...req,
+        active: true,
+        hasForget: controlMode === "forget",
+        controlMode,
+        markers,
+        triggers,
+        seen,
+      };
     },
     pureMeta,
   );
@@ -179,8 +240,14 @@ function buildWritePreprocessRegistry(): ComputeRegistry<unknown> {
     (inputs): PreprocessedHttpMessage => {
       const state = inputs.default as PreferenceStageState;
       if (!state.active) return { memoryType: "event", markers: [], recallTriggers: [] };
-      const memoryType = state.hasForget ? "constraint" : state.hasPref ? "preference" : "event";
-      return { memoryType, markers: state.markers, recallTriggers: state.triggers };
+      const isConstraint = state.hasForget || state.controlMode === "incognito";
+      const memoryType = isConstraint ? "constraint" : state.hasPref ? "preference" : "event";
+      return {
+        memoryType,
+        ...(state.controlMode ? { controlMode: state.controlMode } : {}),
+        markers: state.markers,
+        recallTriggers: state.triggers,
+      };
     },
     pureMeta,
   );

@@ -26,6 +26,13 @@ import {
   type MemorySupersession,
 } from "./lifecycle.ts";
 import { memoryIdentity, visibleMemory, type MemoryInput } from "./model.ts";
+import {
+  memoryForgetSessionKey,
+  parseSourceOrdinal,
+  selectTopicForgetTargets,
+  type ForgetTopicInput,
+  type ForgetTopicResult,
+} from "./operators/forget-closure.ts";
 import type { MemoryPlan } from "./plan.ts";
 
 export interface RememberPlanInput {
@@ -97,6 +104,11 @@ export type LifecyclePlanPayload =
       readonly action: "withdraw";
       readonly memoryId: string;
       readonly sessionId?: string;
+      readonly cascadeLineage?: boolean;
+    }
+  | {
+      readonly action: "forgetTopic";
+      readonly input: ForgetTopicInput;
     }
   | {
       readonly action: "tesseraFingerprint";
@@ -228,16 +240,145 @@ async function planLinkMemories(
   return { result, ids: [result.id] };
 }
 
+function indexLineage(all: readonly MemoryRecord[]) {
+  const bySupersedes = new Map<string, MemoryRecord[]>();
+  const byEvidence = new Map<string, MemoryRecord[]>();
+  for (const m of all) {
+    if (m.status === "deleted") continue;
+    if (m.supersedesId) {
+      const list = bySupersedes.get(m.supersedesId) ?? [];
+      list.push(m);
+      bySupersedes.set(m.supersedesId, list);
+    }
+    if (m.evidenceId) {
+      const list = byEvidence.get(m.evidenceId) ?? [];
+      list.push(m);
+      byEvidence.set(m.evidenceId, list);
+    }
+  }
+  return { bySupersedes, byEvidence };
+}
+
+async function collectSessionHistoryOrdinals(
+  plan: MemoryPlan,
+  allMemories: readonly MemoryRecord[],
+  directiveMemoryId?: string,
+): Promise<Map<string, number> | undefined> {
+  if (!directiveMemoryId) return undefined;
+  const directive = allMemories.find((m) => m.id === directiveMemoryId && m.status !== "deleted");
+  if (!directive) return undefined;
+  const sessionKey = memoryForgetSessionKey(directive);
+  const candidates = allMemories.filter(
+    (m) =>
+      m.status !== "deleted" && (sessionKey === null || memoryForgetSessionKey(m) === sessionKey),
+  );
+  const evidenceIds = [...new Set(candidates.map((m) => m.evidenceId))];
+  if (evidenceIds.length === 0) return undefined;
+  const histories = await plan.find({ kind: "history", ids: evidenceIds });
+  const ordinalByEvidence = new Map<string, number>();
+  for (const entity of histories) {
+    if (entity.kind !== "history") continue;
+    const ord =
+      parseSourceOrdinal(entity.value.sourceMessageId) ??
+      parseSourceOrdinal(entity.value.sourceRef);
+    if (ord !== undefined) ordinalByEvidence.set(entity.value.id, ord);
+  }
+  if (ordinalByEvidence.size === 0) return undefined;
+  const ordinalByMemory = new Map<string, number>();
+  for (const memory of candidates) {
+    const ord = ordinalByEvidence.get(memory.evidenceId);
+    if (ord !== undefined) ordinalByMemory.set(memory.id, ord);
+  }
+  return ordinalByMemory;
+}
+
+async function planForgetTopic(
+  plan: MemoryPlan,
+  input: ForgetTopicInput,
+): Promise<PlannedGraphOutput<ForgetTopicResult>> {
+  const allEntities = await plan.find({ kind: "memory", sessionId: input.sessionId });
+  const allMemories = allEntities.flatMap((e) => (e.kind === "memory" ? [e.value] : []));
+  const ordinals =
+    input.suppressDirectiveAndReply === false
+      ? undefined
+      : await collectSessionHistoryOrdinals(plan, allMemories, input.directiveMemoryId);
+  const selection = selectTopicForgetTargets(allMemories, input, ordinals);
+  const lineage = indexLineage(allMemories);
+  const withdrawnMap = new Map<string, MemoryRecord>();
+  for (const target of selection.targets) {
+    if (withdrawnMap.has(target.id)) continue;
+    for (const item of collectLineageTargets(target, allMemories, lineage)) {
+      withdrawnMap.set(item.id, item);
+    }
+  }
+  const withdrawnIds: string[] = [];
+  for (const target of withdrawnMap.values()) {
+    plan.put({ kind: "memory", value: { ...target, status: "deleted" as const } });
+    withdrawnIds.push(target.id);
+  }
+  const result: ForgetTopicResult = {
+    topic: input.topic,
+    withdrawnIds,
+    directiveWithdrawn: selection.directiveId !== null,
+    replyWithdrawn: selection.replyId !== null,
+    topicMentionsWithdrawn: selection.topicMentionIds.length,
+  };
+  return { result, ids: withdrawnIds };
+}
+
+function collectLineageTargets(
+  root: MemoryRecord,
+  all: readonly MemoryRecord[],
+  precomputed?: ReturnType<typeof indexLineage>,
+): MemoryRecord[] {
+  const { bySupersedes, byEvidence } = precomputed ?? indexLineage(all);
+  const visited = new Set<string>([root.id]);
+  const targets: MemoryRecord[] = [root];
+  const queue: MemoryRecord[] = [root];
+  while (queue.length > 0) {
+    const cur = queue.shift()!;
+    const related = [
+      ...(cur.evidenceId ? (byEvidence.get(cur.evidenceId) ?? []) : []),
+      ...(bySupersedes.get(cur.id) ?? []),
+    ];
+    for (const next of related) {
+      if (visited.has(next.id)) continue;
+      visited.add(next.id);
+      targets.push(next);
+      queue.push(next);
+    }
+  }
+  return targets;
+}
+
 async function planWithdraw(
   plan: MemoryPlan,
   memoryId: string,
   sessionId?: string,
-): Promise<PlannedGraphOutput<{ memoryId: string; memory: MemoryRecord }>> {
+  cascadeLineage = false,
+): Promise<
+  PlannedGraphOutput<{ memoryId: string; memory: MemoryRecord; withdrawnIds?: string[] }>
+> {
   const found = await plan.find({ kind: "memory", ids: [memoryId], sessionId });
   if (found[0]?.kind !== "memory") throw new Error("Memory does not exist in this session");
-  const nextMemory = { ...found[0].value, status: "deleted" as const };
-  plan.put({ kind: "memory", value: nextMemory });
-  return { result: { memoryId, memory: nextMemory }, ids: [memoryId] };
+  const root = found[0].value;
+  if (!cascadeLineage) {
+    const nextMemory = { ...root, status: "deleted" as const };
+    plan.put({ kind: "memory", value: nextMemory });
+    return { result: { memoryId, memory: nextMemory }, ids: [memoryId] };
+  }
+  const allEntities = await plan.find({ kind: "memory", sessionId });
+  const allMemories = allEntities.flatMap((e) => (e.kind === "memory" ? [e.value] : []));
+  const targets = collectLineageTargets(root, allMemories);
+  const ids: string[] = [];
+  let nextRoot: MemoryRecord = { ...root, status: "deleted" as const };
+  for (const target of targets) {
+    const next = { ...target, status: "deleted" as const };
+    plan.put({ kind: "memory", value: next });
+    ids.push(target.id);
+    if (target.id === memoryId) nextRoot = next;
+  }
+  return { result: { memoryId, memory: nextRoot, withdrawnIds: ids }, ids };
 }
 
 async function planUsageUpdate(
@@ -326,7 +467,11 @@ const LIFECYCLE_HANDLERS: Record<LifecyclePlanPayload["action"], LifecycleAction
     planLinkMemories(plan, p as Extract<LifecyclePlanPayload, { action: "linkMemories" }>),
   withdraw: (plan, p) => {
     const payload = p as Extract<LifecyclePlanPayload, { action: "withdraw" }>;
-    return planWithdraw(plan, payload.memoryId, payload.sessionId);
+    return planWithdraw(plan, payload.memoryId, payload.sessionId, payload.cascadeLineage);
+  },
+  forgetTopic: (plan, p) => {
+    const payload = p as Extract<LifecyclePlanPayload, { action: "forgetTopic" }>;
+    return planForgetTopic(plan, payload.input);
   },
   tesseraFingerprint: (plan, p) => {
     const payload = p as Extract<LifecyclePlanPayload, { action: "tesseraFingerprint" }>;
