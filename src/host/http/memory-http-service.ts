@@ -38,6 +38,7 @@ export const HTTP_MEMORY_SEARCH_PROFILE = Object.freeze({
   maxTier: 3 as const,
   graphHops: 1,
   expandSourceContext: true,
+  queryRegisterShift: true,
   persistTrace: false,
 });
 

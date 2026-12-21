@@ -812,14 +812,16 @@ export class MemoryEngine {
           ? { ...options, rerankGraph: graphs.rerankGraph }
           : options;
       const planOptions = resolveEnginePlanOptions(port, graphs);
+      const shiftOpt = effectiveOptions.queryRegisterShift;
       const effectiveSemantic =
-        semantic?.mode === "hybrid" && semantic.vector.length > 0 && port.vectorMean
+        shiftOpt && semantic?.mode === "hybrid" && semantic.vector.length > 0 && port.vectorMean
           ? {
               ...semantic,
               vector: this.queryRegister.shiftAndRecord(
                 semantic.indexId,
                 semantic.vector,
                 port.vectorMean(semantic.indexId, semantic.vector.length),
+                typeof shiftOpt === "object" ? shiftOpt : undefined,
               ),
             }
           : semantic;

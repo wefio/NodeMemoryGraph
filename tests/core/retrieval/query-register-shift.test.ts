@@ -144,16 +144,32 @@ test("SqliteMemoryVectors.meanVector gates on MIN_REGISTER_SHIFT_DOCS and works 
       await backend.closeRead(vLarge);
     }
 
-    // Hybrid search succeeds cleanly with consecutive queries (causal shift active on 2nd+).
+    // Default hybrid search without queryRegisterShift remains deterministic across repeats.
     const q = Array.from(makeVec(dims, 99, -1.0));
-    const r1 = await engine.search(
+    const d1 = await engine.search(
       "alpine hiking",
       { limit: 5 },
       { indexId, vector: q, mode: "hybrid" },
     );
+    const d2 = await engine.search(
+      "alpine hiking",
+      { limit: 5 },
+      { indexId, vector: q, mode: "hybrid" },
+    );
+    assert.deepEqual(
+      d1.results.map((r) => r.memory.id),
+      d2.results.map((r) => r.memory.id),
+    );
+
+    // Explicit opt-in activates causal shift cleanly on consecutive hybrid queries.
+    const r1 = await engine.search(
+      "alpine hiking",
+      { limit: 5, queryRegisterShift: true },
+      { indexId, vector: q, mode: "hybrid" },
+    );
     const r2 = await engine.search(
       "alpine climbing",
-      { limit: 5 },
+      { limit: 5, queryRegisterShift: true },
       { indexId, vector: q, mode: "hybrid" },
     );
     assert.ok(r1.results.length > 0);
