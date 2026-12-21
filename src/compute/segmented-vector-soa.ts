@@ -1,4 +1,15 @@
 import {
+  computeQueryTailNorm,
+  computeTailNorm,
+  dotTailStrided,
+  resolvePrefixDims,
+  selectTopKExactPairs,
+  TopKMinHeap,
+  type ExactTopKOptions,
+  type TopKResult,
+  type TwoStageTopKOptions,
+} from "./mrl-two-stage.ts";
+import {
   packQueryBank,
   PackedVectorMatrix,
   SIMD_MIN_DIMENSIONS,
@@ -64,6 +75,10 @@ interface VectorSegment {
   flat: Float32Array;
   readonly sumVec: Float64Array;
   packed?: PackedVectorMatrix;
+  prefixDims?: number;
+  prefixFlat?: Float32Array;
+  prefixTailNorms?: Float32Array;
+  prefixPacked?: PackedVectorMatrix;
 }
 
 function dotStrided(
@@ -298,6 +313,45 @@ function subtractSlotFromSum(seg: VectorSegment, slot: number, dimensions: numbe
   }
 }
 
+function clearSegmentPrefix(seg: VectorSegment): void {
+  seg.prefixDims = undefined;
+  seg.prefixFlat = undefined;
+  seg.prefixTailNorms = undefined;
+  seg.prefixPacked?.releasePacking();
+  seg.prefixPacked = undefined;
+}
+
+function segmentPrefixBytes(seg: VectorSegment): number {
+  return (
+    (seg.prefixFlat?.byteLength ?? 0) +
+    (seg.prefixTailNorms?.byteLength ?? 0) +
+    (seg.prefixPacked?.packingBytes ?? 0)
+  );
+}
+
+function buildSegmentPrefix(seg: VectorSegment, prefixDims: number, dims: number): void {
+  if (seg.prefixDims === prefixDims && seg.prefixFlat && seg.prefixTailNorms) return;
+  clearSegmentPrefix(seg);
+  const count = seg.count;
+  const prefixFlat = new Float32Array(count * prefixDims);
+  const tailNorms = new Float32Array(count);
+  for (let slot = 0; slot < count; slot++) {
+    const srcOff = slot * dims;
+    prefixFlat.set(seg.flat.subarray(srcOff, srcOff + prefixDims), slot * prefixDims);
+    tailNorms[slot] = computeTailNorm(seg.flat, srcOff, prefixDims, dims);
+  }
+  seg.prefixDims = prefixDims;
+  seg.prefixFlat = prefixFlat;
+  seg.prefixTailNorms = tailNorms;
+  if (count >= 32 && prefixDims >= SIMD_MIN_DIMENSIONS) {
+    seg.prefixPacked = PackedVectorMatrix.fromNormalizedRows(prefixFlat, count, prefixDims);
+  }
+}
+
+function emptyTopK(): TopKResult {
+  return { candIdx: new Int32Array(0), scores: new Float64Array(0), count: 0, stage2Evaluated: 0 };
+}
+
 /**
  * Append-segmented SoA vector projection paired with SQLite authority.
  * Maintains unit-normalized contiguous segments, incremental segment sums, and per-segment packed SIMD matrices.
@@ -355,6 +409,7 @@ export class SegmentedVectorSoa {
     for (const seg of this.#segments) {
       bytes -= seg?.packed?.unallocatedBytes ?? 0;
       packing += seg?.packed?.packingBytes ?? 0;
+      if (seg) bytes += segmentPrefixBytes(seg);
     }
     return { total: bytes, packing };
   }
@@ -389,6 +444,7 @@ export class SegmentedVectorSoa {
   ): void {
     const seg = this.#segments[segIdx]!;
     this.#clearSegmentPacked(seg);
+    clearSegmentPrefix(seg);
 
     const slot = seg.count;
     if (slot * this.dimensions === seg.flat.length) {
@@ -437,6 +493,7 @@ export class SegmentedVectorSoa {
 
   #releaseSegment(idx: number, seg: VectorSegment): void {
     this.#clearSegmentPacked(seg);
+    clearSegmentPrefix(seg);
     this.#reservedBytes -= seg.baseBytes;
     this.#totalSlots -= seg.count;
     this.#segments[idx] = undefined;
@@ -607,6 +664,142 @@ export class SegmentedVectorSoa {
         }
       }
     }
+  }
+
+  /**
+   * MRL two-stage Top-K: Stage 1 scans contiguous `[0, prefixDims)` slices,
+   * Stage 2 evaluates only the remaining `[prefixDims, dimensions)` tail dot
+   * product for the top `shortlistSize` candidates.
+   */
+  topKTwoStage(
+    queryUnit: Float32Array,
+    lookup: SoaIdLookup,
+    k: number,
+    options?: TwoStageTopKOptions,
+  ): TopKResult {
+    if (queryUnit.length !== this.dimensions) {
+      throw new RangeError("SegmentedVectorSoa query or output shape differs");
+    }
+    const targetK = Math.min(lookup.resolvedCount, Math.max(0, k));
+    if (targetK === 0 || this.#aliveCount === 0) return emptyTopK();
+    const prefixDims = resolvePrefixDims(this.dimensions, options?.prefixDims);
+    const shortlist = Math.min(
+      lookup.resolvedCount,
+      Math.max(targetK, options?.shortlistSize ?? Math.max(targetK * 4, 128)),
+    );
+    if (prefixDims === 0 || shortlist >= lookup.resolvedCount) {
+      return this.#topKFull(queryUnit, lookup, targetK);
+    }
+    const { candIdxOf, prefixScores } = this.#scorePrefixBuckets(queryUnit, lookup, prefixDims);
+    const stage1 = new TopKMinHeap(shortlist);
+    for (let i = 0; i < candIdxOf.length; i++) stage1.push(prefixScores[i]!, i);
+    const finalHeap = new TopKMinHeap(targetK);
+    const dims = this.dimensions;
+    for (let i = 0; i < stage1.size; i++) {
+      const pos = stage1.keys[i]!;
+      const cIdx = candIdxOf[pos]!;
+      const seg = this.#segments[lookup.segIdxOf[cIdx]!]!;
+      const tail = dotTailStrided(
+        seg.flat,
+        lookup.slotOf[cIdx]! * dims,
+        queryUnit,
+        prefixDims,
+        dims,
+      );
+      finalHeap.push(prefixScores[pos]! + tail, pos);
+    }
+    return finalHeap.toSortedResult(stage1.size, candIdxOf);
+  }
+
+  /**
+   * Exact MRL prefix + Cauchy-Schwarz tail-pruned Top-K. Guaranteed to match
+   * full-dimension Top-K while skipping tail dot products whose upper bound
+   * falls below the current k-th exact score.
+   */
+  topKExact(
+    queryUnit: Float32Array,
+    lookup: SoaIdLookup,
+    k: number,
+    options?: ExactTopKOptions,
+  ): TopKResult {
+    if (queryUnit.length !== this.dimensions) {
+      throw new RangeError("SegmentedVectorSoa query or output shape differs");
+    }
+    const targetK = Math.min(lookup.resolvedCount, Math.max(0, k));
+    if (targetK === 0 || this.#aliveCount === 0) return emptyTopK();
+    const prefixDims = resolvePrefixDims(this.dimensions, options?.prefixDims);
+    if (prefixDims === 0) return this.#topKFull(queryUnit, lookup, targetK);
+    const { candIdxOf, prefixScores, tailNorms } = this.#scorePrefixBuckets(
+      queryUnit,
+      lookup,
+      prefixDims,
+    );
+    const qTailNorm = computeQueryTailNorm(queryUnit, prefixDims);
+    const upperBounds = new Float64Array(candIdxOf.length);
+    for (let i = 0; i < candIdxOf.length; i++) {
+      upperBounds[i] = prefixScores[i]! + tailNorms[i]! * qTailNorm;
+    }
+    const dims = this.dimensions;
+    return selectTopKExactPairs(
+      upperBounds,
+      prefixScores,
+      candIdxOf,
+      candIdxOf.length,
+      targetK,
+      (pos) => {
+        const cIdx = candIdxOf[pos]!;
+        const seg = this.#segments[lookup.segIdxOf[cIdx]!]!;
+        return dotTailStrided(seg.flat, lookup.slotOf[cIdx]! * dims, queryUnit, prefixDims, dims);
+      },
+    );
+  }
+
+  #topKFull(queryUnit: Float32Array, lookup: SoaIdLookup, targetK: number): TopKResult {
+    const scores = new Float64Array(lookup.count);
+    this.scoreIdsResolved(queryUnit, lookup, scores);
+    const heap = new TopKMinHeap(targetK);
+    for (let i = 0; i < lookup.count; i++) {
+      if (lookup.segIdxOf[i]! < 0) continue;
+      heap.push(scores[i]!, i);
+    }
+    return heap.toSortedResult(lookup.resolvedCount);
+  }
+
+  #scorePrefixBuckets(queryUnit: Float32Array, lookup: SoaIdLookup, prefixDims: number) {
+    const total = lookup.resolvedCount;
+    const candIdxOf = new Int32Array(total);
+    const prefixScores = new Float64Array(total);
+    const tailNorms = new Float64Array(total);
+    const qPrefix = queryUnit.subarray(0, prefixDims);
+    let write = 0;
+    let scratch: Float64Array | undefined;
+    for (const bucket of lookup.buckets) {
+      const seg = this.#segments[bucket.segIdx]!;
+      buildSegmentPrefix(seg, prefixDims, this.dimensions);
+      const pFlat = seg.prefixFlat!;
+      const pNorms = seg.prefixTailNorms!;
+      if (seg.prefixPacked && bucket.count >= seg.count * DENSE_GATHER_SHARE) {
+        const next = scratchSlice(scratch, seg.prefixPacked.rows);
+        scratch = next.backing;
+        seg.prefixPacked.scoreAll(qPrefix, next.view);
+        for (let j = 0; j < bucket.count; j++) {
+          const slot = bucket.slots[j]!;
+          candIdxOf[write] = bucket.candIdx[j]!;
+          prefixScores[write] = next.view[slot]!;
+          tailNorms[write] = pNorms[slot]!;
+          write++;
+        }
+      } else {
+        for (let j = 0; j < bucket.count; j++) {
+          const slot = bucket.slots[j]!;
+          candIdxOf[write] = bucket.candIdx[j]!;
+          prefixScores[write] = dotStrided(pFlat, slot * prefixDims, qPrefix, prefixDims);
+          tailNorms[write] = pNorms[slot]!;
+          write++;
+        }
+      }
+    }
+    return { candIdxOf, prefixScores, tailNorms };
   }
 
   /** One physical row traversal. A column is either a query or its five anchors. */
@@ -848,7 +1041,11 @@ export class SegmentedVectorSoa {
   releasePacking(): void {
     clearTimeout(this.#idleTimer);
     this.#idleTimer = undefined;
-    for (const seg of this.#segments) seg?.packed?.releasePacking();
+    for (const seg of this.#segments) {
+      if (!seg) continue;
+      seg.packed?.releasePacking();
+      clearSegmentPrefix(seg);
+    }
   }
 
   #touchPacking(): void {
