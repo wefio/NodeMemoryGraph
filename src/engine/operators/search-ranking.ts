@@ -173,7 +173,7 @@ export const MEMORY_PREVIOUS_TURN_SQL = `(SELECT prev.content
             WHERE l.memory_id = m.id
             ORDER BY CAST(prev.source_message_id AS INTEGER) DESC LIMIT 1)`;
 
-export const MEMORY_EMBEDDING_REPRESENTATION = "rep3-no-node";
+export const MEMORY_EMBEDDING_REPRESENTATION = "rep4-plain";
 
 /** The identity a memory vector is stored and looked up under. Two texts that
  *  differ must never share this id, which is why the representation version is

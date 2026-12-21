@@ -866,7 +866,7 @@ test("SQLite pages missing vectors in order, scopes previous turns, and saves on
   const prepare = DatabaseSync.prototype.prepare;
   let pendingSql = "";
   t.mock.method(DatabaseSync.prototype, "prepare", function (this: DatabaseSync, sql: string) {
-    if (sql.startsWith("WITH") && sql.includes("previousTurn")) pendingSql = sql;
+    if (sql.startsWith("WITH") && sql.includes("pending AS MATERIALIZED")) pendingSql = sql;
     return prepare.call(this, sql);
   });
   const first = index.pending("test", 2);
@@ -883,8 +883,6 @@ test("SQLite pages missing vectors in order, scopes previous turns, and saves on
       details,
       /nmg_memories_by_embedding_order \(namespace=\? AND created_at=\? AND id>\?\)/,
     );
-    assert.match(details, /SEARCH h USING INDEX/);
-    assert.match(details, /nmg_sources_by_session_ord/);
   } finally {
     db.close();
   }
@@ -894,9 +892,9 @@ test("SQLite pages missing vectors in order, scopes previous turns, and saves on
   );
   assert.deepEqual(index.pending("test", 2, second.at(-1)), []);
   const current = [...first, ...second].find(({ id }) => id === records[2]!.memory.id)!;
-  assert.match(current.text, /same-session previous turn/);
+  assert.equal(current.text, "the current turn");
   const subsequent = [...first, ...second].find(({ id }) => id === records[3]!.memory.id)!;
-  assert.match(subsequent.text, /the current turn/);
+  assert.equal(subsequent.text, "the subsequent turn");
 
   const [withdrawn] = first;
   const sessionId = records.find(({ memory }) => memory.id === withdrawn!.id)!.memory.sessionId!;
