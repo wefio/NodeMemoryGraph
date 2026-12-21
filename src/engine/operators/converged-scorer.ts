@@ -11,6 +11,7 @@
 
 import { positiveReadout } from "./bounded-readout.ts";
 import { SelectionState } from "./marginal-selection.ts";
+import { computeSpeakerPrior } from "./speaker-prior.ts";
 import type { ScoredCandidateId, ScoredRanking } from "./rerank-types.ts";
 import { smoothSlotWeight, type SmoothHypergraphOptions } from "./hypergraph-joint.ts";
 import {
@@ -600,6 +601,7 @@ function smoothPool(
   scale: number,
   maxW: number,
   offset4From3 = false,
+  speakerPrior?: Float64Array,
 ) {
   const n = matrix.numCandidates;
   const base = new Float64Array(n);
@@ -608,7 +610,7 @@ function smoothPool(
   const radius = Math.abs(scale) * CONVERGED_RESIDUAL_ALPHA;
   let minimum = Infinity;
   for (let i = 0; i < n; i++) {
-    const a = prefixAnchor(matrix, i);
+    const a = prefixAnchor(matrix, i) + (speakerPrior ? speakerPrior[i]! : 0);
     base[i] = a;
     minimum = Math.min(minimum, a);
     upper[i] = a + radius + Math.max(0, maxW) * bonus(i);
@@ -697,6 +699,15 @@ function traceSmoothReadout(
   }
 }
 
+function resolveSpeakerPrior(
+  opt: SmoothHypergraphOptions,
+  context?: SelectionContext,
+): Float64Array | undefined {
+  if (!opt.speakerPrior || !context) return undefined;
+  const queryText = context.queryText ?? context.query;
+  return queryText ? computeSpeakerPrior(context.candidates, queryText) : undefined;
+}
+
 /** Full eligible pool, with residuals evaluated once on first competitive use. */
 export function scoreSmoothHypergraphPrefix(
   matrix: ConvergedInput,
@@ -718,7 +729,14 @@ export function scoreSmoothHypergraphPrefix(
     () => matrix.rareTerms ?? (context ? readoutRareTerms(context) : []),
     picks,
   );
-  const pool = smoothPool(matrix, h2, scale, maxW, opt.offset4From3);
+  const pool = smoothPool(
+    matrix,
+    h2,
+    scale,
+    maxW,
+    opt.offset4From3,
+    resolveSpeakerPrior(opt, context),
+  );
   const order = smoothOrder(pool, k, !!state, maxW);
   const used = new Uint8Array(n);
   const scores: ScoredCandidateId[] = [];
