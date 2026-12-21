@@ -11,6 +11,7 @@
 
 import { positiveReadout } from "./bounded-readout.ts";
 import { SelectionState } from "./marginal-selection.ts";
+import { computeSessionScatter } from "./session-scatter.ts";
 import { computeSpeakerPrior } from "./speaker-prior.ts";
 import type { ScoredCandidateId, ScoredRanking } from "./rerank-types.ts";
 import { smoothSlotWeight, type SmoothHypergraphOptions } from "./hypergraph-joint.ts";
@@ -602,6 +603,7 @@ function smoothPool(
   maxW: number,
   offset4From3 = false,
   speakerPrior?: Float64Array,
+  sessionScatter?: Float64Array,
 ) {
   const n = matrix.numCandidates;
   const base = new Float64Array(n);
@@ -610,7 +612,10 @@ function smoothPool(
   const radius = Math.abs(scale) * CONVERGED_RESIDUAL_ALPHA;
   let minimum = Infinity;
   for (let i = 0; i < n; i++) {
-    const a = prefixAnchor(matrix, i) + (speakerPrior ? speakerPrior[i]! : 0);
+    const a =
+      prefixAnchor(matrix, i) +
+      (speakerPrior ? speakerPrior[i]! : 0) +
+      (sessionScatter ? sessionScatter[i]! : 0);
     base[i] = a;
     minimum = Math.min(minimum, a);
     upper[i] = a + radius + Math.max(0, maxW) * bonus(i);
@@ -708,6 +713,18 @@ function resolveSpeakerPrior(
   return queryText ? computeSpeakerPrior(context.candidates, queryText) : undefined;
 }
 
+function resolveSessionScatter(
+  matrix: ConvergedInput,
+  opt: SmoothHypergraphOptions,
+  context?: SelectionContext,
+): Float64Array | undefined {
+  if (!opt.sessionScatter || !context) return undefined;
+  const n = matrix.numCandidates;
+  const anchors = new Float64Array(n);
+  for (let i = 0; i < n; i++) anchors[i] = prefixAnchor(matrix, i);
+  return computeSessionScatter(context.candidates, anchors);
+}
+
 /** Full eligible pool, with residuals evaluated once on first competitive use. */
 export function scoreSmoothHypergraphPrefix(
   matrix: ConvergedInput,
@@ -736,6 +753,7 @@ export function scoreSmoothHypergraphPrefix(
     maxW,
     opt.offset4From3,
     resolveSpeakerPrior(opt, context),
+    resolveSessionScatter(matrix, opt, context),
   );
   const order = smoothOrder(pool, k, !!state, maxW);
   const used = new Uint8Array(n);
