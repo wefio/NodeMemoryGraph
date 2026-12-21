@@ -30,6 +30,7 @@ export interface SetHypergraphOptions {
 
 export interface SmoothHypergraphOptions {
   readonly offset4From3?: boolean;
+  readonly speakerPrior?: boolean;
   readonly selection?: MarginalSelectionOptions;
   readonly lambda: number;
   readonly onsetK: number;
