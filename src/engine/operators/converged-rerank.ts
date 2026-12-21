@@ -155,10 +155,8 @@ const VALID_SMOOTH_MODES = new Set<string>([
 
 function resolveSmoothHypergraph(raw: unknown): SmoothHypergraphOptions | undefined {
   if (!raw || typeof raw !== "object") return undefined;
-  const { lambda, onsetK, tau, mode, selection, offset4From3, speakerPrior } = raw as Record<
-    string,
-    unknown
-  >;
+  const { lambda, onsetK, tau, mode, selection, offset4From3, speakerPrior, sessionScatter } =
+    raw as Record<string, unknown>;
   const validMode =
     typeof mode === "string" && VALID_SMOOTH_MODES.has(mode)
       ? (mode as SmoothHypergraphMode)
@@ -179,6 +177,7 @@ function resolveSmoothHypergraph(raw: unknown): SmoothHypergraphOptions | undefi
       selection: resolveSelection(selection),
       offset4From3: offset4From3 === true,
       speakerPrior: speakerPrior === true,
+      sessionScatter: sessionScatter === true,
     };
   }
   return undefined;
@@ -455,6 +454,7 @@ function bidirectionalGraph(
   id: string,
   offset4From3: boolean,
   speakerPrior = false,
+  sessionScatter = false,
 ): ComputeGraphSpec {
   return createConvergedRerankGraph({
     id,
@@ -466,6 +466,7 @@ function bidirectionalGraph(
       mode: "bidir_cross",
       offset4From3,
       ...(speakerPrior ? { speakerPrior: true } : {}),
+      ...(sessionScatter ? { sessionScatter: true } : {}),
       selection: { sessionDecay: 0.04, unmetTailSlots: 1, neighborTailSlots: 1 },
     },
   });
@@ -476,6 +477,7 @@ export const CONVERGED_BIDIR_CROSS_RERANK_GRAPH = bidirectionalGraph(
 );
 export const CONVERGED_BIDIR_CROSS_V2_GRAPH = bidirectionalGraph(
   "converged-bidir-cross-v2",
+  true,
   true,
   true,
 );

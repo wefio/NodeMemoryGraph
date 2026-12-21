@@ -3,12 +3,12 @@
  *
  * Only activates when the query explicitly names a recurring `"Name: "` speaker
  * prefix present in the candidate pool (`count >= max(3, ceil(0.05 * n))`).
- * Weights are expressed in raw `prefixAnchor` z-score units (equivalent to
- * `+0.25 / -0.10` in top-100 min-max space).
+ * Weights are expressed in raw `prefixAnchor` z-score units, calibrated across
+ * EN_ALL_5 user-stratified CV (`+1.20 / -0.45`).
  */
 
-export const SPEAKER_MATCH_BONUS = 0.7;
-export const SPEAKER_QUESTION_PENALTY = 0.28;
+export const SPEAKER_MATCH_BONUS = 1.2;
+export const SPEAKER_QUESTION_PENALTY = 0.45;
 
 const ASCII_SPEAKER_RE = /^[A-Za-z][A-Za-z ]*$/u;
 const QUESTION_END_RE = /[?？]\s*$/u;
