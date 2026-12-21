@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-import { loadDataset } from "../../evals/retrieval/datasets.ts";
+import { loadDataset, unwrapPersonaQuery } from "../../evals/retrieval/datasets.ts";
 
 function fixtureRoot(): string {
   return mkdtempSync(join(tmpdir(), "nmg-retrieval-datasets-"));
@@ -44,6 +44,55 @@ test("PersonaMem loader preserves official related snippets as exact retrieval g
     dataset.conversations[0]?.messages.map((message) => message.content),
     ["I prefer jasmine tea.", "I will remember that."],
   );
+});
+
+test("unwrapPersonaQuery strips Python and JSON role/content wrappers cleanly", () => {
+  assert.equal(
+    unwrapPersonaQuery("{'role': 'user', 'content': 'What tea do I prefer?'}"),
+    "What tea do I prefer?",
+  );
+  assert.equal(
+    unwrapPersonaQuery(`{'role': 'user', 'content': "What's my favorite tea?"}`),
+    "What's my favorite tea?",
+  );
+  assert.equal(
+    unwrapPersonaQuery("{'role': 'user', 'content': 'What\\'s my tea?'}"),
+    "What's my tea?",
+  );
+  assert.equal(
+    unwrapPersonaQuery('{"role": "user", "content": "Plain JSON query"}'),
+    "Plain JSON query",
+  );
+  assert.equal(unwrapPersonaQuery("  What tea do I prefer?  "), "What tea do I prefer?");
+});
+
+test("PersonaMem loader unwraps serialized user_query dict wrappers", () => {
+  const root = fixtureRoot();
+  const base = join(root, "personamem_v2", "benchmark", "text");
+  const chatDir = join(root, "personamem_v2", "data", "chat_history_32k");
+  mkdirSync(base, { recursive: true });
+  mkdirSync(chatDir, { recursive: true });
+  writeFileSync(
+    join(chatDir, "persona-2.json"),
+    JSON.stringify({
+      metadata: { persona_id: "persona-2" },
+      chat_history: [{ role: "user", content: "I like oolong tea." }],
+    }),
+  );
+  const query = `{'role': 'user', 'content': "What's my tea preference?"}`;
+  const escapedQuery = `"${query.replaceAll('"', '""')}"`;
+  const snippet = JSON.stringify([{ role: "user", content: "I like oolong tea." }]);
+  const escapedSnippet = `"${snippet.replaceAll('"', '""')}"`;
+  writeFileSync(
+    join(base, "benchmark.csv"),
+    [
+      "persona_id,chat_history_32k_link,user_query,pref_type,related_conversation_snippet",
+      `persona-2,data/chat_history_32k/persona-2.json,${escapedQuery},explicit,${escapedSnippet}`,
+    ].join("\n"),
+  );
+
+  const dataset = loadDataset("personamem", { full: true }, root);
+  assert.equal(dataset.questions[0]?.query, "What's my tea preference?");
 });
 
 test("HaluMem loader exposes an explicit gold-memory retrieval arm", () => {

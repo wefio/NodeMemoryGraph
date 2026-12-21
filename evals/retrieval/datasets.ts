@@ -160,7 +160,7 @@ function loadPersonaMem(path: string, options: LoadOptions): DatasetSpec {
 
   const questions = selected.flatMap((row, index): EvalQuestion[] => {
     const personaId = row.persona_id?.trim();
-    const query = row.user_query?.trim();
+    const query = row.user_query ? unwrapPersonaQuery(row.user_query) : "";
     if (!personaId || !query) return [];
     return [
       {
@@ -182,6 +182,43 @@ function loadPersonaMem(path: string, options: LoadOptions): DatasetSpec {
     questions,
     sampleNote: note,
   };
+}
+
+const CONTENT_KEY_RE = /['"]content['"]\s*:\s*(['"])/;
+
+function decodePythonQuoted(source: string, start: number, quote: string): string | null {
+  let out = "";
+  for (let i = start; i < source.length; i += 1) {
+    const ch = source[i]!;
+    if (ch === "\\" && i + 1 < source.length) {
+      const next = source[i + 1]!;
+      out += next === "n" ? "\n" : next === "r" ? "\r" : next === "t" ? "\t" : next;
+      i += 1;
+      continue;
+    }
+    if (ch === quote) return out;
+    out += ch;
+  }
+  return null;
+}
+
+/** Unwrap serialized `{role, content}` dict wrappers found in PersonaMem v2 queries. */
+export function unwrapPersonaQuery(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed.startsWith("{") || !trimmed.endsWith("}")) return trimmed;
+  try {
+    const parsed = JSON.parse(trimmed) as unknown;
+    if (parsed && typeof parsed === "object") {
+      const content = (parsed as { content?: unknown }).content;
+      if (typeof content === "string" && content.trim()) return content.trim();
+    }
+  } catch {
+    // Fall through to Python dict literal parsing.
+  }
+  const match = CONTENT_KEY_RE.exec(trimmed);
+  if (!match) return trimmed;
+  const decoded = decodePythonQuoted(trimmed, match.index + match[0].length, match[1]!);
+  return decoded?.trim() || trimmed;
 }
 
 function parsePersonaSnippet(value: string | undefined): string[] {
