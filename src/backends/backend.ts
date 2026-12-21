@@ -417,6 +417,7 @@ export interface MemoryVectorIndex {
     indexId: string,
     dimensions: number,
   ): Map<string, Float32Array>;
+  meanVector?(view: MemoryReadView, indexId: string, dimensions: number): Float64Array | undefined;
 }
 
 export class MemoryOperationConflict extends Error {

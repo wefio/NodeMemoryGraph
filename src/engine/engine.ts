@@ -74,6 +74,7 @@ import {
   toMemorySecretRecords,
 } from "./secret-store.ts";
 import { RetrievalVocabulary } from "./operators/retrieval-vocabulary.ts";
+import { OnlineQueryRegisterTracker } from "./operators/query-register-shift.ts";
 import { MemoryPlan } from "./plan.ts";
 import {
   PRODUCTION_ENGINE_SEARCH_GRAPH,
@@ -176,6 +177,7 @@ export class MemoryEngine {
 
   private readonly fallbackCf = new InMemoryImplicitCfStore();
   private readonly secretPointers = new EphemeralSecretPointerRegistry();
+  private readonly queryRegister = new OnlineQueryRegisterTracker();
 
   /** Record a behavioral co-use signal; best-effort and never part of factual truth. */
   recordCoActivation(input: Omit<ImplicitCfRecordInput, "namespace">): void {
@@ -810,12 +812,23 @@ export class MemoryEngine {
           ? { ...options, rerankGraph: graphs.rerankGraph }
           : options;
       const planOptions = resolveEnginePlanOptions(port, graphs);
+      const effectiveSemantic =
+        semantic?.mode === "hybrid" && semantic.vector.length > 0 && port.vectorMean
+          ? {
+              ...semantic,
+              vector: this.queryRegister.shiftAndRecord(
+                semantic.indexId,
+                semantic.vector,
+                port.vectorMean(semantic.indexId, semantic.vector.length),
+              ),
+            }
+          : semantic;
       return executeEngineSearchGraph(
         {
           text,
           options: effectiveOptions,
           callerNow: port.now,
-          semantic,
+          semantic: effectiveSemantic,
           exact,
         },
         { ...port, retrievalVocabulary: this.vocabulary },

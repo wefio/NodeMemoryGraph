@@ -149,6 +149,7 @@ export interface MemorySnapshotPort {
     indexId: string,
     dimensions: number,
   ) => Map<string, Float32Array>;
+  readonly vectorMean?: (indexId: string, dimensions: number) => Float64Array | undefined;
 }
 
 /** Construct a narrow read-only snapshot port stamped with namespace, revision, and clock. */
@@ -203,6 +204,12 @@ export function createSnapshotPort(
             ? {
                 vectorEmbeddings: (ids, indexId, dimensions) =>
                   backend.vectorIndex!.vectorsForIds!(view, ids, indexId, dimensions),
+              }
+            : {}),
+          ...(backend.vectorIndex.meanVector
+            ? {
+                vectorMean: (indexId, dimensions) =>
+                  backend.vectorIndex!.meanVector!(view, indexId, dimensions),
               }
             : {}),
         }
