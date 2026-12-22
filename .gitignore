@@ -39,6 +39,10 @@ evals/snapshots/
 *.sqlite-wal
 .wrangler/
 
+# Native Rust build artifacts (keep Cargo.lock tracked)
+native/nmg-datafusion/target/
+*.node
+
 # File-content hot-zone manifest (runtime state; contains absolute paths)
 /.nmg-search-scope
 

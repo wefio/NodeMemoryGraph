@@ -1,0 +1,498 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { describe, it } from "node:test";
+import {
+  DataFusionProjection,
+  loadDataFusionNative,
+  type DataFusionFallbackEvent,
+} from "../../src/compute/datafusion-backend.ts";
+import {
+  bumpDataFusionRevision,
+  loadProjectionFromSqlite,
+  openSearchSnapshot,
+  queryFtsScatterScores,
+  readDataFusionRevision,
+} from "../../src/compute/datafusion-sqlite.ts";
+
+function makeSyntheticBatch(
+  rows: number,
+  dims: number,
+  sessions: number,
+  seed: number,
+  idPrefix = "m",
+) {
+  let a = seed >>> 0;
+  const rng = () => {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const ids: string[] = [];
+  const sessionIds: string[] = [];
+  const turnOrds = new Int32Array(rows);
+  const tsMs = new Float64Array(rows);
+  const speakers: string[] = [];
+  const lex = new Float64Array(rows);
+  const vectors = new Float32Array(rows * dims);
+  for (let i = 0; i < rows; i++) {
+    ids.push(`${idPrefix}_${String(i).padStart(5, "0")}`);
+    sessionIds.push(`sess_${String(i % sessions).padStart(3, "0")}`);
+    turnOrds[i] = Math.floor(i / sessions);
+    tsMs[i] = 1700000000000 + i * 1000;
+    speakers.push(i % 2 === 0 ? "user" : "assistant");
+    lex[i] = Number((rng() * 0.8).toFixed(4));
+    let norm = 0;
+    for (let d = 0; d < dims; d++) {
+      const v = rng() * 2 - 1;
+      vectors[i * dims + d] = v;
+      norm += v * v;
+    }
+    const inv = 1 / Math.sqrt(norm || 1);
+    for (let d = 0; d < dims; d++) vectors[i * dims + d]! *= inv;
+  }
+  return { ids, sessionIds, turnOrds, tsMs, speakers, lex, vectors };
+}
+
+function makeQuery(dims: number, seed: number): Float32Array {
+  return makeSyntheticBatch(1, dims, 1, seed).vectors;
+}
+
+const native = loadDataFusionNative();
+
+describe(
+  "datafusion-projection (integration)",
+  { skip: !native && "native addon not built" },
+  () => {
+    it("preserves same-session window ordering across Sealed + Growing and eliminates full sort/repartition", async () => {
+      const proj = new DataFusionProjection({
+        dims: 32,
+        mrlPrefixDim: 8,
+        partitionCount: 4,
+        native: native!,
+      });
+      const sealed = makeSyntheticBatch(8, 32, 2, 11, "s");
+      proj.engine.loadSealed(sealed, 1);
+
+      const delta = makeSyntheticBatch(2, 32, 2, 22, "g");
+      delta.turnOrds[0] = 1; // interleaved inside sess_000 between sealed turn 0 and 2
+      delta.turnOrds[1] = 1;
+      proj.engine.applyDelta(delta, 2);
+
+      const df = proj.native;
+      const plan = proj.engine
+        .snapshot({ exactRevision: 2 })
+        .withColumn(
+          "prev_turn",
+          df
+            .dfWindow(df.dfCol("turn_ord"), {
+              func: "lag",
+              offset: 1,
+              partitionBy: ["session_id"],
+              orderBy: ["turn_ord", "id"],
+            })
+            .fillNull(df.dfLitI32(-1))
+            .cast("f64"),
+        )
+        .select([
+          df.dfCol("id"),
+          df.dfCol("session_id"),
+          df.dfCol("turn_ord"),
+          df.dfCol("prev_turn"),
+        ])
+        .sort(
+          [df.dfCol("session_id"), df.dfCol("turn_ord"), df.dfCol("id")],
+          [false, false, false],
+        );
+
+      const explain = await plan.explain();
+      assert.equal(explain.hasRepartitionExec, false);
+
+      const res = await plan.collect();
+      const prevVals = res.extraF64[0]!.values;
+      const sess0: Array<{ id: string; turn: number; prev: number }> = [];
+      for (let i = 0; i < res.rowCount; i++) {
+        if (res.sessionId![i] === "sess_000") {
+          sess0.push({ id: res.id![i]!, turn: res.turnOrd![i]!, prev: prevVals[i]! });
+        }
+      }
+      assert.equal(sess0.length, 5);
+      for (let i = 0; i < sess0.length; i++) {
+        assert.equal(sess0[i]!.prev, i === 0 ? -1 : sess0[i - 1]!.turn);
+      }
+    });
+
+    it("enforces MVCC isolation for normal deletes and real-time fence for explicit forgets", async () => {
+      const proj = new DataFusionProjection({
+        dims: 16,
+        partitionCount: 4,
+        maxRetainedRevisions: 4,
+        native: native!,
+      });
+      proj.engine.loadSealed(makeSyntheticBatch(10, 16, 2, 5, "m"), 1);
+
+      // Normal delete (no fence): rev 1 retains row, rev 2 hides it
+      proj.engine.deleteIds(["m_00002"], false, 2);
+      const r1 = await proj.engine
+        .snapshot({ exactRevision: 1 })
+        .select([native!.dfCol("id")])
+        .collect();
+      const r2 = await proj.engine
+        .snapshot({ exactRevision: 2 })
+        .select([native!.dfCol("id")])
+        .collect();
+      assert.equal(r1.id!.includes("m_00002"), true);
+      assert.equal(r2.id!.includes("m_00002"), false);
+
+      // Explicit forget (with fence): even older rev 1 immediately hides forgotten row
+      proj.engine.deleteIds(["m_00000"], true, 3);
+      const r1AfterForget = await proj.engine
+        .snapshot({ exactRevision: 1 })
+        .select([native!.dfCol("id")])
+        .collect();
+      const r3AfterForget = await proj.engine
+        .snapshot({ exactRevision: 3 })
+        .select([native!.dfCol("id")])
+        .collect();
+      assert.equal(r1AfterForget.id!.includes("m_00000"), false);
+      assert.equal(r3AfterForget.id!.includes("m_00000"), false);
+
+      // Per-segment compaction (>15% tombstone ratio only)
+      const compact = proj.engine.compact(false, 4);
+      assert.ok(compact.compactedPartitions.length >= 1);
+      assert.ok(compact.reclaimedTombstones >= 2);
+    });
+
+    it("cancels one request among 16 concurrent queries without affecting siblings", async () => {
+      const proj = new DataFusionProjection({
+        dims: 64,
+        mrlPrefixDim: 16,
+        partitionCount: 4,
+        maxConcurrent: 4,
+        native: native!,
+      });
+      proj.engine.loadSealed(makeSyntheticBatch(2000, 64, 50, 3, "c"), 1);
+      const q = makeQuery(64, 99);
+      const ac = new AbortController();
+      const tasks = Array.from({ length: 16 }, (_, idx) => {
+        if (idx === 7) ac.abort(new Error("single-cancel"));
+        return proj.execute(
+          { exactRevision: 1 },
+          (root, df, p) =>
+            root
+              .withColumn("sim", p.vecDot(q))
+              .select([df.dfCol("id"), df.dfCol("sim")])
+              .sort([df.dfCol("sim"), df.dfCol("id")], [true, false])
+              .limit(10),
+          idx === 7 ? ac.signal : undefined,
+        );
+      });
+      const settled = await Promise.allSettled(tasks);
+      assert.equal(settled[7]!.status, "rejected");
+      const fulfilled = settled.filter((s) => s.status === "fulfilled");
+      assert.equal(fulfilled.length, 15);
+    });
+
+    it("emits fallback telemetry and returns identical result when primary fails", async () => {
+      const events: DataFusionFallbackEvent[] = [];
+      const proj = new DataFusionProjection({
+        dims: 16,
+        partitionCount: 2,
+        native: native!,
+        onFallback: (e) => events.push(e),
+      });
+      const res = await proj.executeWithFallback(
+        "hybrid_w3",
+        42n,
+        async () => {
+          throw new Error("simulated-df-error");
+        },
+        async () => ["fallback_id"],
+      );
+      assert.equal(res.usedFallback, true);
+      assert.deepEqual(res.value, ["fallback_id"]);
+      assert.equal(events.length, 1);
+      assert.equal(events[0]!.revision, 42n);
+      assert.equal(events[0]!.queryShape, "hybrid_w3");
+    });
+
+    it("syncs SQLite vectors + real nmg_memory_fts (-bm25) under one transactional SearchSnapshot", async () => {
+      const dir = mkdtempSync(join(tmpdir(), "nmg-df-sql-"));
+      const dbPath = join(dir, "test.sqlite");
+      const db = new DatabaseSync(dbPath);
+      try {
+        db.exec(`
+        CREATE TABLE nmg_memory_vectors (
+          namespace TEXT NOT NULL, model TEXT NOT NULL, id TEXT NOT NULL,
+          dimensions INTEGER NOT NULL, vector BLOB NOT NULL,
+          PRIMARY KEY(namespace, model, id)
+        );
+        CREATE TABLE nmg_memories (
+          namespace TEXT NOT NULL, id TEXT NOT NULL,
+          source_session_id TEXT, session_id TEXT, event_time INTEGER,
+          created_at INTEGER, source_actor TEXT,
+          PRIMARY KEY(namespace, id)
+        );
+        CREATE VIRTUAL TABLE nmg_memory_fts USING fts5(statement);
+        CREATE TABLE nmg_memory_fts_rows (
+          namespace TEXT NOT NULL, key TEXT NOT NULL, fts_rowid INTEGER NOT NULL,
+          PRIMARY KEY(namespace, key)
+        );
+      `);
+        const dims = 16;
+        const batch = makeSyntheticBatch(4, dims, 2, 77, "sql");
+        const texts = [
+          "quantum photonics lab experiment",
+          "ordinary coffee break note",
+          "quantum entanglement research paper",
+          "weekend hiking trail map",
+        ];
+        for (let i = 0; i < 4; i++) {
+          const vecSlice = batch.vectors.subarray(i * dims, (i + 1) * dims);
+          db.prepare(
+            "INSERT INTO nmg_memory_vectors (namespace, model, id, dimensions, vector) VALUES (?, ?, ?, ?, ?)",
+          ).run(
+            "ns",
+            "test-model",
+            batch.ids[i]!,
+            dims,
+            new Uint8Array(vecSlice.buffer, vecSlice.byteOffset, vecSlice.byteLength),
+          );
+          db.prepare(
+            "INSERT INTO nmg_memories (namespace, id, source_session_id, event_time, source_actor) VALUES (?, ?, ?, ?, ?)",
+          ).run("ns", batch.ids[i]!, batch.sessionIds[i]!, batch.tsMs[i]!, batch.speakers[i]!);
+          const info = db
+            .prepare("INSERT INTO nmg_memory_fts (statement) VALUES (?)")
+            .run(texts[i]!);
+          db.prepare(
+            "INSERT INTO nmg_memory_fts_rows (namespace, key, fts_rowid) VALUES (?, ?, ?)",
+          ).run("ns", `memory:${batch.ids[i]!}`, info.lastInsertRowid);
+        }
+
+        const rev1 = bumpDataFusionRevision(db, "ns");
+        assert.equal(rev1, 1n);
+        assert.equal(readDataFusionRevision(db, "ns"), 1n);
+
+        const proj = new DataFusionProjection({ dims, partitionCount: 2, native: native! });
+        const loaded = loadProjectionFromSqlite(db, proj, "ns", "test-model");
+        assert.equal(loaded.rowCount, 4);
+        assert.equal(loaded.revision, 1n);
+
+        const snap = openSearchSnapshot(db, proj, "ns", "quantum", loaded.slotById, 10);
+        assert.equal(snap.lexical.hitCount, 2);
+        assert.equal(snap.revision, 1n);
+
+        const ftsCheck = queryFtsScatterScores(
+          db,
+          "ns",
+          "quantum",
+          loaded.slotById,
+          loaded.rowCount,
+          1,
+        );
+        assert.equal(ftsCheck.hitCount, 1);
+
+        const q = makeQuery(dims, 55);
+        const res = (await proj.execute({ exactRevision: Number(snap.revision) }, (root, df, p) =>
+          root
+            .withColumn("sim", p.vecDot(q))
+            .withColumn("fts", p.ftsScatter(snap.lexical.slots!, snap.lexical.scores!))
+            .withColumn("score", df.dfCol("sim").add(df.dfCol("fts")))
+            .select([df.dfCol("id"), df.dfCol("fts"), df.dfCol("score")])
+            .sort([df.dfCol("score"), df.dfCol("id")], [true, false])
+            .limit(4),
+        )) as Awaited<
+          ReturnType<ReturnType<DataFusionProjection["engine"]["snapshot"]>["collect"]>
+        >;
+        assert.equal(res.rowCount, 4);
+        const ftsVals = res.extraF64.find((c) => c.name === "fts")!.values;
+        assert.ok(ftsVals.some((v) => v > 0));
+      } finally {
+        db.close();
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+
+    it("matches streaming chunked load, Rust-side batchVectorTopK, and tombstone-projected W4", async () => {
+      const dims = 32;
+      const rows = 200;
+      const full = makeSyntheticBatch(rows, dims, 10, 777, "st");
+      const streamProj = new DataFusionProjection({
+        dims,
+        mrlPrefixDim: 8,
+        partitionCount: 4,
+        native: native!,
+      });
+      streamProj.engine.beginLoad(1);
+      const chunk = 50;
+      for (let off = 0; off < rows; off += chunk) {
+        const end = Math.min(rows, off + chunk);
+        streamProj.engine.appendLoadChunk({
+          ids: full.ids.slice(off, end),
+          sessionIds: full.sessionIds.slice(off, end),
+          turnOrds: full.turnOrds.subarray(off, end),
+          tsMs: full.tsMs.subarray(off, end),
+          speakers: full.speakers.slice(off, end),
+          lex: full.lex.subarray(off, end),
+          vectors: full.vectors.subarray(off * dims, end * dims),
+        });
+      }
+      streamProj.engine.finishLoad();
+
+      // 16-query batchVectorTopK parity against single vecDot queries
+      const qc = 16;
+      const qMat = new Float32Array(qc * dims);
+      const qs: Float32Array[] = [];
+      for (let i = 0; i < qc; i++) {
+        const q = makeQuery(dims, 900 + i);
+        qs.push(q);
+        qMat.set(q, i * dims);
+      }
+      const batchTop = await streamProj.batchVectorTopK(qMat, qc, 10, { exactRevision: 1 });
+      assert.equal(batchTop.length, qc);
+      for (let i = 0; i < qc; i++) {
+        const single = await streamProj.engine
+          .snapshot({ exactRevision: 1 })
+          .withColumn("sim", streamProj.vecDot(qs[i]!))
+          .select([native!.dfCol("id"), native!.dfCol("sim")])
+          .sort([native!.dfCol("sim"), native!.dfCol("id")], [true, false])
+          .limit(10)
+          .collect();
+        assert.deepEqual(batchTop[i]!.ids, single.id);
+        const simVals = single.extraF64[0]!.values;
+        for (let k = 0; k < 10; k++) {
+          assert.ok(Math.abs(batchTop[i]!.scores[k]! - simVals[k]!) <= 1e-6);
+        }
+      }
+
+      // W4 pure window correctness when 1% tombstones are active (project-before-filter path)
+      streamProj.engine.deleteIds([full.ids[0]!, full.ids[1]!], false, 2);
+      const df = streamProj.native;
+      const w4Res = await streamProj.engine
+        .snapshot({ exactRevision: 2 })
+        .withColumn(
+          "prev_lex",
+          df
+            .dfWindow(df.dfCol("lex"), {
+              func: "lag",
+              offset: 1,
+              partitionBy: ["session_id"],
+              orderBy: ["turn_ord", "id"],
+            })
+            .fillNull(df.dfLitF64(0)),
+        )
+        .select([df.dfCol("id"), df.dfCol("prev_lex")])
+        .collect();
+      assert.equal(w4Res.rowCount, rows - 2);
+      assert.equal(w4Res.id!.includes(full.ids[0]!), false);
+      assert.equal(w4Res.id!.includes(full.ids[1]!), false);
+    });
+
+    it("executes all 5 zero-Rust-change algorithm drills via direct LogicalPlanBuilder API", async () => {
+      const dims = 32;
+      const proj = new DataFusionProjection({
+        dims,
+        mrlPrefixDim: 8,
+        partitionCount: 4,
+        native: native!,
+      });
+      proj.engine.loadSealed(makeSyntheticBatch(120, dims, 10, 123, "d"), 1);
+      const df = proj.native;
+      const q = makeQuery(dims, 456);
+      const snap = () => proj.engine.snapshot({ exactRevision: 1 });
+
+      // Drill 1: Custom exponential time decay
+      const nowMs = 1700000120000;
+      const ageDays = df
+        .dfLitF64(nowMs)
+        .sub(df.dfCol("ts_ms").cast("f64"))
+        .div(df.dfLitF64(86400000));
+      const decay = ageDays.neg().mul(df.dfLitF64(0.1)).exp();
+      const d1 = await snap()
+        .withColumn("score", proj.vecDot(q).mul(decay))
+        .select([df.dfCol("id"), df.dfCol("score")])
+        .sort([df.dfCol("score"), df.dfCol("id")], [true, false])
+        .limit(10)
+        .collect();
+      assert.equal(d1.rowCount, 10);
+
+      // Drill 2: +-2-hop weighted neighbors
+      const win = (func: "lag" | "lead", offset: number) =>
+        df
+          .dfWindow(df.dfCol("lex"), {
+            func,
+            offset,
+            partitionBy: ["session_id"],
+            orderBy: ["turn_ord", "id"],
+          })
+          .fillNull(df.dfLitF64(0));
+      const d2 = await snap()
+        .withColumn(
+          "score",
+          df
+            .dfCol("lex")
+            .add(win("lag", 1).mul(df.dfLitF64(0.25)))
+            .add(win("lag", 2).mul(df.dfLitF64(0.1)))
+            .add(win("lead", 1).mul(df.dfLitF64(0.25)))
+            .add(win("lead", 2).mul(df.dfLitF64(0.1))),
+        )
+        .select([df.dfCol("id"), df.dfCol("score")])
+        .sort([df.dfCol("score"), df.dfCol("id")], [true, false])
+        .limit(10)
+        .collect();
+      assert.equal(d2.rowCount, 10);
+
+      // Drill 3: Session max-normalized bonus
+      const sessMax = df.dfWindow(df.dfCol("lex"), {
+        func: "max",
+        partitionBy: ["session_id"],
+        orderBy: [],
+      });
+      const d3 = await snap()
+        .withColumn(
+          "norm_lex",
+          df.dfCol("lex").div(df.dfWhen(sessMax.gt(df.dfLitF64(0)), sessMax, df.dfLitF64(1))),
+        )
+        .select([df.dfCol("id"), df.dfCol("norm_lex")])
+        .sort([df.dfCol("norm_lex"), df.dfCol("id")], [true, false])
+        .limit(10)
+        .collect();
+      assert.equal(d3.rowCount, 10);
+      assert.ok(d3.extraF64[0]!.values[0]! <= 1.00001);
+
+      // Drill 4: Two-stage Top-K sessions -> join
+      const topSessions = snap()
+        .groupBy([df.dfCol("session_id")], [df.dfAgg("max", df.dfCol("lex")).alias("s_max")])
+        .sort([df.dfCol("s_max"), df.dfCol("session_id")], [true, false])
+        .limit(3);
+      const d4 = await snap()
+        .join(topSessions, ["session_id"], ["session_id"], "inner")
+        .select([df.dfCol("id"), df.dfCol("s_max")])
+        .sort([df.dfCol("s_max"), df.dfCol("id")], [true, false])
+        .limit(20)
+        .collect();
+      assert.ok(d4.rowCount > 0 && d4.rowCount <= 20);
+
+      // Drill 5: Time-range window (RANGE BETWEEN 5000ms PRECEDING AND 5000ms FOLLOWING)
+      const rangeSum = df.dfWindow(df.dfCol("lex"), {
+        func: "sum",
+        partitionBy: ["session_id"],
+        orderBy: ["ts_ms"],
+        frameUnits: "range",
+        frameStart: -5000,
+        frameEnd: 5000,
+      });
+      const d5 = await snap()
+        .withColumn("range_lex", rangeSum)
+        .select([df.dfCol("id"), df.dfCol("range_lex")])
+        .sort([df.dfCol("range_lex"), df.dfCol("id")], [true, false])
+        .limit(10)
+        .collect();
+      assert.equal(d5.rowCount, 10);
+    });
+  },
+);

@@ -1,0 +1,123 @@
+name: Native DataFusion Addon
+
+on:
+  workflow_dispatch:
+  release:
+    types: [published]
+  push:
+    branches: [main]
+    paths:
+      - "native/nmg-datafusion/**"
+      - ".github/workflows/native-datafusion.yml"
+  pull_request:
+    paths:
+      - "native/nmg-datafusion/**"
+      - ".github/workflows/native-datafusion.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  # On pull requests touching Rust, run a single cheap Linux build + smoke test.
+  pr-smoke:
+    name: PR smoke (linux-x64)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native/nmg-datafusion
+
+      - name: Build portable release addon
+        shell: bash
+        run: |
+          cargo build --manifest-path native/nmg-datafusion/Cargo.toml --release --locked
+          cp "native/nmg-datafusion/target/release/libnmg_datafusion.so" "native/nmg-datafusion/nmg-datafusion.linux-x64.node"
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+
+      - name: Run DataFusion smoke tests
+        shell: bash
+        run: |
+          node --experimental-strip-types --test tests/core/retrieval/datafusion-backend.test.ts tests/integration/datafusion-projection.test.ts
+
+  # Full multi-platform release matrix runs only on main pushes, releases, or manual dispatch.
+  build:
+    name: build (${{ matrix.target }})
+    if: github.event_name != 'pull_request'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: linux-x64
+            rust_target: ""
+            lib: libnmg_datafusion.so
+            artifact: nmg-datafusion.linux-x64.node
+            smoke: true
+          - os: macos-latest
+            target: darwin-arm64
+            rust_target: ""
+            lib: libnmg_datafusion.dylib
+            artifact: nmg-datafusion.darwin-arm64.node
+            smoke: true
+          - os: macos-latest
+            target: darwin-x64
+            rust_target: x86_64-apple-darwin
+            lib: libnmg_datafusion.dylib
+            artifact: nmg-datafusion.darwin-x64.node
+            smoke: false
+          - os: windows-latest
+            target: win32-x64
+            rust_target: ""
+            lib: nmg_datafusion.dll
+            artifact: nmg-datafusion.win32-x64.node
+            smoke: true
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust_target }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native/nmg-datafusion
+
+      - name: Build portable release addon
+        shell: bash
+        run: |
+          if [ -n "${{ matrix.rust_target }}" ]; then
+            cargo build --manifest-path native/nmg-datafusion/Cargo.toml --release --locked --target "${{ matrix.rust_target }}"
+            cp "native/nmg-datafusion/target/${{ matrix.rust_target }}/release/${{ matrix.lib }}" "native/nmg-datafusion/${{ matrix.artifact }}"
+          else
+            cargo build --manifest-path native/nmg-datafusion/Cargo.toml --release --locked
+            cp "native/nmg-datafusion/target/release/${{ matrix.lib }}" "native/nmg-datafusion/${{ matrix.artifact }}"
+          fi
+
+      - uses: actions/setup-node@v6
+        if: matrix.smoke
+        with:
+          node-version: "24"
+
+      - name: Run DataFusion smoke tests
+        if: matrix.smoke
+        shell: bash
+        run: |
+          node --experimental-strip-types --test tests/core/retrieval/datafusion-backend.test.ts tests/integration/datafusion-projection.test.ts
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: native/nmg-datafusion/${{ matrix.artifact }}
+          if-no-files-found: error
