@@ -263,20 +263,24 @@ const CJK_SUBSTRING_RUN_PATTERN =
   /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\u3005\u30FC\uFF70]{3,}/gu;
 
 /**
- * SQLite unicode61 keeps a contiguous CJK run as one token. Append explicit
- * character bigrams so a longer recall question can match a shorter CJK
- * phrase (and vice versa) without requiring a platform-specific tokenizer.
- * The original text remains indexed for exact phrase and non-CJK retrieval.
+ * SQLite unicode61 keeps a contiguous CJK run as one token. Replace each CJK run
+ * of length >= 2 with explicit space-separated bigrams (preserving term frequency)
+ * so BM25 document-length normalization is not skewed by duplicating the raw run.
+ * Exact surface substrings remain indexed in `nmg_memory_surface_fts` (trigram).
+ * Latin/numeric tokens and single-character CJK runs are preserved unchanged.
  */
 export function ftsIndexedText(value: string): string {
-  const bigrams: string[] = [];
-  for (const match of value.matchAll(CJK_RUN_PATTERN)) {
-    const run = match[0];
+  let replaced = false;
+  const next = value.replace(CJK_RUN_PATTERN, (run) => {
+    if (run.length < 2) return run;
+    replaced = true;
+    const bigrams: string[] = [];
     for (let index = 0; index < run.length - 1; index += 1) {
       bigrams.push(run.slice(index, index + 2));
     }
-  }
-  return bigrams.length > 0 ? `${value} ${[...new Set(bigrams)].join(" ")}` : value;
+    return ` ${bigrams.join(" ")} `;
+  });
+  return replaced ? next.replace(/\s+/gu, " ").trim() : value;
 }
 
 /** Text stored in the punctuation-preserving trigram index. This index is a
