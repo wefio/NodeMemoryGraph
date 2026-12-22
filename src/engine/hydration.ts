@@ -143,6 +143,12 @@ export interface MemorySnapshotPort {
     channels?: MemoryResponseChannels,
     execution?: SnapshotResponseExecution,
   ) => MemoryHybridPage;
+  readonly allHybridCandidatesAsync?: (
+    query: MemoryEntityQuery & { text: string },
+    semantic?: MemoryVectorQuery,
+    channels?: MemoryResponseChannels,
+    execution?: SnapshotResponseExecution,
+  ) => Promise<MemoryHybridPage>;
   readonly vectorCandidates?: (
     query: MemoryEntityQuery,
     semantic: MemoryVectorQuery,
@@ -251,6 +257,12 @@ function optionalQueryMethods(
       ? {
           allHybridCandidates: (query, semantic, channels, execution) =>
             backend.allHybridCandidates!(view, query, semantic, channels, execution),
+        }
+      : {}),
+    ...(backend.allHybridCandidatesAsync && !Object.hasOwn(backend, "allHybridCandidates")
+      ? {
+          allHybridCandidatesAsync: (query, semantic, channels, execution) =>
+            backend.allHybridCandidatesAsync!(view, query, semantic, channels, execution),
         }
       : {}),
     ...(backend.hybridCandidates

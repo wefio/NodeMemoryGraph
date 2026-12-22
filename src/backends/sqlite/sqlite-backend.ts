@@ -616,6 +616,78 @@ export class SqliteMemoryBackend implements MemoryBackend {
     channels: MemoryResponseChannels = "hybrid",
     execution: SnapshotResponseExecution = {},
   ): MemoryHybridPage {
+    return this.buildAllHybridCandidatesSync(view, query, semantic, channels, execution);
+  }
+
+  async allHybridCandidatesAsync(
+    view: MemoryReadView,
+    query: MemoryEntityQuery & { text: string },
+    semantic?: MemoryVectorQuery,
+    channels: MemoryResponseChannels = "hybrid",
+    execution: SnapshotResponseExecution = {},
+  ): Promise<MemoryHybridPage> {
+    const { vectorRead, termPostings, trace, retainPrimaryVectors } = execution;
+    const useDataFusion =
+      semantic &&
+      channels !== "bm25" &&
+      channels !== "match" &&
+      vectorRead !== "eligible-scan" &&
+      vectorRead !== "cached-exact" &&
+      this.vectorIndex.canScoreWithDataFusion(view, semantic, retainPrimaryVectors);
+    if (!useDataFusion) {
+      return this.allHybridCandidates(view, query, semantic, channels, execution);
+    }
+    const db = this.reader(view);
+    const filter = buildMemoryQueryFilter(this.namespace, query, "m");
+    const { memories, turns, projection } = this.snapshotRecords(
+      db,
+      view,
+      filter,
+      query,
+      execution,
+    );
+    const ids =
+      projection && memories.length === projection.ids.length
+        ? projection.ids
+        : memories.map(({ id }) => id);
+    const { matchOnly, matched, lexical } = this.resolveHybridChannels(
+      db,
+      query.text,
+      ids,
+      channels,
+      termPostings,
+      trace,
+      projection,
+    );
+    const res = await this.vectorIndex.scoresWithDataFusionAsync(
+      view,
+      ids,
+      semantic,
+      undefined,
+      trace,
+    );
+    const page: MemoryHybridPage = {
+      exhaustive: true,
+      ...(matchOnly ? { independentMatch: true as const } : {}),
+      vectorIds: [],
+      lexicalIds: [],
+      candidates: measureEvaluation(trace, "sqliteTurnMetadata", () =>
+        this.buildHybridCandidates(db, memories, lexical, res.scores, matched, matchOnly, turns),
+      ),
+    };
+    attachHiddenHandle(page, "vectorSoa", res.vectorSoa);
+    attachHiddenHandle(page, "normalizedStatements", projection?.normalizedStatements);
+    attachHiddenHandle(page, "cjkPostings", projection?.cjkPostings);
+    return page;
+  }
+
+  private buildAllHybridCandidatesSync(
+    view: MemoryReadView,
+    query: MemoryEntityQuery & { text: string },
+    semantic?: MemoryVectorQuery,
+    channels: MemoryResponseChannels = "hybrid",
+    execution: SnapshotResponseExecution = {},
+  ): MemoryHybridPage {
     const { vectorRead, termPostings, trace, retainPrimaryVectors } = execution;
     const db = this.reader(view);
     const filter = buildMemoryQueryFilter(this.namespace, query, "m");
@@ -626,7 +698,6 @@ export class SqliteMemoryBackend implements MemoryBackend {
       query,
       execution,
     );
-    // Projection filtering only removes rows and never reorders or duplicates them.
     const ids =
       projection && memories.length === projection.ids.length
         ? projection.ids

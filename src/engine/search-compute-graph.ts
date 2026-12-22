@@ -644,11 +644,15 @@ function needsDense(channels: MemoryResponseChannels) {
   return channels === "embedding" || channels === "match-dense";
 }
 
+function hybridPageReader(port: MemorySnapshotPort) {
+  return port.allHybridCandidatesAsync ?? port.allHybridCandidates;
+}
+
 function readHybridPage(
   port: MemorySnapshotPort,
   analysis: AnalyzedSearchQuery,
   params: Readonly<Record<string, unknown>>,
-): MemoryHybridPage | undefined {
+): MemoryHybridPage | Promise<MemoryHybridPage> | undefined {
   const { semantic, options, text, baseQuery, exact } = analysis;
   const { channels } = params;
   const execution = readSnapshotExecution(params, options.evaluationTrace);
@@ -661,14 +665,11 @@ function readHybridPage(
     return port.allHybridCandidates({ ...baseQuery, text }, semantic, channels, execution);
   }
   if (semantic?.mode !== "hybrid") return undefined;
-  if (params.extent === "snapshot" && !options.evidenceShortlist && port.allHybridCandidates) {
+  const reader = hybridPageReader(port);
+  if (params.extent === "snapshot" && !options.evidenceShortlist && reader) {
     const feedback = params.deferredNodes === true && usesFeedback(options);
-    return port.allHybridCandidates(
-      { ...baseQuery, text },
-      semantic,
-      undefined,
-      feedback ? { ...execution, retainPrimaryVectors: true } : execution,
-    );
+    const exec = feedback ? { ...execution, retainPrimaryVectors: true } : execution;
+    return reader({ ...baseQuery, text }, semantic, undefined, exec);
   }
   const limit = typeof params.shortlistLimit === "number" ? params.shortlistLimit : 100;
   return port.hybridCandidates?.({ ...baseQuery, text, limit }, semantic);
@@ -1361,7 +1362,7 @@ function buildSearchRegistry(): ComputeRegistry<MemorySnapshotPort> {
       const options = { ...analysis.options, ...window };
       const page =
         params.extent === "snapshot" || params.shortlistLimit !== undefined
-          ? readHybridPage(port, { ...analysis, baseQuery, options }, params)
+          ? await readHybridPage(port, { ...analysis, baseQuery, options }, params)
           : undefined;
       const selection = responseSelectionParams(options, params);
       const windowed = page

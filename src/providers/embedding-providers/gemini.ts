@@ -21,6 +21,8 @@ export interface GeminiEmbeddingClientOptions {
   baseUrl?: string;
   model?: string;
   dimensions?: number;
+  /** Optional Matryoshka prefix dimension supported by this adapter. */
+  mrlPrefixDim?: number;
   timeoutMs?: number;
   chunkConcurrency?: number;
   formatStore?: EmbeddingFormatStore;
@@ -35,6 +37,7 @@ export class GeminiEmbeddingClient {
   readonly indexId: string;
   readonly providerIdentity: string;
   readonly dimensions?: number;
+  readonly mrlPrefixDim?: number;
   readonly profile = "gemini-retrieval";
   readonly timeoutMs: number;
   private readonly chunkConcurrency: number;
@@ -51,6 +54,12 @@ export class GeminiEmbeddingClient {
     this.model = options.model ?? "gemini-embedding-001";
     this.modelPath = this.model.startsWith("models/") ? this.model : `models/${this.model}`;
     this.dimensions = options.dimensions;
+    this.mrlPrefixDim =
+      options.mrlPrefixDim !== undefined &&
+      Number.isInteger(options.mrlPrefixDim) &&
+      options.mrlPrefixDim > 0
+        ? options.mrlPrefixDim
+        : undefined;
     this.timeoutMs = Math.max(1, Math.floor(options.timeoutMs ?? 10_000));
     this.chunkConcurrency = Math.max(1, Math.floor(options.chunkConcurrency ?? 4));
     this.observeAttempt = options.observeAttempt;
@@ -136,6 +145,7 @@ export const geminiEmbeddingProvider: EmbeddingProviderFactory = {
       baseUrl: environment.NMG_EMBED_BASE_URL,
       model: environment.NMG_EMBED_MODEL,
       dimensions: optionalNumber(environment.NMG_EMBED_DIMENSIONS),
+      mrlPrefixDim: optionalNumber(environment.NMG_EMBED_MRL_PREFIX_DIM),
       timeoutMs: optionalNumber(environment.NMG_EMBED_TIMEOUT_MS),
       chunkConcurrency: optionalNumber(environment.NMG_EMBED_CHUNK_CONCURRENCY),
       ...options,

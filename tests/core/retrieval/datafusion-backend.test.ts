@@ -15,6 +15,11 @@ import {
   type DualTrackShadowTelemetry,
   type RankedVectorHit,
 } from "../../../src/compute/datafusion-search-bridge.ts";
+import { resolveDataFusionRuntimeMode } from "../../../src/backends/sqlite/sqlite-datafusion.ts";
+import {
+  GeminiEmbeddingClient,
+  geminiEmbeddingProvider,
+} from "../../../src/providers/embedding-providers/gemini.ts";
 
 describe("datafusion-backend (unit)", () => {
   it("resolves mrlPrefixDim strictly from adapter capability metadata", () => {
@@ -217,5 +222,34 @@ describe("datafusion-backend (unit)", () => {
     assert.equal(fallbacks.length, 1);
     assert.equal(fallbacks[0]!.revision, 7n);
     assert.equal(fallbacks[0]!.queryShape, "batch_vector_topk");
+  });
+
+  it("aligns GeminiEmbeddingClient.mrlPrefixDim and resolves runtime modes", () => {
+    const direct = new GeminiEmbeddingClient({ apiKey: "k", mrlPrefixDim: 256 });
+    assert.equal(direct.mrlPrefixDim, 256);
+    const bad = new GeminiEmbeddingClient({ apiKey: "k", mrlPrefixDim: 0 });
+    assert.equal(bad.mrlPrefixDim, undefined);
+
+    const fromEnv = geminiEmbeddingProvider.create({
+      GEMINI_API_KEY: "k",
+      NMG_EMBED_MRL_PREFIX_DIM: "512",
+    });
+    assert.equal(fromEnv.mrlPrefixDim, 512);
+
+    assert.deepEqual(resolveDataFusionRuntimeMode({}), {
+      mode: "auto",
+      minRows: 2000,
+      mrlPrefixDim: undefined,
+    });
+    assert.deepEqual(
+      resolveDataFusionRuntimeMode({
+        NMG_DATAFUSION_MODE: "shadow",
+        NMG_DATAFUSION_MIN_ROWS: "100",
+        NMG_EMBED_MRL_PREFIX_DIM: "256",
+      }),
+      { mode: "shadow", minRows: 100, mrlPrefixDim: 256 },
+    );
+    assert.equal(resolveDataFusionRuntimeMode({ NMG_DATAFUSION_MODE: "off" }).mode, "off");
+    assert.equal(resolveDataFusionRuntimeMode({ NMG_DATAFUSION_MODE: "primary" }).minRows, 1);
   });
 });
