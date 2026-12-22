@@ -55,6 +55,10 @@
   - 5 项 0 改 Rust 算法演练（指数时间衰减、±2 跳窗口、会话归一化、两段 Top-K join、`RANGE BETWEEN`）全部通过。
 - `DataFusionDualTrackBridge` 默认保持 `off`，不改变现网检索默认行为，直到影子模式在真实流量上完成对拍。
 - `FairSpillPool` 在跨查询共享池下真实生效，已验证 150k 全排序在 `24 MB` 限额下可完成本地溢盘。
+- 50k × 1024d（`mrlPrefixDim = 256`，3 轮中位数）标定后更新 `src/compute/datafusion-backend.ts` 默认参数：
+  - `batchThreshold = 4`（维持：`3` 为 `1.02×`，`4` 为 `1.38×`，`32` 达 `4.76×` / `1,312 QPS`）。
+  - `maxConcurrent = 16`（由 `4` 调整：16 并发 W1 吞吐 `322 → 417 QPS` `+30%`、W3 `216 → 303 QPS` `+40%`，W3 16 并发 P95 `74.0 → 52.8 ms` `-29%`）。
+  - 默认 `partitionCount` 上限 `8`（由 `16` 调整：单查 W1 最快 `5.24 ms`、W3 `8.66 ms`，且 16 并发 W3 P95 更优 `68.8 ms` vs `71.7 ms`）。
 
 ## 延后事项
 

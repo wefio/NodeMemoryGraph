@@ -267,7 +267,7 @@ export function resolvePhysicalPartitionCount(requested?: number): number {
     return requested;
   }
   const detected = cpus().length || 4;
-  return Math.max(1, Math.min(detected, 16));
+  return Math.max(1, Math.min(detected, 8));
 }
 
 /** Resolve normalized MRL prefix dimension solely from adapter capability metadata. */
@@ -285,7 +285,7 @@ export class DataFusionAdmissionGate {
   private readonly maxConcurrent: number;
   private readonly waiters: Array<() => void> = [];
 
-  constructor(maxConcurrent = 4) {
+  constructor(maxConcurrent = 16) {
     this.maxConcurrent = Math.max(1, maxConcurrent);
   }
 
@@ -376,7 +376,7 @@ export class DataFusionProjection {
     this.mrlPrefixDim = resolveMrlPrefixDim(options.dims, options.mrlPrefixDim);
     this.isSplitMrl = this.mrlPrefixDim !== undefined;
     this.partitionCount = resolvePhysicalPartitionCount(options.partitionCount);
-    this.admission = new DataFusionAdmissionGate(options.maxConcurrent ?? 4);
+    this.admission = new DataFusionAdmissionGate(options.maxConcurrent ?? 16);
     this.onFallback = options.onFallback;
     this.projectionId = DataFusionProjection.nextProjectionId++;
     this.engine = new mod.NmgEngine({
