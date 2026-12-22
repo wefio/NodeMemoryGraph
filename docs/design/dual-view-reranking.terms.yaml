@@ -3,8 +3,8 @@ terms:
   - term: zWhite5
     aliases: [corpus PCA whitening, All-but-the-Top whitening, 语料级 PCA 白化]
     definition: >-
-      Z-scored cosine similarity computed after subtracting the store mean vector and projecting out the top 5 deterministic PCA components, cached on SegmentedVectorSoa.mutationVersion.
-      扣除语料均值向量并投影消除前 5 个确定性 PCA 主成分后的 z-score 余弦相似度，按 SegmentedVectorSoa.mutationVersion 缓存。
+      Z-scored cosine similarity computed via the exact orthogonal projection identity after subtracting the store mean and projecting out the top 5 PCA components from zero-copy sampled 2-pass block subspace iteration, refreshed lazily on a drift threshold.
+      扣除语料均值并通过零拷贝抽样 2 遍块子空间迭代消除前 5 个 PCA 主成分后，利用正交投影精确恒等式计算并按变更阈值惰性刷新的 z-score 余弦相似度。
     owner: docs/design/dual-view-reranking.md
     anchor: "Vector View 1: Corpus PCA Whitening (`zWhite5`)"
     status: canonical

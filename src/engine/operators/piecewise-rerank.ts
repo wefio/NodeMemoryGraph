@@ -840,6 +840,8 @@ function rankGraphResult(
   queryVector?: Float32Array,
   vectorSoa?: RerankContext["vectorSoa"],
   cjkPostings?: RerankContext["cjkPostings"],
+  precomputedWhiteScores?: RerankContext["precomputedWhiteScores"],
+  datafusionVectors?: RerankContext["datafusionVectors"],
 ): string[] | ScoredRanking {
   return evaluateSyncComputeGraph<
     readonly ScoredCandidateId[],
@@ -855,6 +857,8 @@ function rankGraphResult(
     vectorSoa,
     cjkPostings,
     queryVector,
+    precomputedWhiteScores,
+    datafusionVectors,
     terminalLimit: terminalDemand(graph, candidates, limit),
   });
 }
@@ -1018,6 +1022,8 @@ export async function rankCandidatesForSearch(
   queryVector?: Float32Array,
   vectorSoa?: RerankContext["vectorSoa"],
   cjkPostings?: RerankContext["cjkPostings"],
+  precomputedWhiteScores?: RerankContext["precomputedWhiteScores"],
+  datafusionVectors?: RerankContext["datafusionVectors"],
 ): Promise<RerankCandidate[]> {
   const builtin = builtinRanking(queryNeeds, candidates.length);
   const sharedScan = vectorSoa && builtin && currentScan();
@@ -1036,6 +1042,8 @@ export async function rankCandidatesForSearch(
       queryVector,
       vectorSoa,
       cjkPostings,
+      precomputedWhiteScores,
+      datafusionVectors,
       sharedScan,
       terminalLimit: terminalDemand(graph, candidates, limit),
     });
@@ -1068,6 +1076,8 @@ export async function rankCandidatesForSearch(
       queryVector,
       vectorSoa,
       cjkPostings,
+      precomputedWhiteScores,
+      datafusionVectors,
     );
   }
   const profile = trace && traceGraphExecution(trace, "ranking.");
@@ -1099,6 +1109,8 @@ export function rerankCandidatesWithGraph<T extends RerankCandidate>(
   queryVector?: Float32Array,
   vectorSoa?: RerankContext["vectorSoa"],
   cjkPostings?: RerankContext["cjkPostings"],
+  precomputedWhiteScores?: RerankContext["precomputedWhiteScores"],
+  datafusionVectors?: RerankContext["datafusionVectors"],
 ): T[] {
   if (candidates.length < 2) return candidates.slice(0, limit);
   const result = rankGraphResult(
@@ -1113,6 +1125,8 @@ export function rerankCandidatesWithGraph<T extends RerankCandidate>(
     queryVector,
     vectorSoa,
     cjkPostings,
+    precomputedWhiteScores,
+    datafusionVectors,
   );
   return orderedRanking(result, candidates, limit);
 }

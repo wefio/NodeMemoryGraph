@@ -25,18 +25,18 @@ r(i) = 0.85 \cdot \tanh\!\left(W_2 \cdot \tanh(W_1 \cdot \tilde{x}_i + b_1) + b_
 
 ## 向量视图 1：语料级 PCA 白化（`zWhite5`）
 
-单一模型的稠密向量通常存在各向异性：同一用户记忆库中的文本会共享显着的均值方向与前几个主成分（口癖、对话风格或领域背景）。`zWhite5` 采用 **All-but-the-Top** 白化（\(r = 5\) 个主成分，15 次幂迭代）：
+单一模型的稠密向量通常存在各向异性：同一用户记忆库中的文本会共享显着的均值方向与前几个主成分（口癖、对话风格或领域背景）。`zWhite5` 采用 **All-but-the-Top** 白化（\(r = 5\) 个主成分），并通过**零拷贝抽样 2 遍随机块子空间迭代**求解（过采样 \(p = 5\)，块宽 \(k = \min(10, d, M - 1)\)，确定性等距抽样 \(M = \min(N, 4096)\)，再对 \(k \times k\) 投影协方差做 Jacobi 特征分解）：
 
-1. **语料均值 \(\mu\)**：库中全部存活单位向量的均值（存在 `SegmentedVectorSoa` 时调用 `computeMean()`，否则使用查询的有效 `feedbackVectors`）。
-2. **中心化**：对每个向量减去均值 \(c_k = v_k - \mu\)。
-3. **前 5 主成分 \(\{u_1, \dots, u_5\}\)**：使用确定性幂迭代，固定初值 \(u_c^{(0)}[d] = \sin((d + 1)(c + 1) \cdot 1.6180339)\)，每轮对先前主成分做 Gram-Schmidt 正交化，提取后对 \(c_k\) 执行消元（deflation）。
-4. **白化变换**：
+1. **语料均值 \(\mu\)**：对抽样到的存活单位向量求均值，全程不分配 \(N \times d\) 中心化矩阵。
+2. **前 5 主成分 \(\{u_1, \dots, u_5\}\)**：固定正弦初值草图 \(Q^{(0)}\)，执行 2 遍流式协方差乘法 \((X - \mathbf{1}\mu^\top)^\top (X - \mathbf{1}\mu^\top) Q\) 与 Gram-Schmidt 正交化，再从 \(k \times k\) 投影协方差矩阵的特征向量回升得到前 5 个主方向。
+3. **精确代数化简恒等式**：由于正交投影 \(P = I - U U^\top\) 对称且幂等（\(P^\top = P, P^2 = P\)），白化查询 \(q_w = \operatorname{normalize}(P(q - \mu))\) 满足 \(P q_w = q_w\)，因此：
    \[
-   \operatorname{whiten}(v) = \operatorname{normalize}\!\left((v - \mu) - \sum_{c=1}^{5} \left((v - \mu)^\top u_c\right) u_c\right)
+   q_w^\top \operatorname{whiten}(v_i) = \frac{q_w^\top v_i - q_w^\top \mu}{\|P(v_i - \mu)\|_2}
    \]
-5. **打分与标准化**：对具有有效向量的候选计算 \(\operatorname{whiten}(q)^\top \operatorname{whiten}(v_i)\)，并在有效候选集合内做 z-score 标准化；缺失向量的候选记为 `0`。
-
-`computeWhitenedScores` 将 `(mu, pcs)` 缓存在以 `SegmentedVectorSoa` 为键的 `WeakMap` 中，并绑定 `SegmentedVectorSoa.mutationVersion`：任何 `upsert`、`delete` 或 `compact` 都会递增版本号并自动失效缓存，热查询以 O(1) 复用白化基，无需重复计算 PCA。
+   与查询无关的分母倒数 \(1 / \|P(v_i - \mu)\|_2\) 按槽位存为单个 `f32`（50k 行约 200 KB）。
+4. **DataFusion 共享扫描接入**：启用 `nmg-datafusion` 时，Rust 投影层（`native/nmg-datafusion/src/whitening.rs`）在 `SegmentSnapshot` 上缓存 `(mu, pcs, inv_norms)`，查询期通过单次 `vecDotBatch([q, q_w], 2)` 共享扫描同时算出阶段 1 的 `vecDot(q, v)` 与 `vecDot(q_w, v)`，再用 `withWhiteInvNorm` 挂载 `white_inv_norm` 并通过 `precomputedWhiteScores` 传入重排器，JS 侧零候选向量拷贝；同时 `zRocchio` 仅通过 `getVectorsByIds` 点查 Top-5 锚点向量并通过 `scoreQueryForIds` 在 Rust 侧打分，解除 `retainPrimaryVectors` 对 DataFusion 的绕过限制。
+5. **变更阈值惰性刷新**：Rust 投影与 TS `SegmentedVectorSoa` 回退路径仅在首次加载、`compact` 或累计变更达到 \(\max(64, \lfloor 0.05 \cdot N_{\text{basis}} \rfloor)\) 时重算 PCA（\(N_{\text{basis}} < 64\) 的小库在任意变更时刷新）；低于阈值的增量写入仅以 \(O(m \cdot r \cdot d)\) 补充新行的逆范数。
+6. **标准化**：在具有有效向量的候选集合内做 z-score 标准化；缺失向量、\(d \le 5\) 或有效向量不足 2 条时统一记为 `0`。
 
 ## 向量视图 2：Rocchio 伪相关反馈查询扩展（`zRocchio`）
 

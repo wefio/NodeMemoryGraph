@@ -3,6 +3,7 @@ mod plan_api;
 mod runtime;
 mod segment;
 mod vec_ops;
+mod whitening;
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -25,6 +26,9 @@ use crate::segment::{
     SegmentSnapshot, COMPACT_TOMBSTONE_THRESHOLD, DEFAULT_BATCH_SIZE,
 };
 use crate::vec_ops::{dot4_f32, dot_f32, PerQueryTopKAccumulator};
+use crate::whitening::{
+    fit_whitening_state, should_refit, update_inv_norms_for_delta, whiten_query, WhiteningState,
+};
 
 #[napi(object)]
 pub struct EngineConfig {
@@ -80,6 +84,12 @@ pub struct BatchQueryTopK {
     pub ids: Vec<String>,
     pub slots: Int32Array,
     pub scores: Float64Array,
+}
+
+#[napi(object)]
+pub struct WhiteningQueryResult {
+    pub q_white: Float32Array,
+    pub q_white_dot_mu: f64,
 }
 
 #[napi]
@@ -376,6 +386,7 @@ impl NmgEngine {
             forget_fence: Arc::new(HashSet::new()),
             total_rows: 0,
             live_forget_fence: live_forget_fence.clone(),
+            whitening: None,
         };
         let mut revisions = HashMap::new();
         revisions.insert(0, initial.clone());
@@ -514,7 +525,7 @@ impl NmgEngine {
         }
 
         let rev = staging.revision.unwrap_or(state.latest_revision + 1);
-        let snap = SegmentSnapshot {
+        let mut snap = SegmentSnapshot {
             revision: rev,
             schema,
             dims: state.dims,
@@ -524,7 +535,9 @@ impl NmgEngine {
             forget_fence: state.current.forget_fence.clone(),
             total_rows,
             live_forget_fence: state.live_forget_fence.clone(),
+            whitening: None,
         };
+        snap.whitening = fit_whitening_state(&snap).map(Arc::new);
         state.next_slot = total_rows as i32;
         state.id_to_slot = staging.id_to_slot;
         state.latest_revision = rev;
@@ -617,7 +630,7 @@ impl NmgEngine {
         let rev = revision
             .map(|r| r as u64)
             .unwrap_or(state.latest_revision + 1);
-        let snap = SegmentSnapshot {
+        let mut snap = SegmentSnapshot {
             revision: rev,
             schema: state.schema.clone(),
             dims: state.dims,
@@ -627,6 +640,23 @@ impl NmgEngine {
             forget_fence: fence,
             total_rows: new_total,
             live_forget_fence: state.live_forget_fence.clone(),
+            whitening: None,
+        };
+        let added_mutations = n + deleted_slots.len();
+        snap.whitening = match &state.current.whitening {
+            Some(prev)
+                if prev.dims == state.dims
+                    && !should_refit(prev, prev.mutations_since_fit + added_mutations) =>
+            {
+                Some(Arc::new(update_inv_norms_for_delta(
+                    prev,
+                    new_total,
+                    start_slot as usize,
+                    &cols,
+                    added_mutations,
+                )))
+            }
+            _ => fit_whitening_state(&snap).map(Arc::new),
         };
         state.next_slot += n as i32;
         state.latest_revision = rev;
@@ -675,7 +705,7 @@ impl NmgEngine {
         let rev = revision
             .map(|r| r as u64)
             .unwrap_or(state.latest_revision + 1);
-        let snap = SegmentSnapshot {
+        let mut snap = SegmentSnapshot {
             revision: rev,
             schema: state.schema.clone(),
             dims: state.dims,
@@ -685,6 +715,22 @@ impl NmgEngine {
             forget_fence: fence,
             total_rows: state.current.total_rows,
             live_forget_fence: state.live_forget_fence.clone(),
+            whitening: None,
+        };
+        snap.whitening = if slots.is_empty() {
+            state.current.whitening.clone()
+        } else {
+            match &state.current.whitening {
+                Some(prev)
+                    if !should_refit(prev, prev.mutations_since_fit + slots.len()) =>
+                {
+                    Some(Arc::new(WhiteningState {
+                        mutations_since_fit: prev.mutations_since_fit + slots.len(),
+                        ..(**prev).clone()
+                    }))
+                }
+                _ => fit_whitening_state(&snap).map(Arc::new),
+            }
         };
         state.latest_revision = rev;
         state.current = snap.clone();
@@ -758,7 +804,7 @@ impl NmgEngine {
         let rev = revision
             .map(|r| r as u64)
             .unwrap_or(state.latest_revision + 1);
-        let snap = SegmentSnapshot {
+        let mut snap = SegmentSnapshot {
             revision: rev,
             schema: state.schema.clone(),
             dims: state.dims,
@@ -768,7 +814,9 @@ impl NmgEngine {
             forget_fence: fence,
             total_rows: state.current.total_rows,
             live_forget_fence: state.live_forget_fence.clone(),
+            whitening: None,
         };
+        snap.whitening = fit_whitening_state(&snap).map(Arc::new);
         state.latest_revision = rev;
         state.current = snap.clone();
         state.revisions.insert(rev, snap);
@@ -916,6 +964,247 @@ impl NmgEngine {
             state.runtime_env.clone(),
             cancel,
         ))
+    }
+
+    /// Project a unit-normalized query vector through the snapshot's cached PCA whitening basis.
+    #[napi]
+    pub fn whiten_query(
+        &self,
+        query: Float32Array,
+        options: Option<SnapshotOptions>,
+    ) -> Result<Option<WhiteningQueryResult>> {
+        let snap = {
+            let state = self.state.read().unwrap();
+            self.resolve_snapshot_locked(&state, options)?
+        };
+        let Some(w) = &snap.whitening else {
+            return Ok(None);
+        };
+        let Some((q_white, q_white_dot_mu)) = whiten_query(query.as_ref(), w) else {
+            return Ok(None);
+        };
+        Ok(Some(WhiteningQueryResult {
+            q_white: Float32Array::new(q_white),
+            q_white_dot_mu,
+        }))
+    }
+
+    /// Point-lookup alive vectors for only the requested IDs (e.g. top-5 Rocchio anchors).
+    #[napi]
+    pub fn get_vectors_by_ids(
+        &self,
+        ids: Vec<String>,
+        options: Option<SnapshotOptions>,
+    ) -> Result<Vec<Option<Float32Array>>> {
+        let (snap, part_hints) = {
+            let state = self.state.read().unwrap();
+            let snap = self.resolve_snapshot_locked(&state, options)?;
+            let hints = if snap.revision == state.latest_revision {
+                let mut map: HashMap<usize, Vec<(usize, String)>> = HashMap::new();
+                for (idx, id) in ids.iter().enumerate() {
+                    if let Some(&(_slot, part)) = state.id_to_slot.get(id) {
+                        map.entry(part).or_default().push((idx, id.clone()));
+                    }
+                }
+                Some(map)
+            } else {
+                None
+            };
+            (snap, hints)
+        };
+        let mut out: Vec<Option<Float32Array>> = (0..ids.len()).map(|_| None).collect();
+        if ids.is_empty() {
+            return Ok(out);
+        }
+        let dims = snap.dims;
+        let split = match snap.mrl_prefix_dim {
+            Some(p) if p > 0 && p < dims => Some((p, dims - p)),
+            _ => None,
+        };
+        let has_deletes = snap.delete_bitset.deleted_count() > 0;
+        let live_guard = snap.live_forget_fence.read().unwrap();
+        let has_fence = !snap.forget_fence.is_empty() || !live_guard.is_empty();
+
+        let visit_part = |part: &PartitionSegment,
+                          wanted: &HashMap<&str, Vec<usize>>,
+                          dst: &mut [Option<Float32Array>]| {
+            for batch in part.batches.iter() {
+                let n = batch.num_rows();
+                if n == 0 {
+                    continue;
+                }
+                let slots = batch.column(0).as_any().downcast_ref::<ArrowI32>().unwrap();
+                let id_col = batch.column(1).as_any().downcast_ref::<StringArray>().unwrap();
+                match split {
+                    Some((p, tail)) => {
+                        let pl = batch.column(7).as_any().downcast_ref::<FixedSizeListArray>().unwrap();
+                        let tl = batch.column(8).as_any().downcast_ref::<FixedSizeListArray>().unwrap();
+                        let pv = pl.values().as_any().downcast_ref::<ArrowF32>().unwrap().values();
+                        let tv = tl.values().as_any().downcast_ref::<ArrowF32>().unwrap().values();
+                        let p_off = pl.offset() * p;
+                        let t_off = tl.offset() * tail;
+                        for r in 0..n {
+                            let id = id_col.value(r);
+                            let Some(positions) = wanted.get(id) else {
+                                continue;
+                            };
+                            let slot = slots.value(r);
+                            if slot < 0 || (has_deletes && snap.delete_bitset.is_deleted(slot as usize)) {
+                                continue;
+                            }
+                            if has_fence && (snap.forget_fence.contains(id) || live_guard.contains(id)) {
+                                continue;
+                            }
+                            let mut full = Vec::with_capacity(dims);
+                            full.extend_from_slice(&pv[p_off + r * p..p_off + (r + 1) * p]);
+                            full.extend_from_slice(&tv[t_off + r * tail..t_off + (r + 1) * tail]);
+                            for &pos in positions {
+                                dst[pos] = Some(Float32Array::new(full.clone()));
+                            }
+                        }
+                    }
+                    None => {
+                        let vl = batch.column(7).as_any().downcast_ref::<FixedSizeListArray>().unwrap();
+                        let vv = vl.values().as_any().downcast_ref::<ArrowF32>().unwrap().values();
+                        let v_off = vl.offset() * dims;
+                        for r in 0..n {
+                            let id = id_col.value(r);
+                            let Some(positions) = wanted.get(id) else {
+                                continue;
+                            };
+                            let slot = slots.value(r);
+                            if slot < 0 || (has_deletes && snap.delete_bitset.is_deleted(slot as usize)) {
+                                continue;
+                            }
+                            if has_fence && (snap.forget_fence.contains(id) || live_guard.contains(id)) {
+                                continue;
+                            }
+                            let vec = vv[v_off + r * dims..v_off + (r + 1) * dims].to_vec();
+                            for &pos in positions {
+                                dst[pos] = Some(Float32Array::new(vec.clone()));
+                            }
+                        }
+                    }
+                }
+            }
+        };
+
+        if let Some(hints) = part_hints {
+            for (part_idx, entries) in hints {
+                let mut wanted: HashMap<&str, Vec<usize>> = HashMap::with_capacity(entries.len());
+                for (pos, id) in &entries {
+                    wanted.entry(id.as_str()).or_default().push(*pos);
+                }
+                if let Some(part) = snap.partitions.get(part_idx) {
+                    visit_part(part, &wanted, &mut out);
+                }
+            }
+        } else {
+            let mut wanted: HashMap<&str, Vec<usize>> = HashMap::with_capacity(ids.len());
+            for (pos, id) in ids.iter().enumerate() {
+                wanted.entry(id.as_str()).or_default().push(pos);
+            }
+            for part in snap.partitions.iter() {
+                visit_part(part, &wanted, &mut out);
+            }
+        }
+        Ok(out)
+    }
+
+    /// Synchronous AVX2+FMA dot product for only the requested alive IDs (`NaN` for missing/deleted).
+    #[napi]
+    pub fn score_query_for_ids(
+        &self,
+        query: Float32Array,
+        ids: Vec<String>,
+        options: Option<SnapshotOptions>,
+    ) -> Result<Float64Array> {
+        let snap = {
+            let state = self.state.read().unwrap();
+            self.resolve_snapshot_locked(&state, options)?
+        };
+        let dims = snap.dims;
+        if query.len() != dims {
+            return Err(Error::from_reason("query vector length mismatch"));
+        }
+        let mut out = vec![f64::NAN; ids.len()];
+        if ids.is_empty() {
+            return Ok(Float64Array::new(out));
+        }
+        let mut wanted: HashMap<&str, Vec<usize>> = HashMap::with_capacity(ids.len());
+        for (pos, id) in ids.iter().enumerate() {
+            wanted.entry(id.as_str()).or_default().push(pos);
+        }
+        let q = query.as_ref();
+        let split = match snap.mrl_prefix_dim {
+            Some(p) if p > 0 && p < dims => Some((p, dims - p)),
+            _ => None,
+        };
+        let has_deletes = snap.delete_bitset.deleted_count() > 0;
+        let live_guard = snap.live_forget_fence.read().unwrap();
+        let has_fence = !snap.forget_fence.is_empty() || !live_guard.is_empty();
+
+        for part in snap.partitions.iter() {
+            for batch in part.batches.iter() {
+                let n = batch.num_rows();
+                if n == 0 {
+                    continue;
+                }
+                let slots = batch.column(0).as_any().downcast_ref::<ArrowI32>().unwrap();
+                let id_col = batch.column(1).as_any().downcast_ref::<StringArray>().unwrap();
+                match split {
+                    Some((p, tail)) => {
+                        let pl = batch.column(7).as_any().downcast_ref::<FixedSizeListArray>().unwrap();
+                        let tl = batch.column(8).as_any().downcast_ref::<FixedSizeListArray>().unwrap();
+                        let pv = pl.values().as_any().downcast_ref::<ArrowF32>().unwrap().values();
+                        let tv = tl.values().as_any().downcast_ref::<ArrowF32>().unwrap().values();
+                        let p_off = pl.offset() * p;
+                        let t_off = tl.offset() * tail;
+                        for r in 0..n {
+                            let id = id_col.value(r);
+                            let Some(positions) = wanted.get(id) else {
+                                continue;
+                            };
+                            let slot = slots.value(r);
+                            if slot < 0 || (has_deletes && snap.delete_bitset.is_deleted(slot as usize)) {
+                                continue;
+                            }
+                            if has_fence && (snap.forget_fence.contains(id) || live_guard.contains(id)) {
+                                continue;
+                            }
+                            let score = dot_f32(&pv[p_off + r * p..p_off + (r + 1) * p], &q[..p])
+                                + dot_f32(&tv[t_off + r * tail..t_off + (r + 1) * tail], &q[p..]);
+                            for &pos in positions {
+                                out[pos] = score;
+                            }
+                        }
+                    }
+                    None => {
+                        let vl = batch.column(7).as_any().downcast_ref::<FixedSizeListArray>().unwrap();
+                        let vv = vl.values().as_any().downcast_ref::<ArrowF32>().unwrap().values();
+                        let v_off = vl.offset() * dims;
+                        for r in 0..n {
+                            let id = id_col.value(r);
+                            let Some(positions) = wanted.get(id) else {
+                                continue;
+                            };
+                            let slot = slots.value(r);
+                            if slot < 0 || (has_deletes && snap.delete_bitset.is_deleted(slot as usize)) {
+                                continue;
+                            }
+                            if has_fence && (snap.forget_fence.contains(id) || live_guard.contains(id)) {
+                                continue;
+                            }
+                            let score = dot_f32(&vv[v_off + r * dims..v_off + (r + 1) * dims], q);
+                            for &pos in positions {
+                                out[pos] = score;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Ok(Float64Array::new(out))
     }
 
     #[napi]

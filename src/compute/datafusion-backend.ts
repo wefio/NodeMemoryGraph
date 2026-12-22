@@ -115,6 +115,7 @@ export interface DfExprHandle {
 export interface DfPlanHandle {
   filter(predicate: DfExprHandle): DfPlanHandle;
   withColumn(name: string, expr: DfExprHandle): DfPlanHandle;
+  withWhiteInvNorm?(name: string): DfPlanHandle;
   select(exprs: DfExprHandle[]): DfPlanHandle;
   join(
     right: DfPlanHandle,
@@ -168,6 +169,11 @@ export interface DfBatchQueryTopK {
   readonly scores: Float64Array;
 }
 
+export interface DfWhiteningQueryResult {
+  readonly qWhite: Float32Array;
+  readonly qWhiteDotMu: number;
+}
+
 export interface DfEngineHandle {
   beginLoad(revision?: number): void;
   appendLoadChunk(input: DfRowBatchInput): number;
@@ -187,6 +193,19 @@ export interface DfEngineHandle {
     options?: { exactRevision?: number; minRevision?: number },
     cancelHandle?: DfCancelHandle,
   ): DfPlanHandle;
+  whitenQuery?(
+    query: Float32Array,
+    options?: { exactRevision?: number; minRevision?: number },
+  ): DfWhiteningQueryResult | null;
+  getVectorsByIds?(
+    ids: string[],
+    options?: { exactRevision?: number; minRevision?: number },
+  ): Array<Float32Array | null>;
+  scoreQueryForIds?(
+    query: Float32Array,
+    ids: string[],
+    options?: { exactRevision?: number; minRevision?: number },
+  ): Float64Array;
   stats(): DfEngineStats;
 }
 

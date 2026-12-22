@@ -13,6 +13,7 @@ import {
   type SqliteVectorRow,
 } from "../../compute/datafusion-sqlite.ts";
 import { SIMD_MIN_DIMENSIONS } from "../../compute/vector-kernels.ts";
+import type { DataFusionVectorAccess } from "../../engine/operators/rerank-types.ts";
 import type { MemoryVectorDocument, MemoryVectorQuery } from "../backend.ts";
 
 export type DataFusionRuntimeMode = "auto" | "off" | "shadow" | "primary";
@@ -147,6 +148,106 @@ function filterScoresForIds(
     if (Number.isFinite(s)) out.set(id, s);
   }
   return out;
+}
+
+function buildDualViewScoreMaps(
+  ids: readonly string[],
+  rawIds: readonly string[],
+  pairValues: Float64Array,
+  invNorms: Float64Array,
+  qWhiteDotMu: number,
+): { scores: Map<string, number>; whiteScores: Map<string, number> } {
+  const wanted = new Set(ids);
+  const scores = new Map<string, number>();
+  const whiteScores = new Map<string, number>();
+  for (let i = 0; i < rawIds.length; i++) {
+    const id = rawIds[i]!;
+    if (!wanted.has(id)) continue;
+    const rawSim = pairValues[i * 2]!;
+    if (Number.isFinite(rawSim)) scores.set(id, rawSim);
+    const whiteDot = pairValues[i * 2 + 1]!;
+    const inv = invNorms[i]!;
+    const whiteCos = (whiteDot - qWhiteDotMu) * inv;
+    if (Number.isFinite(whiteCos)) whiteScores.set(id, whiteCos);
+  }
+  return { scores, whiteScores };
+}
+
+function hasDualViewSupport(loaded: LoadedState): boolean {
+  const { engine } = loaded.projection;
+  return Boolean(engine.whitenQuery && engine.getVectorsByIds && engine.scoreQueryForIds);
+}
+
+interface DfScoreCollect {
+  id?: string[];
+  extraF64: Array<{ name: string; values: Float64Array }>;
+  batchScores: Array<{ name: string; queryCount: number; values: Float64Array }>;
+}
+
+async function runSingleDotQuery(
+  loaded: LoadedState,
+  ids: readonly string[],
+  qUnit: Float32Array,
+  revOpts: { exactRevision: number },
+): Promise<{ scores: Map<string, number> }> {
+  const res = (await loaded.projection.execute(revOpts, (root, df, p) =>
+    root.withColumn("sim", p.vecDot(qUnit)).select([df.dfCol("id"), df.dfCol("sim")]),
+  )) as DfScoreCollect;
+  const simVals = res.extraF64.find((c) => c.name === "sim")?.values ?? new Float64Array(0);
+  return { scores: filterScoresForIds(ids, res.id ?? [], simVals) };
+}
+
+async function runDataFusionScoreQuery(
+  loaded: LoadedState,
+  ids: readonly string[],
+  qUnit: Float32Array,
+): Promise<{ scores: Map<string, number>; whiteScores?: Map<string, number> }> {
+  const revOpts = { exactRevision: loaded.revision };
+  const whitened = loaded.projection.engine.whitenQuery?.(qUnit, revOpts) ?? null;
+  if (!whitened) return runSingleDotQuery(loaded, ids, qUnit, revOpts);
+  const qPair = new Float32Array(qUnit.length * 2);
+  qPair.set(qUnit, 0);
+  qPair.set(whitened.qWhite, qUnit.length);
+  let usedDual = false;
+  const res = (await loaded.projection.execute(revOpts, (root, df, p) => {
+    const withInvNorm = root.withWhiteInvNorm;
+    if (!withInvNorm) {
+      return root.withColumn("sim", p.vecDot(qUnit)).select([df.dfCol("id"), df.dfCol("sim")]);
+    }
+    usedDual = true;
+    return withInvNorm
+      .call(root.withColumn("pair", p.vecDotBatch(qPair, 2)), "white_inv_norm")
+      .select([df.dfCol("id"), df.dfCol("pair"), df.dfCol("white_inv_norm")]);
+  })) as DfScoreCollect;
+  if (!usedDual) {
+    const simVals = res.extraF64.find((c) => c.name === "sim")?.values ?? new Float64Array(0);
+    return { scores: filterScoresForIds(ids, res.id ?? [], simVals) };
+  }
+  const pairVals = res.batchScores.find((c) => c.name === "pair")?.values ?? new Float64Array(0);
+  const invNorms =
+    res.extraF64.find((c) => c.name === "white_inv_norm")?.values ?? new Float64Array(0);
+  return buildDualViewScoreMaps(ids, res.id ?? [], pairVals, invNorms, whitened.qWhiteDotMu);
+}
+
+function makeVectorAccess(loaded: LoadedState): DataFusionVectorAccess | undefined {
+  const { engine } = loaded.projection;
+  if (!engine.getVectorsByIds || !engine.scoreQueryForIds) return undefined;
+  const rev = { exactRevision: loaded.revision };
+  return {
+    getVectorsByIds(ids: readonly string[]): Map<string, Float32Array> {
+      const list = [...ids];
+      const fetched = engine.getVectorsByIds!(list, rev);
+      const out = new Map<string, Float32Array>();
+      for (let i = 0; i < list.length; i++) {
+        const vec = fetched[i];
+        if (vec) out.set(list[i]!, vec);
+      }
+      return out;
+    },
+    scoreQueryForIds(query: Float32Array, ids: readonly string[]): Float64Array {
+      return engine.scoreQueryForIds!(query, [...ids], rev);
+    },
+  };
 }
 
 function normalizeSqlRowVector(rawBlob: Uint8Array, dims: number): Uint8Array {
@@ -306,7 +407,12 @@ export class SqliteDataFusionCoordinator {
     semantic: MemoryVectorQuery,
     legacy: () => Map<string, number>,
     trace?: EvaluationTrace,
-  ): Promise<{ scores: Map<string, number>; usedDataFusion: boolean }> {
+  ): Promise<{
+    scores: Map<string, number>;
+    whiteScores?: Map<string, number>;
+    datafusionVectors?: DataFusionVectorAccess;
+    usedDataFusion: boolean;
+  }> {
     const cfg = resolveDataFusionRuntimeMode();
     if (cfg.mode === "off" || !ids.length) {
       return { scores: legacy(), usedDataFusion: false };
@@ -315,49 +421,32 @@ export class SqliteDataFusionCoordinator {
     if (!loaded) {
       return { scores: legacy(), usedDataFusion: false };
     }
+    if (cfg.mode !== "shadow" && !hasDualViewSupport(loaded)) {
+      this.onFallback?.({
+        reason: "addon_missing_dual_view",
+        revision: BigInt(loaded.revision),
+        queryShape: "primary_score_ids",
+      });
+      return { scores: legacy(), usedDataFusion: false };
+    }
 
     const qUnit = normalizeUnitF32(semantic.vector);
-    const runDf = async (): Promise<Map<string, number>> => {
-      const res = (await loaded.projection.execute(
-        { exactRevision: loaded.revision },
-        (root, df, p) =>
-          root.withColumn("sim", p.vecDot(qUnit)).select([df.dfCol("id"), df.dfCol("sim")]),
-      )) as { id?: string[]; extraF64: Array<{ name: string; values: Float64Array }> };
-      const simVals = res.extraF64.find((c) => c.name === "sim")?.values ?? new Float64Array(0);
-      return filterScoresForIds(ids, res.id ?? [], simVals);
-    };
+    const runDf = () => runDataFusionScoreQuery(loaded, ids, qUnit);
 
     if (cfg.mode === "shadow") {
-      const tLeg = performance.now();
-      const base = legacy();
-      const legMs = performance.now() - tLeg;
-      const tDf = performance.now();
-      try {
-        const dfScores = await runDf();
-        const dfMs = performance.now() - tDf;
-        const parity = compareTopParity(base, dfScores, ids);
-        this.onShadow?.({
-          model: semantic.indexId,
-          candidateCount: ids.length,
-          ...parity,
-          legacyMs: legMs,
-          datafusionMs: dfMs,
-        });
-      } catch (err) {
-        this.onFallback?.({
-          reason: err instanceof Error ? err.message : String(err),
-          revision: BigInt(loaded.revision),
-          queryShape: "shadow_score_ids",
-        });
-      }
-      return { scores: base, usedDataFusion: false };
+      return this.runShadowScore(loaded, semantic.indexId, ids, legacy, runDf);
     }
 
     try {
       const t0 = performance.now();
-      const scores = await runDf();
+      const dfRes = await runDf();
       trace?.("datafusionVectorMs", performance.now() - t0);
-      return { scores, usedDataFusion: true };
+      return {
+        scores: dfRes.scores,
+        ...(dfRes.whiteScores ? { whiteScores: dfRes.whiteScores } : {}),
+        datafusionVectors: makeVectorAccess(loaded),
+        usedDataFusion: true,
+      };
     } catch (err) {
       this.onFallback?.({
         reason: err instanceof Error ? err.message : String(err),
@@ -366,6 +455,38 @@ export class SqliteDataFusionCoordinator {
       });
       return { scores: legacy(), usedDataFusion: false };
     }
+  }
+
+  private async runShadowScore(
+    loaded: LoadedState,
+    model: string,
+    ids: readonly string[],
+    legacy: () => Map<string, number>,
+    runDf: () => Promise<{ scores: Map<string, number>; whiteScores?: Map<string, number> }>,
+  ): Promise<{ scores: Map<string, number>; usedDataFusion: boolean }> {
+    const tLeg = performance.now();
+    const base = legacy();
+    const legMs = performance.now() - tLeg;
+    const tDf = performance.now();
+    try {
+      const dfRes = await runDf();
+      const dfMs = performance.now() - tDf;
+      const parity = compareTopParity(base, dfRes.scores, ids);
+      this.onShadow?.({
+        model,
+        candidateCount: ids.length,
+        ...parity,
+        legacyMs: legMs,
+        datafusionMs: dfMs,
+      });
+    } catch (err) {
+      this.onFallback?.({
+        reason: err instanceof Error ? err.message : String(err),
+        revision: BigInt(loaded.revision),
+        queryShape: "shadow_score_ids",
+      });
+    }
+    return { scores: base, usedDataFusion: false };
   }
 
   private ensureLoaded(

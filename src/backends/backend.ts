@@ -384,6 +384,8 @@ export interface SnapshotResponseExecution {
 export interface MemoryHybridPage {
   readonly primaryVectors?: ReadonlyMap<string, Float32Array>;
   readonly vectorSoa?: import("../compute/segmented-vector-soa.ts").SegmentedVectorSoa;
+  readonly whiteScores?: ReadonlyMap<string, number>;
+  readonly datafusionVectors?: import("../engine/operators/rerank-types.ts").DataFusionVectorAccess;
   readonly normalizedStatements?: ReadonlyMap<string, string>;
   readonly cjkPostings?: import("../engine/operators/rerank-types.ts").CjkBigramPostings;
   readonly exhaustive?: true;

@@ -629,5 +629,64 @@ describe(
         rmSync(dir, { recursive: true, force: true });
       }
     });
+
+    it("computes DataFusion dual-view whitening via shared vecDotBatch + point vector lookups", async () => {
+      const dims = 16;
+      const proj = new DataFusionProjection({
+        dims,
+        partitionCount: 2,
+        native: native!,
+      });
+      const batch = makeSyntheticBatch(24, dims, 4, 77, "w");
+      proj.engine.loadSealed(batch, 1);
+      const q = makeQuery(dims, 91);
+
+      if (
+        !proj.engine.whitenQuery ||
+        !proj.engine.getVectorsByIds ||
+        !proj.engine.scoreQueryForIds
+      ) {
+        return;
+      }
+      const wq = proj.engine.whitenQuery(q, { exactRevision: 1 });
+      assert.ok(wq !== null);
+      assert.equal(wq.qWhite.length, dims);
+
+      const qPair = new Float32Array(dims * 2);
+      qPair.set(q, 0);
+      qPair.set(wq.qWhite, dims);
+      const res = await proj.execute({ exactRevision: 1 }, (root, df, p) => {
+        const withInvNorm = root.withWhiteInvNorm;
+        if (!withInvNorm) {
+          return root.withColumn("sim", p.vecDot(q)).select([df.dfCol("id"), df.dfCol("sim")]);
+        }
+        return withInvNorm
+          .call(root.withColumn("pair", p.vecDotBatch(qPair, 2)), "white_inv_norm")
+          .select([df.dfCol("id"), df.dfCol("pair"), df.dfCol("white_inv_norm")]);
+      });
+      const collected = res as {
+        id?: string[];
+        extraF64: Array<{ name: string; values: Float64Array }>;
+        batchScores: Array<{ name: string; queryCount: number; values: Float64Array }>;
+      };
+      const pair = collected.batchScores.find((c) => c.name === "pair");
+      const inv = collected.extraF64.find((c) => c.name === "white_inv_norm");
+      assert.ok(pair && inv);
+      assert.equal(collected.id!.length, 24);
+
+      const directDot = proj.engine.scoreQueryForIds(wq.qWhite, ["w_00000", "missing_id"], {
+        exactRevision: 1,
+      });
+      assert.ok(Number.isFinite(directDot[0]!));
+      assert.ok(Number.isNaN(directDot[1]!));
+
+      const fetched = proj.engine.getVectorsByIds(["w_00000", "missing_id"], { exactRevision: 1 });
+      assert.ok(fetched[0] !== null && fetched[0]!.length === dims);
+      assert.equal(fetched[1], null);
+
+      proj.engine.deleteIds(["w_00000"], true, 2);
+      const afterForget = proj.engine.getVectorsByIds(["w_00000"], { exactRevision: 1 });
+      assert.equal(afterForget[0], null);
+    });
   },
 );

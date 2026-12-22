@@ -2,7 +2,7 @@
  * Compact dual-view residual reranker (`converged-mlp-bounded-21x24-rocchio-white5-v3`).
  *
  * Combines 19 pruned base features with two single-model, zero-reingest vector views:
- * - `zWhite5`: All-but-the-Top corpus PCA whitening (r = 5, 15 power iterations)
+ * - `zWhite5`: All-but-the-Top corpus PCA whitening (r = 5, sampled 2-pass block subspace iteration)
  * - `zRocchio`: Top-5 f0 softmax-weighted Rocchio pseudo-relevance feedback (beta = 0.35)
  *
  * Trained via 5-fold user-grouped CV across BGE-small-en-v1.5 and Qwen3-Embedding-0.6B.
@@ -20,7 +20,13 @@ const BASE_COUNT = 19;
 const HIDDEN_DIM = 24;
 const ALPHA = 0.85;
 const WHITEN_COMPONENTS = 5;
-const WHITEN_ITERS = 15;
+const WHITEN_OVERSAMPLE = 5;
+const WHITEN_MAX_SAMPLES = 4096;
+const WHITEN_SUBSPACE_ITERS = 2;
+const WHITEN_MIN_DRIFT_ROWS = 64;
+const WHITEN_DRIFT_FRACTION = 0.05;
+const JACOBI_MAX_SWEEPS = 40;
+const EPS_NORM_SQ = 1e-12;
 const ROCCHIO_TOP_K = 5;
 const ROCCHIO_BETA = 0.35;
 
@@ -222,7 +228,9 @@ export const CONVERGED_MLP_V3_SPEC = {
   params: 553,
   alpha: ALPHA,
   whitenComponents: WHITEN_COMPONENTS,
-  whitenIterations: WHITEN_ITERS,
+  whitenOversample: WHITEN_OVERSAMPLE,
+  whitenMaxSamples: WHITEN_MAX_SAMPLES,
+  whitenIterations: WHITEN_SUBSPACE_ITERS,
   rocchioTopK: ROCCHIO_TOP_K,
   rocchioBeta: ROCCHIO_BETA,
   baseFeatureIndices: BASE_FEATURE_INDICES,
@@ -235,11 +243,25 @@ export interface WhiteningBasis {
 }
 
 interface CachedSoaBasis {
-  readonly version: number;
+  readonly basisVersion: number;
+  readonly basisAliveCount: number;
   readonly basis: WhiteningBasis;
 }
 
 const SOA_WHITEN_CACHE = new WeakMap<SegmentedVectorSoa, CachedSoaBasis>();
+
+function shouldRefitSoaBasis(cached: CachedSoaBasis, soa: SegmentedVectorSoa): boolean {
+  const mutationDelta = Math.abs(soa.mutationVersion - cached.basisVersion);
+  const countDelta = Math.abs(soa.aliveCount - cached.basisAliveCount);
+  const drift = Math.max(mutationDelta, countDelta);
+  if (drift === 0) return false;
+  if (cached.basisAliveCount < WHITEN_MIN_DRIFT_ROWS) return true;
+  const threshold = Math.max(
+    WHITEN_MIN_DRIFT_ROWS,
+    Math.floor(cached.basisAliveCount * WHITEN_DRIFT_FRACTION),
+  );
+  return drift >= threshold;
+}
 
 function dot(a: ArrayLike<number>, b: ArrayLike<number>, dim: number): number {
   let sum = 0;
@@ -284,65 +306,215 @@ function standardizeValid(scores: Float64Array, valid: Uint8Array): Float64Array
   return out;
 }
 
-function powerIteratePC(
-  centered: Float32Array,
-  n: number,
-  dim: number,
-  prevPcs: readonly Float32Array[],
-  component: number,
-  iters: number,
-): Float32Array | undefined {
-  const u = new Float32Array(dim);
-  for (let d = 0; d < dim; d++) u[d] = Math.sin((d + 1) * (component + 1) * 1.6180339);
-  const inv0 = 1 / (Math.sqrt(dot(u, u, dim)) || 1);
-  for (let d = 0; d < dim; d++) u[d] = u[d]! * inv0;
-  const next = new Float64Array(dim);
-  for (let iter = 0; iter < iters; iter++) {
-    next.fill(0);
-    for (let k = 0; k < n; k++) {
-      const base = k * dim;
-      let proj = 0;
-      for (let d = 0; d < dim; d++) proj += centered[base + d]! * u[d]!;
-      for (let d = 0; d < dim; d++) next[d] = next[d]! + proj * centered[base + d]!;
+interface SampleVec {
+  readonly flat: Float32Array;
+  readonly offset: number;
+}
+
+function dotAt(flat: Float32Array, offset: number, other: ArrayLike<number>, dim: number): number {
+  let sum = 0;
+  for (let d = 0; d < dim; d++) sum += flat[offset + d]! * other[d]!;
+  return sum;
+}
+
+function orthonormalizeCols(cols: readonly Float64Array[], dim: number): Float32Array[] {
+  const basis: Float64Array[] = [];
+  const work = new Float64Array(dim);
+  for (const col of cols) {
+    work.set(col);
+    for (let pass = 0; pass < 2; pass++) {
+      for (const prev of basis) {
+        const p = dot(work, prev, dim);
+        for (let d = 0; d < dim; d++) work[d] = work[d]! - p * prev[d]!;
+      }
     }
-    for (const prev of prevPcs) {
-      const p = dot(next, prev, dim);
-      for (let d = 0; d < dim; d++) next[d] = next[d]! - p * prev[d]!;
-    }
-    const normSq = dot(next, next, dim);
-    if (normSq < 1e-12) return undefined;
+    const normSq = dot(work, work, dim);
+    if (normSq < EPS_NORM_SQ) continue;
     const inv = 1 / Math.sqrt(normSq);
-    for (let d = 0; d < dim; d++) u[d] = next[d]! * inv;
+    const unit = new Float64Array(dim);
+    for (let d = 0; d < dim; d++) unit[d] = work[d]! * inv;
+    basis.push(unit);
   }
-  return u;
+  return basis.map((u) => Float32Array.from(u));
 }
 
-function deflateCentered(centered: Float32Array, n: number, dim: number, u: Float32Array): void {
-  for (let k = 0; k < n; k++) {
-    const base = k * dim;
-    let proj = 0;
-    for (let d = 0; d < dim; d++) proj += centered[base + d]! * u[d]!;
-    for (let d = 0; d < dim; d++) centered[base + d] = centered[base + d]! - proj * u[d]!;
-  }
-}
-
-function buildBasisFromCentered(
-  centered: Float32Array,
-  n: number,
-  dim: number,
+function applyCovToBasis(
+  samples: readonly SampleVec[],
   mu: Float32Array,
+  q: readonly Float32Array[],
+  dim: number,
+): Float64Array[] {
+  const k = q.length;
+  const muDots = q.map((col) => dot(mu, col, dim));
+  const y = Array.from({ length: k }, () => new Float64Array(dim));
+  const proj = new Float64Array(k);
+  const projSum = new Float64Array(k);
+
+  for (const { flat, offset } of samples) {
+    for (let j = 0; j < k; j++) {
+      const p = dotAt(flat, offset, q[j]!, dim) - muDots[j]!;
+      proj[j] = p;
+      projSum[j] = projSum[j]! + p;
+    }
+    for (let j = 0; j < k; j++) {
+      const pj = proj[j]!;
+      if (pj === 0) continue;
+      const dst = y[j]!;
+      for (let d = 0; d < dim; d++) dst[d] = dst[d]! + pj * flat[offset + d]!;
+    }
+  }
+  for (let j = 0; j < k; j++) {
+    const s = projSum[j]!;
+    if (s === 0) continue;
+    const dst = y[j]!;
+    for (let d = 0; d < dim; d++) dst[d] = dst[d]! - s * mu[d]!;
+  }
+  return y;
+}
+
+function jacobiRotatePair(a: Float64Array, v: Float64Array, k: number, p: number, q: number): void {
+  const apq = a[p * k + q]!;
+  if (Math.abs(apq) < 1e-14) return;
+  const app = a[p * k + p]!;
+  const aqq = a[q * k + q]!;
+  const tau = (aqq - app) / (2 * apq);
+  const t =
+    tau >= 0 ? 1 / (tau + Math.sqrt(1 + tau * tau)) : -1 / (-tau + Math.sqrt(1 + tau * tau));
+  const c = 1 / Math.sqrt(1 + t * t);
+  const s = t * c;
+  a[p * k + p] = app - t * apq;
+  a[q * k + q] = aqq + t * apq;
+  a[p * k + q] = 0;
+  a[q * k + p] = 0;
+  for (let r = 0; r < k; r++) {
+    if (r !== p && r !== q) {
+      const arp = a[r * k + p]!;
+      const arq = a[r * k + q]!;
+      a[r * k + p] = c * arp - s * arq;
+      a[p * k + r] = a[r * k + p]!;
+      a[r * k + q] = s * arp + c * arq;
+      a[q * k + r] = a[r * k + q]!;
+    }
+    const vrp = v[r * k + p]!;
+    const vrq = v[r * k + q]!;
+    v[r * k + p] = c * vrp - s * vrq;
+    v[r * k + q] = s * vrp + c * vrq;
+  }
+}
+
+function jacobiEigenSymmetric(a: Float64Array, k: number): { evals: number[]; evecs: number[][] } {
+  const v = new Float64Array(k * k);
+  for (let i = 0; i < k; i++) v[i * k + i] = 1;
+  for (let sweep = 0; sweep < JACOBI_MAX_SWEEPS; sweep++) {
+    let maxOff = 0;
+    for (let p = 0; p < k; p++) {
+      for (let q = p + 1; q < k; q++) {
+        const absApq = Math.abs(a[p * k + q]!);
+        if (absApq > maxOff) maxOff = absApq;
+        jacobiRotatePair(a, v, k, p, q);
+      }
+    }
+    if (maxOff < 1e-12) break;
+  }
+  const order = Array.from({ length: k }, (_, i) => i).sort(
+    (i, j) => a[j * k + j]! - a[i * k + i]! || i - j,
+  );
+  return {
+    evals: order.map((idx) => a[idx * k + idx]!),
+    evecs: order.map((col) => Array.from({ length: k }, (_, row) => v[row * k + col]!)),
+  };
+}
+
+function liftTopPcs(
+  samples: readonly SampleVec[],
+  mu: Float32Array,
+  q: readonly Float32Array[],
+  dim: number,
+  r: number,
+): Float32Array[] {
+  const bk = q.length;
+  const muDots = q.map((col) => dot(mu, col, dim));
+  const b = new Float64Array(bk * bk);
+  const z = new Float64Array(bk);
+  for (const { flat, offset } of samples) {
+    for (let j = 0; j < bk; j++) z[j] = dotAt(flat, offset, q[j]!, dim) - muDots[j]!;
+    for (let i = 0; i < bk; i++) {
+      for (let j = i; j < bk; j++) b[i * bk + j] = b[i * bk + j]! + z[i]! * z[j]!;
+    }
+  }
+  for (let i = 0; i < bk; i++) {
+    for (let j = 0; j < i; j++) b[i * bk + j] = b[j * bk + i]!;
+  }
+  const { evals, evecs } = jacobiEigenSymmetric(b, bk);
+  const pcs: Float32Array[] = [];
+  const lifted = new Float64Array(dim);
+  for (let c = 0; c < Math.min(r, bk); c++) {
+    if (evals[c]! <= EPS_NORM_SQ) break;
+    lifted.fill(0);
+    const ev = evecs[c]!;
+    for (let j = 0; j < bk; j++) {
+      const w = ev[j]!;
+      const col = q[j]!;
+      for (let d = 0; d < dim; d++) lifted[d] = lifted[d]! + w * col[d]!;
+    }
+    const unit = normalizeVec(lifted, dim);
+    if (dot(unit, unit, dim) >= EPS_NORM_SQ) pcs.push(unit);
+  }
+  return pcs;
+}
+
+function fitBasisFromSamples(
+  samples: readonly SampleVec[],
+  dim: number,
   r: number,
   iters: number,
+  precomputedMu?: Float32Array,
 ): WhiteningBasis {
-  const pcs: Float32Array[] = [];
-  const limit = Math.min(r, n - 1);
-  for (let c = 0; c < limit; c++) {
-    const u = powerIteratePC(centered, n, dim, pcs, c, iters);
-    if (!u) break;
-    pcs.push(u);
-    deflateCentered(centered, n, dim, u);
+  const m = samples.length;
+  if (m < 2 || dim < 1) return { mu: new Float32Array(dim), pcs: [] };
+  let mu = precomputedMu;
+  if (!mu) {
+    const muAcc = new Float64Array(dim);
+    for (const { flat, offset } of samples) {
+      for (let d = 0; d < dim; d++) muAcc[d] = muAcc[d]! + flat[offset + d]!;
+    }
+    mu = new Float32Array(dim);
+    for (let d = 0; d < dim; d++) mu[d] = muAcc[d]! / m;
   }
-  return { mu, pcs };
+  const targetR = Math.min(r, m - 1, dim);
+  const k = Math.min(r + WHITEN_OVERSAMPLE, m - 1, dim);
+  if (targetR === 0 || k === 0) return { mu, pcs: [] };
+
+  const initCols = Array.from({ length: k }, (_, c) => {
+    const col = new Float64Array(dim);
+    for (let d = 0; d < dim; d++) col[d] = Math.sin((d + 1) * (c + 1) * 1.6180339);
+    return col;
+  });
+  let q = orthonormalizeCols(initCols, dim);
+  for (let it = 0; it < iters; it++) {
+    const y = applyCovToBasis(samples, mu, q, dim);
+    q = orthonormalizeCols(y, dim);
+    if (q.length === 0) return { mu, pcs: [] };
+  }
+  return { mu, pcs: liftTopPcs(samples, mu, q, dim, targetR) };
+}
+
+function sampleSoaVectors(soa: SegmentedVectorSoa, maxSamples: number): SampleVec[] {
+  const n = soa.aliveCount;
+  const take = Math.min(n, maxSamples);
+  const samples: SampleVec[] = [];
+  if (take <= 0) return samples;
+  let seen = 0;
+  let nextPick = 0;
+  soa.forEachAliveVector((flat, offset) => {
+    if (samples.length < take && seen === nextPick) {
+      samples.push({ flat, offset });
+      const idx = samples.length;
+      nextPick = idx < take ? Math.floor((idx * n) / take) : n;
+    }
+    seen += 1;
+  });
+  return samples;
 }
 
 /** Compute deterministic All-but-the-Top PCA whitening basis on unit-normalized vectors. */
@@ -350,48 +522,36 @@ export function computeWhiteningBasis(
   vecs: readonly Float32Array[],
   dim: number,
   r = WHITEN_COMPONENTS,
-  iters = WHITEN_ITERS,
+  iters = WHITEN_SUBSPACE_ITERS,
 ): WhiteningBasis {
   const n = vecs.length;
   if (n < 2 || dim < 1) return { mu: new Float32Array(dim), pcs: [] };
-  const muAcc = new Float64Array(dim);
-  for (let k = 0; k < n; k++) {
-    const v = vecs[k]!;
-    for (let d = 0; d < dim; d++) muAcc[d] = muAcc[d]! + v[d]!;
+  const take = Math.min(n, WHITEN_MAX_SAMPLES);
+  const samples: SampleVec[] = new Array(take);
+  for (let i = 0; i < take; i++) {
+    const idx = take === n ? i : Math.floor((i * n) / take);
+    samples[i] = { flat: vecs[idx]!, offset: 0 };
   }
-  const mu = new Float32Array(dim);
-  for (let d = 0; d < dim; d++) mu[d] = muAcc[d]! / n;
-  const centered = new Float32Array(n * dim);
-  for (let k = 0; k < n; k++) {
-    const v = vecs[k]!;
-    const base = k * dim;
-    for (let d = 0; d < dim; d++) centered[base + d] = v[d]! - mu[d]!;
-  }
-  return buildBasisFromCentered(centered, n, dim, mu, r, iters);
+  return fitBasisFromSamples(samples, dim, r, iters);
 }
 
 function getSoaWhiteningBasis(soa: SegmentedVectorSoa): WhiteningBasis {
-  const version = soa.mutationVersion;
   const cached = SOA_WHITEN_CACHE.get(soa);
-  if (cached && cached.version === version) return cached.basis;
+  if (cached && !shouldRefitSoaBasis(cached, soa)) return cached.basis;
   const n = soa.aliveCount;
   const dim = soa.dimensions;
   let basis: WhiteningBasis;
   if (n < 2) {
     basis = { mu: new Float32Array(dim), pcs: [] };
   } else {
-    const mu64 = soa.computeMean();
-    const mu = Float32Array.from(mu64);
-    const centered = new Float32Array(n * dim);
-    let row = 0;
-    soa.forEachAliveVector((flat, offset) => {
-      const base = row * dim;
-      for (let d = 0; d < dim; d++) centered[base + d] = flat[offset + d]! - mu[d]!;
-      row += 1;
-    });
-    basis = buildBasisFromCentered(centered, row, dim, mu, WHITEN_COMPONENTS, WHITEN_ITERS);
+    const samples = sampleSoaVectors(soa, WHITEN_MAX_SAMPLES);
+    basis = fitBasisFromSamples(samples, dim, WHITEN_COMPONENTS, WHITEN_SUBSPACE_ITERS);
   }
-  SOA_WHITEN_CACHE.set(soa, { version, basis });
+  SOA_WHITEN_CACHE.set(soa, {
+    basisVersion: soa.mutationVersion,
+    basisAliveCount: n,
+    basis,
+  });
   return basis;
 }
 
@@ -404,6 +564,27 @@ function whitenVector(v: Float32Array, basis: WhiteningBasis, dim: number): Floa
     for (let d = 0; d < dim; d++) out[d] = out[d]! - p * u[d]!;
   }
   return normalizeVec(out, dim);
+}
+
+function whitenInvNorm(
+  v: Float32Array,
+  basis: WhiteningBasis,
+  muPcDots: readonly number[],
+  dim: number,
+): number {
+  const { mu, pcs } = basis;
+  let distSq = 0;
+  for (let d = 0; d < dim; d++) {
+    const diff = v[d]! - mu[d]!;
+    distSq += diff * diff;
+  }
+  let projSq = 0;
+  for (let j = 0; j < pcs.length; j++) {
+    const p = dot(v, pcs[j]!, dim) - muPcDots[j]!;
+    projSq += p * p;
+  }
+  const res = Math.sqrt(Math.max(0, distSq - projSq));
+  return res > 1e-6 ? 1 / res : 0;
 }
 
 function collectCandidateVectors(
@@ -437,12 +618,30 @@ function resolveWhiteningBasis(
   const present: Float32Array[] = [];
   for (const v of vecs) if (v) present.push(v);
   if (present.length < 2) return undefined;
-  return computeWhiteningBasis(present, dim, WHITEN_COMPONENTS, WHITEN_ITERS);
+  return computeWhiteningBasis(present, dim, WHITEN_COMPONENTS, WHITEN_SUBSPACE_ITERS);
+}
+
+function standardizePrecomputedWhite(
+  candidates: readonly RerankCandidate[],
+  precomputed: ReadonlyMap<string, number>,
+): Float64Array {
+  const n = candidates.length;
+  const valid = new Uint8Array(n);
+  const scores = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    const s = precomputed.get(candidates[i]!.id);
+    if (s !== undefined && Number.isFinite(s)) {
+      valid[i] = 1;
+      scores[i] = s;
+    }
+  }
+  return standardizeValid(scores, valid);
 }
 
 /**
  * Compute z-scored All-but-the-Top (r = 5) corpus PCA whitened cosine scores.
- * Returns all zeros when queryVector is absent or fewer than 2 valid vectors exist.
+ * Uses precomputed DataFusion scores when available, otherwise evaluates via the exact
+ * algebraic identity `(dot(qWhite, v) - dot(qWhite, mu)) / ||P(v - mu)||`.
  */
 export function computeWhitenedScores(
   context: RerankContext,
@@ -451,19 +650,24 @@ export function computeWhitenedScores(
   const n = context.candidates.length;
   const qRaw = context.queryVector;
   if (!qRaw || qRaw.length === 0 || n < 2) return new Float64Array(n);
+  if (context.precomputedWhiteScores) {
+    return standardizePrecomputedWhite(context.candidates, context.precomputedWhiteScores);
+  }
   const dim = qRaw.length;
   if (dim <= WHITEN_COMPONENTS) return new Float64Array(n);
   const vecs = preloaded ?? collectCandidateVectors(context, dim);
   const basis = resolveWhiteningBasis(context, vecs, dim);
   if (!basis) return new Float64Array(n);
   const qWhite = whitenVector(normalizeVec(qRaw, dim), basis, dim);
+  const qWhiteDotMu = dot(qWhite, basis.mu, dim);
+  const muPcDots = basis.pcs.map((u) => dot(basis.mu, u, dim));
   const valid = new Uint8Array(n);
   const scores = new Float64Array(n);
   for (let i = 0; i < n; i++) {
     const v = vecs[i];
     if (!v) continue;
     valid[i] = 1;
-    scores[i] = dot(qWhite, whitenVector(v, basis, dim), dim);
+    scores[i] = (dot(qWhite, v, dim) - qWhiteDotMu) * whitenInvNorm(v, basis, muPcDots, dim);
   }
   return standardizeValid(scores, valid);
 }
@@ -481,23 +685,13 @@ function selectRocchioAnchors(
   return ranked.slice(0, k);
 }
 
-/**
- * Compute z-scored Rocchio pseudo-relevance feedback cosine scores using the
- * softmax-weighted centroid of the top-5 valid f0 candidates (beta = 0.35).
- * Returns all zeros when queryVector is absent or no valid vectors exist.
- */
-export function computeRocchioScores(
-  context: RerankContext,
-  preloaded?: readonly (Float32Array | undefined)[],
-): Float64Array {
-  const { candidates, queryVector: qRaw } = context;
-  const n = candidates.length;
-  if (!qRaw || qRaw.length === 0 || n === 0) return new Float64Array(n);
-  const dim = qRaw.length;
-  const vecs = preloaded ?? collectCandidateVectors(context, dim);
-  const anchors = selectRocchioAnchors(candidates, vecs, ROCCHIO_TOP_K);
-  if (anchors.length === 0) return new Float64Array(n);
-
+function buildRocchioQuery(
+  candidates: readonly RerankCandidate[],
+  anchors: readonly number[],
+  vecAt: (index: number) => Float32Array,
+  qRaw: Float32Array,
+  dim: number,
+): Float32Array {
   const qUnit = normalizeVec(qRaw, dim);
   let maxScore = -Infinity;
   for (const idx of anchors) {
@@ -513,13 +707,72 @@ export function computeRocchioScores(
   const muPrf = new Float64Array(dim);
   const invSum = 1 / (weightSum || 1);
   for (let k = 0; k < anchors.length; k++) {
-    const v = vecs[anchors[k]!]!;
+    const v = vecAt(anchors[k]!);
     const w = weights[k]! * invSum;
     for (let d = 0; d < dim; d++) muPrf[d] = muPrf[d]! + w * v[d]!;
   }
   const qPrfRaw = new Float32Array(dim);
   for (let d = 0; d < dim; d++) qPrfRaw[d] = qUnit[d]! + ROCCHIO_BETA * muPrf[d]!;
-  const qPrf = normalizeVec(qPrfRaw, dim);
+  return normalizeVec(qPrfRaw, dim);
+}
+
+function computeRocchioWithDataFusion(context: RerankContext, qRaw: Float32Array): Float64Array {
+  const { candidates, datafusionVectors } = context;
+  const n = candidates.length;
+  const dim = qRaw.length;
+  if (!datafusionVectors) return new Float64Array(n);
+  const order = Array.from({ length: n }, (_, i) => i).sort(
+    (a, b) => candidates[b]!.combinedScore - candidates[a]!.combinedScore || a - b,
+  );
+  const probe = order.slice(0, Math.min(n, ROCCHIO_TOP_K * 4));
+  const fetched = datafusionVectors.getVectorsByIds(probe.map((idx) => candidates[idx]!.id));
+  const anchors: number[] = [];
+  const anchorVecs = new Map<number, Float32Array>();
+  for (const idx of probe) {
+    const raw = fetched.get(candidates[idx]!.id);
+    if (!raw || raw.length !== dim) continue;
+    anchorVecs.set(idx, normalizeVec(raw, dim));
+    anchors.push(idx);
+    if (anchors.length >= ROCCHIO_TOP_K) break;
+  }
+  if (anchors.length === 0) return new Float64Array(n);
+  const qPrf = buildRocchioQuery(candidates, anchors, (idx) => anchorVecs.get(idx)!, qRaw, dim);
+  const rawScores = datafusionVectors.scoreQueryForIds(
+    qPrf,
+    candidates.map((c) => c.id),
+  );
+  const valid = new Uint8Array(n);
+  const scores = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    const s = rawScores[i]!;
+    if (Number.isFinite(s)) {
+      valid[i] = 1;
+      scores[i] = s;
+    }
+  }
+  return standardizeValid(scores, valid);
+}
+
+/**
+ * Compute z-scored Rocchio pseudo-relevance feedback cosine scores using the
+ * softmax-weighted centroid of the top-5 valid f0 candidates (beta = 0.35).
+ * Returns all zeros when queryVector is absent or no valid vectors exist.
+ */
+export function computeRocchioScores(
+  context: RerankContext,
+  preloaded?: readonly (Float32Array | undefined)[],
+): Float64Array {
+  const { candidates, queryVector: qRaw } = context;
+  const n = candidates.length;
+  if (!qRaw || qRaw.length === 0 || n === 0) return new Float64Array(n);
+  if (!preloaded && !context.vectorSoa && !context.feedbackVectors && context.datafusionVectors) {
+    return computeRocchioWithDataFusion(context, qRaw);
+  }
+  const dim = qRaw.length;
+  const vecs = preloaded ?? collectCandidateVectors(context, dim);
+  const anchors = selectRocchioAnchors(candidates, vecs, ROCCHIO_TOP_K);
+  if (anchors.length === 0) return new Float64Array(n);
+  const qPrf = buildRocchioQuery(candidates, anchors, (idx) => vecs[idx]!, qRaw, dim);
 
   const valid = new Uint8Array(n);
   const scores = new Float64Array(n);
@@ -558,7 +811,15 @@ export function createMlpV3Residual(
   context: RerankContext,
 ): (index: number) => number {
   const qRaw = context.queryVector;
-  const vecs = qRaw && qRaw.length > 0 ? collectCandidateVectors(context, qRaw.length) : undefined;
+  const useDataFusionPath =
+    Boolean(context.precomputedWhiteScores) &&
+    !context.vectorSoa &&
+    !context.feedbackVectors &&
+    Boolean(context.datafusionVectors);
+  const vecs =
+    !useDataFusionPath && qRaw && qRaw.length > 0
+      ? collectCandidateVectors(context, qRaw.length)
+      : undefined;
   const zWhite5 = computeWhitenedScores(context, vecs);
   const zRocchio = computeRocchioScores(context, vecs);
   const scratchRow = "data" in matrix ? undefined : new Float64Array(CONVERGED_FEATURE_DIM);
