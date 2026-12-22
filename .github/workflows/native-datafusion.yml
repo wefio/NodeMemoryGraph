@@ -49,75 +49,77 @@ jobs:
           node --experimental-strip-types --test tests/core/retrieval/datafusion-backend.test.ts tests/integration/datafusion-projection.test.ts
 
   # Full multi-platform release matrix runs only on main pushes, releases, or manual dispatch.
+  # Both macOS targets share one runner to halve macOS arm64 queue contention and share Cargo cache.
   build:
     name: build (${{ matrix.target }})
     if: github.event_name != 'pull_request'
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 35
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
         include:
           - os: ubuntu-latest
             target: linux-x64
-            rust_target: ""
+            extra_rust_target: ""
             lib: libnmg_datafusion.so
             artifact: nmg-datafusion.linux-x64.node
-            smoke: true
+            extra_artifact: ""
           - os: macos-latest
-            target: darwin-arm64
-            rust_target: ""
+            target: darwin-all
+            extra_rust_target: x86_64-apple-darwin
             lib: libnmg_datafusion.dylib
             artifact: nmg-datafusion.darwin-arm64.node
-            smoke: true
-          - os: macos-latest
-            target: darwin-x64
-            rust_target: x86_64-apple-darwin
-            lib: libnmg_datafusion.dylib
-            artifact: nmg-datafusion.darwin-x64.node
-            smoke: false
+            extra_artifact: nmg-datafusion.darwin-x64.node
           - os: windows-latest
             target: win32-x64
-            rust_target: ""
+            extra_rust_target: ""
             lib: nmg_datafusion.dll
             artifact: nmg-datafusion.win32-x64.node
-            smoke: true
+            extra_artifact: ""
 
     steps:
       - uses: actions/checkout@v6
 
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.rust_target }}
+          targets: ${{ matrix.extra_rust_target }}
 
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: native/nmg-datafusion
 
-      - name: Build portable release addon
+      - name: Build native portable release addon
         shell: bash
         run: |
-          if [ -n "${{ matrix.rust_target }}" ]; then
-            cargo build --manifest-path native/nmg-datafusion/Cargo.toml --release --locked --target "${{ matrix.rust_target }}"
-            cp "native/nmg-datafusion/target/${{ matrix.rust_target }}/release/${{ matrix.lib }}" "native/nmg-datafusion/${{ matrix.artifact }}"
-          else
-            cargo build --manifest-path native/nmg-datafusion/Cargo.toml --release --locked
-            cp "native/nmg-datafusion/target/release/${{ matrix.lib }}" "native/nmg-datafusion/${{ matrix.artifact }}"
-          fi
+          cargo build --manifest-path native/nmg-datafusion/Cargo.toml --release --locked
+          cp "native/nmg-datafusion/target/release/${{ matrix.lib }}" "native/nmg-datafusion/${{ matrix.artifact }}"
 
       - uses: actions/setup-node@v6
-        if: matrix.smoke
         with:
           node-version: "24"
 
       - name: Run DataFusion smoke tests
-        if: matrix.smoke
         shell: bash
         run: |
           node --experimental-strip-types --test tests/core/retrieval/datafusion-backend.test.ts tests/integration/datafusion-projection.test.ts
+
+      - name: Cross-compile darwin-x64 release addon
+        if: matrix.extra_rust_target != ''
+        shell: bash
+        run: |
+          cargo build --manifest-path native/nmg-datafusion/Cargo.toml --release --locked --target "${{ matrix.extra_rust_target }}"
+          cp "native/nmg-datafusion/target/${{ matrix.extra_rust_target }}/release/${{ matrix.lib }}" "native/nmg-datafusion/${{ matrix.extra_artifact }}"
 
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.artifact }}
           path: native/nmg-datafusion/${{ matrix.artifact }}
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        if: matrix.extra_artifact != ''
+        with:
+          name: ${{ matrix.extra_artifact }}
+          path: native/nmg-datafusion/${{ matrix.extra_artifact }}
           if-no-files-found: error
