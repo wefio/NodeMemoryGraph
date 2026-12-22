@@ -183,12 +183,130 @@ test("computeWhitenedScores is deterministic, matches SOA and Map paths, and rea
   assert.ok(basis.mu[0]! > 0.5);
   assert.equal(basis.pcs.length, 5);
 
-  // Mutating SegmentedVectorSoa increments mutationVersion and refreshes cached basis.
+  // Mutating SegmentedVectorSoa increments mutationVersion and refreshes cached basis for tiny stores (<64 rows).
   const vBefore = soa.mutationVersion;
   assert.equal(soa.upsert("c4", makeUnitVec([0.9, 0.9, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0])), true);
   assert.ok(soa.mutationVersion > vBefore);
   const wAfter = computeWhitenedScores(ctxSoa);
   assert.ok(wAfter[4]! > wSoa[4]!);
+});
+
+test("computeWhitenedScores matches direct whitening identity and supports DataFusion precomputed views", () => {
+  const { candidates, queryVector, vectors, soa } = makeFixture();
+  const dim = queryVector.length;
+  const basis = computeWhiteningBasis([...vectors.values()], dim, 5);
+  const project = (v: Float32Array) => {
+    const out = new Float32Array(dim);
+    for (let d = 0; d < dim; d++) out[d] = v[d]! - basis.mu[d]!;
+    for (const u of basis.pcs) {
+      let p = 0;
+      for (let d = 0; d < dim; d++) p += out[d]! * u[d]!;
+      for (let d = 0; d < dim; d++) out[d] = out[d]! - p * u[d]!;
+    }
+    return makeUnitVec(Array.from(out));
+  };
+  const qW = project(queryVector);
+  const rawWhite = new Map<string, number>();
+  for (const c of candidates) {
+    const vW = project(vectors.get(c.id)!);
+    let dot = 0;
+    for (let d = 0; d < dim; d++) dot += qW[d]! * vW[d]!;
+    rawWhite.set(c.id, dot);
+  }
+  const zIdentity = computeWhitenedScores({
+    candidates,
+    queryText: "Kyoto bullet train",
+    queryVector,
+    vectorSoa: soa,
+  });
+  const zPrecomputed = computeWhitenedScores({
+    candidates,
+    queryText: "Kyoto bullet train",
+    queryVector,
+    precomputedWhiteScores: rawWhite,
+  });
+  for (let i = 0; i < candidates.length; i++) {
+    assert.ok(
+      Math.abs(zIdentity[i]! - zPrecomputed[i]!) < 1e-4,
+      `identity mismatch at ${i}: ${zIdentity[i]} vs ${zPrecomputed[i]}`,
+    );
+  }
+
+  // DataFusion Rocchio path fetches only top-K anchor vectors and scores in backend.
+  const fetchedIds: string[] = [];
+  let scoredIdsCount = 0;
+  const rDf = computeRocchioScores({
+    candidates,
+    queryText: "Kyoto bullet train",
+    queryVector,
+    datafusionVectors: {
+      getVectorsByIds(ids) {
+        fetchedIds.push(...ids);
+        const out = new Map<string, Float32Array>();
+        for (const id of ids) {
+          const v = vectors.get(id);
+          if (v) out.set(id, v);
+        }
+        return out;
+      },
+      scoreQueryForIds(q, ids) {
+        scoredIdsCount = ids.length;
+        return Float64Array.from(
+          ids.map((id) => {
+            const v = vectors.get(id);
+            if (!v) return Number.NaN;
+            let s = 0;
+            for (let d = 0; d < dim; d++) s += q[d]! * v[d]!;
+            return s;
+          }),
+        );
+      },
+    },
+  });
+  const rSoa = computeRocchioScores({
+    candidates,
+    queryText: "Kyoto bullet train",
+    queryVector,
+    vectorSoa: soa,
+  });
+  assert.ok(fetchedIds.length <= candidates.length);
+  assert.equal(scoredIdsCount, candidates.length);
+  for (let i = 0; i < candidates.length; i++) {
+    assert.ok(Math.abs(rDf[i]! - rSoa[i]!) < 1e-5);
+  }
+});
+
+test("SOA whitening cache uses drift-threshold lazy invalidation for corpora >= 64 rows", () => {
+  const dim = 8;
+  const count = 80;
+  const soa = new SegmentedVectorSoa({ dimensions: dim, segmentCapacity: 128 });
+  const candidates: RerankCandidate[] = [];
+  for (let i = 0; i < count; i++) {
+    const raw = Array.from({ length: dim }, (_, d) =>
+      d === 0 ? 1.0 : Math.sin((i + 1) * (d + 1) * 0.37),
+    );
+    const id = `doc_${i}`;
+    soa.upsert(id, makeUnitVec(raw));
+    candidates.push({
+      id,
+      statement: `doc ${i}`,
+      combinedScore: 1 - i * 0.01,
+      eventTime: "2025-10-01T08:00:00.000Z",
+      sessionId: `s${i % 4}`,
+      turnOrdinal: i,
+      nodeId: id,
+    });
+  }
+  const queryVector = makeUnitVec([1, 0.5, 0.2, 0, 0, 0, 0, 0]);
+  const ctx: RerankContext = { candidates, queryText: "drift", queryVector, vectorSoa: soa };
+  const initial = computeWhitenedScores(ctx);
+
+  // One mutation (< max(64, 5% * 80) = 64) reuses the cached basis without refitting.
+  soa.upsert("doc_80", makeUnitVec([0, 0, 0, 0, 0, 0, 0, 1]));
+  const afterOne = computeWhitenedScores(ctx);
+  for (let i = 0; i < count; i++) {
+    assert.equal(afterOne[i], initial[i]);
+  }
 });
 
 test("computeRocchioScores expands toward top-5 f0 anchors and degrades cleanly without queryVector", () => {
@@ -214,6 +332,21 @@ test("computeRocchioScores expands toward top-5 f0 anchors and degrades cleanly 
   const lexicalOnly: RerankContext = { candidates, queryText: "Kyoto bullet train" };
   assert.deepEqual(computeWhitenedScores(lexicalOnly), new Float64Array(candidates.length));
   assert.deepEqual(computeRocchioScores(lexicalOnly), new Float64Array(candidates.length));
+
+  // Rank-collapse guard: N <= 6 centered vectors have rank <= 5 and must degrade zWhite5 to zero.
+  const tinyCandidates = candidates.slice(0, 6);
+  const tinySoa = new SegmentedVectorSoa({ dimensions: queryVector.length, segmentCapacity: 16 });
+  for (const c of tinyCandidates) tinySoa.upsert(c.id, vectors.get(c.id)!);
+  assert.deepEqual(
+    computeWhitenedScores({
+      candidates: tinyCandidates,
+      queryText: "Kyoto bullet train",
+      queryVector,
+      vectorSoa: tinySoa,
+    }),
+    new Float64Array(6),
+  );
+  assert.deepEqual(computeWhiteningBasis([...vectors.values()].slice(0, 6), 8, 5).pcs, []);
 });
 
 test("createMlpV3Residual matches between eager matrix and lazy columns and runs via CONVERGED_BIDIR_CROSS_V3_GRAPH", async () => {
@@ -247,6 +380,65 @@ test("createMlpV3Residual matches between eager matrix and lazy columns and runs
   for (let i = 0; i < candidates.length; i++) {
     const val = lexEval(i);
     assert.ok(Number.isFinite(val) && Math.abs(val) <= 0.85);
+  }
+
+  // N=6 DataFusion path without precomputedWhiteScores must still evaluate zRocchio via datafusionVectors.
+  const tinyCandidates = candidates.slice(0, 6);
+  const tinyVectors = new Map(
+    tinyCandidates.map((c) => [
+      c.id,
+      makeUnitVec(
+        [...Array(queryVector.length)].map((_, d) => ((c.id.charCodeAt(1) + d) % 7) + 0.1),
+      ),
+    ]),
+  );
+  const tinySoa = new SegmentedVectorSoa({ dimensions: queryVector.length, segmentCapacity: 16 });
+  for (const [id, vec] of tinyVectors) tinySoa.upsert(id, vec);
+  const tinySoaCtx: RerankContext = {
+    candidates: tinyCandidates,
+    queryText: "Kyoto bullet train",
+    queryVector,
+    vectorSoa: tinySoa,
+  };
+  const tinyDfCtx: RerankContext = {
+    candidates: tinyCandidates,
+    queryText: "Kyoto bullet train",
+    queryVector,
+    datafusionVectors: {
+      getVectorsByIds(ids) {
+        const out = new Map<string, Float32Array>();
+        for (const id of ids) {
+          const v = tinyVectors.get(id);
+          if (v) out.set(id, v);
+        }
+        return out;
+      },
+      scoreQueryForIds(q, ids) {
+        return Float64Array.from(
+          ids.map((id) => {
+            const v = tinyVectors.get(id);
+            if (!v) return Number.NaN;
+            let s = 0;
+            for (let d = 0; d < q.length; d++) s += q[d]! * v[d]!;
+            return s;
+          }),
+        );
+      },
+    },
+  };
+  const tinyCols = evaluateConvergedColumns(
+    tinySoaCtx,
+    matchConvergedResponses(tinySoaCtx),
+    addressConvergedResponses(tinySoaCtx),
+  );
+  const tinyMatrix = materializeConverged(tinyCols);
+  const evalTinySoa = createMlpV3Residual(tinyMatrix, tinySoaCtx);
+  const evalTinyDf = createMlpV3Residual(tinyMatrix, tinyDfCtx);
+  for (let i = 0; i < tinyCandidates.length; i++) {
+    assert.ok(
+      Math.abs(evalTinySoa(i) - evalTinyDf(i)) < 1e-5,
+      `tiny DF vs SOA residual mismatch at ${i}: ${evalTinyDf(i)} vs ${evalTinySoa(i)}`,
+    );
   }
 
   const ranked = rerankCandidatesWithGraph(

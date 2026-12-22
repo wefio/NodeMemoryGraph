@@ -676,6 +676,8 @@ export class SqliteMemoryBackend implements MemoryBackend {
       ),
     };
     attachHiddenHandle(page, "vectorSoa", res.vectorSoa);
+    attachHiddenHandle(page, "whiteScores", res.whiteScores);
+    attachHiddenHandle(page, "datafusionVectors", res.datafusionVectors);
     attachHiddenHandle(page, "normalizedStatements", projection?.normalizedStatements);
     attachHiddenHandle(page, "cjkPostings", projection?.cjkPostings);
     return page;

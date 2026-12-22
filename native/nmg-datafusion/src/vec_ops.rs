@@ -408,6 +408,39 @@ pub fn make_fts_scatter_udf(
     )
 }
 
+/// ScalarUDF looking up precomputed per-slot inverse whitening residual norms.
+pub fn make_white_inv_norm_udf(name: &str, inv_norms: Arc<Vec<f32>>) -> ScalarUDF {
+    let func = Arc::new(move |args: &[ColumnarValue]| -> DFResult<ColumnarValue> {
+        let arr = match &args[0] {
+            ColumnarValue::Array(a) => a.clone(),
+            ColumnarValue::Scalar(s) => s.to_array()?,
+        };
+        let slots = arr
+            .as_any()
+            .downcast_ref::<datafusion::arrow::array::Int32Array>()
+            .ok_or_else(|| DataFusionError::Internal("expected Int32Array slot".to_string()))?;
+        let mut out = Vec::with_capacity(slots.len());
+        let len = inv_norms.len();
+        for i in 0..slots.len() {
+            let s = slots.value(i);
+            let val = if s >= 0 && (s as usize) < len {
+                inv_norms[s as usize] as f64
+            } else {
+                0.0
+            };
+            out.push(val);
+        }
+        Ok(ColumnarValue::Array(Arc::new(ArrowF64::from(out)) as ArrayRef))
+    });
+    create_udf(
+        name,
+        vec![DataType::Int32],
+        DataType::Float64,
+        Volatility::Immutable,
+        func,
+    )
+}
+
 #[derive(Clone, Debug)]
 pub struct ScoredCandidate {
     pub score: f64,

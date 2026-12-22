@@ -517,9 +517,8 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
   canScoreWithDataFusion(
     view: MemoryReadView,
     semantic: MemoryVectorQuery,
-    retainPrimaryVectors?: boolean,
+    _retainPrimaryVectors?: boolean,
   ): boolean {
-    if (retainPrimaryVectors) return false;
     return this.datafusion.isActive(this.reader(view), semantic.indexId, semantic.vector.length);
   }
 
@@ -529,7 +528,12 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
     semantic: MemoryVectorQuery,
     primary?: Map<string, Float32Array>,
     trace?: EvaluationTrace,
-  ): Promise<{ readonly scores: Map<string, number>; readonly vectorSoa?: SegmentedVectorSoa }> {
+  ): Promise<{
+    readonly scores: Map<string, number>;
+    readonly vectorSoa?: SegmentedVectorSoa;
+    readonly whiteScores?: ReadonlyMap<string, number>;
+    readonly datafusionVectors?: import("../../engine/operators/rerank-types.ts").DataFusionVectorAccess;
+  }> {
     const db = this.reader(view);
     const dimensions = semantic.vector.length;
     if (!ids.length || dimensions < 1) return { scores: new Map() };
@@ -545,7 +549,13 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
       },
       trace,
     );
-    if (result.usedDataFusion) return { scores: result.scores };
+    if (result.usedDataFusion) {
+      return {
+        scores: result.scores,
+        ...(result.whiteScores ? { whiteScores: result.whiteScores } : {}),
+        ...(result.datafusionVectors ? { datafusionVectors: result.datafusionVectors } : {}),
+      };
+    }
     return fallbackResult ?? { scores: result.scores };
   }
 

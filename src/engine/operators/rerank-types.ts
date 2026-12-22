@@ -43,10 +43,17 @@ export interface CjkBigramPostings {
   readonly postings: ReadonlyMap<string, Int32Array>;
 }
 
+export interface DataFusionVectorAccess {
+  getVectorsByIds(ids: readonly string[]): Map<string, Float32Array>;
+  scoreQueryForIds(query: Float32Array, ids: readonly string[]): Float64Array;
+}
+
 export interface RerankContext {
   readonly sharedScan?: import("../../compute/shared-scan.ts").SharedScan;
   readonly feedbackVectors?: ReadonlyMap<string, Float32Array>;
   readonly vectorSoa?: import("../../compute/segmented-vector-soa.ts").SegmentedVectorSoa;
+  readonly precomputedWhiteScores?: ReadonlyMap<string, number>;
+  readonly datafusionVectors?: DataFusionVectorAccess;
   readonly cjkPostings?: CjkBigramPostings;
   readonly queryVector?: Float32Array;
   readonly terminalLimit?: number;

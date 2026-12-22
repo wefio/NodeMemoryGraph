@@ -25,18 +25,18 @@ Because both extra views derive strictly from the active embedding model's exist
 
 ## Vector View 1: Corpus PCA Whitening (`zWhite5`)
 
-Raw dense embeddings from a single model frequently exhibit anisotropy: all passages in a user's memory store share dominant mean and principal-component directions (common phrasing, speaker style, or domain background). `zWhite5` applies **All-but-the-Top** whitening with \(r = 5\) principal components and 15 power iterations:
+Raw dense embeddings from a single model frequently exhibit anisotropy: all passages in a user's memory store share dominant mean and principal-component directions (common phrasing, speaker style, or domain background). `zWhite5` applies **All-but-the-Top** whitening with \(r = 5\) principal components, fitted with **zero-copy sampled 2-pass randomized block subspace iteration** (oversampling \(p = 5\), block width \(k = \min(10, d, M - 1)\), deterministic stride sample \(M = \min(N, 4096)\), followed by \(k \times k\) Jacobi eigendecomposition):
 
-1. **Corpus mean \(\mu\)**: average of all alive unit-normalized vectors in the store (from `SegmentedVectorSoa.computeMean()` when present, or the query's valid `feedbackVectors`).
-2. **Centering**: subtract \(\mu\) from every vector: \(c_k = v_k - \mu\).
-3. **Top-5 principal components \(\{u_1, \dots, u_5\}\)**: deterministic power iteration with fixed seed \(u_c^{(0)}[d] = \sin((d + 1)(c + 1) \cdot 1.6180339)\), Gram-Schmidt orthogonalization against earlier components, and deflation of \(c_k\) after each component.
-4. **Whitening transform**:
+1. **Corpus mean \(\mu\)**: average of sampled alive unit-normalized vectors (never allocates an \(N \times d\) centered matrix).
+2. **Top-5 principal components \(\{u_1, \dots, u_5\}\)**: deterministic sinusoidal initial sketch \(Q^{(0)}\), 2 streaming covariance multiplications \((X - \mathbf{1}\mu^\top)^\top (X - \mathbf{1}\mu^\top) Q\), Gram-Schmidt orthonormalization, and lifting of the top-5 eigenvectors from the projected \(k \times k\) covariance matrix.
+3. **Exact algebraic scoring identity**: because \(P = I - U U^\top\) is symmetric and idempotent (\(P^\top = P, P^2 = P\)), the whitened query \(q_w = \operatorname{normalize}(P(q - \mu))\) satisfies \(P q_w = q_w\), yielding:
    \[
-   \operatorname{whiten}(v) = \operatorname{normalize}\!\left((v - \mu) - \sum_{c=1}^{5} \left((v - \mu)^\top u_c\right) u_c\right)
+   q_w^\top \operatorname{whiten}(v_i) = \frac{q_w^\top v_i - q_w^\top \mu}{\|P(v_i - \mu)\|_2}
    \]
-5. **Scoring and standardization**: compute \(\operatorname{whiten}(q)^\top \operatorname{whiten}(v_i)\) over candidates with valid vectors and z-score normalize over those valid candidates. Candidates without vectors receive `0`.
-
-`computeWhitenedScores` caches the `(mu, pcs)` basis in a `WeakMap` keyed by `SegmentedVectorSoa` and invalidated whenever `SegmentedVectorSoa.mutationVersion` increments (`upsert`, `delete`, or `compact`). Warm queries reuse the corpus basis in O(1) without recomputing PCA.
+   The query-independent inverse norm \(1 / \|P(v_i - \mu)\|_2\) is stored as one `f32` per slot (~200 KB for 50k rows).
+4. **DataFusion shared-scan integration**: when `nmg-datafusion` is active, the Rust projection (`native/nmg-datafusion/src/whitening.rs`) caches `(mu, pcs, inv_norms)` on `SegmentSnapshot`, evaluates Stage-1 `vecDot(q, v)` and `vecDot(q_w, v)` together in one `vecDotBatch([q, q_w], 2)` scan, attaches `white_inv_norm` via `withWhiteInvNorm`, and passes `precomputedWhiteScores` into the reranker with zero candidate vector materialization in JS.
+5. **Drift-threshold lazy invalidation**: both Rust and the TypeScript `SegmentedVectorSoa` fallback refit PCA only on initial load, `compact`, or once accumulated mutations reach \(\max(64, \lfloor 0.05 \cdot N_{\text{basis}} \rfloor)\) (any mutation for tiny stores with \(N_{\text{basis}} < 64\)). Smaller incremental deltas update only the newly added rows' inverse norms in \(O(m \cdot r \cdot d)\).
+6. **Standardization**: z-score normalize the valid whitened cosines over the candidate set. Candidates without vectors (or stores with \(d \le 5\) or \(N \le 6\), where centering leaves rank \(\le 5\) and would collapse to \(0/0\)) receive `0`.
 
 ## Vector View 2: Rocchio PRF Expansion (`zRocchio`)
 

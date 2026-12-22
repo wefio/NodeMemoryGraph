@@ -20,7 +20,7 @@ use crate::segment::{ClusteredSegmentTable, SegmentSnapshot};
 use datafusion::execution::runtime_env::RuntimeEnv;
 use crate::vec_ops::{
     make_fts_scatter_udf, make_vec_dot_batch_split_udf, make_vec_dot_batch_udf,
-    make_vec_dot_split_udf, make_vec_dot_udf,
+    make_vec_dot_split_udf, make_vec_dot_udf, make_white_inv_norm_udf,
 };
 
 #[napi(object)]
@@ -199,6 +199,7 @@ fn build_concrete_udfs(
 enum PlanStep {
     Filter(DfExpr),
     WithColumn { name: String, expr: DfExpr },
+    WithWhiteInvNorm { name: String },
     Select(Vec<DfExpr>),
     Join {
         right: Box<DfPlan>,
@@ -256,6 +257,7 @@ impl DfPlan {
             match step {
                 PlanStep::Filter(e) => out.extend_from_slice(&e.udfs),
                 PlanStep::WithColumn { expr, .. } => out.extend_from_slice(&expr.udfs),
+                PlanStep::WithWhiteInvNorm { .. } => {}
                 PlanStep::Select(es) => {
                     for e in es {
                         out.extend_from_slice(&e.udfs);
@@ -323,6 +325,31 @@ impl DfPlan {
                         .collect();
                     proj.push(bound.alias(name.clone()));
                     apply_project_with_windows(builder, proj, &mut win_counter)?
+                }
+                PlanStep::WithWhiteInvNorm { name } => {
+                    let mut proj: Vec<Expr> = builder
+                        .schema()
+                        .columns()
+                        .into_iter()
+                        .map(Expr::Column)
+                        .collect();
+                    let val_expr = match &self.snapshot.whitening {
+                        Some(w) => {
+                            let udf = Arc::new(make_white_inv_norm_udf(
+                                &format!("__nmg_winv_{name}"),
+                                w.inv_norms.clone(),
+                            ));
+                            Expr::ScalarFunction(ScalarFunction::new_udf(
+                                udf,
+                                vec![datafusion::logical_expr::col("slot")],
+                            ))
+                        }
+                        None => datafusion::logical_expr::lit(0.0_f64),
+                    };
+                    proj.push(val_expr.alias(name.clone()));
+                    builder
+                        .project(proj)
+                        .map_err(|err| Error::from_reason(err.to_string()))?
                 }
                 PlanStep::Select(exprs) => {
                     let mut proj = Vec::with_capacity(exprs.len());
@@ -458,6 +485,11 @@ impl DfPlan {
             name,
             expr: expr.clone(),
         })
+    }
+
+    #[napi]
+    pub fn with_white_inv_norm(&self, name: String) -> DfPlan {
+        self.push_step(PlanStep::WithWhiteInvNorm { name })
     }
 
     #[napi]

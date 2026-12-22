@@ -302,6 +302,8 @@ async function selectStandardHybrid<T extends RankableMemory>(
   vectorSoa?: MemoryHybridPage["vectorSoa"],
   normalizedStatements?: MemoryHybridPage["normalizedStatements"],
   cjkPostings?: MemoryHybridPage["cjkPostings"],
+  precomputedWhiteScores?: MemoryHybridPage["whiteScores"],
+  datafusionVectors?: MemoryHybridPage["datafusionVectors"],
 ): Promise<(T & TailSelection)[]> {
   if (rerankGraph === false && !budget) return ranked.slice(0, limit);
   const byId = new Map<string, T>();
@@ -349,6 +351,8 @@ async function selectStandardHybrid<T extends RankableMemory>(
           queryVector,
           vectorSoa,
           cjkPostings,
+          precomputedWhiteScores,
+          datafusionVectors,
         );
   const aligned = alignNeeds(shared, candidates, ordered);
   if (aligned) trace?.count?.("reusedNeedRows", aligned.needs.length);
@@ -480,6 +484,8 @@ async function evaluateDeferredNodes(
     vectorSoa,
     page.normalizedStatements,
     page.cjkPostings,
+    page.whiteScores,
+    page.datafusionVectors,
   );
   const selected = lexicalOnly ? filterLexicalUnmatched(rawSelected, signals, ranked) : rawSelected;
   const scores = new Map(selected.map((row) => [row.memory.id, row]));
@@ -564,6 +570,11 @@ function readFeedbackVectors(
 ) {
   if (!semantic || !usesFeedback(options)) return;
   if (page.vectorSoa && !usesMapFeedback(options)) return;
+  if (page.datafusionVectors) {
+    const vectors = page.datafusionVectors.getVectorsByIds([...ids]);
+    options.evaluationTrace?.count?.("feedbackVectorRows", vectors.size);
+    return vectors;
+  }
   const vectors =
     page.primaryVectors ??
     port.vectorEmbeddings?.([...ids], semantic.indexId, semantic.vector.length);
