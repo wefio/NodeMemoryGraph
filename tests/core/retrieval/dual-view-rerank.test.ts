@@ -382,6 +382,65 @@ test("createMlpV3Residual matches between eager matrix and lazy columns and runs
     assert.ok(Number.isFinite(val) && Math.abs(val) <= 0.85);
   }
 
+  // N=6 DataFusion path without precomputedWhiteScores must still evaluate zRocchio via datafusionVectors.
+  const tinyCandidates = candidates.slice(0, 6);
+  const tinyVectors = new Map(
+    tinyCandidates.map((c) => [
+      c.id,
+      makeUnitVec(
+        [...Array(queryVector.length)].map((_, d) => ((c.id.charCodeAt(1) + d) % 7) + 0.1),
+      ),
+    ]),
+  );
+  const tinySoa = new SegmentedVectorSoa({ dimensions: queryVector.length, segmentCapacity: 16 });
+  for (const [id, vec] of tinyVectors) tinySoa.upsert(id, vec);
+  const tinySoaCtx: RerankContext = {
+    candidates: tinyCandidates,
+    queryText: "Kyoto bullet train",
+    queryVector,
+    vectorSoa: tinySoa,
+  };
+  const tinyDfCtx: RerankContext = {
+    candidates: tinyCandidates,
+    queryText: "Kyoto bullet train",
+    queryVector,
+    datafusionVectors: {
+      getVectorsByIds(ids) {
+        const out = new Map<string, Float32Array>();
+        for (const id of ids) {
+          const v = tinyVectors.get(id);
+          if (v) out.set(id, v);
+        }
+        return out;
+      },
+      scoreQueryForIds(q, ids) {
+        return Float64Array.from(
+          ids.map((id) => {
+            const v = tinyVectors.get(id);
+            if (!v) return Number.NaN;
+            let s = 0;
+            for (let d = 0; d < q.length; d++) s += q[d]! * v[d]!;
+            return s;
+          }),
+        );
+      },
+    },
+  };
+  const tinyCols = evaluateConvergedColumns(
+    tinySoaCtx,
+    matchConvergedResponses(tinySoaCtx),
+    addressConvergedResponses(tinySoaCtx),
+  );
+  const tinyMatrix = materializeConverged(tinyCols);
+  const evalTinySoa = createMlpV3Residual(tinyMatrix, tinySoaCtx);
+  const evalTinyDf = createMlpV3Residual(tinyMatrix, tinyDfCtx);
+  for (let i = 0; i < tinyCandidates.length; i++) {
+    assert.ok(
+      Math.abs(evalTinySoa(i) - evalTinyDf(i)) < 1e-5,
+      `tiny DF vs SOA residual mismatch at ${i}: ${evalTinyDf(i)} vs ${evalTinySoa(i)}`,
+    );
+  }
+
   const ranked = rerankCandidatesWithGraph(
     candidates,
     "Kyoto bullet train",

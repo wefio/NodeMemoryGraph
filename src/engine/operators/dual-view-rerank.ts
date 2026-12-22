@@ -815,13 +815,9 @@ export function createMlpV3Residual(
   context: RerankContext,
 ): (index: number) => number {
   const qRaw = context.queryVector;
-  const useDataFusionPath =
-    Boolean(context.precomputedWhiteScores) &&
-    !context.vectorSoa &&
-    !context.feedbackVectors &&
-    Boolean(context.datafusionVectors);
+  const hasLocalVectors = Boolean(context.vectorSoa || context.feedbackVectors);
   const vecs =
-    !useDataFusionPath && qRaw && qRaw.length > 0
+    hasLocalVectors && qRaw && qRaw.length > 0
       ? collectCandidateVectors(context, qRaw.length)
       : undefined;
   const zWhite5 = computeWhitenedScores(context, vecs);
