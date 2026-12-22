@@ -317,6 +317,14 @@ export interface MemoryBackend {
     channels?: MemoryResponseChannels,
     execution?: SnapshotResponseExecution,
   ): MemoryHybridPage;
+  /** Async variant used when the optional DataFusion engine scores dense vectors off-thread. */
+  allHybridCandidatesAsync?(
+    view: MemoryReadView,
+    query: MemoryEntityQuery & { text: string },
+    semantic?: MemoryVectorQuery,
+    channels?: MemoryResponseChannels,
+    execution?: SnapshotResponseExecution,
+  ): Promise<MemoryHybridPage>;
   /** Read the requested pages in order from the same snapshot. */
   scanBatch?(
     view: MemoryReadView,

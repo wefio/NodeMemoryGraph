@@ -16,13 +16,17 @@ export function ensureDataFusionRevisionTable(db: DatabaseSync): void {
   );`);
 }
 
-/** Read current transactional revision for a namespace (0 when never initialized). */
+/** Read current transactional revision for a namespace without writing (safe on read-only connections). */
 export function readDataFusionRevision(db: DatabaseSync, namespace: string): bigint {
-  ensureDataFusionRevisionTable(db);
-  const row = db
-    .prepare("SELECT revision FROM nmg_df_revision WHERE namespace = ?")
-    .get(namespace) as { revision: number | bigint } | undefined;
-  return row ? BigInt(row.revision) : 0n;
+  try {
+    const row = db
+      .prepare("SELECT revision FROM nmg_df_revision WHERE namespace = ?")
+      .get(namespace) as { revision: number | bigint } | undefined;
+    return row ? BigInt(row.revision) : 0n;
+  } catch (err) {
+    if (err instanceof Error && /no such table/i.test(err.message)) return 0n;
+    throw err;
+  }
 }
 
 /** Atomically advance and return the next monotonic transactional revision. */

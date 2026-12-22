@@ -17,6 +17,7 @@ import {
 } from "../../engine/operators/search-ranking.ts";
 import { planEmbeddingWindows, resolveEmbedChunkChars } from "../../providers/text-chunking.ts";
 import { encodeVector, scoringVector } from "./legacy/vector-codec.ts";
+import { SqliteDataFusionCoordinator } from "./sqlite-datafusion.ts";
 import type {
   MemoryEntityQuery,
   MemoryReadView,
@@ -92,6 +93,7 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
   private emptyPending?: { indexId: string; version: number; changes: number };
   private soaState?: SoaState;
   private readonly soaMaxBytes?: number;
+  private readonly datafusion: SqliteDataFusionCoordinator;
 
   constructor(
     db: DatabaseSync,
@@ -103,6 +105,7 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
     this.db = db;
     this.namespace = namespace;
     this.reader = reader;
+    this.datafusion = new SqliteDataFusionCoordinator(db, namespace);
     db.exec(`CREATE TABLE IF NOT EXISTS nmg_memory_vectors (
       namespace TEXT NOT NULL, model TEXT NOT NULL, id TEXT NOT NULL,
       dimensions INTEGER NOT NULL, vector BLOB NOT NULL,
@@ -234,12 +237,14 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
       syncSavedVectors(this.db, this.namespace, indexId, dimensions, ids);
     });
     this.syncSoaAfterSave(indexId, dimensions, documents, vectors);
+    this.datafusion.syncAfterSave(this.db, indexId, dimensions, documents, vectors);
   }
 
   /** Remove derived vectors immediately when a memory is deleted, forgotten, or retained. */
   deleteForMemory(memoryId: string): void {
     this.validateSoaBeforeWrite();
     vectorWrite(this.db, () => this.deleteMemoryRows(memoryId));
+    this.datafusion.syncAfterDelete(memoryId);
     const cur = this.soaState;
     if (!cur?.ok) {
       // Removing rows may make a previously rejected projection fit.
@@ -290,6 +295,7 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
       rebuildVecIndexes(this.db);
     });
     this.soaState = undefined;
+    this.datafusion.invalidate();
   }
 
   /** Remove derived vector entries whose backing memory is absent, deleted, forgotten, or retained. */
@@ -505,6 +511,42 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
   clearSnapshot() {
     this.snapshot = undefined;
     this.soaState = undefined;
+    this.datafusion.invalidate();
+  }
+
+  canScoreWithDataFusion(
+    view: MemoryReadView,
+    semantic: MemoryVectorQuery,
+    retainPrimaryVectors?: boolean,
+  ): boolean {
+    if (retainPrimaryVectors) return false;
+    return this.datafusion.isActive(this.reader(view), semantic.indexId, semantic.vector.length);
+  }
+
+  async scoresWithDataFusionAsync(
+    view: MemoryReadView,
+    ids: readonly string[],
+    semantic: MemoryVectorQuery,
+    primary?: Map<string, Float32Array>,
+    trace?: EvaluationTrace,
+  ): Promise<{ readonly scores: Map<string, number>; readonly vectorSoa?: SegmentedVectorSoa }> {
+    const db = this.reader(view);
+    const dimensions = semantic.vector.length;
+    if (!ids.length || dimensions < 1) return { scores: new Map() };
+    let fallbackResult:
+      { readonly scores: Map<string, number>; readonly vectorSoa?: SegmentedVectorSoa } | undefined;
+    const result = await this.datafusion.scoreIdsAsync(
+      db,
+      ids,
+      semantic,
+      () => {
+        fallbackResult = this.scoresWithSoa(view, ids, semantic, primary, trace);
+        return fallbackResult.scores;
+      },
+      trace,
+    );
+    if (result.usedDataFusion) return { scores: result.scores };
+    return fallbackResult ?? { scores: result.scores };
   }
 
   scoresWithSoa(

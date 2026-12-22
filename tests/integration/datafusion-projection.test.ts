@@ -10,6 +10,11 @@ import {
   type DataFusionFallbackEvent,
 } from "../../src/compute/datafusion-backend.ts";
 import {
+  LOCAL_MEMORY_NAMESPACE,
+  SqliteMemoryBackend,
+} from "../../src/backends/sqlite/sqlite-backend.ts";
+import { MemoryEngine } from "../../src/engine/engine.ts";
+import {
   bumpDataFusionRevision,
   loadProjectionFromSqlite,
   openSearchSnapshot,
@@ -493,6 +498,136 @@ describe(
         .limit(10)
         .collect();
       assert.equal(d5.rowCount, 10);
+    });
+
+    it("wires SqliteMemoryBackend hybrid search (off/primary/shadow), write-after-read, and forget purge", async () => {
+      const dir = mkdtempSync(join(tmpdir(), "nmg-df-e2e-"));
+      const dbPath = join(dir, "store.sqlite");
+      const backend = new SqliteMemoryBackend(dbPath, LOCAL_MEMORY_NAMESPACE, false);
+      const engine = new MemoryEngine(backend, () => "2026-06-01T00:00:00.000Z");
+      const prevMode = process.env.NMG_DATAFUSION_MODE;
+      const prevMin = process.env.NMG_DATAFUSION_MIN_ROWS;
+      const dims = 128;
+      const indexId = "df-e2e-128";
+      try {
+        const docs = [];
+        const vecs = [];
+        const savedIds: string[] = [];
+        const texts = [
+          "Starlight telescope calibration notes for ridge observatory.",
+          "Grocery checklist with oat milk and green apples.",
+          "Starlight spectroscopy run achieved low noise baseline.",
+          "Morning coffee brew ratio experiment at 1 to 16.",
+          "Backup generator test completed successfully on Sunday.",
+          "Starlight lens cleaning schedule for winter nights.",
+        ];
+        for (let i = 0; i < texts.length; i++) {
+          const saved = await engine.remember(
+            { statement: texts[i]!, tier: 2, residence: "ltg" },
+            `s-${i}`,
+          );
+          savedIds.push(saved.memory.id);
+          docs.push({
+            id: saved.memory.id,
+            statement: saved.memory.statement,
+            text: saved.memory.statement,
+          });
+          // Deliberately unnormalized vector to confirm cosine parity via unit normalization!
+          const raw = Array.from(makeQuery(dims, 100 + i), (v) => v * 3.5);
+          vecs.push(raw);
+        }
+        backend.vectorIndex.save(indexId, docs, vecs);
+        backend.vectorIndex.rebuildDerivedIndex();
+        const q = Array.from(makeQuery(dims, 100));
+
+        // Baseline: off
+        process.env.NMG_DATAFUSION_MODE = "off";
+        process.env.NMG_DATAFUSION_MIN_ROWS = "1";
+        const base = await engine.search(
+          "Starlight telescope",
+          { limit: 5 },
+          { indexId, vector: q, mode: "hybrid" },
+        );
+
+        // Primary: DataFusion auto-wired via SqliteMemoryVectors
+        process.env.NMG_DATAFUSION_MODE = "primary";
+        const primary = await engine.search(
+          "Starlight telescope",
+          { limit: 5 },
+          { indexId, vector: q, mode: "hybrid" },
+        );
+        assert.deepEqual(
+          primary.results.map((r) => r.memory.id),
+          base.results.map((r) => r.memory.id),
+        );
+        for (let i = 0; i < base.results.length; i++) {
+          assert.ok(
+            Math.abs(primary.results[i]!.vectorScore - base.results[i]!.vectorScore) <= 1e-4,
+          );
+          assert.ok(
+            Math.abs(primary.results[i]!.combinedScore - base.results[i]!.combinedScore) <= 1e-4,
+          );
+        }
+
+        // Write-after-read incremental sync
+        const fresh = await engine.remember(
+          {
+            statement: "Starlight telescope primary mirror aligned today.",
+            tier: 2,
+            residence: "ltg",
+          },
+          "s-fresh",
+        );
+        backend.vectorIndex.save(
+          indexId,
+          [
+            {
+              id: fresh.memory.id,
+              statement: fresh.memory.statement,
+              text: fresh.memory.statement,
+            },
+          ],
+          [Array.from(makeQuery(dims, 100), (v) => v * 2.0)],
+        );
+        const afterWrite = await engine.search(
+          "Starlight telescope",
+          { limit: 10 },
+          { indexId, vector: q, mode: "hybrid" },
+        );
+        assert.ok(afterWrite.results.some((r) => r.memory.id === fresh.memory.id));
+
+        // Explicit delete/forget immediately suppressed via forgetFence
+        backend.vectorIndex.deleteForMemory(fresh.memory.id);
+        await engine.withdraw(fresh.memory.id);
+        const afterDelete = await engine.search(
+          "Starlight telescope",
+          { limit: 10 },
+          { indexId, vector: q, mode: "hybrid" },
+        );
+        assert.equal(
+          afterDelete.results.some((r) => r.memory.id === fresh.memory.id),
+          false,
+        );
+
+        // Shadow mode preserves exact results
+        process.env.NMG_DATAFUSION_MODE = "shadow";
+        const shadow = await engine.search(
+          "Starlight telescope",
+          { limit: 5 },
+          { indexId, vector: q, mode: "hybrid" },
+        );
+        assert.deepEqual(
+          shadow.results.map((r) => r.memory.id),
+          base.results.map((r) => r.memory.id),
+        );
+      } finally {
+        if (prevMode === undefined) delete process.env.NMG_DATAFUSION_MODE;
+        else process.env.NMG_DATAFUSION_MODE = prevMode;
+        if (prevMin === undefined) delete process.env.NMG_DATAFUSION_MIN_ROWS;
+        else process.env.NMG_DATAFUSION_MIN_ROWS = prevMin;
+        await backend.close();
+        rmSync(dir, { recursive: true, force: true });
+      }
     });
   },
 );
