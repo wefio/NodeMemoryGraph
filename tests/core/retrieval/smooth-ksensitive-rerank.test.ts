@@ -189,11 +189,12 @@ test("SQLite MemoryEngine.search executes smooth-ksensitive named recipes cleanl
   }
 });
 
-test("memory.candidate_rerank defaults to converged-bidir-cross-v2 while preserving converged-retrieval-v1 and smooth-packed-lexical rollback", () => {
+test("memory.candidate_rerank defaults to converged-bidir-cross-v3 while preserving v2, v1, converged-retrieval-v1 and smooth-packed-lexical rollback", () => {
   const resolved = resolveEffectiveNmgConfig({ environment: {} }).resolveGraph(
     "memory.candidate_rerank",
   );
-  assert.equal(resolved.id, "converged-bidir-cross-v2");
+  assert.equal(resolved.id, "converged-bidir-cross-v3");
+  assert.equal(NMG_NAMED_RECIPES["converged-bidir-cross-v2"]?.id, "converged-bidir-cross-v2");
   assert.equal(NMG_NAMED_RECIPES["converged-bidir-cross-v1"]?.id, "converged-bidir-cross-v1");
   assert.equal(NMG_NAMED_RECIPES["converged-retrieval-v1"]?.id, "converged-retrieval-v1");
   assert.equal(NMG_NAMED_RECIPES["smooth-packed-lexical-v1"]?.id, "smooth-packed-lexical-v1");

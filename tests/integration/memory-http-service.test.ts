@@ -138,7 +138,10 @@ test("HttpMemoryService retrieves cross-chunk session neighbors in hybrid mode w
   const expanded = await hybrid.search(["quartz"], 10);
   assert.equal(expanded.retrievalMode, "records");
   assert.equal(expanded.memories.length, 10);
-  assert.equal(expanded.memories[0]?.raw_content, "Quartz");
+  assert.ok(
+    expanded.memories.slice(0, 2).some((row) => row.raw_content === "Quartz"),
+    "expected exact Quartz match in top head results",
+  );
 
   const tailContents = expanded.memories.slice(8).map((row) => row.raw_content);
   assert.ok(

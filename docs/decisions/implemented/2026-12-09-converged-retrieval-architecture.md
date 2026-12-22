@@ -11,7 +11,7 @@ The earlier retrieval experiments established that snapshot-wide candidate evalu
 
 ## Decision
 
-- `memory.candidate_rerank` defaults to `converged-bidir-cross-v2`. Select `converged-bidir-cross-v1` to restore both independent Offset inputs.
+- `memory.candidate_rerank` defaults to `converged-bidir-cross-v3` (see [dual-view residual reranking](../../design/dual-view-reranking.md)). Select `converged-bidir-cross-v2` to restore the 32×48 `mlp_v1` scorer with `offset4From3`, or `converged-bidir-cross-v1` to restore both independent Offset inputs.
 - `memory.search` defaults to unified snapshot evaluation with deferred node hydration; selected candidates are hydrated through the existing path, preserving provenance and version priority.
 - The Converged graph has separate matching, turn-address, feature-kernel and bounded-score nodes. Only the Converged scorer requires its 32 columns. Adaptive fusion reads the shared array of match columns, and the graph filters accept a scored ranking from either readout plus turn addresses.
 - Single-clause HTTP defaults to rank-first admission. A positive `searchLengthExponent` opts into statement-length selection before evidence assembly on the exhaustive snapshot path. `searchBudgetAdmission: "rendered"` restores length selection using measured rows after assembly for comparison. The compositor enforces the same absolute rendered ceiling and row count in both modes.
