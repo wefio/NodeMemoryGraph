@@ -91,9 +91,29 @@ jobs:
       - name: Dependency audit
         run: npm audit --production --audit-level=high
 
+  unit-tests:
+    name: Unit layer (fast fail)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "26"
+          cache: npm
+      - run: npm ci --prefer-offline --no-audit --no-fund
+      - name: Test layer partition
+        run: node --experimental-strip-types scripts/ci/test-layers.ts --check
+      - name: Generated prompts, before the unit layer reads them
+        run: npm run prompts:generate
+      - name: Unit layer, with the process boundary sealed
+        run: npm run test:unit
+
   tests:
     name: Product tests and coverage (${{ matrix.shard }}/3)
-    needs: changes
+    needs: [changes, unit-tests]
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -111,15 +131,6 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: "1.5.0"
-      - name: Test layer partition
-        if: matrix.shard == 1
-        run: node --experimental-strip-types scripts/ci/test-layers.ts --check
-      - name: Generated prompts, before the unit layer reads them
-        if: matrix.shard == 1
-        run: npm run prompts:generate
-      - name: Unit layer, with the process boundary sealed
-        if: matrix.shard == 1
-        run: npm run test:unit
       - name: Shared product verification contract
         run: npm run verify:product-ci -- -- --test-shard=${{ matrix.shard }}/3
 
@@ -211,13 +222,14 @@ jobs:
     # Keep skipped metadata edits out of the required check's name.
     name: ${{ needs.changes.result == 'skipped' && 'Metadata edit' || 'All checks passed' }}
     if: ${{ always() && needs.changes.result != 'skipped' }}
-    needs: [changes, static, tests, node-compat, chaos, docs]
+    needs: [changes, unit-tests, static, tests, node-compat, chaos, docs]
     runs-on: ubuntu-latest
     steps:
       - name: Verify required jobs
         env:
           CHANGES_RESULT: ${{ needs.changes.result }}
           CODE_SCOPE: ${{ needs.changes.outputs.code }}
+          UNIT_TESTS_RESULT: ${{ needs.unit-tests.result }}
           STATIC_RESULT: ${{ needs.static.result }}
           TESTS_RESULT: ${{ needs.tests.result }}
           NODE_COMPAT_RESULT: ${{ needs.node-compat.result }}
@@ -228,6 +240,7 @@ jobs:
           # `changes` job must not be read as "nothing to check".
           test "$CHANGES_RESULT" = success
           if [ "$CODE_SCOPE" = "true" ]; then
+            test "$UNIT_TESTS_RESULT" = success
             test "$STATIC_RESULT" = success
             test "$TESTS_RESULT" = success
             test "$NODE_COMPAT_RESULT" = success
@@ -235,6 +248,7 @@ jobs:
           else
             # Documentation-only: the code jobs must have been skipped, and the
             # documentation contracts must actually have run.
+            test "$UNIT_TESTS_RESULT" = skipped
             test "$STATIC_RESULT" = skipped
             test "$TESTS_RESULT" = skipped
             test "$NODE_COMPAT_RESULT" = skipped

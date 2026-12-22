@@ -17,12 +17,18 @@ import type {
 
 export type EmbeddingProfileName = "bge-en" | "plain" | "qwen3";
 
+function normalizeMrlPrefixDim(value?: number): number | undefined {
+  return value !== undefined && Number.isInteger(value) && value > 0 ? value : undefined;
+}
+
 export interface OpenAIEmbeddingClientOptions {
   baseUrl?: string;
   apiKey?: string;
   model?: string;
   indexNamespace?: string;
   dimensions?: number;
+  /** Optional Matryoshka prefix dimension supported by this adapter. */
+  mrlPrefixDim?: number;
   profile?: EmbeddingProfileName;
   queryInstruction?: string;
   queryTemplate?: string;
@@ -72,6 +78,7 @@ export class OpenAIEmbeddingClient {
   readonly indexId: string;
   readonly providerIdentity: string;
   readonly dimensions?: number;
+  readonly mrlPrefixDim?: number;
   private requestBatchSize: number;
   readonly chunkConcurrency: number;
   readonly profile: EmbeddingProfileName;
@@ -92,6 +99,7 @@ export class OpenAIEmbeddingClient {
     this.#apiModel = rawModel;
     this.model = rawModel.replace(/^BAAI\//i, "");
     this.dimensions = options.dimensions;
+    this.mrlPrefixDim = normalizeMrlPrefixDim(options.mrlPrefixDim);
     this.requestBatchSize = Math.max(1, Math.floor(options.batchSize ?? 10));
     this.chunkConcurrency = Math.max(1, Math.floor(options.chunkConcurrency ?? 4));
     this.profile = options.profile ?? "qwen3";

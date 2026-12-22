@@ -18,6 +18,8 @@ export interface EmbeddingClient {
   readonly defaultAutoRecallBudgetMs?: number;
   /** Maximum items in one provider request, when the client splits a larger batch. */
   readonly batchSize?: number;
+  /** Optional Matryoshka prefix dimension supported by this embedding adapter. */
+  readonly mrlPrefixDim?: number;
   embed(inputs: string[], options?: EmbeddingRequestOptions): Promise<number[][]>;
   embedDocuments(inputs: string[], options?: EmbeddingRequestOptions): Promise<number[][]>;
   embedDocumentsForStorage?(

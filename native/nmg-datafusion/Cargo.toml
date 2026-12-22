@@ -1,0 +1,31 @@
+[package]
+name = "nmg-datafusion"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+datafusion = { version = "=56.0.0", default-features = false, features = [
+  "math_expressions",
+  "datetime_expressions",
+  "string_expressions",
+  "unicode_expressions",
+  "recursive_protection",
+] }
+tokio = { version = "1", features = ["rt-multi-thread", "sync"] }
+async-trait = "0.1"
+futures = "0.3"
+napi = { version = "2", default-features = false, features = ["napi8", "async"] }
+napi-derive = "2"
+
+[build-dependencies]
+napi-build = "2"
+
+[profile.release]
+opt-level = 3
+lto = false
+codegen-units = 16
+strip = "symbols"

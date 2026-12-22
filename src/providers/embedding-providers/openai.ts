@@ -20,6 +20,7 @@ export function commonOpenAiOptions(environment: NodeJS.ProcessEnv): OpenAIEmbed
     queryTemplate: environment.NMG_EMBED_QUERY_TEMPLATE,
     documentTemplate: environment.NMG_EMBED_DOCUMENT_TEMPLATE,
     dimensions: optionalNumber(environment.NMG_EMBED_DIMENSIONS),
+    mrlPrefixDim: optionalNumber(environment.NMG_EMBED_MRL_PREFIX_DIM),
     batchSize: optionalNumber(environment.NMG_EMBED_BATCH_SIZE),
     chunkConcurrency: optionalNumber(environment.NMG_EMBED_CHUNK_CONCURRENCY),
     timeoutMs: optionalNumber(environment.NMG_EMBED_TIMEOUT_MS),
