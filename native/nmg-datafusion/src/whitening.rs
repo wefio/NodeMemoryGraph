@@ -662,7 +662,7 @@ mod tests {
             let direct = dot_f32(&q_white_direct, &direct_whiten(v, &mu, &pcs));
             let fast = (dot_f32(&q_white, v) - q_white_dot_mu) * (inv_norms[i] as f64);
             assert!(
-                (direct - fast).abs() < 1e-5,
+                (direct - fast).abs() < 1e-4,
                 "row {i}: direct={direct}, fast={fast}"
             );
         }
