@@ -93,6 +93,14 @@ test("CJK bigrams and trigram substring extraction cover Japanese kana and Korea
   assert.equal(surfaceTrigramExpression("검색엔진"), '"검색엔진"');
 });
 
+test("ftsIndexedText replaces CJK runs with TF-preserving bigrams without duplicating raw runs", () => {
+  assert.equal(ftsIndexedText("plain english 42"), "plain english 42");
+  assert.equal(ftsIndexedText("猫"), "猫");
+  const mixed = ftsIndexedText("星尘计划 v2 星尘计划 猫");
+  assert.equal(mixed, "星尘 尘计 计划 v2 星尘 尘计 计划 猫");
+  assert.equal(mixed.includes("星尘计划"), false);
+});
+
 const rows = [
   {
     m_statement: "The Cedar museum opens next week.",
