@@ -11,7 +11,7 @@
 
 ## 决策
 
-- `memory.candidate_rerank` 默认使用 `converged-bidir-cross-v2`，回滚到 `converged-bidir-cross-v1` 即可恢复两个独立的 Offset 输入。
+- `memory.candidate_rerank` 默认使用 `converged-bidir-cross-v3`（详见[双视图残差重排](../../design/dual-view-reranking.zh-CN.md)）。回滚到 `converged-bidir-cross-v2` 可恢复带 `offset4From3` 的 32×48 `mlp_v1` 评分器，回滚到 `converged-bidir-cross-v1` 可恢复两个独立的 Offset 输入。
 - `memory.search` 默认使用统一快照评估并延迟节点水合；被选候选沿用现有路径水合，保留来源与版本优先级。
 - 4K 和 16K 字符预算的长度感知具名方案使用指数 0.75。单子句 HTTP 默认按相关性准入，只有显式设置 `searchLengthExponent` 才改用长度感知准入。
 - `smooth-packed-lexical-v1` 与 `legacy-engine-search-v1` 保留作回滚方案。其他算子方案仍可复现研究实验，但不是生产默认项。

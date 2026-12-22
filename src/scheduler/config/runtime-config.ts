@@ -27,6 +27,7 @@ import {
 import {
   CONVERGED_BIDIR_CROSS_RERANK_GRAPH,
   CONVERGED_BIDIR_CROSS_V2_GRAPH,
+  CONVERGED_BIDIR_CROSS_V3_GRAPH,
   CONVERGED_RERANK_GRAPH,
   createConvergedRerankGraph,
 } from "../../engine/operators/converged-rerank.ts";
@@ -94,7 +95,7 @@ export interface EffectiveNmgConfig extends EffectiveParameterConfig {
 
 export const NMG_L0_CONTRACT_GRAPHS: Readonly<Record<string, ComputeGraphSpec>> = {
   "memory.search": UNIFIED_CONVERGED_SEARCH_GRAPH,
-  "memory.candidate_rerank": CONVERGED_BIDIR_CROSS_V2_GRAPH,
+  "memory.candidate_rerank": CONVERGED_BIDIR_CROSS_V3_GRAPH,
   "memory.get_context": DEFAULT_GET_CONTEXT_GRAPH,
   "memory.neighborhood": DEFAULT_NEIGHBORHOOD_GRAPH,
   "memory.graph_projection": DEFAULT_PROJECT_GRAPH,
@@ -127,6 +128,7 @@ export const NMG_NAMED_RECIPES: Readonly<Record<string, ComputeGraphSpec>> = {
     characterBudget: 16000,
     lengthExponent: CONVERGED_DEFAULT_LENGTH_EXPONENT,
   }),
+  "converged-bidir-cross-v3": CONVERGED_BIDIR_CROSS_V3_GRAPH,
   "converged-bidir-cross-v2": CONVERGED_BIDIR_CROSS_V2_GRAPH,
   "converged-bidir-cross-v1": CONVERGED_BIDIR_CROSS_RERANK_GRAPH,
   "converged-retrieval-v1": CONVERGED_RERANK_GRAPH,

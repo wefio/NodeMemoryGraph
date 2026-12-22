@@ -1,0 +1,98 @@
+# Dual-View Residual Reranking
+
+[English](dual-view-reranking.md) | [简体中文](dual-view-reranking.zh-CN.md) · [Terms](dual-view-reranking.terms.yaml)
+
+**Status:** current
+**Related:** [Converged retrieval default](../decisions/implemented/2026-12-09-converged-retrieval-architecture.md)
+
+## Overview
+
+`converged-bidir-cross-v3` is the default `memory.candidate_rerank` recipe. It pairs the smooth bidirectional hypergraph readout (`scoreSmoothHypergraphPrefix`) with a compact bounded residual MLP (`converged-mlp-bounded-21x24-rocchio-white5-v3`, implemented in `src/engine/operators/dual-view-rerank.ts`).
+
+The residual network operates on 21 inputs (19 pruned base features plus two single-model, zero-reingest vector views), 24 `tanh` hidden units, and a single bounded output (553 total parameters):
+
+\[
+r(i) = 0.85 \cdot \tanh\!\left(W_2 \cdot \tanh(W_1 \cdot \tilde{x}_i + b_1) + b_2\right)
+\]
+
+Each candidate feature is standardized and clipped to \([-4, 4]\) before entering the hidden layer:
+
+\[
+\tilde{x}_{i,j} = \operatorname{clip}\!\left(\frac{\operatorname{finite}(x_{i,j}) - \mu_j}{\sigma_j},\,-4,\,4\right)
+\]
+
+Because both extra views derive strictly from the active embedding model's existing vectors in memory, the scorer requires no secondary embedder, no corpus re-ingestion, and no extra persistent index.
+
+## Vector View 1: Corpus PCA Whitening (`zWhite5`)
+
+Raw dense embeddings from a single model frequently exhibit anisotropy: all passages in a user's memory store share dominant mean and principal-component directions (common phrasing, speaker style, or domain background). `zWhite5` applies **All-but-the-Top** whitening with \(r = 5\) principal components and 15 power iterations:
+
+1. **Corpus mean \(\mu\)**: average of all alive unit-normalized vectors in the store (from `SegmentedVectorSoa.computeMean()` when present, or the query's valid `feedbackVectors`).
+2. **Centering**: subtract \(\mu\) from every vector: \(c_k = v_k - \mu\).
+3. **Top-5 principal components \(\{u_1, \dots, u_5\}\)**: deterministic power iteration with fixed seed \(u_c^{(0)}[d] = \sin((d + 1)(c + 1) \cdot 1.6180339)\), Gram-Schmidt orthogonalization against earlier components, and deflation of \(c_k\) after each component.
+4. **Whitening transform**:
+   \[
+   \operatorname{whiten}(v) = \operatorname{normalize}\!\left((v - \mu) - \sum_{c=1}^{5} \left((v - \mu)^\top u_c\right) u_c\right)
+   \]
+5. **Scoring and standardization**: compute \(\operatorname{whiten}(q)^\top \operatorname{whiten}(v_i)\) over candidates with valid vectors and z-score normalize over those valid candidates. Candidates without vectors receive `0`.
+
+`computeWhitenedScores` caches the `(mu, pcs)` basis in a `WeakMap` keyed by `SegmentedVectorSoa` and invalidated whenever `SegmentedVectorSoa.mutationVersion` increments (`upsert`, `delete`, or `compact`). Warm queries reuse the corpus basis in O(1) without recomputing PCA.
+
+## Vector View 2: Rocchio PRF Expansion (`zRocchio`)
+
+`zRocchio` builds a query-local pseudo-relevance feedback view from the top-5 `f0` candidates that carry valid unit vectors (`combinedScore`, ties broken by ascending candidate index):
+
+1. **Softmax anchor weights**:
+   \[
+   w_k = \frac{\exp(s_k - s_{\max})}{\sum_{j=1}^{K} \exp(s_j - s_{\max})}, \qquad K \le 5
+   \]
+2. **Feedback centroid and expanded query** (\(\beta = 0.35\)):
+   \[
+   \mu_{\mathrm{prf}} = \sum_{k=1}^{K} w_k v_k, \qquad q_{\mathrm{prf}} = \operatorname{normalize}(q + 0.35 \cdot \mu_{\mathrm{prf}})
+   \]
+3. **Scoring and standardization**: compute \(q_{\mathrm{prf}}^\top v_i\) for every candidate with a valid vector and z-score normalize over valid candidates.
+
+This view requires no session metadata and transfers directly to non-dialogue document retrieval.
+
+## 21-Feature Schema
+
+The 19 retained base indices from `CONVERGED_FEATURE_NAMES` are `[3, 4, 5, 6, 7, 8, 11, 14, 16, 17, 18, 19, 20, 21, 23, 24, 25, 27, 28]`:
+
+| Slot | Feature | Role |
+| ---: | --- | --- |
+| 0–4 | `zBm25`, `zVector`, `zF0`, `rrf2`, `isHybrid` | Base lexical, dense, fused, rank, and overlap signals |
+| 5–7 | `offset0`, `offset3`, `offset6` | Sparse conversational offset signals |
+| 8–9 | `topoBTidf`, `topoBRank` | Topology B structural signals |
+| 10–13 | `litIdf`, `litSatTfIdf`, `litFrac`, `litTurnProp` | Literal term coverage and turn propagation |
+| 14–16 | `yearMatch`, `dateCueMatch`, `numCueMatch` | Temporal and numeric cue matches |
+| 17–18 | `recencyNorm`, `logLen` | Recency and candidate length |
+| 19 | `zWhite5` | All-but-the-Top corpus PCA whitened cosine (z-scored) |
+| 20 | `zRocchio` | Top-5 `f0` softmax Rocchio expanded cosine (z-scored) |
+
+Noisy redundant offset lanes (`offset1`, `offset2`, `offset4`, `offset5`, `offset7`), raw unnormalized scores (`bm25`, `vectorScore`, `combinedScore`), and `linkDense` / query-margin columns are excluded.
+
+## Integration and Degradation
+
+- `SmoothHypergraphOptions.residualModel` accepts `"mlp_v1"` or `"mlp_v3"`.
+- `CONVERGED_BIDIR_CROSS_V3_GRAPH` sets `residualModel: "mlp_v3"`, `offset4From3: false`, `speakerPrior: true`, `sessionScatter: true`, and `selection: { sessionDecay: 0.04, unmetTailSlots: 1, neighborTailSlots: 1 }`.
+- In `runMatrixReadout` (`src/engine/operators/converged-rerank.ts`), `"mlp_v3"` injects `createMlpV3Residual(matrix, context)` as `smoothResidual`. The smooth prefix scorer clamps residuals to \([-0.85, +0.85]\) and rejects non-finite outputs, preserving exact bounded Top-K pruning.
+- **Pure lexical queries**: when `context.queryVector` is absent or empty (or fewer than 2 valid vectors exist for whitening), `zWhite5` and `zRocchio` both evaluate to `0` across all candidates without extra allocation or failure.
+- **Rollback**: bind `memory.candidate_rerank` to `converged-bidir-cross-v2` (retains the 32×48 `mlp_v1` scorer with `offset4From3: true`) or `converged-bidir-cross-v1`.
+
+## Validation Summary
+
+Parameters were trained with multi-encoder listwise cross-entropy (`AdamW`, `lr = 0.015`, `weight_decay = 0.03`, `temp = 0.5`, cosine schedule, median best epoch `20`) using strict 5-fold CV (user-grouped on LoCoMo, LongMemEval, BEAM, PersonaMem; question-stratified on HaluMem; both encoders of a query in the same fold) across **5,164 query instances / 2,676,242 rows** (`BAAI/bge-small-en-v1.5` and `Qwen/Qwen3-Embedding-0.6B`):
+
+| Model | Params | Avg R@20 (5-fold OOF) | Avg MRR(Q) | Avg nDCG@20 | BGE R@20 | Qwen3 R@20 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `no_mlp` | 0 | 69.13% | 0.5787 | 0.5641 | 67.20% | 71.06% |
+| `baseline_old_mlp` (`v2`) | 1,600 | 70.70% | 0.5840 | 0.5770 | 69.87% | 71.54% |
+| `mlp24_v3` (`plus_rocchio`) | 553 | **71.45%** | **0.5982** | **0.5899** | **70.44%** | **72.46%** |
+
+Zero-shot OOD validation on BEIR (`nfcorpus`, `scifact`, `bright-pony`):
+
+| Model | Avg nDCG@10 | Avg R@20 | BGE nDCG@10 | Qwen3 nDCG@10 |
+| --- | ---: | ---: | ---: | ---: |
+| `no_mlp` | 0.3839 | 39.86% | 0.3903 | **0.3774** |
+| `baseline_old_mlp` (`v2`) | 0.3831 | 39.79% | 0.3899 | 0.3763 |
+| `mlp24_v3` (`plus_rocchio`) | **0.3852** | **40.25%** | **0.3945** | 0.3758 |

@@ -32,6 +32,7 @@ export interface SmoothHypergraphOptions {
   readonly offset4From3?: boolean;
   readonly speakerPrior?: boolean;
   readonly sessionScatter?: boolean;
+  readonly residualModel?: "mlp_v1" | "mlp_v3";
   readonly selection?: MarginalSelectionOptions;
   readonly lambda: number;
   readonly onsetK: number;

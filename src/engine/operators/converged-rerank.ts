@@ -35,6 +35,7 @@ import {
   scoreConvergedPrefix,
   scoreSmoothHypergraphPrefix,
 } from "./converged-scorer.ts";
+import { createMlpV3Residual } from "./dual-view-rerank.ts";
 import { standardizeResponse } from "./response-readout.ts";
 import { qkvOperators, qkvGraph } from "./qkv.ts";
 import { positiveReadout } from "./bounded-readout.ts";
@@ -155,12 +156,23 @@ const VALID_SMOOTH_MODES = new Set<string>([
 
 function resolveSmoothHypergraph(raw: unknown): SmoothHypergraphOptions | undefined {
   if (!raw || typeof raw !== "object") return undefined;
-  const { lambda, onsetK, tau, mode, selection, offset4From3, speakerPrior, sessionScatter } =
-    raw as Record<string, unknown>;
+  const {
+    lambda,
+    onsetK,
+    tau,
+    mode,
+    selection,
+    offset4From3,
+    speakerPrior,
+    sessionScatter,
+    residualModel,
+  } = raw as Record<string, unknown>;
   const validMode =
     typeof mode === "string" && VALID_SMOOTH_MODES.has(mode)
       ? (mode as SmoothHypergraphMode)
       : undefined;
+  const validResidual =
+    residualModel === "mlp_v3" || residualModel === "mlp_v1" ? residualModel : undefined;
   if (
     typeof lambda === "number" &&
     Number.isFinite(lambda) &&
@@ -178,6 +190,7 @@ function resolveSmoothHypergraph(raw: unknown): SmoothHypergraphOptions | undefi
       offset4From3: offset4From3 === true,
       speakerPrior: speakerPrior === true,
       sessionScatter: sessionScatter === true,
+      ...(validResidual ? { residualModel: validResidual } : {}),
     };
   }
   return undefined;
@@ -197,8 +210,12 @@ function runMatrixReadout(
     matrix.sparseBridge !== undefined &&
     context.candidates.length >= TINY_POOL_THRESHOLD
   ) {
+    const scoredMatrix =
+      smoothOptions.residualModel === "mlp_v3" && !matrix.smoothResidual
+        ? { ...matrix, smoothResidual: createMlpV3Residual(matrix, context) }
+        : matrix;
     return scoreSmoothHypergraphPrefix(
-      matrix,
+      scoredMatrix,
       matrix.sparseBridge,
       context.candidates,
       context.terminalLimit,
@@ -455,6 +472,7 @@ function bidirectionalGraph(
   offset4From3: boolean,
   speakerPrior = false,
   sessionScatter = false,
+  residualModel?: "mlp_v1" | "mlp_v3",
 ): ComputeGraphSpec {
   return createConvergedRerankGraph({
     id,
@@ -467,6 +485,7 @@ function bidirectionalGraph(
       offset4From3,
       ...(speakerPrior ? { speakerPrior: true } : {}),
       ...(sessionScatter ? { sessionScatter: true } : {}),
+      ...(residualModel ? { residualModel } : {}),
       selection: { sessionDecay: 0.04, unmetTailSlots: 1, neighborTailSlots: 1 },
     },
   });
@@ -480,4 +499,11 @@ export const CONVERGED_BIDIR_CROSS_V2_GRAPH = bidirectionalGraph(
   true,
   true,
   true,
+);
+export const CONVERGED_BIDIR_CROSS_V3_GRAPH = bidirectionalGraph(
+  "converged-bidir-cross-v3",
+  false,
+  true,
+  true,
+  "mlp_v3",
 );

@@ -369,6 +369,7 @@ export class SegmentedVectorSoa {
   #totalSlots = 0;
   #packedEvicted = false;
   #aliveCount = 0;
+  #mutationVersion = 0;
   #reservedBytes = 0;
   #idleTimer?: ReturnType<typeof setTimeout>;
 
@@ -389,6 +390,10 @@ export class SegmentedVectorSoa {
 
   get aliveCount(): number {
     return this.#aliveCount;
+  }
+
+  get mutationVersion(): number {
+    return this.#mutationVersion;
   }
 
   get segmentCount(): number {
@@ -460,6 +465,7 @@ export class SegmentedVectorSoa {
     this.#idToLoc.set(id, { segIdx, slot });
     this.#aliveCount += 1;
     this.#totalSlots++;
+    this.#mutationVersion += 1;
   }
 
   /** Chunk Zone Map pruning: skips entire segments whose [minEventTime, maxEventTime] misses [startMs, endMs]. */
@@ -487,6 +493,7 @@ export class SegmentedVectorSoa {
     this.#aliveCount -= 1;
     subtractSlotFromSum(seg, loc.slot, this.dimensions);
     this.#idToLoc.delete(id);
+    this.#mutationVersion += 1;
     if (!seg.aliveCount) this.#releaseSegment(loc.segIdx, seg);
     return true;
   }
@@ -524,6 +531,7 @@ export class SegmentedVectorSoa {
     this.#totalSlots = next.#totalSlots;
     this.#reservedBytes = next.#reservedBytes;
     this.#packedEvicted = false;
+    this.#mutationVersion += 1;
     this.seal();
   }
 
@@ -544,6 +552,16 @@ export class SegmentedVectorSoa {
     const seg = this.#segments[loc.segIdx]!;
     const offset = loc.slot * this.dimensions;
     return seg.flat.subarray(offset, offset + this.dimensions);
+  }
+
+  forEachAliveVector(visit: (flat: Float32Array, offset: number) => void): void {
+    const dims = this.dimensions;
+    for (const seg of this.#segments) {
+      if (!seg || !seg.aliveCount) continue;
+      for (let slot = 0; slot < seg.count; slot++) {
+        if (seg.alive[slot] === 1) visit(seg.flat, slot * dims);
+      }
+    }
   }
 
   resolveIds(ids: readonly string[]): SoaIdLookup {

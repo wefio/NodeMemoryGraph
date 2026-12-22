@@ -1,0 +1,98 @@
+# 双视图残差重排（Dual-View Residual Reranking）
+
+[English](dual-view-reranking.md) | [简体中文](dual-view-reranking.zh-CN.md) · [术语](dual-view-reranking.terms.yaml)
+
+**Status:** current
+**Related:** [收敛检索默认方案](../decisions/implemented/2026-12-09-converged-retrieval-architecture.zh-CN.md)
+
+## 概述
+
+`converged-bidir-cross-v3` 是 `memory.candidate_rerank` 的默认配方。它在平滑双向超图读出（`scoreSmoothHypergraphPrefix`）上接入了一个紧凑的有界残差 MLP（`converged-mlp-bounded-21x24-rocchio-white5-v3`，实现于 `src/engine/operators/dual-view-rerank.ts`）。
+
+残差网络包含 21 维输入（19 维裁剪后基础特征 + 2 个单模型零重灌向量视图）、24 个 `tanh` 隐层单元和 1 维有界输出（共 553 个参数）：
+
+\[
+r(i) = 0.85 \cdot \tanh\!\left(W_2 \cdot \tanh(W_1 \cdot \tilde{x}_i + b_1) + b_2\right)
+\]
+
+每个输入特征在进入隐层前先按训练统计量标准化，并截断至 \([-4, 4]\)：
+
+\[
+\tilde{x}_{i,j} = \operatorname{clip}\!\left(\frac{\operatorname{finite}(x_{i,j}) - \mu_j}{\sigma_j},\,-4,\,4\right)
+\]
+
+两个新增向量视图均直接从当前单一嵌入模型在内存中的已有向量推导，无需第二个嵌入模型、无需重灌语料、也不增加持久化索引。
+
+## 向量视图 1：语料级 PCA 白化（`zWhite5`）
+
+单一模型的稠密向量通常存在各向异性：同一用户记忆库中的文本会共享显着的均值方向与前几个主成分（口癖、对话风格或领域背景）。`zWhite5` 采用 **All-but-the-Top** 白化（\(r = 5\) 个主成分，15 次幂迭代）：
+
+1. **语料均值 \(\mu\)**：库中全部存活单位向量的均值（存在 `SegmentedVectorSoa` 时调用 `computeMean()`，否则使用查询的有效 `feedbackVectors`）。
+2. **中心化**：对每个向量减去均值 \(c_k = v_k - \mu\)。
+3. **前 5 主成分 \(\{u_1, \dots, u_5\}\)**：使用确定性幂迭代，固定初值 \(u_c^{(0)}[d] = \sin((d + 1)(c + 1) \cdot 1.6180339)\)，每轮对先前主成分做 Gram-Schmidt 正交化，提取后对 \(c_k\) 执行消元（deflation）。
+4. **白化变换**：
+   \[
+   \operatorname{whiten}(v) = \operatorname{normalize}\!\left((v - \mu) - \sum_{c=1}^{5} \left((v - \mu)^\top u_c\right) u_c\right)
+   \]
+5. **打分与标准化**：对具有有效向量的候选计算 \(\operatorname{whiten}(q)^\top \operatorname{whiten}(v_i)\)，并在有效候选集合内做 z-score 标准化；缺失向量的候选记为 `0`。
+
+`computeWhitenedScores` 将 `(mu, pcs)` 缓存在以 `SegmentedVectorSoa` 为键的 `WeakMap` 中，并绑定 `SegmentedVectorSoa.mutationVersion`：任何 `upsert`、`delete` 或 `compact` 都会递增版本号并自动失效缓存，热查询以 O(1) 复用白化基，无需重复计算 PCA。
+
+## 向量视图 2：Rocchio 伪相关反馈查询扩展（`zRocchio`）
+
+`zRocchio` 取具有有效单位向量的 Top-5 `f0` 候选（按 `combinedScore` 降序，平局按候选下标升序）构造查询局部的伪相关反馈视图：
+
+1. **Softmax 锚点权重**：
+   \[
+   w_k = \frac{\exp(s_k - s_{\max})}{\sum_{j=1}^{K} \exp(s_j - s_{\max})}, \qquad K \le 5
+   \]
+2. **反馈质心与扩展查询**（\(\beta = 0.35\)）：
+   \[
+   \mu_{\mathrm{prf}} = \sum_{k=1}^{K} w_k v_k, \qquad q_{\mathrm{prf}} = \operatorname{normalize}(q + 0.35 \cdot \mu_{\mathrm{prf}})
+   \]
+3. **打分与标准化**：对每个有效候选计算 \(q_{\mathrm{prf}}^\top v_i\)，并在有效候选集合内做 z-score 标准化。
+
+该视图不依赖会话结构，可直接迁移到非对话文档检索场景。
+
+## 21 维特征定义
+
+从 `CONVERGED_FEATURE_NAMES` 中保留的 19 个基础特征下标为 `[3, 4, 5, 6, 7, 8, 11, 14, 16, 17, 18, 19, 20, 21, 23, 24, 25, 27, 28]`：
+
+| 槽位 | 特征 | 作用 |
+| ---: | --- | --- |
+| 0–4 | `zBm25`, `zVector`, `zF0`, `rrf2`, `isHybrid` | 词法、稠密、融合、倒数排名与双路重叠信号 |
+| 5–7 | `offset0`, `offset3`, `offset6` | 稀疏对话偏移信号 |
+| 8–9 | `topoBTidf`, `topoBRank` | Topology B 结构信号 |
+| 10–13 | `litIdf`, `litSatTfIdf`, `litFrac`, `litTurnProp` | 字面词覆盖率与轮次传播 |
+| 14–16 | `yearMatch`, `dateCueMatch`, `numCueMatch` | 时间与数值线索匹配 |
+| 17–18 | `recencyNorm`, `logLen` | 时效性与候选长度 |
+| 19 | `zWhite5` | All-but-the-Top 语料级 PCA 白化余弦（z-score） |
+| 20 | `zRocchio` | Top-5 `f0` Softmax Rocchio 扩展余弦（z-score） |
+
+冗余噪点偏移列（`offset1`、`offset2`、`offset4`、`offset5`、`offset7`）、未归一化原始分数（`bm25`、`vectorScore`、`combinedScore`）以及 `linkDense` / 查询边际统计列均已剔除。
+
+## 接入与降级策略
+
+- `SmoothHypergraphOptions.residualModel` 支持 `"mlp_v1"` 与 `"mlp_v3"`。
+- `CONVERGED_BIDIR_CROSS_V3_GRAPH` 配置 `residualModel: "mlp_v3"`、`offset4From3: false`、`speakerPrior: true`、`sessionScatter: true`、`selection: { sessionDecay: 0.04, unmetTailSlots: 1, neighborTailSlots: 1 }`。
+- `runMatrixReadout`（`src/engine/operators/converged-rerank.ts`）在 `"mlp_v3"` 模式下将 `createMlpV3Residual(matrix, context)` 注入为 `smoothResidual`。平滑前缀读出将残差截断在 \([-0.85, +0.85]\) 并拒绝非有限值，保持精确有界 Top-K 剪枝。
+- **纯词法查询**：当 `context.queryVector` 缺失或为空（或有效向量不足 2 条无法白化）时，`zWhite5` 与 `zRocchio` 统一安全降级为全 `0`，无额外开销。
+- **回滚**：将 `memory.candidate_rerank` 绑定到 `converged-bidir-cross-v2`（保留 32×48 的 `mlp_v1` 与 `offset4From3: true`）或 `converged-bidir-cross-v1`。
+
+## 验证摘要
+
+权重使用多编码器 listwise 交叉熵（`AdamW`、`lr = 0.015`、`weight_decay = 0.03`、`temp = 0.5`、余弦退火、5 折最佳 epoch 中位数 `20`），在严格 5 折交叉验证（LoCoMo / LongMemEval / BEAM / PersonaMem 按用户分组，HaluMem 按问题分层，同题双编码器同折）上训练，共 **5,164 个查询实例 / 2,676,242 行**（`BAAI/bge-small-en-v1.5` 与 `Qwen/Qwen3-Embedding-0.6B`）：
+
+| 模型 | 参数量 | Avg R@20 (5 折 OOF) | Avg MRR(Q) | Avg nDCG@20 | BGE R@20 | Qwen3 R@20 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `no_mlp` | 0 | 69.13% | 0.5787 | 0.5641 | 67.20% | 71.06% |
+| `baseline_old_mlp` (`v2`) | 1,600 | 70.70% | 0.5840 | 0.5770 | 69.87% | 71.54% |
+| `mlp24_v3` (`plus_rocchio`) | 553 | **71.45%** | **0.5982** | **0.5899** | **70.44%** | **72.46%** |
+
+BEIR 零样本 OOD 验证（`nfcorpus`、`scifact`、`bright-pony`）：
+
+| 模型 | Avg nDCG@10 | Avg R@20 | BGE nDCG@10 | Qwen3 nDCG@10 |
+| --- | ---: | ---: | ---: | ---: |
+| `no_mlp` | 0.3839 | 39.86% | 0.3903 | **0.3774** |
+| `baseline_old_mlp` (`v2`) | 0.3831 | 39.79% | 0.3899 | 0.3763 |
+| `mlp24_v3` (`plus_rocchio`) | **0.3852** | **40.25%** | **0.3945** | 0.3758 |

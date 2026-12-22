@@ -1,0 +1,26 @@
+version: 2
+terms:
+  - term: zWhite5
+    aliases: [corpus PCA whitening, All-but-the-Top whitening, 语料级 PCA 白化]
+    definition: >-
+      Z-scored cosine similarity computed after subtracting the store mean vector and projecting out the top 5 deterministic PCA components, cached on SegmentedVectorSoa.mutationVersion.
+      扣除语料均值向量并投影消除前 5 个确定性 PCA 主成分后的 z-score 余弦相似度，按 SegmentedVectorSoa.mutationVersion 缓存。
+    owner: docs/design/dual-view-reranking.md
+    anchor: "Vector View 1: Corpus PCA Whitening (`zWhite5`)"
+    status: canonical
+  - term: zRocchio
+    aliases: [Rocchio PRF expansion, 伪相关反馈查询扩展]
+    definition: >-
+      Z-scored cosine similarity against a query expanded with beta = 0.35 times the softmax-weighted centroid of the top-5 valid f0 candidates.
+      使用 Top-5 有效 f0 候选的 Softmax 加权质心（beta = 0.35）扩展查询后的 z-score 余弦相似度。
+    owner: docs/design/dual-view-reranking.md
+    anchor: "Vector View 2: Rocchio PRF Expansion (`zRocchio`)"
+    status: canonical
+  - term: dual-view residual MLP
+    aliases: [converged-mlp-bounded-21x24-rocchio-white5-v3, 双视图残差重排]
+    definition: >-
+      Compact 21 -> 24 tanh -> 0.85 tanh bounded residual reranker (553 parameters) combining 19 pruned base features with zWhite5 and zRocchio.
+      融合 19 维裁剪基础特征与 zWhite5、zRocchio 的紧凑 21 -> 24 tanh -> 0.85 tanh 有界残差重排器（553 参数）。
+    owner: docs/design/dual-view-reranking.md
+    anchor: Overview
+    status: canonical
