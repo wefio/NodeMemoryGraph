@@ -36,7 +36,7 @@ r(i) = 0.85 \cdot \tanh\!\left(W_2 \cdot \tanh(W_1 \cdot \tilde{x}_i + b_1) + b_
    与查询无关的分母倒数 \(1 / \|P(v_i - \mu)\|_2\) 按槽位存为单个 `f32`（50k 行约 200 KB）。
 4. **DataFusion 共享扫描接入**：启用 `nmg-datafusion` 时，Rust 投影层（`native/nmg-datafusion/src/whitening.rs`）在 `SegmentSnapshot` 上缓存 `(mu, pcs, inv_norms)`，查询期通过单次 `vecDotBatch([q, q_w], 2)` 共享扫描同时算出阶段 1 的 `vecDot(q, v)` 与 `vecDot(q_w, v)`，再用 `withWhiteInvNorm` 挂载 `white_inv_norm` 并通过 `precomputedWhiteScores` 传入重排器，JS 侧零候选向量拷贝；同时 `zRocchio` 仅通过 `getVectorsByIds` 点查 Top-5 锚点向量并通过 `scoreQueryForIds` 在 Rust 侧打分，解除 `retainPrimaryVectors` 对 DataFusion 的绕过限制。
 5. **变更阈值惰性刷新**：Rust 投影与 TS `SegmentedVectorSoa` 回退路径仅在首次加载、`compact` 或累计变更达到 \(\max(64, \lfloor 0.05 \cdot N_{\text{basis}} \rfloor)\) 时重算 PCA（\(N_{\text{basis}} < 64\) 的小库在任意变更时刷新）；低于阈值的增量写入仅以 \(O(m \cdot r \cdot d)\) 补充新行的逆范数。
-6. **标准化**：在具有有效向量的候选集合内做 z-score 标准化；缺失向量、\(d \le 5\) 或有效向量不足 2 条时统一记为 `0`。
+6. **标准化**：在具有有效向量的候选集合内做 z-score 标准化；缺失向量、\(d \le 5\) 或 \(N \le 6\)（中心化后秩 \(\le 5\)，消除前 5 主成分会坍缩为 \(0/0\)）时统一记为 `0`。
 
 ## 向量视图 2：Rocchio 伪相关反馈查询扩展（`zRocchio`）
 

@@ -36,7 +36,7 @@ Raw dense embeddings from a single model frequently exhibit anisotropy: all pass
    The query-independent inverse norm \(1 / \|P(v_i - \mu)\|_2\) is stored as one `f32` per slot (~200 KB for 50k rows).
 4. **DataFusion shared-scan integration**: when `nmg-datafusion` is active, the Rust projection (`native/nmg-datafusion/src/whitening.rs`) caches `(mu, pcs, inv_norms)` on `SegmentSnapshot`, evaluates Stage-1 `vecDot(q, v)` and `vecDot(q_w, v)` together in one `vecDotBatch([q, q_w], 2)` scan, attaches `white_inv_norm` via `withWhiteInvNorm`, and passes `precomputedWhiteScores` into the reranker with zero candidate vector materialization in JS.
 5. **Drift-threshold lazy invalidation**: both Rust and the TypeScript `SegmentedVectorSoa` fallback refit PCA only on initial load, `compact`, or once accumulated mutations reach \(\max(64, \lfloor 0.05 \cdot N_{\text{basis}} \rfloor)\) (any mutation for tiny stores with \(N_{\text{basis}} < 64\)). Smaller incremental deltas update only the newly added rows' inverse norms in \(O(m \cdot r \cdot d)\).
-6. **Standardization**: z-score normalize the valid whitened cosines over the candidate set. Candidates without vectors (or stores with \(d \le 5\) or fewer than 2 valid vectors) receive `0`.
+6. **Standardization**: z-score normalize the valid whitened cosines over the candidate set. Candidates without vectors (or stores with \(d \le 5\) or \(N \le 6\), where centering leaves rank \(\le 5\) and would collapse to \(0/0\)) receive `0`.
 
 ## Vector View 2: Rocchio PRF Expansion (`zRocchio`)
 

@@ -571,7 +571,6 @@ function readFeedbackVectors(
   if (!semantic || !usesFeedback(options)) return;
   if (page.vectorSoa && !usesMapFeedback(options)) return;
   if (page.datafusionVectors) {
-    if (!usesMapFeedback(options)) return;
     const vectors = page.datafusionVectors.getVectorsByIds([...ids]);
     options.evaluationTrace?.count?.("feedbackVectorRows", vectors.size);
     return vectors;

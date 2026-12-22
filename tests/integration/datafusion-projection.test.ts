@@ -688,5 +688,69 @@ describe(
       const afterForget = proj.engine.getVectorsByIds(["w_00000"], { exactRevision: 1 });
       assert.equal(afterForget[0], null);
     });
+
+    it("matches off vs primary end-to-end scores when zWhite5, zRocchio, and bidir_cross are all active (N=20)", async () => {
+      const dir = mkdtempSync(join(tmpdir(), "nmg-df-v3-"));
+      const dbPath = join(dir, "store.sqlite");
+      const backend = new SqliteMemoryBackend(dbPath, LOCAL_MEMORY_NAMESPACE, false);
+      const engine = new MemoryEngine(backend, () => "2026-06-01T00:00:00.000Z");
+      const prevMode = process.env.NMG_DATAFUSION_MODE;
+      const prevMin = process.env.NMG_DATAFUSION_MIN_ROWS;
+      const dims = 64;
+      const indexId = "df-v3-64";
+      try {
+        const docs = [];
+        const vecs = [];
+        for (let i = 0; i < 20; i++) {
+          const st =
+            i % 4 === 0
+              ? `Starlight telescope calibration entry ${i} for ridge observatory.`
+              : `Daily engineering note ${i} covering storage metrics and scheduling.`;
+          const saved = await engine.remember(
+            { statement: st, tier: 2, residence: "ltg", sessionId: `s-${i % 4}` },
+            `op-${i}`,
+          );
+          docs.push({ id: saved.memory.id, statement: st, text: st });
+          vecs.push(Array.from(makeQuery(dims, 200 + i), (v) => v * 2.5));
+        }
+        backend.vectorIndex.save(indexId, docs, vecs);
+        backend.vectorIndex.rebuildDerivedIndex();
+        const q = Array.from(makeQuery(dims, 200));
+
+        process.env.NMG_DATAFUSION_MODE = "off";
+        process.env.NMG_DATAFUSION_MIN_ROWS = "1";
+        const base = await engine.search(
+          "Starlight telescope",
+          { limit: 8 },
+          { indexId, vector: q, mode: "hybrid" },
+        );
+
+        process.env.NMG_DATAFUSION_MODE = "primary";
+        const primary = await engine.search(
+          "Starlight telescope",
+          { limit: 8 },
+          { indexId, vector: q, mode: "hybrid" },
+        );
+        assert.deepEqual(
+          primary.results.map((r) => r.memory.id),
+          base.results.map((r) => r.memory.id),
+        );
+        for (let i = 0; i < base.results.length; i++) {
+          assert.ok(
+            Math.abs(primary.results[i]!.vectorScore - base.results[i]!.vectorScore) <= 1e-4,
+          );
+          assert.ok(
+            Math.abs(primary.results[i]!.combinedScore - base.results[i]!.combinedScore) <= 1e-3,
+          );
+        }
+      } finally {
+        if (prevMode === undefined) delete process.env.NMG_DATAFUSION_MODE;
+        else process.env.NMG_DATAFUSION_MODE = prevMode;
+        if (prevMin === undefined) delete process.env.NMG_DATAFUSION_MIN_ROWS;
+        else process.env.NMG_DATAFUSION_MIN_ROWS = prevMin;
+        await backend.close();
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
   },
 );

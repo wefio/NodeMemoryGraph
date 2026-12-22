@@ -493,7 +493,7 @@ fn compute_row_inv_norm(vec: RowVec<'_>, mu: &[f32], pcs: &[Vec<f32>], mu_pc_dot
 }
 
 /// Fit corpus PCA whitening state directly from a `SegmentSnapshot`.
-/// Returns `None` when `dims <= 5` or fewer than 2 alive vectors exist.
+/// Returns `None` when `dims <= 5` or `alive.len() <= 6` (rank <= 5 after centering collapses to 0/0).
 pub fn fit_whitening_state(snapshot: &SegmentSnapshot) -> Option<WhiteningState> {
     if snapshot.dims <= WHITEN_COMPONENTS {
         return None;
@@ -501,7 +501,7 @@ pub fn fit_whitening_state(snapshot: &SegmentSnapshot) -> Option<WhiteningState>
     let live_guard = snapshot.live_forget_fence.read().unwrap();
     let alive = collect_alive_rows(snapshot, &live_guard);
     drop(live_guard);
-    if alive.len() < 2 {
+    if alive.len() <= WHITEN_COMPONENTS + 1 {
         return None;
     }
     let samples = deterministic_stride_sample(&alive, WHITEN_MAX_SAMPLES);

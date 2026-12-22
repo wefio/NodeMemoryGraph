@@ -525,7 +525,7 @@ export function computeWhiteningBasis(
   iters = WHITEN_SUBSPACE_ITERS,
 ): WhiteningBasis {
   const n = vecs.length;
-  if (n < 2 || dim < 1) return { mu: new Float32Array(dim), pcs: [] };
+  if (n <= r + 1 || dim < 1) return { mu: new Float32Array(dim), pcs: [] };
   const take = Math.min(n, WHITEN_MAX_SAMPLES);
   const samples: SampleVec[] = new Array(take);
   for (let i = 0; i < take; i++) {
@@ -541,7 +541,7 @@ function getSoaWhiteningBasis(soa: SegmentedVectorSoa): WhiteningBasis {
   const n = soa.aliveCount;
   const dim = soa.dimensions;
   let basis: WhiteningBasis;
-  if (n < 2) {
+  if (n <= WHITEN_COMPONENTS + 1) {
     basis = { mu: new Float32Array(dim), pcs: [] };
   } else {
     const samples = sampleSoaVectors(soa, WHITEN_MAX_SAMPLES);
@@ -619,7 +619,7 @@ function resolveWhiteningBasis(
   }
   const present: Float32Array[] = [];
   for (const v of vecs) if (v) present.push(v);
-  if (present.length < 2) return undefined;
+  if (present.length <= WHITEN_COMPONENTS + 1) return undefined;
   return computeWhiteningBasis(present, dim, WHITEN_COMPONENTS, WHITEN_SUBSPACE_ITERS);
 }
 
@@ -651,7 +651,7 @@ export function computeWhitenedScores(
 ): Float64Array {
   const n = context.candidates.length;
   const qRaw = context.queryVector;
-  if (!qRaw || qRaw.length === 0 || n < 2) return new Float64Array(n);
+  if (!qRaw || qRaw.length === 0 || n <= WHITEN_COMPONENTS + 1) return new Float64Array(n);
   if (context.precomputedWhiteScores) {
     return standardizePrecomputedWhite(context.candidates, context.precomputedWhiteScores);
   }
@@ -659,7 +659,7 @@ export function computeWhitenedScores(
   if (dim <= WHITEN_COMPONENTS) return new Float64Array(n);
   const vecs = preloaded ?? collectCandidateVectors(context, dim);
   const basis = resolveWhiteningBasis(context, vecs, dim);
-  if (!basis) return new Float64Array(n);
+  if (!basis || basis.pcs.length === 0) return new Float64Array(n);
   const qWhite = whitenVector(normalizeVec(qRaw, dim), basis, dim);
   const qWhiteDotMu = dot(qWhite, basis.mu, dim);
   const muPcDots = basis.pcs.map((u) => dot(basis.mu, u, dim));

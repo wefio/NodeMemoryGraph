@@ -332,6 +332,21 @@ test("computeRocchioScores expands toward top-5 f0 anchors and degrades cleanly 
   const lexicalOnly: RerankContext = { candidates, queryText: "Kyoto bullet train" };
   assert.deepEqual(computeWhitenedScores(lexicalOnly), new Float64Array(candidates.length));
   assert.deepEqual(computeRocchioScores(lexicalOnly), new Float64Array(candidates.length));
+
+  // Rank-collapse guard: N <= 6 centered vectors have rank <= 5 and must degrade zWhite5 to zero.
+  const tinyCandidates = candidates.slice(0, 6);
+  const tinySoa = new SegmentedVectorSoa({ dimensions: queryVector.length, segmentCapacity: 16 });
+  for (const c of tinyCandidates) tinySoa.upsert(c.id, vectors.get(c.id)!);
+  assert.deepEqual(
+    computeWhitenedScores({
+      candidates: tinyCandidates,
+      queryText: "Kyoto bullet train",
+      queryVector,
+      vectorSoa: tinySoa,
+    }),
+    new Float64Array(6),
+  );
+  assert.deepEqual(computeWhiteningBasis([...vectors.values()].slice(0, 6), 8, 5).pcs, []);
 });
 
 test("createMlpV3Residual matches between eager matrix and lazy columns and runs via CONVERGED_BIDIR_CROSS_V3_GRAPH", async () => {
