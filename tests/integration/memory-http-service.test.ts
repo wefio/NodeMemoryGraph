@@ -168,16 +168,25 @@ test("HttpMemoryService retrieves cross-chunk session neighbors in hybrid mode w
   );
   assert.ok(!smallPage.memories.some((row) => row.raw_content.startsWith("Quartz later followup")));
 
-  // Lexical-only service keeps the hybrid gate disabled.
+  // Lexical-only service shares the unified session-neighbor rerank pipeline.
   const lexical = new HttpMemoryService(engine);
   const lexicalPage = await lexical.search(["quartz"], 10);
   assert.equal(lexicalPage.retrievalMode, "lexical");
+  assert.equal(lexicalPage.memories.length, 10);
   assert.ok(
-    !lexicalPage.memories.some((row) => row.raw_content.startsWith("Quartz earlier context")),
+    lexicalPage.memories.some((row) => row.raw_content.startsWith("Quartz later followup")),
+    "expected next chunk turn in unified lexical mode",
   );
   assert.ok(
-    !lexicalPage.memories.some((row) => row.raw_content.startsWith("Quartz later followup")),
+    !lexicalPage.memories.some((row) => row.raw_content.startsWith("Quartz unrelated session")),
+    "different session_id should never be pulled as adjacent source",
   );
+  for (let i = 0; i < lexicalPage.memories.length - 1; i += 1) {
+    assert.ok(
+      lexicalPage.memories[i]!.score >= lexicalPage.memories[i + 1]!.score,
+      `expected monotonic lexical score at index ${i}: ${lexicalPage.memories[i]!.score} < ${lexicalPage.memories[i + 1]!.score}`,
+    );
+  }
 });
 
 test("HttpMemoryService surfaces due-today commitments at the tail only when now is supplied", async (t) => {
