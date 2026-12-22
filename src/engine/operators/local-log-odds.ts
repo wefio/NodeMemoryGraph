@@ -37,6 +37,15 @@ export function rankLocalLogOdds<T>(
   scoresOf: (candidate: T) => ChannelScores,
 ): Array<{ candidate: T; score: number }> {
   const scores = candidates.map(scoresOf);
+  if (!scores.some((row) => row.vectorScore > 0)) {
+    return scores
+      .map(({ id, bm25 }, index) => ({
+        candidate: candidates[index]!,
+        id,
+        score: bm25 > 0 ? Math.log1p(bm25) : 0,
+      }))
+      .sort((a, b) => b.score - a.score || (a.id < b.id ? -1 : Number(a.id > b.id)));
+  }
   const scratch = new Float64Array(scores.length);
   const vectorEvidence = calibrate(scores, "vectorScore", scratch);
   const lexicalEvidence = calibrate(scores, "bm25", scratch);

@@ -412,6 +412,36 @@ function attachHybridScores(
   });
 }
 
+function lexicalSessionId(
+  memory: RankableMemory["memory"],
+  meta: HybridSignals extends ReadonlyMap<string, infer V> ? V | undefined : never,
+): string | undefined {
+  return (memory.sourceSessionId ?? memory.sessionId ?? meta?.sourceSessionId) || undefined;
+}
+
+function filterLexicalUnmatched<T extends RankableMemory>(
+  selected: readonly T[],
+  signals: HybridSignals,
+  pool: readonly RankableMemory[],
+): T[] {
+  if (pool.length < 5) {
+    return selected.filter((row) => (signals.get(row.memory.id)?.bm25 ?? 0) > 0);
+  }
+  const matchedSessions = new Set<string>();
+  for (const { memory } of pool) {
+    const meta = signals.get(memory.id);
+    if ((meta?.bm25 ?? 0) <= 0) continue;
+    const session = lexicalSessionId(memory, meta);
+    if (session) matchedSessions.add(session);
+  }
+  return selected.filter((row) => {
+    const meta = signals.get(row.memory.id);
+    if ((meta?.bm25 ?? 0) > 0) return true;
+    const session = lexicalSessionId(row.memory, meta);
+    return Boolean(session && matchedSessions.has(session));
+  });
+}
+
 async function evaluateDeferredNodes(
   port: MemorySnapshotPort,
   page: MemoryHybridPage,
@@ -424,6 +454,7 @@ async function evaluateDeferredNodes(
   feedbackVectors?: ReadonlyMap<string, Float32Array>,
   queryVector?: Float32Array,
   vectorSoa?: MemoryHybridPage["vectorSoa"],
+  lexicalOnly = false,
 ): Promise<MemorySearchResult[]> {
   const eligible = page.candidates
     .map(({ entity }) => entity.value)
@@ -435,7 +466,7 @@ async function evaluateDeferredNodes(
     );
   const unscored = eligible.map((memory) => ({ memory, combinedScore: 0 }));
   const ranked = page.independentMatch ? unscored : rankHybridResponses(unscored, signals);
-  const selected = await selectStandardHybrid(
+  const rawSelected = await selectStandardHybrid(
     ranked,
     text,
     limit,
@@ -450,6 +481,7 @@ async function evaluateDeferredNodes(
     page.normalizedStatements,
     page.cjkPostings,
   );
+  const selected = lexicalOnly ? filterLexicalUnmatched(rawSelected, signals, ranked) : rawSelected;
   const scores = new Map(selected.map((row) => [row.memory.id, row]));
   return hydrateCandidates(
     port,
@@ -548,6 +580,10 @@ function evaluateHybridPage(
   params: Readonly<Record<string, unknown>> = {},
   semantic?: MemoryVectorQuery,
 ): Promise<MemorySearchResult[]> {
+  const lexicalOnly = !semantic && !page.independentMatch;
+  if (lexicalOnly && !page.candidates.some((candidate) => candidate.bm25 > 0)) {
+    return Promise.resolve([]);
+  }
   const budget: ResponseBudget | undefined =
     typeof params.characterBudget === "number"
       ? {
@@ -578,6 +614,7 @@ function evaluateHybridPage(
       feedbackVectors,
       queryVector,
       page.vectorSoa,
+      lexicalOnly,
     );
   }
   return hydrateCandidates(
@@ -587,7 +624,7 @@ function evaluateHybridPage(
     false,
     async (candidates) => {
       const ranked = rankHybridResponses(candidates, signals);
-      const selected =
+      const rawSelected =
         options.evidenceShortlist && !budget
           ? evidenceShortlist(ranked, page.vectorIds, page.lexicalIds, limit)
           : await selectStandardHybrid(
@@ -602,6 +639,9 @@ function evaluateHybridPage(
               undefined,
               queryVector,
             );
+      const selected = lexicalOnly
+        ? filterLexicalUnmatched(rawSelected, signals, ranked)
+        : rawSelected;
       return attachHybridScores(selected, signals, text);
     },
   );
@@ -648,6 +688,26 @@ function hybridPageReader(port: MemorySnapshotPort) {
   return port.allHybridCandidatesAsync ?? port.allHybridCandidates;
 }
 
+function readSnapshotHybridPage(
+  port: MemorySnapshotPort,
+  baseQuery: AnalyzedSearchQuery["baseQuery"],
+  text: string,
+  semantic: MemoryVectorQuery | undefined,
+  exact: RegExp | undefined,
+  params: Readonly<Record<string, unknown>>,
+  options: MemoryQueryOptions,
+  execution: SnapshotResponseExecution,
+) {
+  const reader = hybridPageReader(port);
+  if (!reader) return undefined;
+  if (!semantic) {
+    return exact ? undefined : reader({ ...baseQuery, text }, undefined, "bm25", execution);
+  }
+  const feedback = params.deferredNodes === true && usesFeedback(options);
+  const exec = feedback ? { ...execution, retainPrimaryVectors: true } : execution;
+  return reader({ ...baseQuery, text }, semantic, undefined, exec);
+}
+
 function readHybridPage(
   port: MemorySnapshotPort,
   analysis: AnalyzedSearchQuery,
@@ -664,13 +724,21 @@ function readHybridPage(
     }
     return port.allHybridCandidates({ ...baseQuery, text }, semantic, channels, execution);
   }
-  if (semantic?.mode !== "hybrid") return undefined;
-  const reader = hybridPageReader(port);
-  if (params.extent === "snapshot" && !options.evidenceShortlist && reader) {
-    const feedback = params.deferredNodes === true && usesFeedback(options);
-    const exec = feedback ? { ...execution, retainPrimaryVectors: true } : execution;
-    return reader({ ...baseQuery, text }, semantic, undefined, exec);
+  if (semantic && semantic.mode !== "hybrid") return undefined;
+  if (params.extent === "snapshot" && !options.evidenceShortlist) {
+    const page = readSnapshotHybridPage(
+      port,
+      baseQuery,
+      text,
+      semantic,
+      exact,
+      params,
+      options,
+      execution,
+    );
+    if (page || !semantic) return page;
   }
+  if (!semantic) return undefined;
   const limit = typeof params.shortlistLimit === "number" ? params.shortlistLimit : 100;
   return port.hybridCandidates?.({ ...baseQuery, text, limit }, semantic);
 }
