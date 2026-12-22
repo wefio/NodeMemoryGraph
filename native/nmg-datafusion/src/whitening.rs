@@ -68,28 +68,38 @@ impl<'a> RowVec<'a> {
     }
 
     #[inline]
-    fn dist_sq_f64(self, mu: &[f32]) -> f64 {
-        let mut acc = 0.0_f64;
+    fn residual_norm_f64(self, mu: &[f32], pcs: &[Vec<f32>], proj: &[f64]) -> f64 {
+        let mut res_sq = 0.0_f64;
         match self {
             RowVec::Full(v) => {
-                for (&x, &m) in v.iter().zip(mu.iter()) {
-                    let diff = (x as f64) - (m as f64);
-                    acc += diff * diff;
+                for (d, (&x, &m)) in v.iter().zip(mu.iter()).enumerate() {
+                    let mut r = (x as f64) - (m as f64);
+                    for (j, u) in pcs.iter().enumerate() {
+                        r -= proj[j] * (u[d] as f64);
+                    }
+                    res_sq += r * r;
                 }
             }
             RowVec::Split(p, t) => {
                 let pl = p.len();
-                for (&x, &m) in p.iter().zip(mu[..pl].iter()) {
-                    let diff = (x as f64) - (m as f64);
-                    acc += diff * diff;
+                for (d, (&x, &m)) in p.iter().zip(mu[..pl].iter()).enumerate() {
+                    let mut r = (x as f64) - (m as f64);
+                    for (j, u) in pcs.iter().enumerate() {
+                        r -= proj[j] * (u[d] as f64);
+                    }
+                    res_sq += r * r;
                 }
-                for (&x, &m) in t.iter().zip(mu[pl..].iter()) {
-                    let diff = (x as f64) - (m as f64);
-                    acc += diff * diff;
+                for (i, (&x, &m)) in t.iter().zip(mu[pl..].iter()).enumerate() {
+                    let d = pl + i;
+                    let mut r = (x as f64) - (m as f64);
+                    for (j, u) in pcs.iter().enumerate() {
+                        r -= proj[j] * (u[d] as f64);
+                    }
+                    res_sq += r * r;
                 }
             }
         }
-        acc
+        res_sq.sqrt()
     }
 }
 
@@ -469,14 +479,12 @@ fn fit_basis_from_samples(samples: &[RowVec<'_>], dims: usize) -> (Vec<f32>, Vec
 
 #[inline]
 fn compute_row_inv_norm(vec: RowVec<'_>, mu: &[f32], pcs: &[Vec<f32>], mu_pc_dots: &[f64]) -> f32 {
-    let dist_sq = vec.dist_sq_f64(mu);
-    let mut proj_sq = 0.0_f64;
-    for (u, &mu_dot) in pcs.iter().zip(mu_pc_dots.iter()) {
-        let p = vec.dot_slice(u) - mu_dot;
-        proj_sq += p * p;
+    let mut proj = [0.0_f64; WHITEN_COMPONENTS];
+    let n_pcs = pcs.len().min(WHITEN_COMPONENTS);
+    for j in 0..n_pcs {
+        proj[j] = vec.dot_slice(&pcs[j]) - mu_pc_dots[j];
     }
-    let res_sq = (dist_sq - proj_sq).max(0.0);
-    let res = res_sq.sqrt();
+    let res = vec.residual_norm_f64(mu, &pcs[..n_pcs], &proj[..n_pcs]);
     if res > EPS_NORM {
         (1.0 / res) as f32
     } else {
@@ -563,18 +571,24 @@ pub fn whiten_query(q_unit: &[f32], state: &WhiteningState) -> Option<(Vec<f32>,
     if q_unit.len() != state.dims || state.dims <= WHITEN_COMPONENTS {
         return None;
     }
-    let mut centered: Vec<f32> = q_unit
+    let mut centered: Vec<f64> = q_unit
         .iter()
         .zip(state.mu.iter())
-        .map(|(&q, &m)| q - m)
+        .map(|(&q, &m)| (q as f64) - (m as f64))
         .collect();
-    for u in &state.pcs {
-        let p = dot_f32(&centered, u);
-        for (c, &uv) in centered.iter_mut().zip(u.iter()) {
-            *c -= (p as f32) * uv;
+    for _ in 0..2 {
+        for u in &state.pcs {
+            let p: f64 = centered
+                .iter()
+                .zip(u.iter())
+                .map(|(&c, &uv)| c * (uv as f64))
+                .sum();
+            for (c, &uv) in centered.iter_mut().zip(u.iter()) {
+                *c -= p * (uv as f64);
+            }
         }
     }
-    let q_white = normalize_vec_f32(&centered)?;
+    let q_white = normalize_f32(&centered)?;
     let q_white_dot_mu = dot_f32(&q_white, &state.mu);
     Some((q_white, q_white_dot_mu))
 }

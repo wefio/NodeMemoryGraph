@@ -570,20 +570,22 @@ function whitenInvNorm(
   v: Float32Array,
   basis: WhiteningBasis,
   muPcDots: readonly number[],
+  projScratch: Float64Array,
   dim: number,
 ): number {
   const { mu, pcs } = basis;
-  let distSq = 0;
-  for (let d = 0; d < dim; d++) {
-    const diff = v[d]! - mu[d]!;
-    distSq += diff * diff;
-  }
-  let projSq = 0;
   for (let j = 0; j < pcs.length; j++) {
-    const p = dot(v, pcs[j]!, dim) - muPcDots[j]!;
-    projSq += p * p;
+    projScratch[j] = dot(v, pcs[j]!, dim) - muPcDots[j]!;
   }
-  const res = Math.sqrt(Math.max(0, distSq - projSq));
+  let resSq = 0;
+  for (let d = 0; d < dim; d++) {
+    let r = v[d]! - mu[d]!;
+    for (let j = 0; j < pcs.length; j++) {
+      r -= projScratch[j]! * pcs[j]![d]!;
+    }
+    resSq += r * r;
+  }
+  const res = Math.sqrt(resSq);
   return res > 1e-6 ? 1 / res : 0;
 }
 
@@ -661,13 +663,15 @@ export function computeWhitenedScores(
   const qWhite = whitenVector(normalizeVec(qRaw, dim), basis, dim);
   const qWhiteDotMu = dot(qWhite, basis.mu, dim);
   const muPcDots = basis.pcs.map((u) => dot(basis.mu, u, dim));
+  const projScratch = new Float64Array(basis.pcs.length);
   const valid = new Uint8Array(n);
   const scores = new Float64Array(n);
   for (let i = 0; i < n; i++) {
     const v = vecs[i];
     if (!v) continue;
     valid[i] = 1;
-    scores[i] = (dot(qWhite, v, dim) - qWhiteDotMu) * whitenInvNorm(v, basis, muPcDots, dim);
+    scores[i] =
+      (dot(qWhite, v, dim) - qWhiteDotMu) * whitenInvNorm(v, basis, muPcDots, projScratch, dim);
   }
   return standardizeValid(scores, valid);
 }
