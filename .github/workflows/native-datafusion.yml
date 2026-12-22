@@ -33,6 +33,10 @@ jobs:
         with:
           workspaces: native/nmg-datafusion
 
+      - name: Run Rust unit tests
+        shell: bash
+        run: cargo test --manifest-path native/nmg-datafusion/Cargo.toml --lib --locked
+
       - name: Build portable release addon
         shell: bash
         run: |
@@ -42,6 +46,11 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: "24"
+          cache: npm
+
+      - name: Install JS dependencies
+        shell: bash
+        run: npm ci
 
       - name: Run DataFusion smoke tests
         shell: bash
