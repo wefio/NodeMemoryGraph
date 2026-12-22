@@ -482,7 +482,7 @@ impl NmgEngine {
         let mut parts = Vec::with_capacity(state.partition_count);
         let mut total_rows = 0_usize;
 
-        for (batches, count) in staging.part_batches.into_iter().zip(staging.part_rows.into_iter()) {
+        for (batches, count) in staging.part_batches.into_iter().zip(staging.part_rows) {
             total_rows += count;
             let canonical = if batches.len() <= 1 || batches_are_non_overlapping(&batches) {
                 batches
