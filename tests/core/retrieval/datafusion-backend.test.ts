@@ -27,11 +27,38 @@ describe("datafusion-backend (unit)", () => {
     assert.equal(resolveMrlPrefixDim(384, 128), 128);
   });
 
-  it("bounds default fixed physical partition count to [1, 16]", () => {
+  it("bounds default fixed physical partition count to [1, 8]", () => {
     const def = resolvePhysicalPartitionCount();
-    assert.ok(def >= 1 && def <= 16);
-    assert.equal(resolvePhysicalPartitionCount(8), 8);
+    assert.ok(def >= 1 && def <= 8);
+    assert.equal(resolvePhysicalPartitionCount(16), 16);
     assert.equal(resolvePhysicalPartitionCount(0), def);
+  });
+
+  it("defaults DataFusionAdmissionGate maxConcurrent to 16", async () => {
+    const gate = new DataFusionAdmissionGate();
+    const releases: Array<() => void> = [];
+    let completed = 0;
+    const tasks = Array.from({ length: 18 }, () =>
+      gate
+        .run(
+          () =>
+            new Promise<void>((resolve) => {
+              releases.push(resolve);
+            }),
+        )
+        .then(() => {
+          completed += 1;
+        }),
+    );
+    assert.equal(gate.inFlight, 16);
+    assert.equal(gate.queued, 2);
+    while (completed < 18) {
+      await new Promise((r) => setImmediate(r));
+      while (releases.length) releases.shift()!();
+    }
+    await Promise.all(tasks);
+    assert.equal(gate.inFlight, 0);
+    assert.equal(gate.queued, 0);
   });
 
   it("emits structured telemetry and returns null when native addon fails to load", () => {

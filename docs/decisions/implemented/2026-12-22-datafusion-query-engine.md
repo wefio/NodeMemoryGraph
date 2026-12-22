@@ -55,6 +55,10 @@ Adopt a four-layer hybrid architecture with **Apache DataFusion 56.0.0** as an o
   - All 5 zero-Rust-change algorithm drills (exponential decay, ±2-hop windows, session normalization, two-stage Top-K join, `RANGE BETWEEN`) pass without editing Rust.
 - `DataFusionDualTrackBridge` keeps production retrieval defaults unchanged until shadow evaluation confirms parity on live workloads.
 - `FairSpillPool` enforces a real shared memory pool across queries with local disk spill verified at 24 MB on 150k full sorts.
+- Post-merge calibration at 50k × 1024d (`mrlPrefixDim = 256`, 3-run median) updated defaults in `src/compute/datafusion-backend.ts`:
+  - `batchThreshold = 4` (kept; `3` is `1.02×`, `4` is `1.38×`, `32` reaches `4.76×` / `1,312 QPS`).
+  - `maxConcurrent = 16` (up from `4`; raises 16Q throughput W1 `322 → 417 QPS` `+30%`, W3 `216 → 303 QPS` `+40%`, and cuts W3 16Q P95 `74.0 → 52.8 ms` `-29%`).
+  - Default `partitionCount` cap `8` (down from `16`; fastest 1Q W1 at `5.24 ms`, 1Q W3 at `8.66 ms`, and better 16Q W3 tail latency `68.8 ms` vs `71.7 ms`).
 
 ## Deferred
 
