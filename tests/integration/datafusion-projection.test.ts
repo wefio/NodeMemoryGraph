@@ -13,6 +13,7 @@ import {
   LOCAL_MEMORY_NAMESPACE,
   SqliteMemoryBackend,
 } from "../../src/backends/sqlite/sqlite-backend.ts";
+import { CONVERGED_BIDIR_CROSS_V3_GRAPH } from "../../src/engine/operators/converged-rerank.ts";
 import { MemoryEngine } from "../../src/engine/engine.ts";
 import {
   bumpDataFusionRevision,
@@ -689,6 +690,62 @@ describe(
       assert.equal(afterForget[0], null);
     });
 
+    for (const mrlPrefixDim of [undefined, 3]) {
+      it(`scores aligned feedback columns with fences (prefix ${mrlPrefixDim ?? "full"})`, (t) => {
+        const dims = 8;
+        const { engine } = new DataFusionProjection({
+          dims,
+          partitionCount: 2,
+          mrlPrefixDim,
+          native: native!,
+        });
+        if (!engine.feedbackColumns) return t.skip("older addon");
+        const batch = makeSyntheticBatch(3, dims, 2, 71, "edge");
+        batch.vectors.fill(0);
+        batch.vectors.set([3, 0, 0, 0, 4], 0);
+        batch.vectors.set([0, 0, 0, 0, 2], dims);
+        batch.vectors.set([0, 1], 2 * dims);
+        engine.loadSealed(batch, 1);
+        const ids = [batch.ids[1]!, batch.ids[0]!];
+        const next = new Int32Array([1, -1]);
+        const empty = new Float32Array();
+        const rev = { exactRevision: 1 };
+        const cols = engine.feedbackColumns(ids, next, empty, rev);
+        assert.ok(cols);
+        assert.equal(cols.length, dims + 2);
+        assert.ok(Math.abs(cols[0]! - 0.3) < 1e-10 && Math.abs(cols[4]! - 0.9) < 1e-10);
+        assert.ok(Math.abs(cols[dims]! - 0.8) < 1e-10);
+        const q = new Float32Array(2 * dims);
+        q[0] = 1;
+        q[dims + 4] = 1;
+        const values = engine.feedbackColumns(ids, new Int32Array(), q, rev);
+        assert.ok(values);
+        assert.deepEqual(
+          Array.from(values, (x) => Math.round(x * 10)),
+          [0, 10, 6, 8],
+        );
+        const normalized = engine.scoreQueryForIds!(q.subarray(0, dims), ids, rev, true);
+        assert.equal(normalized[1], Math.fround(0.6));
+        assert.throws(() => engine.feedbackColumns!(ids, new Int32Array([2, -1]), empty, rev));
+        assert.throws(() => engine.feedbackColumns!(ids, new Int32Array(), q.subarray(1), rev));
+        assert.equal(engine.feedbackColumns(["missing"], new Int32Array([-1]), empty, rev), null);
+        engine.deleteIds([ids[0]!], false, 2);
+        assert.equal(engine.feedbackColumns(ids, next, empty, { exactRevision: 2 }), null);
+        assert.ok(engine.feedbackColumns(ids, next, empty, rev));
+        engine.deleteIds([ids[1]!], true, 3);
+        assert.equal(engine.feedbackColumns(ids, new Int32Array(), q, { exactRevision: 2 }), null);
+        assert.equal(
+          engine.feedbackColumns([ids[1]!], new Int32Array([-1]), empty, { exactRevision: 2 }),
+          null,
+        );
+        assert.ok(
+          Number.isNaN(
+            engine.scoreQueryForIds!(q.subarray(0, dims), ids, { exactRevision: 2 }, true)[1]!,
+          ),
+        );
+      });
+    }
+
     it("matches off vs primary end-to-end scores when zWhite5, zRocchio, and bidir_cross are all active (N=20)", async () => {
       const dir = mkdtempSync(join(tmpdir(), "nmg-df-v3-"));
       const dbPath = join(dir, "store.sqlite");
@@ -696,8 +753,8 @@ describe(
       const engine = new MemoryEngine(backend, () => "2026-06-01T00:00:00.000Z");
       const prevMode = process.env.NMG_DATAFUSION_MODE;
       const prevMin = process.env.NMG_DATAFUSION_MIN_ROWS;
-      const dims = 64;
-      const indexId = "df-v3-64";
+      const dims = 128; // Exercise the native path at SIMD_MIN_DIMENSIONS.
+      const indexId = "df-v3-128";
       try {
         const docs = [];
         const vecs = [];
@@ -719,18 +776,56 @@ describe(
 
         process.env.NMG_DATAFUSION_MODE = "off";
         process.env.NMG_DATAFUSION_MIN_ROWS = "1";
+        const graph = CONVERGED_BIDIR_CROSS_V3_GRAPH;
         const base = await engine.search(
           "Starlight telescope",
-          { limit: 8 },
+          { limit: 8, rerankGraph: graph },
           { indexId, vector: q, mode: "hybrid" },
         );
 
         process.env.NMG_DATAFUSION_MODE = "primary";
+        const index = backend.vectorIndex;
+        const score = index.scoresWithDataFusionAsync.bind(index);
+        let fetched = 0,
+          scored = 0,
+          batches = 0;
+        index.scoresWithDataFusionAsync = async (...args) => {
+          const result = await score(...args);
+          const access = result.datafusionVectors;
+          if (!access?.feedbackColumns) return result;
+          const columns = access.feedbackColumns.bind(access);
+          const fetch = access.getVectorsByIds.bind(access);
+          const dots = access.scoreQueryForIds.bind(access);
+          access.getVectorsByIds = (ids) => {
+            fetched += ids.length;
+            return fetch(ids);
+          };
+          access.scoreQueryForIds = (x, ids) => {
+            scored += ids.length;
+            return dots(x, ids);
+          };
+          access.feedbackColumns = (ids, next, x) => {
+            batches++;
+            return columns(ids, next, x);
+          };
+          return result;
+        };
         const primary = await engine.search(
           "Starlight telescope",
-          { limit: 8 },
+          { limit: 8, rerankGraph: graph },
           { indexId, vector: q, mode: "hybrid" },
         );
+        if (
+          new DataFusionProjection({ dims, partitionCount: 1, native: native! }).engine
+            .feedbackColumns
+        ) {
+          assert.ok(
+            fetched >= 5 && fetched < docs.length,
+            JSON.stringify({ fetched, scored, batches }),
+          );
+          assert.equal(scored, docs.length);
+          assert.ok(batches >= 2);
+        }
         assert.deepEqual(
           primary.results.map((r) => r.memory.id),
           base.results.map((r) => r.memory.id),

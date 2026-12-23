@@ -1118,6 +1118,7 @@ impl NmgEngine {
         query: Float32Array,
         ids: Vec<String>,
         options: Option<SnapshotOptions>,
+        normalize_rows: Option<bool>,
     ) -> Result<Float64Array> {
         let snap = {
             let state = self.state.read().unwrap();
@@ -1136,6 +1137,12 @@ impl NmgEngine {
             wanted.entry(id.as_str()).or_default().push(pos);
         }
         let q = query.as_ref();
+        // Match normalizeVec followed by the Float64 reduction in the v3
+        // Rocchio readout. The public raw dot-product path stays unchanged.
+        if normalize_rows == Some(true) {
+            whitening::score_normalized(&snap, &wanted, q, &mut out);
+            return Ok(Float64Array::new(out));
+        }
         let split = match snap.mrl_prefix_dim {
             Some(p) if p > 0 && p < dims => Some((p, dims - p)),
             _ => None,
@@ -1205,6 +1212,31 @@ impl NmgEngine {
             }
         }
         Ok(Float64Array::new(out))
+    }
+
+    /// Empty queries request a normalized candidate mean and one cosine per
+    /// successor. Otherwise return row-major products for the supplied directions.
+    #[napi]
+    pub fn feedback_columns(
+        &self,
+        ids: Vec<String>,
+        next: Int32Array,
+        queries: Float32Array,
+        options: Option<SnapshotOptions>,
+    ) -> Result<Option<Float64Array>> {
+        let snap = {
+            let state = self.state.read().unwrap();
+            self.resolve_snapshot_locked(&state, options)?
+        };
+        if ids.is_empty()
+            || queries.len() % snap.dims != 0
+            || (queries.is_empty() && next.len() != ids.len())
+            || (!queries.is_empty() && !next.is_empty())
+            || next.iter().any(|&j| j < -1 || j >= ids.len() as i32)
+        {
+            return Err(Error::from_reason("invalid feedback column shape"));
+        }
+        Ok(whitening::feedback_columns(&snap, &ids, &next, &queries).map(Float64Array::new))
     }
 
     #[napi]

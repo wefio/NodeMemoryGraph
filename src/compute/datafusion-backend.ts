@@ -205,7 +205,14 @@ export interface DfEngineHandle {
     query: Float32Array,
     ids: string[],
     options?: { exactRevision?: number; minRevision?: number },
+    normalizeRows?: boolean,
   ): Float64Array;
+  feedbackColumns?(
+    ids: string[],
+    next: Int32Array,
+    queries: Float32Array,
+    options?: { exactRevision?: number; minRevision?: number },
+  ): Float64Array | null;
   stats(): DfEngineStats;
 }
 

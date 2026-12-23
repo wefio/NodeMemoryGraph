@@ -1231,9 +1231,11 @@ function buildOrthoUnitEdge(
   mean: Float64Array,
   qHat: Float64Array | undefined,
   weight: number,
+  rawRow: boolean,
 ): UnitEdge | undefined {
   const dims = mean.length;
-  for (let d = 0; d < dims; d++) v[d] = row[d]! - mean[d]!;
+  const inv = rawRow ? 1 / Math.sqrt(dot1Js(row, row)) : 1;
+  for (let d = 0; d < dims; d++) v[d] = row[d]! * inv - mean[d]!;
   if (qHat) {
     let proj = 0;
     for (let d = 0; d < dims; d++) proj += v[d]! * qHat[d]!;
@@ -1245,6 +1247,15 @@ function buildOrthoUnitEdge(
   if (!Number.isFinite(uNorm) || uNorm <= 1e-8) return undefined;
   const u = new Float32Array(dims);
   let muDot = 0;
+  if (rawRow) {
+    // Match buildOrthogonalHyperedges on the original map path.
+    const scale = weight / uNorm;
+    for (let d = 0; d < dims; d++) {
+      u[d] = v[d]! * scale;
+      muDot += mean[d]! * u[d]!;
+    }
+    return { u, muDot };
+  }
   // Round the unit direction to Float32 before computing either weighted output.
   for (let d = 0; d < dims; d++) {
     u[d] = v[d]! / uNorm;
@@ -1257,9 +1268,87 @@ function buildOrthoUnitEdge(
   return { u, muDot };
 }
 
-function pickNeighborTailSoa(
-  soa: SegmentedVectorSoa,
-  lookup: SoaIdLookup,
+// Keep one candidate order through both stages. Only local SoA lookups can
+// participate in SharedScan across concurrent requests.
+interface BridgeRows {
+  shared?: { soa: SegmentedVectorSoa; lookup: SoaIdLookup };
+  mean: Float64Array;
+  anchors(indices: readonly number[]): (i: number) => Float32Array | undefined;
+  cosine(i: number, j: number): number;
+  score(edges: UnitEdge[], out: Float64Array): boolean;
+  cross(
+    edges: CrossBridgeEdge[],
+    sessions: (string | null)[],
+    out: Float64Array,
+    has: Uint8Array,
+  ): boolean;
+}
+function resolveBridgeRows(context: RerankContext, next: Int32Array): BridgeRows | undefined {
+  const ids = context.candidates.map((c) => c.id);
+  const soa = context.vectorSoa;
+  if (soa) {
+    const lookup = soa.resolveIds(ids);
+    if (!lookup.allPresent) return;
+    return {
+      shared: { soa, lookup },
+      mean: soa.aliveCount === ids.length ? soa.computeMean() : soa.computeMeanResolved(lookup),
+      anchors: () => (i) => soa.getNormalizedRow(ids[i]!),
+      cosine: (i, j) => soa.cosineBetweenResolved(lookup, i, j),
+      score(edges, out) {
+        soa.scoreEdgesMaxResolved(edges, lookup, out);
+        return true;
+      },
+      cross(edges, sessions, out, has) {
+        soa.scoreCrossSessionEdgesMaxResolved(edges, lookup, sessions, out, has);
+        return true;
+      },
+    };
+  }
+  const access = context.datafusionVectors;
+  if (!access?.feedbackColumns || context.feedbackVectors) return;
+  const columns = access.feedbackColumns.bind(access);
+  const stats = columns(ids, next, new Float32Array(0));
+  if (!stats) return;
+  const d = stats.length - ids.length;
+  const reduce = (
+    edges: readonly (UnitEdge & { sessionId?: string | null })[],
+    out: Float64Array,
+    sessions?: readonly (string | null)[],
+    has?: Uint8Array,
+  ) => {
+    const matrix = new Float32Array(edges.length * d);
+    edges.forEach((e, i) => matrix.set(e.u, i * d));
+    const values = columns(ids, new Int32Array(0), matrix);
+    if (!values) return false;
+    for (let i = 0; i < ids.length; i++) {
+      let best = -Infinity;
+      for (let j = 0; j < edges.length; j++) {
+        const edge = edges[j]!;
+        if (edge.sessionId && edge.sessionId === sessions?.[i]) continue;
+        best = Math.max(best, values[i * edges.length + j]! - edge.muDot);
+      }
+      if (Number.isFinite(best)) {
+        out[i] = best;
+        if (has) has[i] = 1;
+      }
+    }
+    if (has) fillCrossMissingMean(out, has);
+    return true;
+  };
+  return {
+    mean: stats.subarray(0, d),
+    anchors(indices) {
+      const vectors = access.getVectorsByIds(indices.map((i) => ids[i]!));
+      return (i) => vectors.get(ids[i]!);
+    },
+    cosine: (i, j) => stats[d + (next[i] === j ? i : j)]!,
+    score: reduce,
+    cross: (edges, sessions, out, has) => reduce(edges, out, sessions, has),
+  };
+}
+
+function pickNeighborTailResolved(
+  rows: BridgeRows,
   raw: Float64Array,
   zRaw: Float64Array,
   idx: number,
@@ -1276,13 +1365,12 @@ function pickNeighborTailSoa(
   const ok =
     zNbr >= STRONG_TAIL_Z ||
     scoreClosurePath(normalizedStatements[idx]!, unmetTerms, zNbr) > 0 ||
-    soa.cosineBetweenResolved(lookup, idx, nbrIdx) >= COHERENCE_COS_MIN;
+    rows.cosine(idx, nbrIdx) >= COHERENCE_COS_MIN;
   return ok ? candidate : currentBest;
 }
 
-function applyConstrainedMemoryTailSoa(
-  soa: SegmentedVectorSoa,
-  lookup: SoaIdLookup,
+function applyConstrainedMemoryTailResolved(
+  rows: BridgeRows,
   raw: Float64Array,
   zRaw: Float64Array,
   prevIdx: Int32Array,
@@ -1293,9 +1381,8 @@ function applyConstrainedMemoryTailSoa(
 ): Float64Array {
   const out = new Float64Array(raw.length);
   for (let i = 0; i < raw.length; i++) {
-    let best = pickNeighborTailSoa(
-      soa,
-      lookup,
+    let best = pickNeighborTailResolved(
+      rows,
       raw,
       zRaw,
       i,
@@ -1305,9 +1392,8 @@ function applyConstrainedMemoryTailSoa(
       tailDecay,
       raw[i]!,
     );
-    best = pickNeighborTailSoa(
-      soa,
-      lookup,
+    best = pickNeighborTailResolved(
+      rows,
       raw,
       zRaw,
       i,
@@ -1322,10 +1408,9 @@ function applyConstrainedMemoryTailSoa(
   return out;
 }
 
-function buildCrossBridgeEdgesFromSoa(
-  soa: SegmentedVectorSoa,
+function buildCrossBridgeEdgesFromRows(
+  rows: BridgeRows,
   candidates: readonly RerankCandidate[],
-  ids: readonly string[],
   zRaw: Float64Array,
   anchorSet: ReadonlySet<number>,
   mean: Float64Array,
@@ -1334,30 +1419,31 @@ function buildCrossBridgeEdgesFromSoa(
   const indices = pickCrossBridgeIndices(candidates, zRaw, anchorSet);
   const edges: CrossBridgeEdge[] = [];
   const scratch = new Float64Array(mean.length);
+  const get = rows.anchors(indices);
   for (const idx of indices) {
-    const row = soa.getNormalizedRow(ids[idx]!);
+    const row = get(idx);
     if (!row) continue;
-    const edge = buildOrthoUnitEdge(row, scratch, mean, qHat, 1);
+    const edge = buildOrthoUnitEdge(row, scratch, mean, qHat, 1, !rows.shared);
     if (edge) edges.push({ ...edge, sessionId: candidates[idx]!.sessionId ?? null });
   }
   return edges;
 }
 
-function buildAnchorEdgesFromSoa(
+function buildAnchorEdgesFromRows(
   anchors: readonly AnchorInfo[],
-  ids: readonly string[],
-  soa: SegmentedVectorSoa,
+  rows: BridgeRows,
   mean: Float64Array,
   qHat: Float64Array | undefined,
 ): UnitEdge[] {
   const edges: UnitEdge[] = [];
   const topScore = anchors[0]?.rawScore ?? 0;
   const scratch = new Float64Array(mean.length);
+  const get = rows.anchors(anchors.map((a) => a.index));
   for (const anchor of anchors) {
-    const row = soa.getNormalizedRow(ids[anchor.index]!);
+    const row = get(anchor.index);
     if (!row) continue;
     const w = Math.exp(-0.5 * Math.max(0, topScore - anchor.rawScore));
-    const edge = buildOrthoUnitEdge(row, scratch, mean, qHat, w);
+    const edge = buildOrthoUnitEdge(row, scratch, mean, qHat, w, !rows.shared);
     if (edge) edges.push(edge);
   }
   return edges;
@@ -1375,9 +1461,8 @@ function buildAnchorGapText(
   return first;
 }
 
-function prepareConstrainedBidirTailSoa(
+function prepareConstrainedBidirTailResolved(
   context: RerankContext,
-  soa: SegmentedVectorSoa,
   anchors: readonly AnchorInfo[],
   normalizedStatements: readonly string[],
   queryText: string,
@@ -1386,12 +1471,12 @@ function prepareConstrainedBidirTailSoa(
   marginDampened: boolean,
 ) {
   const n = context.candidates.length;
-  const ids = context.candidates.map((c) => c.id);
-  const lookup = soa.resolveIds(ids);
-  if (!lookup.allPresent) return undefined;
-  const mean = soa.aliveCount === n ? soa.computeMean() : soa.computeMeanResolved(lookup);
-  const qHat = normalizeQueryDirection(context.queryVector, soa.dimensions);
-  const edges = buildAnchorEdgesFromSoa(anchors, ids, soa, mean, qHat);
+  const { prevIdx, nextIdx } = buildSessionNeighbors(context.candidates);
+  const rows = resolveBridgeRows(context, nextIdx);
+  if (!rows) return undefined;
+  const { mean } = rows;
+  const qHat = normalizeQueryDirection(context.queryVector, mean.length);
+  const edges = buildAnchorEdgesFromRows(anchors, rows, mean, qHat);
   if (edges.length === 0) return 0;
 
   const { allTerms, unmetTerms } = collectQueryGapTerms(
@@ -1402,16 +1487,14 @@ function prepareConstrainedBidirTailSoa(
   const tailDecay = marginDampened ? MARGIN_TAIL_DECAY : CONSTRAINED_TAIL_DECAY;
   const raw = new Float64Array(n);
   return {
-    soa,
-    lookup,
+    rows,
     queries: edges,
     out: raw,
     finish: () => {
       const zRaw = standardizeResponse(raw);
-      const { prevIdx, nextIdx } = buildSessionNeighbors(context.candidates);
-      const tailRaw = applyConstrainedMemoryTailSoa(
-        soa,
-        lookup,
+
+      const tailRaw = applyConstrainedMemoryTailResolved(
+        rows,
         raw,
         zRaw,
         prevIdx,
@@ -1422,10 +1505,9 @@ function prepareConstrainedBidirTailSoa(
       );
       const anchorSet = new Set(anchors.map((a) => a.index));
       if (crossSession) {
-        const crossEdges = buildCrossBridgeEdgesFromSoa(
-          soa,
+        const crossEdges = buildCrossBridgeEdgesFromRows(
+          rows,
           context.candidates,
-          ids,
           zRaw,
           anchorSet,
           mean,
@@ -1435,7 +1517,7 @@ function prepareConstrainedBidirTailSoa(
           const crossRaw = new Float64Array(n);
           const hasCross = new Uint8Array(n);
           const sessionIds = context.candidates.map((c) => c.sessionId ?? null);
-          soa.scoreCrossSessionEdgesMaxResolved(crossEdges, lookup, sessionIds, crossRaw, hasCross);
+          if (!rows.cross(crossEdges, sessionIds, crossRaw, hasCross)) return 0 as const;
           return mergeTailWithCrossRaw(tailRaw, crossRaw, hasCross, anchorSet, softScale);
         }
       }
@@ -1517,7 +1599,7 @@ function computeConstrainedBidirTailPool(
  * Constrained bidirectional tail-to-tail meeting with semantic/lexical propagation checks
  * and optional cross-session second-stage tail bridging (`crossSession = true`).
  * Zero keeps smooth selection active even when the bridge has no signal.
- * Undefined from the SoA path alone requests fallback to the vector pool.
+ * An undefined result requests fallback to the vector pool.
  */
 function prepareConstrainedBridge(
   context: RerankContext,
@@ -1532,10 +1614,9 @@ function prepareConstrainedBridge(
   if (n < 8) return 0 as const;
   const anchors = selectTopAnchors(context.candidates, zF0, topoBTidf);
   if (anchors.length === 0) return 0;
-  if (context.vectorSoa) {
-    const soaOut = prepareConstrainedBidirTailSoa(
+  if (context.vectorSoa || context.datafusionVectors?.feedbackColumns) {
+    const resolvedTail = prepareConstrainedBidirTailResolved(
       context,
-      context.vectorSoa,
       anchors,
       normalizedStatements,
       queryText,
@@ -1543,7 +1624,7 @@ function prepareConstrainedBridge(
       crossSession,
       marginDampened,
     );
-    if (soaOut !== undefined) return soaOut;
+    if (resolvedTail !== undefined) return resolvedTail;
   }
   return computeConstrainedBidirTailPool(
     context,
@@ -1559,7 +1640,7 @@ function prepareConstrainedBridge(
 function constrainedBridge(...args: Parameters<typeof prepareConstrainedBridge>): Float64Array | 0 {
   const job = prepareConstrainedBridge(...args);
   if (job === 0 || job instanceof Float64Array) return job;
-  job.soa.scoreEdgesMaxResolved(job.queries, job.lookup, job.out);
+  if (!job.rows.score(job.queries, job.out)) return 0;
   return job.finish();
 }
 
@@ -1569,10 +1650,10 @@ export async function sharedConstrainedBridge(
 ) {
   const job = prepareConstrainedBridge(...args);
   if (job === 0 || job instanceof Float64Array) return job;
-  if (job.queries.length === 5 && job.soa.dimensions % 4 === 0) {
-    const width = await scan.anchors(job);
+  if (job.rows.shared && job.queries.length === 5 && job.rows.shared.soa.dimensions % 4 === 0) {
+    const width = await scan.anchors({ ...job.rows.shared, queries: job.queries, out: job.out });
     args[0].trace?.count?.("sharedAnchorWidth", width);
-  } else job.soa.scoreEdgesMaxResolved(job.queries, job.lookup, job.out);
+  } else if (!job.rows.score(job.queries, job.out)) return 0;
   return job.finish();
 }
 

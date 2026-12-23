@@ -269,7 +269,7 @@ test("computeWhitenedScores matches direct whitening identity and supports DataF
     queryVector,
     vectorSoa: soa,
   });
-  assert.ok(fetchedIds.length <= candidates.length);
+  assert.equal(fetchedIds.length, 5);
   assert.equal(scoredIdsCount, candidates.length);
   for (let i = 0; i < candidates.length; i++) {
     assert.ok(Math.abs(rDf[i]! - rSoa[i]!) < 1e-5);

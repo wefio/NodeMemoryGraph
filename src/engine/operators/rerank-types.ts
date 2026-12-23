@@ -44,6 +44,9 @@ export interface CjkBigramPostings {
 }
 
 export interface DataFusionVectorAccess {
+  /** Empty queries request [candidate mean, successor cosines]. Otherwise
+   * return row-major normalized products. Null means incomplete visibility. */
+  feedbackColumns?(ids: string[], next: Int32Array, queries: Float32Array): Float64Array | null;
   getVectorsByIds(ids: readonly string[]): Map<string, Float32Array>;
   scoreQueryForIds(query: Float32Array, ids: readonly string[]): Float64Array;
 }

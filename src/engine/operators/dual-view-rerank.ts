@@ -728,16 +728,23 @@ function computeRocchioWithDataFusion(context: RerankContext, qRaw: Float32Array
   const order = Array.from({ length: n }, (_, i) => i).sort(
     (a, b) => candidates[b]!.combinedScore - candidates[a]!.combinedScore || a - b,
   );
-  const probe = order.slice(0, Math.min(n, ROCCHIO_TOP_K * 4));
-  const fetched = datafusionVectors.getVectorsByIds(probe.map((idx) => candidates[idx]!.id));
   const anchors: number[] = [];
   const anchorVecs = new Map<number, Float32Array>();
-  for (const idx of probe) {
-    const raw = fetched.get(candidates[idx]!.id);
-    if (!raw || raw.length !== dim) continue;
-    anchorVecs.set(idx, normalizeVec(raw, dim));
-    anchors.push(idx);
-    if (anchors.length >= ROCCHIO_TOP_K) break;
+  const probeLimit = Math.min(n, ROCCHIO_TOP_K * 4);
+  for (
+    let start = 0;
+    start < probeLimit && anchors.length < ROCCHIO_TOP_K;
+    start += ROCCHIO_TOP_K
+  ) {
+    const probe = order.slice(start, start + ROCCHIO_TOP_K);
+    const fetched = datafusionVectors.getVectorsByIds(probe.map((idx) => candidates[idx]!.id));
+    for (const idx of probe) {
+      const raw = fetched.get(candidates[idx]!.id);
+      if (!raw || raw.length !== dim) continue;
+      anchorVecs.set(idx, normalizeVec(raw, dim));
+      anchors.push(idx);
+      if (anchors.length >= ROCCHIO_TOP_K) break;
+    }
   }
   if (anchors.length === 0) return new Float64Array(n);
   const qPrf = buildRocchioQuery(candidates, anchors, (idx) => anchorVecs.get(idx)!, qRaw, dim);
