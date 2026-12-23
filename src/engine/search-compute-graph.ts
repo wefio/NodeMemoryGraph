@@ -569,15 +569,15 @@ function readFeedbackVectors(
   ids: Iterable<string>,
 ) {
   if (!semantic || !usesFeedback(options)) return;
-  if (page.vectorSoa && !usesMapFeedback(options)) return;
-  if (page.datafusionVectors) {
-    const vectors = page.datafusionVectors.getVectorsByIds([...ids]);
-    options.evaluationTrace?.count?.("feedbackVectorRows", vectors.size);
-    return vectors;
-  }
-  const vectors =
-    page.primaryVectors ??
-    port.vectorEmbeddings?.([...ids], semantic.indexId, semantic.vector.length);
+  if (
+    (page.vectorSoa || (page.datafusionVectors?.feedbackColumns && page.whiteScores)) &&
+    !usesMapFeedback(options)
+  )
+    return;
+  const vectors = page.datafusionVectors
+    ? page.datafusionVectors.getVectorsByIds([...ids])
+    : (page.primaryVectors ??
+      port.vectorEmbeddings?.([...ids], semantic.indexId, semantic.vector.length));
   if (vectors) options.evaluationTrace?.count?.("feedbackVectorRows", vectors.size);
   return vectors;
 }

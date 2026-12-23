@@ -234,6 +234,13 @@ function makeVectorAccess(loaded: LoadedState): DataFusionVectorAccess | undefin
   if (!engine.getVectorsByIds || !engine.scoreQueryForIds) return undefined;
   const rev = { exactRevision: loaded.revision };
   return {
+    ...(engine.feedbackColumns
+      ? {
+          feedbackColumns(ids: string[], next: Int32Array, queries: Float32Array) {
+            return engine.feedbackColumns!(ids, next, queries, rev);
+          },
+        }
+      : {}),
     getVectorsByIds(ids: readonly string[]): Map<string, Float32Array> {
       const list = [...ids];
       const fetched = engine.getVectorsByIds!(list, rev);
@@ -245,7 +252,7 @@ function makeVectorAccess(loaded: LoadedState): DataFusionVectorAccess | undefin
       return out;
     },
     scoreQueryForIds(query: Float32Array, ids: readonly string[]): Float64Array {
-      return engine.scoreQueryForIds!(query, [...ids], rev);
+      return engine.scoreQueryForIds!(query, [...ids], rev, true);
     },
   };
 }

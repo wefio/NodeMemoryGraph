@@ -113,6 +113,16 @@ fn collect_alive_rows<'a>(
     snapshot: &'a SegmentSnapshot,
     live_guard: &HashSet<String>,
 ) -> Vec<AliveRow<'a>> {
+    let mut out = Vec::with_capacity(snapshot.total_rows);
+    visit_alive_rows(snapshot, live_guard, |_, row| out.push(row));
+    out
+}
+
+fn visit_alive_rows<'a>(
+    snapshot: &'a SegmentSnapshot,
+    live_guard: &HashSet<String>,
+    mut visit: impl FnMut(&str, AliveRow<'a>),
+) {
     let dims = snapshot.dims;
     let split = match snapshot.mrl_prefix_dim {
         Some(p) if p > 0 && p < dims => Some((p, dims - p)),
@@ -120,7 +130,6 @@ fn collect_alive_rows<'a>(
     };
     let has_deletes = snapshot.delete_bitset.deleted_count() > 0;
     let has_fence = !snapshot.forget_fence.is_empty() || !live_guard.is_empty();
-    let mut out = Vec::with_capacity(snapshot.total_rows);
 
     for part in snapshot.partitions.iter() {
         for batch in part.batches.iter() {
@@ -128,11 +137,7 @@ fn collect_alive_rows<'a>(
             if n == 0 {
                 continue;
             }
-            let slots = batch
-                .column(0)
-                .as_any()
-                .downcast_ref::<ArrowI32>()
-                .unwrap();
+            let slots = batch.column(0).as_any().downcast_ref::<ArrowI32>().unwrap();
             let ids = batch
                 .column(1)
                 .as_any()
@@ -179,13 +184,16 @@ fn collect_alive_rows<'a>(
                                 continue;
                             }
                         }
-                        out.push(AliveRow {
-                            slot,
-                            vec: RowVec::Split(
-                                &pv[p_off + r * p..p_off + (r + 1) * p],
-                                &tv[t_off + r * tail..t_off + (r + 1) * tail],
-                            ),
-                        });
+                        visit(
+                            ids.value(r),
+                            AliveRow {
+                                slot,
+                                vec: RowVec::Split(
+                                    &pv[p_off + r * p..p_off + (r + 1) * p],
+                                    &tv[t_off + r * tail..t_off + (r + 1) * tail],
+                                ),
+                            },
+                        );
                     }
                 }
                 None => {
@@ -216,16 +224,139 @@ fn collect_alive_rows<'a>(
                                 continue;
                             }
                         }
-                        out.push(AliveRow {
-                            slot,
-                            vec: RowVec::Full(&vv[v_off + r * dims..v_off + (r + 1) * dims]),
-                        });
+                        visit(
+                            ids.value(r),
+                            AliveRow {
+                                slot,
+                                vec: RowVec::Full(&vv[v_off + r * dims..v_off + (r + 1) * dims]),
+                            },
+                        );
                     }
                 }
             }
         }
     }
-    out
+}
+
+pub(crate) fn score_normalized(
+    snapshot: &SegmentSnapshot,
+    wanted: &std::collections::HashMap<&str, Vec<usize>>,
+    query: &[f32],
+    out: &mut [f64],
+) {
+    let guard = snapshot.live_forget_fence.read().unwrap();
+    visit_alive_rows(snapshot, &guard, |id, row| {
+        let Some(positions) = wanted.get(id) else {
+            return;
+        };
+        let (a, b) = match row.vec {
+            RowVec::Full(v) => (v, &[][..]),
+            RowVec::Split(a, b) => (a, b),
+        };
+        let norm = a
+            .iter()
+            .chain(b)
+            .map(|&x| f64::from(x).powi(2))
+            .sum::<f64>()
+            .sqrt();
+        let scale = if norm > 1e-12 { 1.0 / norm } else { 0. };
+        let score: f64 = a
+            .iter()
+            .chain(b)
+            .zip(query)
+            .map(|(&x, &y)| f64::from((f64::from(x) * scale) as f32) * f64::from(y))
+            .sum();
+        for &i in positions {
+            out[i] = score;
+        }
+    });
+}
+
+// Candidate order may differ from physical order. Borrow Arrow slices only while the
+// live fence is held. Missing IDs disable the bridge, just like an incomplete map.
+pub(crate) fn feedback_columns(
+    snapshot: &SegmentSnapshot,
+    ids: &[String],
+    next: &[i32],
+    queries: &[f32],
+) -> Option<Vec<f64>> {
+    let guard = snapshot.live_forget_fence.read().unwrap();
+    let wanted: std::collections::HashMap<_, _> = ids
+        .iter()
+        .enumerate()
+        .map(|(i, id)| (id.as_str(), i))
+        .collect();
+    let mut found = vec![None; ids.len()];
+    visit_alive_rows(snapshot, &guard, |id, row| {
+        if let Some(&i) = wanted.get(id) {
+            found[i] = Some(row.vec);
+        }
+    });
+    if wanted.len() != ids.len() {
+        for (i, id) in ids.iter().enumerate() {
+            found[i] = found[wanted[id.as_str()]];
+        }
+    }
+    let rows: Vec<_> = found.into_iter().collect::<Option<_>>()?;
+    let d = snapshot.dims;
+    let inv: Vec<_> = rows.iter().map(|&v| 1.0 / v.dot_row(v).sqrt()).collect();
+    if !inv.iter().all(|x| x.is_finite()) {
+        return None;
+    }
+    if !queries.is_empty() {
+        let mut out = Vec::with_capacity(rows.len() * (queries.len() / d));
+        for (&row, &scale) in rows.iter().zip(&inv) {
+            for q in queries.chunks_exact(d) {
+                let product = match row {
+                    RowVec::Full(a) => bridge_dot(a, q),
+                    RowVec::Split(a, b) => {
+                        bridge_dot(a, &q[..a.len()]) + bridge_dot(b, &q[a.len()..])
+                    }
+                };
+                out.push(product * scale);
+            }
+        }
+        return Some(out);
+    }
+    let mut out = vec![0.; d + rows.len()];
+    let (mean, adjacent) = out.split_at_mut(d);
+    for (i, &row) in rows.iter().enumerate() {
+        row.accum_f64(mean, inv[i]);
+        if next[i] >= 0 {
+            let j = next[i] as usize;
+            adjacent[i] = row.dot_row(rows[j]) * inv[i] * inv[j];
+        }
+    }
+    for x in mean {
+        *x /= rows.len() as f64;
+    }
+    Some(out)
+}
+
+// Four independent double accumulators mirror the bridge's dot1Js.
+fn bridge_dot(a: &[f32], b: &[f32]) -> f64 {
+    let (mut x, mut y, mut z, mut w) = (0., 0., 0., 0.);
+    let end = a.len() / 4 * 4;
+    for (l, r) in a.chunks_exact(4).zip(b.chunks_exact(4)) {
+        x += f64::from(l[0]) * f64::from(r[0]);
+        y += f64::from(l[1]) * f64::from(r[1]);
+        z += f64::from(l[2]) * f64::from(r[2]);
+        w += f64::from(l[3]) * f64::from(r[3]);
+    }
+    for i in end..a.len() {
+        x += f64::from(a[i]) * f64::from(b[i]);
+    }
+    (x + y) + (z + w)
+}
+
+impl RowVec<'_> {
+    fn dot_row(self, other: Self) -> f64 {
+        match (self, other) {
+            (Self::Full(a), Self::Full(b)) => bridge_dot(a, b),
+            (Self::Split(a, b), Self::Split(c, d)) => bridge_dot(a, c) + bridge_dot(b, d),
+            _ => unreachable!("one vector layout per snapshot"),
+        }
+    }
 }
 
 fn deterministic_stride_sample<'a>(rows: &[AliveRow<'a>], max_samples: usize) -> Vec<RowVec<'a>> {
@@ -528,7 +659,8 @@ pub fn should_refit(state: &WhiteningState, next_mutations: usize) -> bool {
     if state.basis_rows < WHITEN_MIN_DRIFT_ROWS {
         return next_mutations >= 1;
     }
-    let threshold = WHITEN_MIN_DRIFT_ROWS.max((state.basis_rows as f64 * WHITEN_DRIFT_FRACTION) as usize);
+    let threshold =
+        WHITEN_MIN_DRIFT_ROWS.max((state.basis_rows as f64 * WHITEN_DRIFT_FRACTION) as usize);
     next_mutations >= threshold
 }
 
@@ -551,7 +683,8 @@ pub fn update_inv_norms_for_delta(
         let slot = start_slot + i;
         if slot < next_inv.len() {
             let v = &cols.vectors[i * dims..(i + 1) * dims];
-            next_inv[slot] = compute_row_inv_norm(RowVec::Full(v), &state.mu, &state.pcs, &mu_pc_dots);
+            next_inv[slot] =
+                compute_row_inv_norm(RowVec::Full(v), &state.mu, &state.pcs, &mu_pc_dots);
         }
     }
     WhiteningState {

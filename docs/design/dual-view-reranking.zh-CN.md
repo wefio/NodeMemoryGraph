@@ -36,7 +36,7 @@ r(i) = 0.85 \cdot \tanh\!\left(W_2 \cdot \tanh(W_1 \cdot \tilde{x}_i + b_1) + b_
    与查询无关的分母倒数 \(1 / \|P(v_i - \mu)\|_2\) 按槽位存为单个 `f32`（50k 行约 200 KB）。
 4. **DataFusion 白化共享扫描**。Rust 投影层在 `SegmentSnapshot` 上缓存 `(mu, pcs, inv_norms)`。一次 `vecDotBatch([q, q_w], 2)` 计算两个查询内积，计划通过 `withWhiteInvNorm` 挂载 `white_inv_norm`。重排器直接使用 `precomputedWhiteScores`，白化步骤无需取回候选向量。
 
-   反馈步骤单独访问向量。默认 v3 图在 DataFusion 全量检索且延迟加载节点时，由 [readFeedbackVectors](../../src/engine/search-compute-graph.ts) 在重排前调用 `getVectorsByIds` 取回全部候选向量。Rocchio 使用这份映射。只有提供了 `datafusionVectors`，且没有预加载向量、本地 SoA 或反馈映射时，才会进入 [Rocchio 快速路径](../../src/engine/operators/dual-view-rerank.ts)。该路径最多探查 20 条记录以选出 5 个有效锚点，再调用 `scoreQueryForIds` 为全部候选打分。
+   默认 v3 图中，有本地 SoA，或 DataFusion 同时提供白化分数与 `feedbackColumns` 时，[readFeedbackVectors](../../src/engine/search-compute-graph.ts) 跳过全量向量映射。[Rocchio](../../src/engine/operators/dual-view-rerank.ts) 每批向 DataFusion 请求 5 行，最多探查 20 行以选出 5 个有效锚点，再用 `scoreQueryForIds` 对全部候选打分。双向桥接在两个后端共用会话相邻行余弦、均值和分批锚点内积的计算流程。原生侧仅回传锚点、均值向量与标量列。旧版插件及依赖向量映射的算子沿用原有回退路径。
 5. **变更阈值惰性刷新**：Rust 投影与 TS `SegmentedVectorSoa` 回退路径仅在首次加载、`compact` 或累计变更达到 \(\max(64, \lfloor 0.05 \cdot N_{\text{basis}} \rfloor)\) 时重算 PCA（\(N_{\text{basis}} < 64\) 的小库在任意变更时刷新）；低于阈值的增量写入仅以 \(O(m \cdot r \cdot d)\) 补充新行的逆范数。
 6. **标准化**：在具有有效向量的候选集合内做 z-score 标准化；缺失向量、\(d \le 5\) 或 \(N \le 6\)（中心化后秩 \(\le 5\)，消除前 5 主成分会坍缩为 \(0/0\)）时统一记为 `0`。
 
