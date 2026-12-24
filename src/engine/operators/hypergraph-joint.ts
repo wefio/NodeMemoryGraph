@@ -1274,7 +1274,7 @@ interface BridgeRows {
   shared?: { soa: SegmentedVectorSoa; lookup: SoaIdLookup };
   mean: Float64Array;
   anchors(indices: readonly number[]): (i: number) => Float32Array | undefined;
-  cosine(i: number, j: number): number;
+  coherent(i: number, j: number): boolean;
   score(edges: UnitEdge[], out: Float64Array): boolean;
   cross(
     edges: CrossBridgeEdge[],
@@ -1293,7 +1293,7 @@ function resolveBridgeRows(context: RerankContext, next: Int32Array): BridgeRows
       shared: { soa, lookup },
       mean: soa.aliveCount === ids.length ? soa.computeMean() : soa.computeMeanResolved(lookup),
       anchors: () => (i) => soa.getNormalizedRow(ids[i]!),
-      cosine: (i, j) => soa.cosineBetweenResolved(lookup, i, j),
+      coherent: (i, j) => soa.cosineBetweenResolved(lookup, i, j) >= COHERENCE_COS_MIN,
       score(edges, out) {
         soa.scoreEdgesMaxResolved(edges, lookup, out);
         return true;
@@ -1305,43 +1305,66 @@ function resolveBridgeRows(context: RerankContext, next: Int32Array): BridgeRows
     };
   }
   const access = context.datafusionVectors;
-  if (!access?.feedbackColumns || context.feedbackVectors) return;
-  const columns = access.feedbackColumns.bind(access);
-  const stats = columns(ids, next, new Float32Array(0));
-  if (!stats) return;
-  const d = stats.length - ids.length;
+  if (!access || context.feedbackVectors) return;
+  const slots = access.resolveSlots(ids);
+  const bits = new Uint8Array(Math.ceil(ids.length / 8));
+  const mean = access.feedbackMean(slots, next, COHERENCE_COS_MIN, bits);
+  if (!mean) return;
+  const d = mean.length;
+  // Synchronous reductions consume their input before the next edge group.
+  let matrix = new Float32Array(0),
+    offsets = new Float64Array(0);
   const reduce = (
     edges: readonly (UnitEdge & { sessionId?: string | null })[],
     out: Float64Array,
     sessions?: readonly (string | null)[],
     has?: Uint8Array,
   ) => {
-    const matrix = new Float32Array(edges.length * d);
-    edges.forEach((e, i) => matrix.set(e.u, i * d));
-    const values = columns(ids, new Int32Array(0), matrix);
-    if (!values) return false;
-    for (let i = 0; i < ids.length; i++) {
-      let best = -Infinity;
-      for (let j = 0; j < edges.length; j++) {
-        const edge = edges[j]!;
-        if (edge.sessionId && edge.sessionId === sessions?.[i]) continue;
-        best = Math.max(best, values[i * edges.length + j]! - edge.muDot);
+    if (edges.length > offsets.length) {
+      matrix = new Float32Array(edges.length * d);
+      offsets = new Float64Array(edges.length);
+    }
+    const codes = new Uint32Array(sessions ? edges.length + ids.length : 0);
+    const groups = new Map<string, number>();
+    edges.forEach((e, i) => {
+      matrix.set(e.u, i * d);
+      offsets[i] = e.muDot;
+      if (sessions && e.sessionId) {
+        const code = groups.get(e.sessionId) ?? groups.size + 1;
+        groups.set(e.sessionId, code);
+        codes[i] = code;
       }
-      if (Number.isFinite(best)) {
-        out[i] = best;
-        if (has) has[i] = 1;
-      }
+    });
+    sessions?.forEach((session, i) => {
+      codes[edges.length + i] = session ? (groups.get(session) ?? 0) : 0;
+    });
+    if (
+      !access.feedbackMax(
+        slots,
+        matrix.subarray(0, edges.length * d),
+        offsets.subarray(0, edges.length),
+        codes,
+        out,
+      )
+    )
+      return false;
+    for (let i = 0; i < out.length; i++) {
+      if (!Number.isFinite(out[i])) out[i] = 0;
+      else if (has) has[i] = 1;
     }
     if (has) fillCrossMissingMean(out, has);
     return true;
   };
   return {
-    mean: stats.subarray(0, d),
+    mean,
     anchors(indices) {
       const vectors = access.getVectorsByIds(indices.map((i) => ids[i]!));
       return (i) => vectors.get(ids[i]!);
     },
-    cosine: (i, j) => stats[d + (next[i] === j ? i : j)]!,
+    coherent: (i, j) => {
+      const k = next[i] === j ? i : j;
+      return Boolean(bits[k >> 3]! & (1 << (k & 7)));
+    },
     score: reduce,
     cross: (edges, sessions, out, has) => reduce(edges, out, sessions, has),
   };
@@ -1365,7 +1388,7 @@ function pickNeighborTailResolved(
   const ok =
     zNbr >= STRONG_TAIL_Z ||
     scoreClosurePath(normalizedStatements[idx]!, unmetTerms, zNbr) > 0 ||
-    rows.cosine(idx, nbrIdx) >= COHERENCE_COS_MIN;
+    rows.coherent(idx, nbrIdx);
   return ok ? candidate : currentBest;
 }
 
@@ -1614,7 +1637,7 @@ function prepareConstrainedBridge(
   if (n < 8) return 0 as const;
   const anchors = selectTopAnchors(context.candidates, zF0, topoBTidf);
   if (anchors.length === 0) return 0;
-  if (context.vectorSoa || context.datafusionVectors?.feedbackColumns) {
+  if (context.vectorSoa || context.datafusionVectors) {
     const resolvedTail = prepareConstrainedBidirTailResolved(
       context,
       anchors,

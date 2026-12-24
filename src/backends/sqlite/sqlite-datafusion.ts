@@ -1,3 +1,4 @@
+import { reserveReadWorkspace } from "../../compute/runtime/scheduler.ts";
 import type { DatabaseSync } from "node:sqlite";
 import type { EvaluationTrace } from "../../compute/evaluation-timing.ts";
 import {
@@ -106,11 +107,11 @@ function dbStamp(db: DatabaseSync): { version: number; changes: number } {
 
 function compareTopParity(
   baseline: Map<string, number>,
-  candidate: Map<string, number>,
+  candidate: ScoreLookup,
   ids: readonly string[],
   limit = 20,
 ): { parityRatio: number; maxScoreDiff: number } {
-  const rank = (m: Map<string, number>) =>
+  const rank = (m: ScoreLookup) =>
     ids
       .filter((id) => m.has(id))
       .map((id) => ({ id, score: m.get(id)! }))
@@ -134,116 +135,101 @@ function compareTopParity(
   return { parityRatio: overlap / k, maxScoreDiff };
 }
 
-function filterScoresForIds(
-  ids: readonly string[],
-  rawIds: readonly string[],
-  rawScores: Float64Array,
-): Map<string, number> {
-  const wanted = new Set(ids);
-  const out = new Map<string, number>();
-  for (let i = 0; i < rawIds.length; i++) {
-    const id = rawIds[i]!;
-    if (!wanted.has(id)) continue;
-    const s = rawScores[i]!;
-    if (Number.isFinite(s)) out.set(id, s);
+type ScoreLookup = Pick<ReadonlyMap<string, number>, "get" | "has">;
+
+function scoreLookup(values: Float64Array, slots: Pick<ScoreLookup, "get">): ScoreLookup {
+  function get(id: string) {
+    const slot = slots.get(id);
+    if (slot === undefined || slot < 0) return undefined;
+    const score = values[slot]!;
+    return Number.isFinite(score) ? score : undefined;
   }
-  return out;
+  return { get, has: (id) => get(id) !== undefined };
 }
 
-function buildDualViewScoreMaps(
-  ids: readonly string[],
-  rawIds: readonly string[],
-  pairValues: Float64Array,
-  invNorms: Float64Array,
-  qWhiteDotMu: number,
-): { scores: Map<string, number>; whiteScores: Map<string, number> } {
-  const wanted = new Set(ids);
-  const scores = new Map<string, number>();
-  const whiteScores = new Map<string, number>();
-  for (let i = 0; i < rawIds.length; i++) {
-    const id = rawIds[i]!;
-    if (!wanted.has(id)) continue;
-    const rawSim = pairValues[i * 2]!;
-    if (Number.isFinite(rawSim)) scores.set(id, rawSim);
-    const whiteDot = pairValues[i * 2 + 1]!;
-    const inv = invNorms[i]!;
-    const whiteCos = (whiteDot - qWhiteDotMu) * inv;
-    if (Number.isFinite(whiteCos)) whiteScores.set(id, whiteCos);
-  }
-  return { scores, whiteScores };
-}
-
-function hasDualViewSupport(loaded: LoadedState): boolean {
-  const { engine } = loaded.projection;
-  return Boolean(engine.whitenQuery && engine.getVectorsByIds && engine.scoreQueryForIds);
-}
-
-interface DfScoreCollect {
-  id?: string[];
-  extraF64: Array<{ name: string; values: Float64Array }>;
-  batchScores: Array<{ name: string; queryCount: number; values: Float64Array }>;
-}
-
-async function runSingleDotQuery(
+// An immutable candidate projection can reuse its row-to-slot translation.
+// Filtered IDs never share a translation with an unfiltered snapshot.
+function alignSlots(
   loaded: LoadedState,
   ids: readonly string[],
-  qUnit: Float32Array,
-  revOpts: { exactRevision: number },
-): Promise<{ scores: Map<string, number> }> {
-  const res = (await loaded.projection.execute(revOpts, (root, df, p) =>
-    root.withColumn("sim", p.vecDot(qUnit)).select([df.dfCol("id"), df.dfCol("sim")]),
-  )) as DfScoreCollect;
-  const simVals = res.extraF64.find((c) => c.name === "sim")?.values ?? new Float64Array(0);
-  return { scores: filterScoresForIds(ids, res.id ?? [], simVals) };
+  rows?: ReadonlyMap<string, number>,
+) {
+  const cached = rows && loaded.alignments.get(rows);
+  if (cached?.revision === loaded.revision) return cached.slots;
+  const slots = loaded.projection.engine.resolveSlots(ids, loaded.revision);
+  if (rows) loaded.alignments.set(rows, { revision: loaded.revision, slots });
+  return slots;
 }
 
 async function runDataFusionScoreQuery(
   loaded: LoadedState,
   ids: readonly string[],
   qUnit: Float32Array,
-): Promise<{ scores: Map<string, number>; whiteScores?: Map<string, number> }> {
+  rows?: ReadonlyMap<string, number>,
+) {
   const revOpts = { exactRevision: loaded.revision };
-  const whitened = loaded.projection.engine.whitenQuery?.(qUnit, revOpts) ?? null;
-  if (!whitened) return runSingleDotQuery(loaded, ids, qUnit, revOpts);
-  const qPair = new Float32Array(qUnit.length * 2);
-  qPair.set(qUnit, 0);
-  qPair.set(whitened.qWhite, qUnit.length);
-  let usedDual = false;
-  const res = (await loaded.projection.execute(revOpts, (root, df, p) => {
-    const withInvNorm = root.withWhiteInvNorm;
-    if (!withInvNorm) {
-      return root.withColumn("sim", p.vecDot(qUnit)).select([df.dfCol("id"), df.dfCol("sim")]);
-    }
-    usedDual = true;
-    return withInvNorm
-      .call(root.withColumn("pair", p.vecDotBatch(qPair, 2)), "white_inv_norm")
-      .select([df.dfCol("id"), df.dfCol("pair"), df.dfCol("white_inv_norm")]);
-  })) as DfScoreCollect;
-  if (!usedDual) {
-    const simVals = res.extraF64.find((c) => c.name === "sim")?.values ?? new Float64Array(0);
-    return { scores: filterScoresForIds(ids, res.id ?? [], simVals) };
+  const { projection } = loaded;
+  const whitened = projection.engine.whitenQuery(qUnit, revOpts);
+  const n = projection.engine.stats().totalRows;
+  // Reserve the dense output columns and row translation for the read lifetime.
+  reserveReadWorkspace(n * (whitened ? 16 : 8) + ids.length * 4);
+  const aligned = alignSlots(loaded, ids, rows);
+  if (!rows) {
+    const index = new Map<string, number>();
+    for (let i = 0; i < ids.length; i++) index.set(ids[i]!, i);
+    rows = index;
   }
-  const pairVals = res.batchScores.find((c) => c.name === "pair")?.values ?? new Float64Array(0);
-  const invNorms =
-    res.extraF64.find((c) => c.name === "white_inv_norm")?.values ?? new Float64Array(0);
-  return buildDualViewScoreMaps(ids, res.id ?? [], pairVals, invNorms, whitened.qWhiteDotMu);
+  const result = await projection.withPlan(
+    revOpts,
+    (root, df, p) => {
+      if (!whitened)
+        return root.withColumn("sim", p.vecDot(qUnit)).select([df.dfCol("slot"), df.dfCol("sim")]);
+      const qPair = new Float32Array(qUnit.length * 2);
+      qPair.set(qUnit);
+      qPair.set(whitened.qWhite, qUnit.length);
+      return root
+        .withColumn("pair", p.vecDotBatch(qPair, 2))
+        .withWhiteInvNorm("white_inv_norm")
+        .select([df.dfCol("slot"), df.dfCol("pair"), df.dfCol("white_inv_norm")]);
+    },
+    (plan) => plan.collectSlotScores(whitened?.qWhiteDotMu),
+  );
+  const slots = {
+    get(id: string) {
+      const row = rows.get(id);
+      if (row === undefined) return undefined;
+      const slot = aligned[row]!;
+      return slot >= 0 && Number.isFinite(result.raw[slot]) ? slot : -1;
+    },
+  };
+  return {
+    scores: scoreLookup(result.raw, slots),
+    whiteScores: result.white ? scoreLookup(result.white, slots) : undefined,
+    slots,
+  };
 }
 
-function makeVectorAccess(loaded: LoadedState): DataFusionVectorAccess | undefined {
+function makeVectorAccess(
+  loaded: LoadedState,
+  slots: Pick<ScoreLookup, "get">,
+): DataFusionVectorAccess {
   const { engine } = loaded.projection;
-  if (!engine.getVectorsByIds || !engine.scoreQueryForIds) return undefined;
-  const rev = { exactRevision: loaded.revision };
+  const revision = loaded.revision;
+  const rev = { exactRevision: revision };
+  const resolveSlots = (ids: readonly string[]) => {
+    const out = new Int32Array(ids.length);
+    for (let i = 0; i < ids.length; i++) out[i] = slots.get(ids[i]!) ?? -1;
+    return out;
+  };
   return {
-    ...(engine.feedbackColumns
-      ? {
-          feedbackColumns(ids: string[], next: Int32Array, queries: Float32Array) {
-            return engine.feedbackColumns!(ids, next, queries, rev);
-          },
-        }
-      : {}),
+    resolveSlots,
+    feedbackMean: (order, next, threshold, bits) =>
+      engine.feedbackMean(order, next, threshold, bits, revision),
+    feedbackMax: (order, queries, offsets, sessions, out) =>
+      engine.feedbackMax(order, queries, offsets, sessions, out, revision),
     getVectorsByIds(ids: readonly string[]): Map<string, Float32Array> {
       const list = [...ids];
-      const fetched = engine.getVectorsByIds!(list, rev);
+      const fetched = engine.getVectorsByIds(list, rev);
       const out = new Map<string, Float32Array>();
       for (let i = 0; i < list.length; i++) {
         const vec = fetched[i];
@@ -252,7 +238,7 @@ function makeVectorAccess(loaded: LoadedState): DataFusionVectorAccess | undefin
       return out;
     },
     scoreQueryForIds(query: Float32Array, ids: readonly string[]): Float64Array {
-      return engine.scoreQueryForIds!(query, [...ids], rev, true);
+      return engine.scoreQueryForSlots(query, resolveSlots(ids), revision);
     },
   };
 }
@@ -276,6 +262,7 @@ interface LoadedState {
   dimensions: number;
   revision: number;
   projection: DataFusionProjection;
+  alignments: WeakMap<ReadonlyMap<string, number>, { revision: number; slots: Int32Array }>;
 }
 
 function matchesStamp(
@@ -306,6 +293,15 @@ export class SqliteDataFusionCoordinator {
   private state?: LoadedState;
   private rejectedStamp?: { version: number; changes: number; model: string; dimensions: number };
   private addonMissing = false;
+  private readonly loadedReaders = new WeakSet<DatabaseSync>();
+
+  // The cold vector scan maps SQLite pages that are duplicated by Arrow.
+  // Unmap once, after ROLLBACK, without closing the connection used for stamps.
+  finishRead(db: DatabaseSync): void {
+    if (!this.loadedReaders.delete(db)) return;
+    const size = Number(db.prepare("PRAGMA mmap_size").get()?.mmap_size);
+    if (size > 0) db.exec(`PRAGMA mmap_size=0; PRAGMA mmap_size=${size}`);
+  }
 
   constructor(
     writerDb: DatabaseSync,
@@ -335,6 +331,18 @@ export class SqliteDataFusionCoordinator {
       return false;
     }
     return true;
+  }
+
+  residentBytes(): number {
+    return this.state?.projection.engine.residentVectorBytes() ?? 0;
+  }
+
+  // Only budget eviction and close guarantee an idle owner. Ordinary stamp
+  // invalidation may race a pinned reader, which must keep its snapshot.
+  releaseResident(): void {
+    const state = this.state;
+    this.invalidate();
+    state?.projection.engine.releaseResident();
   }
 
   invalidate(): void {
@@ -414,9 +422,10 @@ export class SqliteDataFusionCoordinator {
     semantic: MemoryVectorQuery,
     legacy: () => Map<string, number>,
     trace?: EvaluationTrace,
+    rows?: ReadonlyMap<string, number>,
   ): Promise<{
-    scores: Map<string, number>;
-    whiteScores?: Map<string, number>;
+    scores: ScoreLookup;
+    whiteScores?: ScoreLookup;
     datafusionVectors?: DataFusionVectorAccess;
     usedDataFusion: boolean;
   }> {
@@ -428,17 +437,13 @@ export class SqliteDataFusionCoordinator {
     if (!loaded) {
       return { scores: legacy(), usedDataFusion: false };
     }
-    if (cfg.mode !== "shadow" && !hasDualViewSupport(loaded)) {
-      this.onFallback?.({
-        reason: "addon_missing_dual_view",
-        revision: BigInt(loaded.revision),
-        queryShape: "primary_score_ids",
-      });
-      return { scores: legacy(), usedDataFusion: false };
+    if (typeof loaded.projection.engine.resolveSlots !== "function") {
+      throw new Error("NMG requires the streaming slot addon. Rebuild nmg-datafusion.");
     }
-
     const qUnit = normalizeUnitF32(semantic.vector);
-    const runDf = () => runDataFusionScoreQuery(loaded, ids, qUnit);
+    // applyDelta mutates LoadedState while an asynchronous collect is in flight.
+    const snapshot = { ...loaded };
+    const runDf = () => runDataFusionScoreQuery(snapshot, ids, qUnit, rows);
 
     if (cfg.mode === "shadow") {
       return this.runShadowScore(loaded, semantic.indexId, ids, legacy, runDf);
@@ -451,7 +456,7 @@ export class SqliteDataFusionCoordinator {
       return {
         scores: dfRes.scores,
         ...(dfRes.whiteScores ? { whiteScores: dfRes.whiteScores } : {}),
-        datafusionVectors: makeVectorAccess(loaded),
+        datafusionVectors: makeVectorAccess(snapshot, dfRes.slots),
         usedDataFusion: true,
       };
     } catch (err) {
@@ -469,7 +474,7 @@ export class SqliteDataFusionCoordinator {
     model: string,
     ids: readonly string[],
     legacy: () => Map<string, number>,
-    runDf: () => Promise<{ scores: Map<string, number>; whiteScores?: Map<string, number> }>,
+    runDf: () => Promise<{ scores: ScoreLookup; whiteScores?: ScoreLookup }>,
   ): Promise<{ scores: Map<string, number>; usedDataFusion: boolean }> {
     const tLeg = performance.now();
     const base = legacy();
@@ -541,6 +546,7 @@ export class SqliteDataFusionCoordinator {
       this.addonMissing = true;
       return undefined;
     }
+    this.loadedReaders.add(db);
     const loaded = loadNormalizedFromSqlite(db, projection, this.namespace, model);
     this.rejectedStamp = undefined;
     this.state = {
@@ -550,6 +556,7 @@ export class SqliteDataFusionCoordinator {
       model,
       dimensions,
       revision: Number(loaded.revision),
+      alignments: new WeakMap(),
       projection,
     };
     return this.state;

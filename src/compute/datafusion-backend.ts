@@ -112,10 +112,16 @@ export interface DfExprHandle {
   alias(name: string): DfExprHandle;
 }
 
+export interface DfSlotScores {
+  raw: Float64Array;
+  white?: Float64Array;
+}
+
 export interface DfPlanHandle {
+  collectSlotScores(whiteBias?: number): Promise<DfSlotScores>;
   filter(predicate: DfExprHandle): DfPlanHandle;
   withColumn(name: string, expr: DfExprHandle): DfPlanHandle;
-  withWhiteInvNorm?(name: string): DfPlanHandle;
+  withWhiteInvNorm(name: string): DfPlanHandle;
   select(exprs: DfExprHandle[]): DfPlanHandle;
   join(
     right: DfPlanHandle,
@@ -127,6 +133,7 @@ export interface DfPlanHandle {
   sort(exprs: DfExprHandle[], desc: boolean[]): DfPlanHandle;
   limit(n: number): DfPlanHandle;
   explain(): Promise<DfExplainOutput>;
+  releaseSnapshot(): void;
   collect(): Promise<DfCollectResult>;
 }
 
@@ -193,26 +200,39 @@ export interface DfEngineHandle {
     options?: { exactRevision?: number; minRevision?: number },
     cancelHandle?: DfCancelHandle,
   ): DfPlanHandle;
-  whitenQuery?(
+  whitenQuery(
     query: Float32Array,
     options?: { exactRevision?: number; minRevision?: number },
   ): DfWhiteningQueryResult | null;
-  getVectorsByIds?(
+  getVectorsByIds(
     ids: string[],
     options?: { exactRevision?: number; minRevision?: number },
   ): Array<Float32Array | null>;
-  scoreQueryForIds?(
+  scoreQueryForIds(
     query: Float32Array,
     ids: string[],
     options?: { exactRevision?: number; minRevision?: number },
     normalizeRows?: boolean,
   ): Float64Array;
-  feedbackColumns?(
-    ids: string[],
+  scoreQueryForSlots(query: Float32Array, slots: Int32Array, revision: number): Float64Array;
+  feedbackMean(
+    slots: Int32Array,
     next: Int32Array,
-    queries: Float32Array,
-    options?: { exactRevision?: number; minRevision?: number },
+    threshold: number,
+    bits: Uint8Array,
+    revision: number,
   ): Float64Array | null;
+  feedbackMax(
+    slots: Int32Array,
+    queries: Float32Array,
+    offsets: Float64Array,
+    sessions: Uint32Array,
+    out: Float64Array,
+    revision: number,
+  ): boolean;
+  resolveSlots(ids: readonly string[], revision: number): Int32Array;
+  residentVectorBytes(): number;
+  releaseResident(): void;
   stats(): DfEngineStats;
 }
 
@@ -465,7 +485,8 @@ export class DataFusionProjection {
 
   /**
    * Execute a plan built with `LogicalPlanBuilder` under admission control and
-   * cooperative `AbortSignal` cancellation.
+   * cooperative `AbortSignal` cancellation. Plans derived from the supplied root
+   * expire on return. Use engine.snapshot() for an independently owned plan.
    */
   async execute<T>(
     snapshotOpts: { exactRevision?: number; minRevision?: number } | undefined,
@@ -477,6 +498,27 @@ export class DataFusionProjection {
     signal?: AbortSignal,
     mapResult?: (res: DfCollectResult) => T,
   ): Promise<T | DfCollectResult> {
+    return this.withPlan(
+      snapshotOpts,
+      build,
+      async (plan) => {
+        const res = await plan.collect();
+        return mapResult ? mapResult(res) : res;
+      },
+      signal,
+    );
+  }
+
+  async withPlan<T>(
+    snapshotOpts: { exactRevision?: number; minRevision?: number } | undefined,
+    build: (
+      plan: DfPlanHandle,
+      df: DataFusionNativeModule,
+      proj: DataFusionProjection,
+    ) => DfPlanHandle,
+    consume: (plan: DfPlanHandle) => Promise<T>,
+    signal?: AbortSignal,
+  ): Promise<T> {
     return this.admission.run(async () => {
       const cancelHandle = new this.native.DfCancelHandle();
       const onAbort = () => cancelHandle.cancel();
@@ -487,9 +529,12 @@ export class DataFusionProjection {
       signal?.addEventListener("abort", onAbort, { once: true });
       try {
         const root = this.engine.snapshot(snapshotOpts, cancelHandle);
-        const plan = build(root, this.native, this);
-        const res = await plan.collect();
-        return mapResult ? mapResult(res) : res;
+        try {
+          const plan = build(root, this.native, this);
+          return await consume(plan);
+        } finally {
+          root.releaseSnapshot();
+        }
       } finally {
         signal?.removeEventListener("abort", onAbort);
       }

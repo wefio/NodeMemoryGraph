@@ -54,6 +54,7 @@ import {
   buildLiveCandidateProjection,
   canProjectCandidateQuery,
   estimateCandidateBytes,
+  fitsSnapshot,
   filterLiveCandidateProjection,
   type LiveCandidateProjection,
 } from "./sqlite-candidate-projection.ts";
@@ -104,14 +105,14 @@ const MAX_IDLE_READERS = 4;
 const SURFACE_TRIGRAM_WEIGHT = 0.35;
 export const LOCAL_MEMORY_NAMESPACE = "local-memory-v1";
 
-function fitsSnapshot(rows: readonly Record<string, unknown>[]): boolean {
-  if (rows.length > 100000) return false;
-  let remaining = 64 * 1024 ** 2;
-  for (const row of rows) {
-    remaining -= String(row.statement).length + String(row.ext_json).length;
-    if (remaining < 0) return false;
+function candidateAlignment(
+  memories: readonly MemoryRecord[],
+  projection?: LiveCandidateProjection,
+) {
+  if (projection && memories.length === projection.ids.length) {
+    return { ids: projection.ids, rows: projection.cjkPostings.idToProjRow };
   }
-  return true;
+  return { ids: memories.map(({ id }) => id), rows: undefined };
 }
 
 function localNamespace(db: DatabaseSync): string | undefined {
@@ -388,24 +389,34 @@ export class SqliteMemoryBackend implements MemoryBackend {
   private buildHybridCandidates(
     db: DatabaseSync,
     memories: MemoryRecord[],
-    lexical: Map<string, number> | undefined,
-    vector: Map<string, number> | undefined,
+    lexical: Pick<ReadonlyMap<string, number>, "get"> | undefined,
+    vector: Pick<ReadonlyMap<string, number>, "get" | "has"> | undefined,
     matched: Map<string, readonly string[]> | undefined,
     matchOnly: boolean,
     turns: Map<string, { sessionId: string | null; ordinal: number | null }> | undefined,
   ) {
-    return withSourceTurnMetadata(
-      db,
-      this.namespace,
-      memories.map((value) => ({
+    const bySource =
+      turns ??
+      sourceTurns(
+        db,
+        this.namespace,
+        memories.map((row) => row.evidenceId),
+      );
+    return memories.map((value) => {
+      const row: MemoryHybridPage["candidates"][number] = {
         entity: { kind: "memory", value },
         bm25: lexical?.get(value.id) ?? 0,
-        ...(matched ? { matchedTerms: matched.get(value.id) ?? [] } : {}),
-        ...(matchOnly ? { vectorObserved: vector?.has(value.id) ?? false } : {}),
         recordScore: vector?.get(value.id) ?? 0,
-      })),
-      turns,
-    );
+      };
+      if (matched) row.matchedTerms = matched.get(value.id) ?? [];
+      if (matchOnly) row.vectorObserved = vector?.has(value.id) ?? false;
+      const meta = bySource.get(value.evidenceId);
+      if (meta) {
+        row.sourceSessionId = meta.sessionId;
+        row.turnOrdinal = meta.ordinal;
+      }
+      return row;
+    });
   }
 
   private resolveHybridChannels(
@@ -533,7 +544,6 @@ export class SqliteMemoryBackend implements MemoryBackend {
         version,
         changes,
         (evidenceIds) => sourceTurns(db, this.namespace, evidenceIds),
-        fitsSnapshot,
       ),
     );
     this.liveCandidates = built;
@@ -646,10 +656,7 @@ export class SqliteMemoryBackend implements MemoryBackend {
       query,
       execution,
     );
-    const ids =
-      projection && memories.length === projection.ids.length
-        ? projection.ids
-        : memories.map(({ id }) => id);
+    const { ids, rows } = candidateAlignment(memories, projection);
     const { matchOnly, matched, lexical } = this.resolveHybridChannels(
       db,
       query.text,
@@ -665,6 +672,7 @@ export class SqliteMemoryBackend implements MemoryBackend {
       semantic,
       undefined,
       trace,
+      rows,
     );
     const page: MemoryHybridPage = {
       exhaustive: true,
@@ -700,10 +708,7 @@ export class SqliteMemoryBackend implements MemoryBackend {
       query,
       execution,
     );
-    const ids =
-      projection && memories.length === projection.ids.length
-        ? projection.ids
-        : memories.map(({ id }) => id);
+    const { ids } = candidateAlignment(memories, projection);
     const { matchOnly, matched, lexical } = this.resolveHybridChannels(
       db,
       query.text,
@@ -782,6 +787,7 @@ export class SqliteMemoryBackend implements MemoryBackend {
     if (db === this.writer) return;
     try {
       db.exec("ROLLBACK");
+      this.vectorIndex.finishRead(db);
     } catch {
       db.close();
       return;
@@ -1091,18 +1097,40 @@ function accumulateProjectedBm25(
   expr: string,
   weight: number,
   ftsRowidToId: ReadonlyMap<number, string>,
-  eligible: Pick<ReadonlySet<string>, "has">,
-  scores: Map<string, number>,
+  add: (id: string, score: number) => void,
 ): void {
   if (!expr) return;
   const statement = db.prepare(`SELECT rowid, -rank FROM ${table} WHERE ${table} MATCH ?`);
   statement.setReturnArrays(true);
   for (const row of statement.iterate(expr)) {
     const id = ftsRowidToId.get(Number(row[0]));
-    if (id !== undefined && eligible.has(id)) {
-      scores.set(id, (scores.get(id) ?? 0) + Number(row[1]) * weight);
-    }
+    if (id !== undefined) add(id, Number(row[1]) * weight);
   }
+}
+
+function projectedBm25(ids: readonly string[], projection: LiveCandidateProjection) {
+  if (ids === projection.ids) {
+    const rows = projection.cjkPostings.idToProjRow;
+    const scores = new Float64Array(ids.length);
+    return {
+      add(id: string, score: number) {
+        const row = rows.get(id);
+        if (row !== undefined) scores[row]! += score;
+      },
+      get(id: string) {
+        const row = rows.get(id);
+        return row === undefined ? undefined : scores[row];
+      },
+    };
+  }
+  const eligible = new Set(ids);
+  const scores = new Map<string, number>();
+  return {
+    add(id: string, score: number) {
+      if (eligible.has(id)) scores.set(id, (scores.get(id) ?? 0) + score);
+    },
+    get: (id: string) => scores.get(id),
+  };
 }
 
 function readCrossBm25(
@@ -1117,18 +1145,17 @@ function readCrossBm25(
   if (!ids.length || (!expression && !surfaceExpr)) return scores;
   if (projection) {
     const { ftsRowidToId } = projection;
-    const eligible = eligibleIds(ids, projection);
-    accumulateProjectedBm25(db, "nmg_memory_fts", expression, 1, ftsRowidToId, eligible, scores);
+    const projected = projectedBm25(ids, projection);
+    accumulateProjectedBm25(db, "nmg_memory_fts", expression, 1, ftsRowidToId, projected.add);
     accumulateProjectedBm25(
       db,
       "nmg_memory_surface_fts",
       surfaceExpr,
       SURFACE_TRIGRAM_WEIGHT,
       ftsRowidToId,
-      eligible,
-      scores,
+      projected.add,
     );
-    return scores;
+    return projected;
   }
   const wanted = new Map(
     db

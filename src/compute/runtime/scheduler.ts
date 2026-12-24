@@ -157,11 +157,18 @@ interface RuntimeScope {
     active: boolean;
     owner: UnifiedRuntimeScheduler;
     snapshot: ScheduledTaskOptions["snapshotRead"];
+    releases: Array<() => void>;
   };
   readonly admission?: { active: boolean; locked: boolean; priority?: TaskPriority };
 }
 
 const scope = new AsyncLocalStorage<RuntimeScope>();
+/** Keep the shared scan capacity aware of columns pinned through feedback. */
+export function reserveReadWorkspace(bytes: number) {
+  const permit = scope.getStore()?.readPermit;
+  if (permit?.active) permit.releases.push(permit.owner.residentMemory.reserveWorkspace(bytes));
+}
+
 export function currentScan() {
   const current = scope.getStore();
   return current?.readPermit?.active ? current.scan : undefined;
@@ -171,7 +178,7 @@ export function withSharedScan<T>(scan: NonNullable<RuntimeScope["scan"]>, run: 
   return scope.run({ ...scope.getStore()!, scan }, run);
 }
 
-const sharedResidentMemory = new ResidentMemoryBudget();
+const sharedResidentMemory = new ResidentMemoryBudget(undefined, 1000);
 const sharedLocks = new ResourceLockManager();
 const defaults = resolveLayeredConfig({}).values.runtime as RuntimePolicy;
 const NO_RELEASE = () => {};
@@ -576,7 +583,12 @@ export class UnifiedRuntimeScheduler {
         hasNamedResources(entry.options.resources) || Boolean(parent?.active && parent.locked),
     };
     const readPermit = entry.options.snapshotRead
-      ? { active: true, owner: this, snapshot: entry.options.snapshotRead }
+      ? {
+          active: true,
+          owner: this,
+          snapshot: entry.options.snapshotRead,
+          releases: [] as Array<() => void>,
+        }
       : entry.lifetime.readPermit;
     if (entry.options.snapshotRead) this.activeReads++;
     const run = () =>
@@ -587,6 +599,8 @@ export class UnifiedRuntimeScheduler {
         admission.active = false;
         if (entry.options.snapshotRead && readPermit) {
           readPermit.active = false;
+          for (const release of readPermit.releases) release();
+          readPermit.releases.length = 0;
           this.activeReads--;
         }
         release();

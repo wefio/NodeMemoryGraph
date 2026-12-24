@@ -20,10 +20,28 @@ function sum(bytes: ResidentBytes): number {
 export class ResidentMemoryBudget {
   readonly limit: number;
   #scanBytes = 0;
+  #workspace = 0;
+
+  // Charge only live query columns, independently of the cache eviction limit.
+  reserveWorkspace(bytes: number) {
+    if (!Number.isSafeInteger(bytes) || bytes < 0) throw new RangeError("Invalid workspace size");
+    this.#workspace += bytes;
+    return () => {
+      this.#workspace -= bytes;
+      bytes = 0;
+    };
+  }
+
+  get workspaceBytes() {
+    return this.#workspace;
+  }
 
   scanCapacity(requested: number, bytesPerLane: number) {
     if (requested <= 1 || !(bytesPerLane > 0)) return 1;
-    const free = Math.max(0, this.limit - this.snapshot().total - this.#scanBytes);
+    const free = Math.max(
+      0,
+      this.limit - this.snapshot().total - this.#scanBytes - this.#workspace,
+    );
     const available = Math.min(requested, 1 + Math.floor(free / bytesPerLane));
     return available >= 4 ? 4 : available >= 2 ? 2 : 1;
   }
@@ -46,9 +64,15 @@ export class ResidentMemoryBudget {
   readonly #entries = new Set<Entry>();
   readonly #index = new WeakMap<ResidentCache, Entry>();
 
-  constructor(limit = 256 * 1024 ** 2) {
+  #idle?: ReturnType<typeof setTimeout>;
+  readonly #idleMs: number;
+
+  constructor(limit = 256 * 1024 ** 2, idleMs = 0) {
     if (!Number.isSafeInteger(limit) || limit < 0)
       throw new RangeError("Invalid resident byte budget");
+    if (!Number.isSafeInteger(idleMs) || idleMs < 0)
+      throw new RangeError("Invalid cache idle delay");
+    this.#idleMs = idleMs;
     this.limit = limit;
   }
 
@@ -56,6 +80,12 @@ export class ResidentMemoryBudget {
   // let a standalone engine disappear without an explicit scheduler teardown.
   async use<T>(cache: ResidentCache, run: () => Promise<T>): Promise<T> {
     let entry = this.#index.get(cache);
+    if (this.#idle) {
+      clearTimeout(this.#idle);
+      this.#idle = undefined;
+      // Another owner needs the budget now.
+      if (!entry || !this.#entries.has(entry)) this.trim();
+    }
     if (!entry) {
       entry = { ref: new WeakRef(cache), pins: 0 };
       this.#index.set(cache, entry);
@@ -69,7 +99,7 @@ export class ResidentMemoryBudget {
       entry.pins--;
       // Inner snapshot reads finish before their HTTP lease. Wait for the
       // outer release so its packing can be reclaimed before other tiers.
-      if (!entry.pins) this.trim();
+      if (!entry.pins) this.#trim(this.#idleMs);
     }
   }
 
@@ -102,8 +132,22 @@ export class ResidentMemoryBudget {
   }
 
   trim(): void {
+    this.#trim(0);
+  }
+
+  #trim(idleMs: number): void {
     let excess = this.snapshot().total - this.limit;
     if (excess <= 0) return;
+    // One hot owner can span consecutive calls. Competing owners and explicit
+    // trims always get immediate eviction, even while this timer is pending.
+    if (idleMs && this.#entries.size === 1) {
+      this.#idle = setTimeout(() => {
+        this.#idle = undefined;
+        this.trim();
+      }, idleMs);
+      this.#idle.unref();
+      return;
+    }
     for (const tier of ["packing", "candidates", "vectors"] as const) {
       for (const entry of this.#entries) {
         if (entry.pins) continue;

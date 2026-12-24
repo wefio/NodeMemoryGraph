@@ -284,6 +284,36 @@ async function checkIndexedMatch(
   assert.ok(postings.candidates.every(({ bm25, vectorObserved }) => bm25 === 0 && !vectorObserved));
 }
 
+async function checkDeferredSelection(
+  engine: MemoryEngine,
+  query: string,
+  semantic: NonNullable<Parameters<MemoryEngine["search"]>[2]>,
+) {
+  const eagerGraph = createUnifiedSearchGraph("snapshot", undefined, { deferredNodes: false });
+  const deferredGraph = createUnifiedSearchGraph("snapshot", undefined, { deferredNodes: true });
+  for (const rerankGraph of [false, NMG_NAMED_RECIPES["converged-bidir-cross-v3"]!] as const) {
+    const opts = { limit: 5, rerankGraph };
+    const eager = await engine.search(query, { ...opts, searchGraph: eagerGraph }, semantic);
+    const deferred = await engine.search(query, { ...opts, searchGraph: deferredGraph }, semantic);
+    // Only the deferred graph receives vector feedback. Compare identical
+    // scoring inputs for bypass, then check v3 determinism after another read.
+    if (!rerankGraph) assert.deepEqual(deferred.results, eager.results);
+    else {
+      assert.deepEqual(
+        deferred.results.map((row) => row.memory.id),
+        eager.results.map((row) => row.memory.id),
+      );
+      await engine.search("inventory 23", { ...opts, searchGraph: deferredGraph }, semantic);
+      const repeated = await engine.search(
+        query,
+        { ...opts, searchGraph: deferredGraph },
+        semantic,
+      );
+      assert.deepEqual(repeated.results, deferred.results);
+    }
+  }
+}
+
 test("unified SQLite hybrid evaluation scores eligible memories outside the channel shortlist", async (t) => {
   const directory = mkdtempSync(join(tmpdir(), "nmg-unified-hybrid-"));
   const backend = new SqliteMemoryBackend(join(directory, "memory.sqlite"), "unified:user");
@@ -324,11 +354,24 @@ test("unified SQLite hybrid evaluation scores eligible memories outside the chan
       ({ entity }) => !short.candidates.some((row) => row.entity.value.id === entity.value.id),
     );
     assert.ok(outside);
-    assert.equal(
-      backend.allHybridCandidates(view, { ...filter, ids: [outside.entity.value.id] }, semantic)
-        .candidates[0]!.entity.value.id,
-      outside.entity.value.id,
+    const restricted = backend.allHybridCandidates(
+      view,
+      { ...filter, ids: [outside.entity.value.id] },
+      semantic,
     );
+    assert.deepEqual(
+      restricted.candidates.map((row) => row.entity.value.id),
+      [outside.entity.value.id],
+    );
+    assert.equal(restricted.candidates[0]!.bm25, outside.bm25);
+    const absent = backend.allHybridCandidates(
+      view,
+      { ...filter, text: "nonexistenttokenxyz" },
+      semantic,
+    );
+    assert.equal(absent.candidates.length, full.candidates.length);
+    assert.ok(absent.candidates.every((row) => row.bm25 === 0));
+    assert.ok(outside.bm25 > 0);
   } finally {
     await backend.closeRead(view);
   }
@@ -372,6 +415,7 @@ test("unified SQLite hybrid evaluation scores eligible memories outside the chan
     const searchGraph = createUnifiedSearchGraph("snapshot", undefined, execution);
     assert.deepEqual(await engine.search(query, { limit: 5, searchGraph }, semantic), exhaustive);
   }
+  await checkDeferredSelection(engine, query, semantic);
   for (const channels of ["bm25", "embedding"] as const) {
     const phases = new Set<string>();
     const searchGraph = createUnifiedSearchGraph("snapshot", undefined, {

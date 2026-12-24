@@ -362,7 +362,11 @@ async function selectedHistories(
   if (selected.every(({ memory }) => memory.evidenceIds.length === 1)) {
     const ids: string[] = [];
     for (const memory of candidates) {
-      for (const id of memory.evidenceIds) if (wanted.delete(id)) ids.push(id);
+      const evidence = memory.evidenceIds;
+      for (let i = 0; i < evidence.length; i++) {
+        const id = evidence[i]!;
+        if (wanted.delete(id)) ids.push(id);
+      }
       if (!wanted.size) break;
     }
     return readHistoriesBatch(port, ids);

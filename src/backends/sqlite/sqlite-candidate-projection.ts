@@ -219,6 +219,22 @@ function buildCjkBigramPostings(
   return { recordCount: records.length, idToProjRow, postings };
 }
 
+const MAX_PROJECTION_ROWS = 100_000;
+const MAX_PROJECTION_TEXT = 64 * 1024 ** 2;
+const HYDRATE_BATCH = 1024;
+function textUnits(row: Record<string, unknown>): number {
+  return String(row.statement).length + String(row.ext_json).length;
+}
+export function fitsSnapshot(rows: readonly Record<string, unknown>[]): boolean {
+  if (rows.length > MAX_PROJECTION_ROWS) return false;
+  let remaining = MAX_PROJECTION_TEXT;
+  for (const row of rows) {
+    remaining -= textUnits(row);
+    if (remaining < 0) return false;
+  }
+  return true;
+}
+
 export function buildLiveCandidateProjection(
   db: DatabaseSync,
   namespace: string,
@@ -226,43 +242,64 @@ export function buildLiveCandidateProjection(
   version: number,
   changes: number,
   loadTurns: (ids: string[]) => ReturnType<typeof readSourceTurnMetadata>,
-  fitsRows: (rows: readonly Record<string, unknown>[]) => boolean,
 ): LiveCandidateProjection | undefined {
-  const rows = db
-    .prepare(
-      `SELECT ${MEMORY_SELECT_COLUMNS} FROM nmg_memories m
-       WHERE m.namespace = ? AND ${INDEXABLE_MEMORY} ORDER BY m.id`,
-    )
-    .all(namespace) as Record<string, unknown>[];
-  if (!fitsRows(rows)) return undefined;
-  const records = hydrateMemoriesFromRows(db, namespace, rows).memories;
+  // Reject oversized namespaces before hydrating a prefix we cannot cache.
+  if (
+    db
+      .prepare(
+        `SELECT 1 FROM nmg_memories m WHERE m.namespace = ? AND ${INDEXABLE_MEMORY}
+    LIMIT 1 OFFSET ?`,
+      )
+      .get(namespace, MAX_PROJECTION_ROWS)
+  )
+    return undefined;
+  // Keep only hydrated records and filter columns. The raw SQL rows and
+  // evidence buckets for each batch can die before reading the next batch.
+  const records: MemoryRecord[] = [];
+  const normalizedStatements = new Map<string, string>();
+  const ids: string[] = [];
+  const rawEventTime: (string | null)[] = [];
+  const rawSessionId: string[] = [];
+  const rawScope: string[] = [];
+  const rawStateKey: (string | null)[] = [];
+  const rawSupersedesId: (string | null)[] = [];
+  let estimatedBytes = 0;
+  let remaining = MAX_PROJECTION_TEXT;
+  const rows: Record<string, unknown>[] = [];
+  function flush() {
+    const batch = hydrateMemoriesFromRows(db, namespace, rows).memories;
+    estimatedBytes += estimateCandidateBytes(rows);
+    for (const [i, rec] of batch.entries()) {
+      const row = rows[i]!;
+      freezeProjectedMemory(rec);
+      records.push(rec);
+      ids.push(rec.id);
+      normalizedStatements.set(rec.id, normalize(rec.statement));
+      rawEventTime.push(rawStrOrNull(row.event_time));
+      rawSessionId.push(String(row.session_id ?? ""));
+      rawScope.push(String(row.scope));
+      rawStateKey.push(rawStrOrNull(row.state_key));
+      rawSupersedesId.push(rawStrOrNull(row.supersedes_id));
+    }
+    rows.length = 0;
+  }
+  const stmt = db.prepare(`SELECT ${MEMORY_SELECT_COLUMNS} FROM nmg_memories m
+       WHERE m.namespace = ? AND ${INDEXABLE_MEMORY} ORDER BY m.id`);
+  for (const row of stmt.iterate(namespace)) {
+    remaining -= textUnits(row);
+    if (remaining < 0) return undefined;
+    rows.push(row);
+    if (rows.length === HYDRATE_BATCH) flush();
+  }
+  if (rows.length) flush();
+  const isCanonicalEventTime = Uint8Array.from(rawEventTime, (et) =>
+    Number(et !== null && isCanonicalTimestamp(et)),
+  );
   const turns = loadTurns(records.map((r) => r.evidenceId));
   const ftsRowidToId = loadFtsRowidMap(db, namespace);
-  const normalizedStatements = new Map<string, string>();
-  const ids = new Array<string>(records.length);
-  const rawEventTime = new Array<string | null>(rows.length);
-  const isCanonicalEventTime = new Uint8Array(rows.length);
-  const rawSessionId = new Array<string>(rows.length);
-  const rawScope = new Array<string>(rows.length);
-  const rawStateKey = new Array<string | null>(rows.length);
-  const rawSupersedesId = new Array<string | null>(rows.length);
-  for (let i = 0; i < rows.length; i++) {
-    const row = rows[i]!;
-    const rec = records[i]!;
-    ids[i] = rec.id;
-    freezeProjectedMemory(rec);
-    normalizedStatements.set(rec.id, normalize(rec.statement));
-    const et = rawStrOrNull(row.event_time);
-    rawEventTime[i] = et;
-    if (et !== null && isCanonicalTimestamp(et)) isCanonicalEventTime[i] = 1;
-    rawSessionId[i] = String(row.session_id ?? "");
-    rawScope[i] = String(row.scope);
-    rawStateKey[i] = rawStrOrNull(row.state_key);
-    rawSupersedesId[i] = rawStrOrNull(row.supersedes_id);
-  }
   const cjkPostings = buildCjkBigramPostings(records, normalizedStatements);
   // IDs share the record strings. Charge the resident array of references.
-  let estimatedBytes = estimateCandidateBytes(rows) + ids.length * 8;
+  estimatedBytes += ids.length * 8;
   for (const list of cjkPostings.postings.values()) estimatedBytes += list.byteLength + 128;
   return {
     estimatedBytes,

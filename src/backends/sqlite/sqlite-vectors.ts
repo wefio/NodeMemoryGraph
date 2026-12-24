@@ -497,7 +497,7 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
   }
 
   residentBytes() {
-    const cached = this.snapshot?.copy.allocatedBytes() ?? 0;
+    const cached = (this.snapshot?.copy.allocatedBytes() ?? 0) + this.datafusion.residentBytes();
     const state = this.soaState;
     if (!state?.ok) return { packing: 0, vectors: cached };
     const { total, packing } = state.soa.residentBytes();
@@ -508,10 +508,14 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
     if (this.soaState?.ok) this.soaState.soa.releasePacking();
   }
 
+  finishRead(db: DatabaseSync) {
+    this.datafusion.finishRead(db);
+  }
+
   clearSnapshot() {
     this.snapshot = undefined;
     this.soaState = undefined;
-    this.datafusion.invalidate();
+    this.datafusion.releaseResident();
   }
 
   canScoreWithDataFusion(
@@ -528,10 +532,11 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
     semantic: MemoryVectorQuery,
     primary?: Map<string, Float32Array>,
     trace?: EvaluationTrace,
+    rows?: ReadonlyMap<string, number>,
   ): Promise<{
-    readonly scores: Map<string, number>;
+    readonly scores: Pick<ReadonlyMap<string, number>, "get" | "has">;
     readonly vectorSoa?: SegmentedVectorSoa;
-    readonly whiteScores?: ReadonlyMap<string, number>;
+    readonly whiteScores?: Pick<ReadonlyMap<string, number>, "get">;
     readonly datafusionVectors?: import("../../engine/operators/rerank-types.ts").DataFusionVectorAccess;
   }> {
     const db = this.reader(view);
@@ -548,6 +553,7 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
         return fallbackResult.scores;
       },
       trace,
+      rows,
     );
     if (result.usedDataFusion) {
       return {

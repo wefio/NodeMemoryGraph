@@ -74,6 +74,86 @@ describe(
   "datafusion-projection (integration)",
   { skip: !native && "native addon not built" },
   () => {
+    it("streams scores by physical slot across partitions, delta replacement and deletion", async () => {
+      const proj = new DataFusionProjection({ dims: 16, partitionCount: 4, native: native! });
+      const { engine, native: df } = proj;
+      const batch = makeSyntheticBatch(40, 16, 8, 13);
+      engine.loadSealed(batch, 1);
+      const first = batch.ids[0]!,
+        second = batch.ids[1]!;
+      assert.deepEqual([...engine.resolveSlots([second, "missing", first], 1)], [1, -1, 0]);
+      const q = makeQuery(16, 8);
+      const build = (root: ReturnType<typeof engine.snapshot>) =>
+        root.withColumn("sim", proj.vecDot(q)).select([df.dfCol("slot"), df.dfCol("sim")]);
+      const old = build(engine.snapshot({ exactRevision: 1 }));
+      engine.applyDelta(makeSyntheticBatch(1, 16, 1, 77), 2);
+      assert.throws(() => engine.resolveSlots([first], 1), /revision/);
+      assert.equal(engine.resolveSlots([first], 2)[0], 40);
+      engine.deleteIds([second], true, 3);
+      const before = await old.collectSlotScores();
+      assert.ok(Number.isFinite(before.raw[0]));
+      assert.ok(Number.isNaN(before.raw[1]));
+      old.releaseSnapshot();
+      const result = await proj.withPlan({ exactRevision: 3 }, build, (plan) =>
+        plan.collectSlotScores(),
+      );
+      assert.equal(result.raw.length, 41);
+      assert.ok(Number.isNaN(result.raw[0]) && Number.isNaN(result.raw[1]));
+      assert.equal(result.white, undefined);
+      const expected = await build(engine.snapshot()).collect();
+      assert.equal(expected.rowCount, 39);
+      for (const [i, slot] of expected.slot!.entries())
+        assert.equal(result.raw[slot], expected.extraF64[0]!.values[i]);
+      const w = engine.whitenQuery(q, { exactRevision: 3 })!;
+      assert.ok(w);
+      const pair = new Float32Array([...q, ...w.qWhite]);
+      const both = engine
+        .snapshot()
+        .withColumn("pair", proj.vecDotBatch(pair, 2))
+        .withWhiteInvNorm("white_inv_norm")
+        .select(["slot", "pair", "white_inv_norm"].map((name) => df.dfCol(name)));
+      const streamed = await both.collectSlotScores(w.qWhiteDotMu);
+      const reference = await both.collect();
+      for (const [i, slot] of reference.slot!.entries()) {
+        assert.equal(streamed.raw[slot], reference.batchScores[0]!.values[2 * i]);
+        assert.equal(
+          streamed.white![slot],
+          (reference.batchScores[0]!.values[2 * i + 1]! - w.qWhiteDotMu) *
+            reference.extraF64[0]!.values[i]!,
+        );
+      }
+      both.releaseSnapshot();
+    });
+
+    it("releases managed plans and cached vectors independently of V8 finalizers", async () => {
+      const proj = new DataFusionProjection({
+        dims: 32,
+        mrlPrefixDim: 8,
+        partitionCount: 2,
+        native: native!,
+      });
+      proj.engine.loadSealed(makeSyntheticBatch(8, 32, 2, 11, "s"), 1);
+      assert.ok(proj.engine.residentVectorBytes() >= 8 * 32 * 4);
+      const independent = proj.engine.snapshot().select([proj.native.dfCol("id")]);
+      const derived: (typeof independent)[] = [];
+      await proj.execute(undefined, (root, df) => {
+        derived.push(root.limit(2));
+        return root.select([df.dfCol("id")]);
+      });
+      await assert.rejects(
+        proj.execute(undefined, (root) => {
+          derived.push(root.limit(1));
+          throw new Error("build failed");
+        }),
+        /build failed/,
+      );
+      for (const plan of derived) await assert.rejects(plan.collect(), /snapshot released/);
+      proj.engine.releaseResident();
+      assert.equal(proj.engine.residentVectorBytes(), 0);
+      assert.equal((await independent.collect()).rowCount, 8);
+      independent.releaseSnapshot();
+    });
+
     it("preserves same-session window ordering across Sealed + Growing and eliminates full sort/repartition", async () => {
       const proj = new DataFusionProjection({
         dims: 32,
@@ -642,13 +722,6 @@ describe(
       proj.engine.loadSealed(batch, 1);
       const q = makeQuery(dims, 91);
 
-      if (
-        !proj.engine.whitenQuery ||
-        !proj.engine.getVectorsByIds ||
-        !proj.engine.scoreQueryForIds
-      ) {
-        return;
-      }
       const wq = proj.engine.whitenQuery(q, { exactRevision: 1 });
       assert.ok(wq !== null);
       assert.equal(wq.qWhite.length, dims);
@@ -657,12 +730,9 @@ describe(
       qPair.set(q, 0);
       qPair.set(wq.qWhite, dims);
       const res = await proj.execute({ exactRevision: 1 }, (root, df, p) => {
-        const withInvNorm = root.withWhiteInvNorm;
-        if (!withInvNorm) {
-          return root.withColumn("sim", p.vecDot(q)).select([df.dfCol("id"), df.dfCol("sim")]);
-        }
-        return withInvNorm
-          .call(root.withColumn("pair", p.vecDotBatch(qPair, 2)), "white_inv_norm")
+        return root
+          .withColumn("pair", p.vecDotBatch(qPair, 2))
+          .withWhiteInvNorm("white_inv_norm")
           .select([df.dfCol("id"), df.dfCol("pair"), df.dfCol("white_inv_norm")]);
       });
       const collected = res as {
@@ -691,7 +761,7 @@ describe(
     });
 
     for (const mrlPrefixDim of [undefined, 3]) {
-      it(`scores aligned feedback columns with fences (prefix ${mrlPrefixDim ?? "full"})`, (t) => {
+      it(`scores aligned feedback columns with fences (prefix ${mrlPrefixDim ?? "full"})`, () => {
         const dims = 8;
         const { engine } = new DataFusionProjection({
           dims,
@@ -699,7 +769,6 @@ describe(
           mrlPrefixDim,
           native: native!,
         });
-        if (!engine.feedbackColumns) return t.skip("older addon");
         const batch = makeSyntheticBatch(3, dims, 2, 71, "edge");
         batch.vectors.fill(0);
         batch.vectors.set([3, 0, 0, 0, 4], 0);
@@ -708,41 +777,48 @@ describe(
         engine.loadSealed(batch, 1);
         const ids = [batch.ids[1]!, batch.ids[0]!];
         const next = new Int32Array([1, -1]);
-        const empty = new Float32Array();
-        const rev = { exactRevision: 1 };
-        const cols = engine.feedbackColumns(ids, next, empty, rev);
+        const slots = Int32Array.of(1, 0);
+        const bits = Uint8Array.of(255);
+        const cols = engine.feedbackMean(slots, next, 0.8, bits, 1);
         assert.ok(cols);
-        assert.equal(cols.length, dims + 2);
+        assert.equal(cols.length, dims);
         assert.ok(Math.abs(cols[0]! - 0.3) < 1e-10 && Math.abs(cols[4]! - 0.9) < 1e-10);
-        assert.ok(Math.abs(cols[dims]! - 0.8) < 1e-10);
+        assert.equal(bits[0], 1);
         const q = new Float32Array(2 * dims);
         q[0] = 1;
         q[dims + 4] = 1;
-        const values = engine.feedbackColumns(ids, new Int32Array(), q, rev);
-        assert.ok(values);
+        const out = new Float64Array(2);
+        const offsets = Float64Array.of(0, 0.25);
+        assert.ok(engine.feedbackMax(slots, q, offsets, new Uint32Array(), out, 1));
+        assert.deepEqual([...out], [0.75, 0.6000000000000001]);
+        assert.ok(engine.feedbackMax(slots, q, offsets, Uint32Array.of(1, 2, 2, 1), out, 1));
+        assert.deepEqual([...out], [0, 0.55]);
+        const first = q.subarray(0, dims);
         assert.deepEqual(
-          Array.from(values, (x) => Math.round(x * 10)),
-          [0, 10, 6, 8],
+          engine.scoreQueryForSlots(first, Int32Array.of(1, 0, 0), 1),
+          Float64Array.of(0, Math.fround(0.6), Math.fround(0.6)),
         );
-        const normalized = engine.scoreQueryForIds!(q.subarray(0, dims), ids, rev, true);
-        assert.equal(normalized[1], Math.fround(0.6));
-        assert.throws(() => engine.feedbackColumns!(ids, new Int32Array([2, -1]), empty, rev));
-        assert.throws(() => engine.feedbackColumns!(ids, new Int32Array(), q.subarray(1), rev));
-        assert.equal(engine.feedbackColumns(["missing"], new Int32Array([-1]), empty, rev), null);
+        assert.throws(() => engine.feedbackMean(slots, Int32Array.of(2, -1), 0, bits, 1));
+        assert.throws(() =>
+          engine.feedbackMax(slots, q.subarray(1), offsets, new Uint32Array(), out, 1),
+        );
+        assert.equal(engine.feedbackMean(Int32Array.of(-1), Int32Array.of(-1), 0, bits, 1), null);
         engine.deleteIds([ids[0]!], false, 2);
-        assert.equal(engine.feedbackColumns(ids, next, empty, { exactRevision: 2 }), null);
-        assert.ok(engine.feedbackColumns(ids, next, empty, rev));
+        assert.equal(engine.feedbackMean(slots, next, 0, bits, 2), null);
+        assert.ok(engine.feedbackMean(slots, next, 0, bits, 1));
         engine.deleteIds([ids[1]!], true, 3);
-        assert.equal(engine.feedbackColumns(ids, new Int32Array(), q, { exactRevision: 2 }), null);
         assert.equal(
-          engine.feedbackColumns([ids[1]!], new Int32Array([-1]), empty, { exactRevision: 2 }),
-          null,
+          engine.feedbackMax(Int32Array.of(0, 2), q, offsets, new Uint32Array(), out, 2),
+          false,
         );
-        assert.ok(
-          Number.isNaN(
-            engine.scoreQueryForIds!(q.subarray(0, dims), ids, { exactRevision: 2 }, true)[1]!,
-          ),
-        );
+        assert.ok(Number.isNaN(engine.scoreQueryForSlots(first, slots, 2)[1]!));
+        const delta = makeSyntheticBatch(1, dims, 1, 71, "edge");
+        delta.vectors.fill(0);
+        delta.vectors[0] = 7;
+        engine.applyDelta(delta, 4);
+        engine.compact(true, 5);
+        assert.equal(engine.scoreQueryForSlots(first, Int32Array.of(3), 5)[0], 1);
+        assert.equal(engine.feedbackMean(Int32Array.of(3), Int32Array.of(-1), 0, bits, 5)?.[0], 1);
       });
     }
 
@@ -792,8 +868,8 @@ describe(
         index.scoresWithDataFusionAsync = async (...args) => {
           const result = await score(...args);
           const access = result.datafusionVectors;
-          if (!access?.feedbackColumns) return result;
-          const columns = access.feedbackColumns.bind(access);
+          if (!access) return result;
+          const reduce = access.feedbackMax.bind(access);
           const fetch = access.getVectorsByIds.bind(access);
           const dots = access.scoreQueryForIds.bind(access);
           access.getVectorsByIds = (ids) => {
@@ -804,9 +880,9 @@ describe(
             scored += ids.length;
             return dots(x, ids);
           };
-          access.feedbackColumns = (ids, next, x) => {
+          access.feedbackMax = (...args) => {
             batches++;
-            return columns(ids, next, x);
+            return reduce(...args);
           };
           return result;
         };
@@ -815,17 +891,12 @@ describe(
           { limit: 8, rerankGraph: graph },
           { indexId, vector: q, mode: "hybrid" },
         );
-        if (
-          new DataFusionProjection({ dims, partitionCount: 1, native: native! }).engine
-            .feedbackColumns
-        ) {
-          assert.ok(
-            fetched >= 5 && fetched < docs.length,
-            JSON.stringify({ fetched, scored, batches }),
-          );
-          assert.equal(scored, docs.length);
-          assert.ok(batches >= 2);
-        }
+        assert.ok(
+          fetched >= 5 && fetched < docs.length,
+          JSON.stringify({ fetched, scored, batches }),
+        );
+        assert.equal(scored, docs.length);
+        assert.ok(batches >= 1);
         assert.deepEqual(
           primary.results.map((r) => r.memory.id),
           base.results.map((r) => r.memory.id),

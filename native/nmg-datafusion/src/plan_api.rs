@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Instant;
+use futures::TryStreamExt;
 
 use datafusion::arrow::array::{
     Array, FixedSizeListArray, Float64Array as ArrowF64, Int32Array as ArrowI32,
@@ -217,11 +218,18 @@ enum PlanStep {
     Limit(usize),
 }
 
+#[napi(object)]
+pub struct SlotScores {
+    pub raw: Float64Array,
+    pub white: Option<Float64Array>,
+}
+
 /// Direct N-API wrapper around DataFusion `LogicalPlanBuilder`.
 #[napi]
 #[derive(Clone)]
 pub struct DfPlan {
-    snapshot: SegmentSnapshot,
+    // All builder steps share one lease, including temporary JS wrappers.
+    snapshot: Arc<std::sync::Mutex<Option<SegmentSnapshot>>>,
     steps: Vec<PlanStep>,
     created_at: Instant,
     memory_limit_bytes: usize,
@@ -237,13 +245,18 @@ impl DfPlan {
         cancel: CancelToken,
     ) -> Self {
         Self {
-            snapshot,
+            snapshot: Arc::new(std::sync::Mutex::new(Some(snapshot))),
             steps: vec![],
             created_at: Instant::now(),
             memory_limit_bytes,
             runtime_env,
             cancel,
         }
+    }
+
+    fn pinned_snapshot(&self) -> Result<SegmentSnapshot> {
+        self.snapshot.lock().unwrap_or_else(|e| e.into_inner())
+            .clone().ok_or_else(|| Error::from_reason("query snapshot released"))
     }
 
     fn push_step(&self, step: PlanStep) -> DfPlan {
@@ -291,8 +304,9 @@ impl DfPlan {
         };
         let table_name = format!("__nmg_seg_{}", *table_counter);
         *table_counter += 1;
+        let snapshot = self.pinned_snapshot()?;
         let provider = Arc::new(ClusteredSegmentTable::new(
-            self.snapshot.clone(),
+            snapshot.clone(),
             self.cancel.clone(),
         ));
         ctx.register_table(&table_name, provider)
@@ -333,7 +347,7 @@ impl DfPlan {
                         .into_iter()
                         .map(Expr::Column)
                         .collect();
-                    let val_expr = match &self.snapshot.whitening {
+                    let val_expr = match &snapshot.whitening {
                         Some(w) => {
                             let udf = Arc::new(make_white_inv_norm_udf(
                                 &format!("__nmg_winv_{name}"),
@@ -417,8 +431,8 @@ impl DfPlan {
             .map_err(|err| Error::from_reason(err.to_string()))
     }
 
-    fn make_session_context(&self) -> Result<SessionContext> {
-        let part_count = self.snapshot.partitions.len().max(1);
+    fn make_session_context(&self, snapshot: &SegmentSnapshot) -> Result<SessionContext> {
+        let part_count = snapshot.partitions.len().max(1);
         let default_res = 10 * 1024 * 1024;
         let scaled_res = (self.memory_limit_bytes / (part_count * 4)).max(256 * 1024);
         let config = SessionConfig::new()
@@ -431,13 +445,14 @@ impl DfPlan {
     async fn compile(&self) -> Result<(SessionContext, Arc<dyn datafusion::physical_plan::ExecutionPlan>, QueryTimingBreakdown)> {
         let ts_build_ms = self.created_at.elapsed().as_secs_f64() * 1000.0;
         let t_plan = Instant::now();
-        let ctx = self.make_session_context()?;
+        let snapshot = self.pinned_snapshot()?;
+        let ctx = self.make_session_context(&snapshot)?;
         let mut udf_specs = Vec::new();
         self.collect_udfs(&mut udf_specs);
         let udf_map = build_concrete_udfs(
             &udf_specs,
-            self.snapshot.dims,
-            self.snapshot.mrl_prefix_dim,
+            snapshot.dims,
+            snapshot.mrl_prefix_dim,
             &self.cancel,
         );
         let mut counter = 0_usize;
@@ -474,6 +489,11 @@ impl DfPlan {
 
 #[napi]
 impl DfPlan {
+    #[napi]
+    pub fn release_snapshot(&self) {
+        self.snapshot.lock().unwrap_or_else(|e| e.into_inner()).take();
+    }
+
     #[napi]
     pub fn filter(&self, predicate: &DfExpr) -> DfPlan {
         self.push_step(PlanStep::Filter(predicate.clone()))
@@ -565,6 +585,73 @@ impl DfPlan {
             has_sort_exec,
             has_repartition_exec,
             formatted,
+        })
+    }
+
+    /// Consume the vector projection in Arrow batches. Slots survive filtering,
+    /// partition reordering and tombstones. No batch or ID column escapes.
+    #[napi]
+    pub async fn collect_slot_scores(&self, white_bias: Option<f64>) -> Result<SlotScores> {
+        let rows = self.pinned_snapshot()?.total_rows;
+        let (ctx, physical, _) = self.compile().await?;
+        let mut stream = datafusion::physical_plan::execute_stream(physical, ctx.task_ctx())
+            .map_err(|e| Error::from_reason(e.to_string()))?;
+        let mut raw = vec![f64::NAN; rows];
+        let mut white = white_bias.map(|_| vec![f64::NAN; rows]);
+        while let Some(batch) = stream
+            .try_next()
+            .await
+            .map_err(|e| Error::from_reason(e.to_string()))?
+        {
+            let invalid = || Error::from_reason("invalid vector score projection");
+            let col = |name: &str| batch.column_by_name(name).map(|a| a.as_any());
+            let slots = col("slot")
+                .and_then(|a| a.downcast_ref::<ArrowI32>())
+                .ok_or_else(invalid)?;
+            if slots.null_count() != 0 || slots.values().iter().any(|&s| s as usize >= rows) {
+                return Err(invalid());
+            }
+            if let (Some(bias), Some(out)) = (white_bias, white.as_mut()) {
+                let pair = col("pair")
+                    .and_then(|a| a.downcast_ref::<FixedSizeListArray>())
+                    .ok_or_else(invalid)?;
+                let inv = col("white_inv_norm")
+                    .and_then(|a| a.downcast_ref::<ArrowF64>())
+                    .ok_or_else(invalid)?;
+                if pair.value_length() != 2 {
+                    return Err(invalid());
+                }
+                let vals = pair
+                    .values()
+                    .as_any()
+                    .downcast_ref::<ArrowF64>()
+                    .ok_or_else(invalid)?;
+                for (i, &slot) in slots.values().iter().enumerate() {
+                    if pair.is_null(i) {
+                        continue;
+                    }
+                    let j = pair.value_offset_at(i);
+                    if vals.is_valid(j) {
+                        raw[slot as usize] = vals.value(j);
+                    }
+                    if inv.is_valid(i) && vals.is_valid(j + 1) {
+                        out[slot as usize] = (vals.value(j + 1) - bias) * inv.value(i);
+                    }
+                }
+            } else {
+                let sim = col("sim")
+                    .and_then(|a| a.downcast_ref::<ArrowF64>())
+                    .ok_or_else(invalid)?;
+                for (i, &slot) in slots.values().iter().enumerate() {
+                    if sim.is_valid(i) {
+                        raw[slot as usize] = sim.value(i);
+                    }
+                }
+            }
+        }
+        Ok(SlotScores {
+            raw: Float64Array::new(raw),
+            white: white.map(Float64Array::new),
         })
     }
 

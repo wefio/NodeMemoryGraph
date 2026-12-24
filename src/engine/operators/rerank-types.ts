@@ -44,9 +44,21 @@ export interface CjkBigramPostings {
 }
 
 export interface DataFusionVectorAccess {
-  /** Empty queries request [candidate mean, successor cosines]. Otherwise
-   * return row-major normalized products. Null means incomplete visibility. */
-  feedbackColumns?(ids: string[], next: Int32Array, queries: Float32Array): Float64Array | null;
+  resolveSlots(ids: readonly string[]): Int32Array;
+  feedbackMean(
+    slots: Int32Array,
+    next: Int32Array,
+    threshold: number,
+    bits: Uint8Array,
+  ): Float64Array | null;
+  /** Session codes are [edge codes, candidate codes]. Zero never excludes a row. */
+  feedbackMax(
+    slots: Int32Array,
+    queries: Float32Array,
+    offsets: Float64Array,
+    sessions: Uint32Array,
+    out: Float64Array,
+  ): boolean;
   getVectorsByIds(ids: readonly string[]): Map<string, Float32Array>;
   scoreQueryForIds(query: Float32Array, ids: readonly string[]): Float64Array;
 }
@@ -55,7 +67,7 @@ export interface RerankContext {
   readonly sharedScan?: import("../../compute/shared-scan.ts").SharedScan;
   readonly feedbackVectors?: ReadonlyMap<string, Float32Array>;
   readonly vectorSoa?: import("../../compute/segmented-vector-soa.ts").SegmentedVectorSoa;
-  readonly precomputedWhiteScores?: ReadonlyMap<string, number>;
+  readonly precomputedWhiteScores?: Pick<ReadonlyMap<string, number>, "get">;
   readonly datafusionVectors?: DataFusionVectorAccess;
   readonly cjkPostings?: CjkBigramPostings;
   readonly queryVector?: Float32Array;
@@ -69,6 +81,20 @@ export interface RerankContext {
   readonly sessionKeyOf?: (candidate: RerankCandidate) => string;
 }
 
+// The ranking input is immutable for the graph lifetime. Map insertion order
+// and last occurrence reproduce the duplicate-ID semantics of candidatesById.
+const positionsByInput = new WeakMap<readonly RerankCandidate[], ReadonlyMap<string, number>>();
+export function candidatePositions(
+  candidates: readonly RerankCandidate[],
+): ReadonlyMap<string, number> {
+  const cached = positionsByInput.get(candidates);
+  if (cached) return cached;
+  const positions = new Map<string, number>();
+  for (let i = 0; i < candidates.length; i++) positions.set(candidates[i]!.id, i);
+  positionsByInput.set(candidates, positions);
+  return positions;
+}
+
 export function candidatesById<T extends RerankCandidate>(candidates: readonly T[]) {
   const byId = new Map<string, T>();
   for (const candidate of candidates) byId.set(candidate.id, candidate);
@@ -80,6 +106,7 @@ export interface RerankCandidateIndex {
   readonly vocabulary?: RetrievalVocabulary;
   readonly packedLexical?: boolean;
   readonly timestampMs: ReadonlyMap<string, number | null>;
+  timestampAt(row: number): number | null;
   readonly maxTimestampMs: number;
   readonly maxTurnOrdinal: number;
   eventDays(): ReadonlyMap<string, string | null>;
@@ -168,13 +195,15 @@ export function getRerankCandidateIndex(
   if (cached && matchesLexicalExecution(cached, vocabulary, packedLexical)) return cached;
 
   let byId: Map<string, RerankCandidate> | undefined;
-  const timestampMs = new Map<string, number | null>();
+  let timestampMs: Map<string, number | null> | undefined;
+  const times = new Float64Array(candidates.length);
   let maxMs = 0;
   let maxOrd = 0;
 
-  for (const candidate of candidates) {
+  for (let i = 0; i < candidates.length; i++) {
+    const candidate = candidates[i]!;
     const ms = parseCandidateTimestampMs(candidate);
-    timestampMs.set(candidate.id, ms);
+    times[i] = ms ?? NaN;
     if (ms !== null && ms > maxMs) maxMs = ms;
     if (
       typeof candidate.turnOrdinal === "number" &&
@@ -206,7 +235,18 @@ export function getRerankCandidateIndex(
     },
     vocabulary,
     packedLexical,
-    timestampMs,
+    get timestampMs() {
+      if (!timestampMs) {
+        timestampMs = new Map();
+        for (let i = 0; i < times.length; i++)
+          timestampMs.set(candidates[i]!.id, Number.isNaN(times[i]) ? null : times[i]!);
+      }
+      return timestampMs;
+    },
+    timestampAt(row) {
+      const value = times[row]!;
+      return Number.isNaN(value) ? null : value;
+    },
     maxTimestampMs: maxMs,
     maxTurnOrdinal: maxOrd,
     eventDays: () => {

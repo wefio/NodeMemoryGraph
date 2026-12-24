@@ -299,11 +299,11 @@ function standardizeValid(scores: Float64Array, valid: Uint8Array): Float64Array
     sq += diff * diff;
   }
   const std = Math.sqrt(count > 0 ? sq / count : 1) || 1;
-  const out = new Float64Array(n);
+  // Every caller owns this score column. Its raw values die at this pass.
   for (let i = 0; i < n; i++) {
-    out[i] = valid[i] ? (scores[i]! - mean) / std : 0;
+    scores[i] = valid[i] ? (scores[i]! - mean) / std : 0;
   }
-  return out;
+  return scores;
 }
 
 interface SampleVec {
@@ -625,7 +625,7 @@ function resolveWhiteningBasis(
 
 function standardizePrecomputedWhite(
   candidates: readonly RerankCandidate[],
-  precomputed: ReadonlyMap<string, number>,
+  precomputed: Pick<ReadonlyMap<string, number>, "get">,
 ): Float64Array {
   const n = candidates.length;
   const valid = new Uint8Array(n);
@@ -676,17 +676,27 @@ export function computeWhitenedScores(
   return standardizeValid(scores, valid);
 }
 
-function selectRocchioAnchors(
+// Only feedback probes are bounded. Preserve the candidate order on ties.
+// The default hybrid path already arrives sorted, so after filling the prefix
+// each remaining row costs one comparison. Unordered inputs merge exactly.
+function rocchioPrefix(
   candidates: readonly RerankCandidate[],
-  vecs: readonly (Float32Array | undefined)[],
   k: number,
+  vecs?: readonly (Float32Array | undefined)[],
 ): number[] {
-  const ranked: number[] = [];
+  const best: number[] = [];
   for (let i = 0; i < candidates.length; i++) {
-    if (vecs[i]) ranked.push(i);
+    if (vecs && !vecs[i]) continue;
+    const score = candidates[i]!.combinedScore;
+    if (best.length === k && score <= candidates[best[k - 1]!]!.combinedScore) continue;
+    let j = best.length;
+    while (j > 0 && score > candidates[best[j - 1]!]!.combinedScore) {
+      if (j < k) best[j] = best[j - 1]!;
+      j--;
+    }
+    best[j] = i;
   }
-  ranked.sort((a, b) => candidates[b]!.combinedScore - candidates[a]!.combinedScore || a - b);
-  return ranked.slice(0, k);
+  return best;
 }
 
 function buildRocchioQuery(
@@ -725,12 +735,10 @@ function computeRocchioWithDataFusion(context: RerankContext, qRaw: Float32Array
   const n = candidates.length;
   const dim = qRaw.length;
   if (!datafusionVectors) return new Float64Array(n);
-  const order = Array.from({ length: n }, (_, i) => i).sort(
-    (a, b) => candidates[b]!.combinedScore - candidates[a]!.combinedScore || a - b,
-  );
+  const order = rocchioPrefix(candidates, ROCCHIO_TOP_K * 4);
   const anchors: number[] = [];
   const anchorVecs = new Map<number, Float32Array>();
-  const probeLimit = Math.min(n, ROCCHIO_TOP_K * 4);
+  const probeLimit = order.length;
   for (
     let start = 0;
     start < probeLimit && anchors.length < ROCCHIO_TOP_K;
@@ -781,7 +789,7 @@ export function computeRocchioScores(
   }
   const dim = qRaw.length;
   const vecs = preloaded ?? collectCandidateVectors(context, dim);
-  const anchors = selectRocchioAnchors(candidates, vecs, ROCCHIO_TOP_K);
+  const anchors = rocchioPrefix(candidates, ROCCHIO_TOP_K, vecs);
   if (anchors.length === 0) return new Float64Array(n);
   const qPrf = buildRocchioQuery(candidates, anchors, (idx) => vecs[idx]!, qRaw, dim);
 

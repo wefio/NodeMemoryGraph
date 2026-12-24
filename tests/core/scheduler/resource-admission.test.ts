@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { reserveReadWorkspace } from "../../../src/compute/runtime/scheduler.ts";
 import { latch } from "../../helpers/latch.ts";
 import { emptyCache } from "../../helpers/empty-cache.ts";
 import { boundaries } from "../../helpers/boundaries.ts";
@@ -236,4 +237,58 @@ test("busy snapshot owners do not block other backends, descendants or error rec
     release.resolve();
     await scheduler.close();
   }
+});
+
+test("idle trim waits for the final pin and gives competing owners priority", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const budget = new ResidentMemoryBudget(10, 1000);
+  let vectors = 20;
+  const cache = {
+    residentBytes: () => ({ packing: 0, candidates: 0, vectors }),
+    releaseResident: () => {
+      vectors = 0;
+    },
+  };
+  await budget.use(cache, async () => {});
+  t.mock.timers.tick(900);
+  await budget.use(cache, async () => {
+    t.mock.timers.tick(2000);
+    assert.equal(vectors, 20);
+  });
+  t.mock.timers.tick(999);
+  assert.equal(vectors, 20);
+  t.mock.timers.tick(1);
+  assert.equal(vectors, 0);
+  vectors = 20;
+  await budget.use(cache, async () => {});
+  await budget.use(emptyCache(), async () => assert.equal(vectors, 0));
+});
+
+test("read workspace limits concurrent scan width and releases after a failed nested read", async () => {
+  const budget = new ResidentMemoryBudget(300);
+  const scheduler = new UnifiedRuntimeScheduler({ residentMemory: budget, maxConcurrentReads: 2 });
+  const owner = emptyCache();
+  await assert.rejects(
+    scheduler.runRead(
+      async () => {
+        reserveReadWorkspace(120);
+        await scheduler.runRead(
+          async () => {
+            reserveReadWorkspace(100);
+          },
+          undefined,
+          owner,
+        );
+        assert.equal(budget.workspaceBytes, 220);
+        assert.equal(budget.scanCapacity(4, 100), 1);
+        throw new Error("read failed");
+      },
+      undefined,
+      owner,
+    ),
+    /read failed/,
+  );
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.equal(budget.workspaceBytes, 0);
+  assert.equal(budget.scanCapacity(4, 100), 4);
 });
