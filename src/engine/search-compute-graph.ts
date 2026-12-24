@@ -545,7 +545,7 @@ function deferredRerankRows(
     ? undefined
     : hybridScorer(eligible, signals, (row) => row.id);
   const candidates = new Array<RerankCandidate>(eligible.length);
-  // The median is global. From here on scoring and projection share one pass.
+  // Fit once across eligible rows, then score and project in one pass.
   for (let start = 0; start < eligible.length; start += DEFAULT_SEGMENT_CAPACITY) {
     const end = Math.min(start + DEFAULT_SEGMENT_CAPACITY, eligible.length);
     for (let i = start; i < end; i++) {

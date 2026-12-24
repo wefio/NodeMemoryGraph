@@ -6,35 +6,61 @@ interface ChannelScores {
   bm25: number;
 }
 
-// Both channels reuse the same scratch. Only scalar statistics escape this pass.
-function calibrate(scores: Float64Array, scratch: Float64Array): (score: number) => number {
-  let count = 0;
-  for (let i = 0; i < scores.length; i++) {
-    const value = scores[i]!;
-    if (value > 0) scratch[count++] = value;
-  }
-  if (!count) return (score) => score;
-  const positive = scratch.subarray(0, count).sort();
-  const middle = Math.floor(count / 2);
-  const median = count % 2 ? positive[middle]! : (positive[middle - 1]! + positive[middle]!) / 2;
-  if (positive[0] === positive[count - 1]) return (score) => score - median;
-  let sum = 0;
-  for (let i = 0; i < count; i++) sum += positive[i]!;
-  const mean = sum / count;
-  let squared = 0;
-  for (let i = 0; i < count; i++) squared += (positive[i]! - mean) ** 2;
-  const deviation = Math.sqrt(squared / count) || 1;
-  return (score) => (score - median) / deviation;
+/** Positive scores only. M2 is the sum of squared deviations from the mean. */
+export interface Moments {
+  readonly count: number;
+  readonly mean: number;
+  readonly m2: number;
 }
 
-// Calibrate once over all eligible rows. A downstream consumer can compute
-// the final score as it projects each row, without storing a third column.
+export function positiveMoments(scores: Float64Array): Moments {
+  let count = 0;
+  let mean = 0;
+  let m2 = 0;
+  for (let i = 0; i < scores.length; i++) {
+    const value = scores[i]!;
+    if (!(value > 0)) continue;
+    const delta = value - mean;
+    const step = delta / (count + 1);
+    m2 += delta * step * count;
+    mean += step;
+    count++;
+  }
+  return { count, mean, m2 };
+}
+
+/** Combine disjoint segments of the same channel before fitting a global scorer. */
+export function mergeMoments(a: Moments, b: Moments): Moments {
+  if (!a.count) return b;
+  if (!b.count) return a;
+  const count = a.count + b.count;
+  const delta = b.mean - a.mean;
+  return {
+    count,
+    mean: a.mean + delta * (b.count / count),
+    m2: a.m2 + b.m2 + delta * delta * ((a.count * b.count) / count),
+  };
+}
+
+function calibrate({ count, mean, m2 }: Moments) {
+  if (!count) return (score: number) => score;
+  const deviation = Math.sqrt(m2 / count) || 1;
+  return (score: number) => (score - mean) / deviation;
+}
+
+function lexicalOnly(_vector: number, bm25: number) {
+  return bm25 > 0 ? Math.log1p(bm25) : 0;
+}
+
 export function fitLocalLogOdds(vector: Float64Array, lexical: Float64Array) {
-  if (!vector.some((value) => value > 0))
-    return (_vector: number, bm25: number) => (bm25 > 0 ? Math.log1p(bm25) : 0);
-  const scratch = new Float64Array(vector.length);
-  const vectorEvidence = calibrate(vector, scratch);
-  const lexicalEvidence = calibrate(lexical, scratch);
+  const v = positiveMoments(vector);
+  return v.count ? fitLocalLogOddsFromMoments(v, positiveMoments(lexical)) : lexicalOnly;
+}
+
+export function fitLocalLogOddsFromMoments(vector: Moments, lexical: Moments) {
+  if (!vector.count) return lexicalOnly;
+  const vectorEvidence = calibrate(vector);
+  const lexicalEvidence = calibrate(lexical);
   return (raw: number, bm25: number) => {
     const v = vectorEvidence(raw);
     return bm25 > 0
