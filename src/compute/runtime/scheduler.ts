@@ -171,7 +171,7 @@ export function withSharedScan<T>(scan: NonNullable<RuntimeScope["scan"]>, run: 
   return scope.run({ ...scope.getStore()!, scan }, run);
 }
 
-const sharedResidentMemory = new ResidentMemoryBudget();
+const sharedResidentMemory = new ResidentMemoryBudget(undefined, 1000);
 const sharedLocks = new ResourceLockManager();
 const defaults = resolveLayeredConfig({}).values.runtime as RuntimePolicy;
 const NO_RELEASE = () => {};

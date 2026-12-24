@@ -74,6 +74,35 @@ describe(
   "datafusion-projection (integration)",
   { skip: !native && "native addon not built" },
   () => {
+    it("releases managed plans and cached vectors independently of V8 finalizers", async () => {
+      const proj = new DataFusionProjection({
+        dims: 32,
+        mrlPrefixDim: 8,
+        partitionCount: 2,
+        native: native!,
+      });
+      proj.engine.loadSealed(makeSyntheticBatch(8, 32, 2, 11, "s"), 1);
+      assert.ok(proj.engine.residentVectorBytes() >= 8 * 32 * 4);
+      const independent = proj.engine.snapshot().select([proj.native.dfCol("id")]);
+      const derived: (typeof independent)[] = [];
+      await proj.execute(undefined, (root, df) => {
+        derived.push(root.limit(2));
+        return root.select([df.dfCol("id")]);
+      });
+      await assert.rejects(
+        proj.execute(undefined, (root) => {
+          derived.push(root.limit(1));
+          throw new Error("build failed");
+        }),
+        /build failed/,
+      );
+      for (const plan of derived) await assert.rejects(plan.collect(), /snapshot released/);
+      proj.engine.releaseResident();
+      assert.equal(proj.engine.residentVectorBytes(), 0);
+      assert.equal((await independent.collect()).rowCount, 8);
+      independent.releaseSnapshot();
+    });
+
     it("preserves same-session window ordering across Sealed + Growing and eliminates full sort/repartition", async () => {
       const proj = new DataFusionProjection({
         dims: 32,

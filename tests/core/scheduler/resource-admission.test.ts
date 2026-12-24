@@ -237,3 +237,28 @@ test("busy snapshot owners do not block other backends, descendants or error rec
     await scheduler.close();
   }
 });
+
+test("idle trim waits for the final pin and gives competing owners priority", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const budget = new ResidentMemoryBudget(10, 1000);
+  let vectors = 20;
+  const cache = {
+    residentBytes: () => ({ packing: 0, candidates: 0, vectors }),
+    releaseResident: () => {
+      vectors = 0;
+    },
+  };
+  await budget.use(cache, async () => {});
+  t.mock.timers.tick(900);
+  await budget.use(cache, async () => {
+    t.mock.timers.tick(2000);
+    assert.equal(vectors, 20);
+  });
+  t.mock.timers.tick(999);
+  assert.equal(vectors, 20);
+  t.mock.timers.tick(1);
+  assert.equal(vectors, 0);
+  vectors = 20;
+  await budget.use(cache, async () => {});
+  await budget.use(emptyCache(), async () => assert.equal(vectors, 0));
+});

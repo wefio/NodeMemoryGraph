@@ -54,6 +54,7 @@ import {
   buildLiveCandidateProjection,
   canProjectCandidateQuery,
   estimateCandidateBytes,
+  fitsSnapshot,
   filterLiveCandidateProjection,
   type LiveCandidateProjection,
 } from "./sqlite-candidate-projection.ts";
@@ -103,16 +104,6 @@ const LOCAL_MEMORY_TABLE = "nmg_local_memory";
 const MAX_IDLE_READERS = 4;
 const SURFACE_TRIGRAM_WEIGHT = 0.35;
 export const LOCAL_MEMORY_NAMESPACE = "local-memory-v1";
-
-function fitsSnapshot(rows: readonly Record<string, unknown>[]): boolean {
-  if (rows.length > 100000) return false;
-  let remaining = 64 * 1024 ** 2;
-  for (const row of rows) {
-    remaining -= String(row.statement).length + String(row.ext_json).length;
-    if (remaining < 0) return false;
-  }
-  return true;
-}
 
 function localNamespace(db: DatabaseSync): string | undefined {
   const exists = db
@@ -533,7 +524,6 @@ export class SqliteMemoryBackend implements MemoryBackend {
         version,
         changes,
         (evidenceIds) => sourceTurns(db, this.namespace, evidenceIds),
-        fitsSnapshot,
       ),
     );
     this.liveCandidates = built;
@@ -782,6 +772,7 @@ export class SqliteMemoryBackend implements MemoryBackend {
     if (db === this.writer) return;
     try {
       db.exec("ROLLBACK");
+      this.vectorIndex.finishRead(db);
     } catch {
       db.close();
       return;

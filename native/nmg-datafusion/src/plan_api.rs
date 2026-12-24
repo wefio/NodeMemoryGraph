@@ -221,7 +221,8 @@ enum PlanStep {
 #[napi]
 #[derive(Clone)]
 pub struct DfPlan {
-    snapshot: SegmentSnapshot,
+    // All builder steps share one lease, including temporary JS wrappers.
+    snapshot: Arc<std::sync::Mutex<Option<SegmentSnapshot>>>,
     steps: Vec<PlanStep>,
     created_at: Instant,
     memory_limit_bytes: usize,
@@ -237,13 +238,18 @@ impl DfPlan {
         cancel: CancelToken,
     ) -> Self {
         Self {
-            snapshot,
+            snapshot: Arc::new(std::sync::Mutex::new(Some(snapshot))),
             steps: vec![],
             created_at: Instant::now(),
             memory_limit_bytes,
             runtime_env,
             cancel,
         }
+    }
+
+    fn pinned_snapshot(&self) -> Result<SegmentSnapshot> {
+        self.snapshot.lock().unwrap_or_else(|e| e.into_inner())
+            .clone().ok_or_else(|| Error::from_reason("query snapshot released"))
     }
 
     fn push_step(&self, step: PlanStep) -> DfPlan {
@@ -291,8 +297,9 @@ impl DfPlan {
         };
         let table_name = format!("__nmg_seg_{}", *table_counter);
         *table_counter += 1;
+        let snapshot = self.pinned_snapshot()?;
         let provider = Arc::new(ClusteredSegmentTable::new(
-            self.snapshot.clone(),
+            snapshot.clone(),
             self.cancel.clone(),
         ));
         ctx.register_table(&table_name, provider)
@@ -333,7 +340,7 @@ impl DfPlan {
                         .into_iter()
                         .map(Expr::Column)
                         .collect();
-                    let val_expr = match &self.snapshot.whitening {
+                    let val_expr = match &snapshot.whitening {
                         Some(w) => {
                             let udf = Arc::new(make_white_inv_norm_udf(
                                 &format!("__nmg_winv_{name}"),
@@ -417,8 +424,8 @@ impl DfPlan {
             .map_err(|err| Error::from_reason(err.to_string()))
     }
 
-    fn make_session_context(&self) -> Result<SessionContext> {
-        let part_count = self.snapshot.partitions.len().max(1);
+    fn make_session_context(&self, snapshot: &SegmentSnapshot) -> Result<SessionContext> {
+        let part_count = snapshot.partitions.len().max(1);
         let default_res = 10 * 1024 * 1024;
         let scaled_res = (self.memory_limit_bytes / (part_count * 4)).max(256 * 1024);
         let config = SessionConfig::new()
@@ -431,13 +438,14 @@ impl DfPlan {
     async fn compile(&self) -> Result<(SessionContext, Arc<dyn datafusion::physical_plan::ExecutionPlan>, QueryTimingBreakdown)> {
         let ts_build_ms = self.created_at.elapsed().as_secs_f64() * 1000.0;
         let t_plan = Instant::now();
-        let ctx = self.make_session_context()?;
+        let snapshot = self.pinned_snapshot()?;
+        let ctx = self.make_session_context(&snapshot)?;
         let mut udf_specs = Vec::new();
         self.collect_udfs(&mut udf_specs);
         let udf_map = build_concrete_udfs(
             &udf_specs,
-            self.snapshot.dims,
-            self.snapshot.mrl_prefix_dim,
+            snapshot.dims,
+            snapshot.mrl_prefix_dim,
             &self.cancel,
         );
         let mut counter = 0_usize;
@@ -474,6 +482,11 @@ impl DfPlan {
 
 #[napi]
 impl DfPlan {
+    #[napi]
+    pub fn release_snapshot(&self) {
+        self.snapshot.lock().unwrap_or_else(|e| e.into_inner()).take();
+    }
+
     #[napi]
     pub fn filter(&self, predicate: &DfExpr) -> DfPlan {
         self.push_step(PlanStep::Filter(predicate.clone()))

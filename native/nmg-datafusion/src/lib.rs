@@ -1296,6 +1296,54 @@ impl NmgEngine {
         ))
     }
 
+    /// Estimated cache payload across retained revisions. Shared partitions and
+    /// whitening arrays count once. Excludes allocator and runtime overhead.
+    #[napi]
+    pub fn resident_vector_bytes(&self) -> f64 {
+        let state = self.state.read().unwrap();
+        let mut partitions = HashSet::new();
+        let mut whitening = HashSet::new();
+        let mut scales = HashSet::new();
+        let mut bytes = 0usize;
+        for snap in state.revisions.values() {
+            for part in snap.partitions.iter() {
+                if partitions.insert(Arc::as_ptr(&part.batches)) {
+                    bytes += part.total_rows() * snap.dims * size_of::<f32>();
+                }
+            }
+            if let Some(w) = &snap.whitening {
+                if whitening.insert(Arc::as_ptr(w)) {
+                    let basis = w.mu.len() + w.pcs.iter().map(Vec::len).sum::<usize>();
+                    bytes += (basis + w.inv_norms.len()) * size_of::<f32>();
+                }
+            }
+            bytes += snap.feedback_norms.resident_bytes(&mut scales);
+        }
+        bytes as f64
+    }
+
+    /// Called after the final reader releases its lease. Existing plans own
+    /// their snapshots independently. Do not wait for V8 to finalize the addon.
+    #[napi]
+    pub fn release_resident(&self) {
+        let mut state = self.state.write().unwrap();
+        state.staging = None;
+        state.revisions = HashMap::new();
+        state.id_to_slot = HashMap::new();
+        state.next_slot = 0;
+        let snapshot = &mut state.current;
+        snapshot.partitions = Arc::new(vec![PartitionSegment {
+            batches: Arc::new(Vec::new()),
+            sealed_rows: 0,
+            growing_rows: 0,
+            tombstones_in_partition: 0,
+        }; snapshot.partitions.len()]);
+        snapshot.delete_bitset = DeleteBitset::empty(0);
+        snapshot.feedback_norms = Default::default();
+        snapshot.whitening = None;
+        snapshot.total_rows = 0;
+    }
+
     #[napi]
     pub fn stats(&self) -> EngineStats {
         let state = self.state.read().unwrap();

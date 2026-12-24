@@ -270,6 +270,13 @@ impl FeedbackNorms {
         }
     }
 
+    pub fn resident_bytes(&self, seen: &mut HashSet<usize>) -> usize {
+        self.0.iter()
+            .filter(|page| seen.insert(std::sync::Arc::as_ptr(page) as usize))
+            .map(|page| page.capacity() * size_of::<Scales>())
+            .sum()
+    }
+
     fn get(&self, slot: usize) -> Scales {
         self.0[slot / PAGE][slot % PAGE]
     }

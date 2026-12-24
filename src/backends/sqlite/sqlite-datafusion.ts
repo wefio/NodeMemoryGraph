@@ -279,6 +279,15 @@ export class SqliteDataFusionCoordinator {
   private state?: LoadedState;
   private rejectedStamp?: { version: number; changes: number; model: string; dimensions: number };
   private addonMissing = false;
+  private readonly loadedReaders = new WeakSet<DatabaseSync>();
+
+  // The cold vector scan maps SQLite pages that are duplicated by Arrow.
+  // Unmap once, after ROLLBACK, without closing the connection used for stamps.
+  finishRead(db: DatabaseSync): void {
+    if (!this.loadedReaders.delete(db)) return;
+    const size = Number(db.prepare("PRAGMA mmap_size").get()?.mmap_size);
+    if (size > 0) db.exec(`PRAGMA mmap_size=0; PRAGMA mmap_size=${size}`);
+  }
 
   constructor(
     writerDb: DatabaseSync,
@@ -308,6 +317,18 @@ export class SqliteDataFusionCoordinator {
       return false;
     }
     return true;
+  }
+
+  residentBytes(): number {
+    return this.state?.projection.engine.residentVectorBytes() ?? 0;
+  }
+
+  // Only budget eviction and close guarantee an idle owner. Ordinary stamp
+  // invalidation may race a pinned reader, which must keep its snapshot.
+  releaseResident(): void {
+    const state = this.state;
+    this.invalidate();
+    state?.projection.engine.releaseResident();
   }
 
   invalidate(): void {
@@ -510,6 +531,7 @@ export class SqliteDataFusionCoordinator {
       this.addonMissing = true;
       return undefined;
     }
+    this.loadedReaders.add(db);
     const loaded = loadNormalizedFromSqlite(db, projection, this.namespace, model);
     this.rejectedStamp = undefined;
     this.state = {

@@ -127,6 +127,7 @@ export interface DfPlanHandle {
   sort(exprs: DfExprHandle[], desc: boolean[]): DfPlanHandle;
   limit(n: number): DfPlanHandle;
   explain(): Promise<DfExplainOutput>;
+  releaseSnapshot(): void;
   collect(): Promise<DfCollectResult>;
 }
 
@@ -223,6 +224,8 @@ export interface DfEngineHandle {
     out: Float64Array,
     revision: number,
   ): boolean;
+  residentVectorBytes(): number;
+  releaseResident(): void;
   stats(): DfEngineStats;
 }
 
@@ -475,7 +478,8 @@ export class DataFusionProjection {
 
   /**
    * Execute a plan built with `LogicalPlanBuilder` under admission control and
-   * cooperative `AbortSignal` cancellation.
+   * cooperative `AbortSignal` cancellation. Plans derived from the supplied root
+   * expire on return. Use engine.snapshot() for an independently owned plan.
    */
   async execute<T>(
     snapshotOpts: { exactRevision?: number; minRevision?: number } | undefined,
@@ -497,9 +501,13 @@ export class DataFusionProjection {
       signal?.addEventListener("abort", onAbort, { once: true });
       try {
         const root = this.engine.snapshot(snapshotOpts, cancelHandle);
-        const plan = build(root, this.native, this);
-        const res = await plan.collect();
-        return mapResult ? mapResult(res) : res;
+        try {
+          const plan = build(root, this.native, this);
+          const res = await plan.collect();
+          return mapResult ? mapResult(res) : res;
+        } finally {
+          root.releaseSnapshot();
+        }
       } finally {
         signal?.removeEventListener("abort", onAbort);
       }

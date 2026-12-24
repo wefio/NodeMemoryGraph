@@ -497,7 +497,7 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
   }
 
   residentBytes() {
-    const cached = this.snapshot?.copy.allocatedBytes() ?? 0;
+    const cached = (this.snapshot?.copy.allocatedBytes() ?? 0) + this.datafusion.residentBytes();
     const state = this.soaState;
     if (!state?.ok) return { packing: 0, vectors: cached };
     const { total, packing } = state.soa.residentBytes();
@@ -508,10 +508,14 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
     if (this.soaState?.ok) this.soaState.soa.releasePacking();
   }
 
+  finishRead(db: DatabaseSync) {
+    this.datafusion.finishRead(db);
+  }
+
   clearSnapshot() {
     this.snapshot = undefined;
     this.soaState = undefined;
-    this.datafusion.invalidate();
+    this.datafusion.releaseResident();
   }
 
   canScoreWithDataFusion(
