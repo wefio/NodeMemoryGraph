@@ -27,23 +27,25 @@ function calibrate(scores: Float64Array, scratch: Float64Array): (score: number)
   return (score) => (score - median) / deviation;
 }
 
-// Positive values must be sorted globally for the exact median. Reuse the
-// calibration buffer and overwrite the vector lane only after both reductions.
-export function fuseLocalLogOdds(vector: Float64Array, lexical: Float64Array) {
-  if (!vector.some((value) => value > 0)) {
-    for (let i = 0; i < vector.length; i++)
-      vector[i] = lexical[i]! > 0 ? Math.log1p(lexical[i]!) : 0;
-    return;
-  }
+// Calibrate once over all eligible rows. A downstream consumer can compute
+// the final score as it projects each row, without storing a third column.
+export function fitLocalLogOdds(vector: Float64Array, lexical: Float64Array) {
+  if (!vector.some((value) => value > 0))
+    return (_vector: number, bm25: number) => (bm25 > 0 ? Math.log1p(bm25) : 0);
   const scratch = new Float64Array(vector.length);
   const vectorEvidence = calibrate(vector, scratch);
   const lexicalEvidence = calibrate(lexical, scratch);
-  for (let i = 0; i < vector.length; i++) {
-    const v = vectorEvidence(vector[i]!);
-    const bm25 = lexical[i]!;
-    vector[i] =
-      bm25 > 0 ? Math.SQRT2 * (VECTOR_WEIGHT * v + (1 - VECTOR_WEIGHT) * lexicalEvidence(bm25)) : v;
-  }
+  return (raw: number, bm25: number) => {
+    const v = vectorEvidence(raw);
+    return bm25 > 0
+      ? Math.SQRT2 * (VECTOR_WEIGHT * v + (1 - VECTOR_WEIGHT) * lexicalEvidence(bm25))
+      : v;
+  };
+}
+
+export function fuseLocalLogOdds(vector: Float64Array, lexical: Float64Array) {
+  const score = fitLocalLogOdds(vector, lexical);
+  for (let i = 0; i < vector.length; i++) vector[i] = score(vector[i]!, lexical[i]!);
 }
 
 /** Fuse raw scores from the authorized candidate union using a fixed 3:1 vector preference. */

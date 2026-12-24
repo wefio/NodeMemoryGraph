@@ -1,34 +1,17 @@
 import { DEFAULT_SEGMENT_CAPACITY } from "../../compute/segmented-vector-soa.ts";
 
-// The accumulator crosses block boundaries unchanged. Combining independent
-// floating-point partial sums would change ranking ties.
-function reduceBlocks<S>(
-  length: number,
-  initial: S,
-  consume: (state: S, start: number, end: number) => S,
-): S {
-  let state = initial;
-  for (let start = 0; start < length; start += DEFAULT_SEGMENT_CAPACITY) {
-    state = consume(state, start, Math.min(start + DEFAULT_SEGMENT_CAPACITY, length));
-  }
-  return state;
-}
-
+// Keep numeric reductions in one loop and preserve candidate order.
 export function responseMean(values: ArrayLike<number>) {
-  const sum = reduceBlocks(values.length, 0, (total, start, end) => {
-    for (let i = start; i < end; i++) total += values[i]!;
-    return total;
-  });
+  let sum = 0;
+  for (let i = 0; i < values.length; i++) sum += values[i]!;
   return values.length ? sum / values.length : 0;
 }
 
 /** Population statistics, with a separate centered pass for numerical stability. */
 export function responseScale(values: ArrayLike<number>) {
   const mean = responseMean(values);
-  const squared = reduceBlocks(values.length, 0, (total, start, end) => {
-    for (let i = start; i < end; i++) total += (values[i]! - mean) ** 2;
-    return total;
-  });
+  let squared = 0;
+  for (let i = 0; i < values.length; i++) squared += (values[i]! - mean) ** 2;
   return { mean, std: Math.sqrt(squared / Math.max(1, values.length)) };
 }
 
@@ -219,16 +202,28 @@ function accumulateDenseColumn(
   assignRankedRange(order, size, column, sums, maxima);
 }
 
+/** Private to one evaluation. The arrays must not alias any input column. */
+export class RankScratch {
+  readonly order: Int32Array;
+  readonly maxima: Float64Array;
+  constructor(size: number) {
+    this.order = new Int32Array(size);
+    this.maxima = new Float64Array(size);
+  }
+}
+
 /** Mean and maximum reciprocal ranks of nonconstant columns with competition ties. */
 export function reciprocalRankResponse(
   columns: readonly Float64Array[],
   prefix?: { length: number; write: (response: Float64Array) => void },
+  scratch?: RankScratch,
 ): Float64Array {
   const size = columns[0]?.length ?? 0;
   const sums = new Float64Array(size);
-  const maxima = new Float64Array(size);
+  const { maxima, order } = scratch ?? new RankScratch(size);
+  if (maxima.length !== size) throw new RangeError("Rank scratch size mismatch");
+  if (scratch) maxima.fill(0);
   let active = 0;
-  const order = new Int32Array(size);
   for (let colIdx = 0; colIdx < columns.length; colIdx++) {
     if (colIdx === prefix?.length) prefix.write(finishReciprocalRank(sums.slice(), maxima, active));
     const column = columns[colIdx]!;
@@ -287,24 +282,16 @@ export function lengthAwarePriorities(
 
 /** Fit over the whole query frame. Keep the original summation order even across blocks. */
 function tensorIdfRange(column: Float64Array, observed?: Uint8Array) {
-  const { min, max, count } = reduceBlocks(
-    column.length,
-    { min: Infinity, max: -Infinity, count: 0 },
-    (state, start, end) => {
-      let { min, max, count } = state;
-      for (let i = start; i < end; i++) {
-        if (observed && !observed[i]) continue;
-        const value = column[i]!;
-        if (value < min) min = value;
-        if (value > max) max = value;
-        count++;
-      }
-      state.min = min;
-      state.max = max;
-      state.count = count;
-      return state;
-    },
-  );
+  let min = Infinity,
+    max = -Infinity,
+    count = 0;
+  for (let i = 0; i < column.length; i++) {
+    if (observed && !observed[i]) continue;
+    const value = column[i]!;
+    if (value < min) min = value;
+    if (value > max) max = value;
+    count++;
+  }
   const span = max - min;
   if (!count || span <= 1e-12) return undefined;
   return { min, span, count };
@@ -317,15 +304,13 @@ function tensorWeight(
   normalized?: Float64Array,
 ) {
   const { min, span, count } = range;
-  const df = reduceBlocks(column.length, 0, (sum, start, end) => {
-    for (let i = start; i < end; i++) {
-      if (observed && !observed[i]) continue;
-      const value = (column[i]! - min) / span;
-      if (normalized) normalized[i] = value;
-      sum += value;
-    }
-    return sum;
-  });
+  let df = 0;
+  for (let i = 0; i < column.length; i++) {
+    if (observed && !observed[i]) continue;
+    const value = (column[i]! - min) / span;
+    if (normalized) normalized[i] = value;
+    df += value;
+  }
   return Math.log((count + 1) / (df + 1));
 }
 

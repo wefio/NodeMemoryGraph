@@ -389,7 +389,7 @@ export class SqliteMemoryBackend implements MemoryBackend {
   private buildHybridCandidates(
     db: DatabaseSync,
     memories: MemoryRecord[],
-    lexical: Map<string, number> | undefined,
+    lexical: Pick<ReadonlyMap<string, number>, "get"> | undefined,
     vector: Pick<ReadonlyMap<string, number>, "get" | "has"> | undefined,
     matched: Map<string, readonly string[]> | undefined,
     matchOnly: boolean,
@@ -1097,18 +1097,40 @@ function accumulateProjectedBm25(
   expr: string,
   weight: number,
   ftsRowidToId: ReadonlyMap<number, string>,
-  eligible: Pick<ReadonlySet<string>, "has">,
-  scores: Map<string, number>,
+  add: (id: string, score: number) => void,
 ): void {
   if (!expr) return;
   const statement = db.prepare(`SELECT rowid, -rank FROM ${table} WHERE ${table} MATCH ?`);
   statement.setReturnArrays(true);
   for (const row of statement.iterate(expr)) {
     const id = ftsRowidToId.get(Number(row[0]));
-    if (id !== undefined && eligible.has(id)) {
-      scores.set(id, (scores.get(id) ?? 0) + Number(row[1]) * weight);
-    }
+    if (id !== undefined) add(id, Number(row[1]) * weight);
   }
+}
+
+function projectedBm25(ids: readonly string[], projection: LiveCandidateProjection) {
+  if (ids === projection.ids) {
+    const rows = projection.cjkPostings.idToProjRow;
+    const scores = new Float64Array(ids.length);
+    return {
+      add(id: string, score: number) {
+        const row = rows.get(id);
+        if (row !== undefined) scores[row]! += score;
+      },
+      get(id: string) {
+        const row = rows.get(id);
+        return row === undefined ? undefined : scores[row];
+      },
+    };
+  }
+  const eligible = new Set(ids);
+  const scores = new Map<string, number>();
+  return {
+    add(id: string, score: number) {
+      if (eligible.has(id)) scores.set(id, (scores.get(id) ?? 0) + score);
+    },
+    get: (id: string) => scores.get(id),
+  };
 }
 
 function readCrossBm25(
@@ -1123,18 +1145,17 @@ function readCrossBm25(
   if (!ids.length || (!expression && !surfaceExpr)) return scores;
   if (projection) {
     const { ftsRowidToId } = projection;
-    const eligible = eligibleIds(ids, projection);
-    accumulateProjectedBm25(db, "nmg_memory_fts", expression, 1, ftsRowidToId, eligible, scores);
+    const projected = projectedBm25(ids, projection);
+    accumulateProjectedBm25(db, "nmg_memory_fts", expression, 1, ftsRowidToId, projected.add);
     accumulateProjectedBm25(
       db,
       "nmg_memory_surface_fts",
       surfaceExpr,
       SURFACE_TRIGRAM_WEIGHT,
       ftsRowidToId,
-      eligible,
-      scores,
+      projected.add,
     );
-    return scores;
+    return projected;
   }
   const wanted = new Map(
     db

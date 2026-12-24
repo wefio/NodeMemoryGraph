@@ -11,6 +11,7 @@ import {
 } from "./offset-response.ts";
 import { candidatePositions, getRerankCandidateIndex, type RerankContext } from "./rerank-types.ts";
 import {
+  RankScratch,
   reciprocalRankResponse,
   responseScale,
   standardizeResponse,
@@ -199,16 +200,25 @@ function createCandidateColumns(
   return { bm25, vec, f0, logLen, recencyNorm };
 }
 
-function buildTopologyColumns(bm25: Float64Array, vec: Float64Array, offsetCols: Float64Array[]) {
+function buildTopologyColumns(
+  bm25: Float64Array,
+  vec: Float64Array,
+  offsetCols: Float64Array[],
+  scratch: RankScratch,
+) {
   const frame10 = [bm25, vec, ...offsetCols];
   // The first two columns are always BM25 and vector, even when constant.
   let rrf2!: Float64Array;
-  const topoBRank = reciprocalRankResponse(frame10, {
-    length: 2,
-    write: (prefix) => {
-      rrf2 = prefix;
+  const topoBRank = reciprocalRankResponse(
+    frame10,
+    {
+      length: 2,
+      write: (prefix) => {
+        rrf2 = prefix;
+      },
     },
-  });
+    scratch,
+  );
   // Both readouts need raw offsets. Reuse their storage only after pooling.
   const topoBTidf = standardizeResponseInPlace(tensorIdfResponse(frame10));
   for (const col of offsetCols) standardizeResponseInPlace(col);
@@ -408,6 +418,7 @@ function buildLiteralColumns(
   cjkPostings?: RerankContext["cjkPostings"],
   supports?: number[][],
   rareTerms?: RareTerm[],
+  scratch?: RankScratch,
 ) {
   const n = candidates.length;
   const terms = searchTerms(normalize(queryText));
@@ -418,8 +429,9 @@ function buildLiteralColumns(
     const avgLen = averageStatementLength(normalizedStatements);
     const candIdxOfProjRow = buildCandIdxOfProjRow(candidates, cjkPostings);
     const acc: SparseHitAccumulator = {
-      hitIdx: new Int32Array(n),
-      hitSat: new Float64Array(n),
+      // Only the written prefix [0, hitCount) is consumed for each term.
+      hitIdx: scratch?.order ?? new Int32Array(n),
+      hitSat: scratch?.maxima ?? new Float64Array(n),
       hitCount: 0,
       maxSat: 0,
       minSat: Infinity,
@@ -618,7 +630,10 @@ export function evaluateConvergedColumns(
   const zVec = standardizeResponse(vec);
   const zF0 = standardizeResponse(f0);
   const offsets = standardizedOffsetColumns(zBm25, zVec, turns.runs);
-  const topology = buildTopologyColumns(bm25, vec, offsets);
+  // Topology publishes independent output columns. Its scratch is dead before
+  // the first literal scan and can be reused without retaining a global pool.
+  const scratch = new RankScratch(candidates.length);
+  const topology = buildTopologyColumns(bm25, vec, offsets, scratch);
   const supports = joint ? new Array<number[]>(candidates.length) : undefined;
   const rareTerms: RareTerm[] | undefined = collectRare ? [] : undefined;
   const literal = buildLiteralColumns(
@@ -629,6 +644,7 @@ export function evaluateConvergedColumns(
     context.cjkPostings,
     supports,
     rareTerms,
+    scratch,
   );
   let jointBonus: Float64Array | undefined;
   if (joint && supports) {

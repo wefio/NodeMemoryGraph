@@ -1,3 +1,5 @@
+import { DEFAULT_SEGMENT_CAPACITY } from "../compute/segmented-vector-soa.ts";
+import { candidatePositions, type RerankCandidate } from "./operators/rerank-types.ts";
 import {
   ComputeRegistry,
   INPUT_NODE_ID,
@@ -42,7 +44,7 @@ import {
 import { matchQueryNeeds, type QueryNeeds } from "./operators/query-coverage.ts";
 import { selectExpectedCoverage, selectMmr } from "./operators/expected-coverage.ts";
 import { lengthAwareSelection } from "./operators/response-readout.ts";
-import { fuseLocalLogOdds, rankLocalLogOdds } from "./operators/local-log-odds.ts";
+import { fitLocalLogOdds, rankLocalLogOdds } from "./operators/local-log-odds.ts";
 import { searchableMemory } from "./model.ts";
 import {
   capSupplementalTailScores,
@@ -294,13 +296,18 @@ function alignNeeds(
   return aligned;
 }
 
-function indexChosenRows<T extends RankableMemory>(
+function indexChosenRows<T>(
   ranked: readonly T[],
   chosen: readonly { id: string }[],
+  idOf: (row: T) => string,
 ) {
   const wanted = new Set(chosen.map((row) => row.id));
   const selected = new Map<string, T>();
-  for (const row of ranked) if (wanted.has(row.memory.id)) selected.set(row.memory.id, row);
+  for (let i = 0; i < ranked.length; i++) {
+    const row = ranked[i]!;
+    const id = idOf(row);
+    if (wanted.has(id)) selected.set(id, row);
+  }
   return selected;
 }
 
@@ -319,46 +326,45 @@ function sharedQueryNeeds(
     );
 }
 
-async function selectStandardHybrid<T extends RankableMemory>(
-  ranked: readonly T[],
+function projectRerankRow(
+  memory: RankableMemory["memory"],
+  score: number,
+  meta: HybridCandidateRow | undefined,
+  normalizedStatement?: string,
+) {
+  return toRerankCandidateFromRecord(memory, score, {
+    normalizedStatement,
+    sessionId: memory.sourceSessionId ?? memory.sessionId ?? meta?.sourceSessionId ?? null,
+    turnOrdinal: meta?.turnOrdinal ?? null,
+    bm25: meta?.bm25,
+    vectorScore: meta?.vectorObserved === false ? undefined : meta?.recordScore,
+    matchedTerms: meta?.matchedTerms,
+  });
+}
+
+async function chooseHybrid(
+  candidates: RerankCandidate[],
   text: string,
   limit: number,
   rerankGraph: ComputeGraphSpec | false | undefined,
-  turnMeta?: Pick<HybridSignals, "get">,
   budget?: ResponseBudget,
   trace?: SnapshotResponseExecution["trace"],
   vocabulary?: MemorySnapshotPort["retrievalVocabulary"],
-  feedbackVectors?: ReadonlyMap<string, Float32Array>,
   queryVector?: Float32Array,
+  page?: MemoryHybridPage,
+  feedbackVectors?: ReadonlyMap<string, Float32Array>,
   vectorSoa?: MemoryHybridPage["vectorSoa"],
-  normalizedStatements?: MemoryHybridPage["normalizedStatements"],
-  cjkPostings?: MemoryHybridPage["cjkPostings"],
-  precomputedWhiteScores?: MemoryHybridPage["whiteScores"],
-  datafusionVectors?: MemoryHybridPage["datafusionVectors"],
-): Promise<(T & TailSelection)[]> {
-  if (rerankGraph === false && !budget) return ranked.slice(0, limit);
-  // Only budgeted selection needs to check uniqueness before ranking.
-  const budgetIndex = budget ? new Map<string, T>() : undefined;
-  const candidates = ranked.map((candidate) => {
-    budgetIndex?.set(candidate.memory.id, candidate);
-    const meta = turnMeta?.get(candidate.memory.id);
-    const normalizedStatement = normalizedStatements?.get(candidate.memory.id);
-    return toRerankCandidateFromRecord(candidate.memory, candidate.combinedScore, {
-      normalizedStatement,
-      sessionId:
-        candidate.memory.sourceSessionId ??
-        candidate.memory.sessionId ??
-        meta?.sourceSessionId ??
-        null,
-      turnOrdinal: meta?.turnOrdinal ?? null,
-      bm25: meta?.bm25,
-      vectorScore: meta?.vectorObserved === false ? undefined : meta?.recordScore,
-      matchedTerms: meta?.matchedTerms,
-    });
-  });
+) {
+  const { cjkPostings, whiteScores: precomputedWhiteScores, datafusionVectors } = page ?? {};
   // A shared Q has two consumers. Preserve source alignment during ranking
   // and gather its sparse rows in ranked order only at the selection boundary.
-  const shared = sharedQueryNeeds(candidates, text, budget, rerankGraph, budgetIndex?.size);
+  const shared = sharedQueryNeeds(
+    candidates,
+    text,
+    budget,
+    rerankGraph,
+    budget?.objective ? candidatePositions(candidates).size : undefined,
+  );
   const ordered =
     rerankGraph === false
       ? candidates
@@ -379,15 +385,45 @@ async function selectStandardHybrid<T extends RankableMemory>(
         );
   const aligned = alignNeeds(shared, candidates, ordered);
   if (aligned) trace?.count?.("reusedNeedRows", aligned.needs.length);
-  const chosen = budget
+  return budget
     ? selectBudgetedResponse(ordered, text, budget, limit, aligned)
     : ordered.slice(0, limit);
-  const byId = budgetIndex ?? indexChosenRows(ranked, chosen);
-  return chosen.map((row) => ({
-    ...byId.get(row.id)!,
+}
+
+function selectedScore(row: RerankCandidate, budget?: ResponseBudget) {
+  return {
     combinedScore: row.combinedScore,
     ...(!budget && row.tailPick ? { [tailPick]: true as const } : {}),
-  }));
+  };
+}
+
+async function selectStandardHybrid<T extends RankableMemory>(
+  ranked: readonly T[],
+  text: string,
+  limit: number,
+  rerankGraph: ComputeGraphSpec | false | undefined,
+  signals: HybridSignals,
+  budget?: ResponseBudget,
+  trace?: SnapshotResponseExecution["trace"],
+  vocabulary?: MemorySnapshotPort["retrievalVocabulary"],
+  queryVector?: Float32Array,
+): Promise<(T & TailSelection)[]> {
+  if (rerankGraph === false && !budget) return ranked.slice(0, limit);
+  const candidates = ranked.map((row) =>
+    projectRerankRow(row.memory, row.combinedScore, signals.get(row.memory.id)),
+  );
+  const chosen = await chooseHybrid(
+    candidates,
+    text,
+    limit,
+    rerankGraph,
+    budget,
+    trace,
+    vocabulary,
+    queryVector,
+  );
+  const byId = indexChosenRows(ranked, chosen, (row) => row.memory.id);
+  return chosen.map((row) => ({ ...byId.get(row.id)!, ...selectedScore(row, budget) }));
 }
 
 function fullCandidateRerankGraph(
@@ -408,21 +444,21 @@ function rankHybridResponses<T extends RankableMemory>(
   candidates: readonly T[],
   byId: HybridSignals,
 ): T[] {
-  const vector = hybridScores(candidates, byId);
-  const ranked = candidates.map((candidate, i) => ({ ...candidate, combinedScore: vector[i]! }));
+  const score = hybridScorer(candidates, byId, (row) => row.memory.id);
+  const ranked = candidates.map((candidate, i) => ({ ...candidate, combinedScore: score(i) }));
   return ranked.sort(compareHybrid);
 }
 
-function hybridScores(candidates: readonly RankableMemory[], byId: HybridSignals) {
+function hybridScorer<T>(candidates: readonly T[], byId: HybridSignals, id: (row: T) => string) {
   const vector = new Float64Array(candidates.length);
   const lexical = new Float64Array(candidates.length);
   for (let i = 0; i < candidates.length; i++) {
-    const signal = byId.get(candidates[i]!.memory.id)!;
+    const signal = byId.get(id(candidates[i]!))!;
     vector[i] = signal.recordScore;
     lexical[i] = signal.bm25;
   }
-  fuseLocalLogOdds(vector, lexical);
-  return vector;
+  const score = fitLocalLogOdds(vector, lexical);
+  return (i: number) => score(vector[i]!, lexical[i]!);
 }
 
 function compareHybrid(a: RankableMemory, b: RankableMemory) {
@@ -467,13 +503,13 @@ function lexicalSessionId(
 function filterLexicalUnmatched<T extends RankableMemory>(
   selected: readonly T[],
   signals: HybridSignals,
-  pool: readonly RankableMemory[],
+  pool: readonly RankableMemory["memory"][],
 ): T[] {
   if (pool.length < 5) {
     return selected.filter((row) => (signals.get(row.memory.id)?.bm25 ?? 0) > 0);
   }
   const matchedSessions = new Set<string>();
-  for (const { memory } of pool) {
+  for (const memory of pool) {
     const meta = signals.get(memory.id);
     if ((meta?.bm25 ?? 0) <= 0) continue;
     const session = lexicalSessionId(memory, meta);
@@ -485,6 +521,50 @@ function filterLexicalUnmatched<T extends RankableMemory>(
     const session = lexicalSessionId(row.memory, meta);
     return Boolean(session && matchedSessions.has(session));
   });
+}
+
+function unrerankedRows(
+  eligible: readonly RankableMemory["memory"][],
+  page: MemoryHybridPage,
+  signals: HybridSignals,
+  limit: number,
+) {
+  if (page.independentMatch)
+    return eligible.slice(0, limit).map((memory) => ({ memory, combinedScore: 0 }));
+  const score = hybridScorer(eligible, signals, (row) => row.id);
+  const rows = eligible.map((memory, i) => ({ memory, combinedScore: score(i) }));
+  return rows.sort(compareHybrid).slice(0, limit);
+}
+
+function deferredRerankRows(
+  eligible: readonly RankableMemory["memory"][],
+  page: MemoryHybridPage,
+  signals: HybridSignals,
+) {
+  const score = page.independentMatch
+    ? undefined
+    : hybridScorer(eligible, signals, (row) => row.id);
+  const candidates = new Array<RerankCandidate>(eligible.length);
+  // The median is global. From here on scoring and projection share one pass.
+  for (let start = 0; start < eligible.length; start += DEFAULT_SEGMENT_CAPACITY) {
+    const end = Math.min(start + DEFAULT_SEGMENT_CAPACITY, eligible.length);
+    for (let i = start; i < end; i++) {
+      const memory = eligible[i]!;
+      candidates[i] = projectRerankRow(
+        memory,
+        score?.(i) ?? 0,
+        signals.get(memory.id),
+        page.normalizedStatements?.get(memory.id),
+      );
+    }
+  }
+  if (score)
+    candidates.sort((a, b) => {
+      const diff = b.combinedScore - a.combinedScore;
+      if (diff) return diff > 0 ? 1 : -1;
+      return a.id < b.id ? -1 : Number(a.id > b.id);
+    });
+  return candidates;
 }
 
 async function evaluateDeferredNodes(
@@ -502,7 +582,6 @@ async function evaluateDeferredNodes(
   lexicalOnly = false,
 ): Promise<MemorySearchResult[]> {
   const eligible: RankableMemory["memory"][] = [];
-  const ranked: { memory: RankableMemory["memory"]; combinedScore: number }[] = [];
   for (const {
     entity: { value: memory },
   } of page.candidates) {
@@ -512,32 +591,36 @@ async function evaluateDeferredNodes(
       memory.tier <= (options.maxTier ?? 3)
     ) {
       eligible.push(memory);
-      ranked.push({ memory, combinedScore: 0 });
     }
   }
-  if (!page.independentMatch) {
-    const vector = hybridScores(ranked, signals);
-    for (let i = 0; i < ranked.length; i++) ranked[i]!.combinedScore = vector[i]!;
-    ranked.sort(compareHybrid);
+  // Keep eligibility in evidence order. Only the reranker needs score order.
+  let rawSelected: (RankableMemory & TailSelection)[];
+  if (options.rerankGraph === false && !budget) {
+    rawSelected = unrerankedRows(eligible, page, signals, limit);
+  } else {
+    const candidates = deferredRerankRows(eligible, page, signals);
+    const chosen = await chooseHybrid(
+      candidates,
+      text,
+      limit,
+      fullCandidateRerankGraph(options.rerankGraph),
+      budget,
+      options.evaluationTrace,
+      vocabulary,
+      queryVector,
+      page,
+      feedbackVectors,
+      vectorSoa,
+    );
+    const selectedById = indexChosenRows(eligible, chosen, (row) => row.id);
+    rawSelected = chosen.map((row) => ({
+      memory: selectedById.get(row.id)!,
+      ...selectedScore(row, budget),
+    }));
   }
-  const rawSelected = await selectStandardHybrid(
-    ranked,
-    text,
-    limit,
-    fullCandidateRerankGraph(options.rerankGraph),
-    signals,
-    budget,
-    options.evaluationTrace,
-    vocabulary,
-    feedbackVectors,
-    queryVector,
-    vectorSoa,
-    page.normalizedStatements,
-    page.cjkPostings,
-    page.whiteScores,
-    page.datafusionVectors,
-  );
-  const selected = lexicalOnly ? filterLexicalUnmatched(rawSelected, signals, ranked) : rawSelected;
+  const selected = lexicalOnly
+    ? filterLexicalUnmatched(rawSelected, signals, eligible)
+    : rawSelected;
   const scores = new Map(selected.map((row) => [row.memory.id, row]));
   return hydrateCandidates(
     port,
@@ -694,11 +777,14 @@ function evaluateHybridPage(
               budget,
               options.evaluationTrace,
               vocabulary,
-              undefined,
               queryVector,
             );
       const selected = lexicalOnly
-        ? filterLexicalUnmatched(rawSelected, signals, ranked)
+        ? filterLexicalUnmatched(
+            rawSelected,
+            signals,
+            ranked.map((row) => row.memory),
+          )
         : rawSelected;
       return attachHybridScores(selected, signals, text);
     },

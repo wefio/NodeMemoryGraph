@@ -24,6 +24,7 @@ import {
 } from "../../../src/engine/operators/offset-response.ts";
 import {
   lengthAwareSelection,
+  RankScratch,
   reciprocalRankResponse,
   standardizeResponse,
   tensorIdfStats,
@@ -88,6 +89,40 @@ test("reciprocal rank response preserves competition ties and ignores constant c
 test("tensor IDF normalizes the active direction and preserves constant masks", () => {
   const result = tensorIdfResponse([channel([3, 5, 7]), channel([2, 2, 2])]);
   assert.deepEqual(result, channel([0, 0.5, 1]));
+});
+
+test("rank scratch can be overwritten by literal hits without changing published scores", () => {
+  const n = DEFAULT_SEGMENT_CAPACITY + 1;
+  const scratch = new RankScratch(n);
+  const dense = Float64Array.from({ length: n }, (_, i) => i % 5);
+  const sparse = new Float64Array(n);
+  sparse[0] = 1;
+  sparse[n - 1] = 2;
+  let prefix: Float64Array | undefined;
+  const result = reciprocalRankResponse(
+    [dense, sparse],
+    {
+      length: 1,
+      write: (values) => {
+        prefix = values;
+      },
+    },
+    scratch,
+  );
+  const saved = result.slice();
+  scratch.order.fill(-1);
+  scratch.maxima.fill(1234);
+  assert.deepEqual(result, saved);
+  assert.deepEqual(prefix, reciprocalRankResponse([dense]));
+  assert.deepEqual(
+    reciprocalRankResponse([sparse, dense], undefined, scratch),
+    reciprocalRankResponse([sparse, dense]),
+  );
+  assert.deepEqual(result, saved);
+  assert.throws(
+    () => reciprocalRankResponse([dense], undefined, new RankScratch(n - 1)),
+    /size mismatch/,
+  );
 });
 
 test("TensorIDF preserves global weights and accumulation order across partial blocks", () => {
