@@ -7,14 +7,10 @@ interface ChannelScores {
 }
 
 // Both channels reuse the same scratch. Only scalar statistics escape this pass.
-function calibrate(
-  scores: readonly ChannelScores[],
-  channel: "vectorScore" | "bm25",
-  scratch: Float64Array,
-): (score: number) => number {
+function calibrate(scores: Float64Array, scratch: Float64Array): (score: number) => number {
   let count = 0;
   for (let i = 0; i < scores.length; i++) {
-    const value = scores[i]![channel];
+    const value = scores[i]!;
     if (value > 0) scratch[count++] = value;
   }
   if (!count) return (score) => score;
@@ -31,31 +27,38 @@ function calibrate(
   return (score) => (score - median) / deviation;
 }
 
+// Positive values must be sorted globally for the exact median. Reuse the
+// calibration buffer and overwrite the vector lane only after both reductions.
+export function fuseLocalLogOdds(vector: Float64Array, lexical: Float64Array) {
+  if (!vector.some((value) => value > 0)) {
+    for (let i = 0; i < vector.length; i++)
+      vector[i] = lexical[i]! > 0 ? Math.log1p(lexical[i]!) : 0;
+    return;
+  }
+  const scratch = new Float64Array(vector.length);
+  const vectorEvidence = calibrate(vector, scratch);
+  const lexicalEvidence = calibrate(lexical, scratch);
+  for (let i = 0; i < vector.length; i++) {
+    const v = vectorEvidence(vector[i]!);
+    const bm25 = lexical[i]!;
+    vector[i] =
+      bm25 > 0 ? Math.SQRT2 * (VECTOR_WEIGHT * v + (1 - VECTOR_WEIGHT) * lexicalEvidence(bm25)) : v;
+  }
+}
+
 /** Fuse raw scores from the authorized candidate union using a fixed 3:1 vector preference. */
 export function rankLocalLogOdds<T>(
   candidates: readonly T[],
   scoresOf: (candidate: T) => ChannelScores,
 ): Array<{ candidate: T; score: number }> {
   const scores = candidates.map(scoresOf);
-  if (!scores.some((row) => row.vectorScore > 0)) {
-    return scores
-      .map(({ id, bm25 }, index) => ({
-        candidate: candidates[index]!,
-        id,
-        score: bm25 > 0 ? Math.log1p(bm25) : 0,
-      }))
-      .sort((a, b) => b.score - a.score || (a.id < b.id ? -1 : Number(a.id > b.id)));
+  const vector = new Float64Array(scores.length);
+  const lexical = new Float64Array(scores.length);
+  for (let i = 0; i < scores.length; i++) {
+    vector[i] = scores[i]!.vectorScore;
+    lexical[i] = scores[i]!.bm25;
   }
-  const scratch = new Float64Array(scores.length);
-  const vectorEvidence = calibrate(scores, "vectorScore", scratch);
-  const lexicalEvidence = calibrate(scores, "bm25", scratch);
-  const ranked = scores.map(({ id, vectorScore, bm25 }, index) => {
-    const vector = vectorEvidence(vectorScore);
-    const score =
-      bm25 > 0
-        ? Math.SQRT2 * (VECTOR_WEIGHT * vector + (1 - VECTOR_WEIGHT) * lexicalEvidence(bm25))
-        : vector;
-    return { candidate: candidates[index]!, id, score };
-  });
+  fuseLocalLogOdds(vector, lexical);
+  const ranked = scores.map(({ id }, i) => ({ candidate: candidates[i]!, id, score: vector[i]! }));
   return ranked.sort((a, b) => b.score - a.score || (a.id < b.id ? -1 : Number(a.id > b.id)));
 }

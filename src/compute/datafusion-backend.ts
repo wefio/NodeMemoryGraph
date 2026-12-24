@@ -112,7 +112,13 @@ export interface DfExprHandle {
   alias(name: string): DfExprHandle;
 }
 
+export interface DfSlotScores {
+  raw: Float64Array;
+  white?: Float64Array;
+}
+
 export interface DfPlanHandle {
+  collectSlotScores(whiteBias?: number): Promise<DfSlotScores>;
   filter(predicate: DfExprHandle): DfPlanHandle;
   withColumn(name: string, expr: DfExprHandle): DfPlanHandle;
   withWhiteInvNorm(name: string): DfPlanHandle;
@@ -224,6 +230,7 @@ export interface DfEngineHandle {
     out: Float64Array,
     revision: number,
   ): boolean;
+  resolveSlots(ids: readonly string[], revision: number): Int32Array;
   residentVectorBytes(): number;
   releaseResident(): void;
   stats(): DfEngineStats;
@@ -491,6 +498,27 @@ export class DataFusionProjection {
     signal?: AbortSignal,
     mapResult?: (res: DfCollectResult) => T,
   ): Promise<T | DfCollectResult> {
+    return this.withPlan(
+      snapshotOpts,
+      build,
+      async (plan) => {
+        const res = await plan.collect();
+        return mapResult ? mapResult(res) : res;
+      },
+      signal,
+    );
+  }
+
+  async withPlan<T>(
+    snapshotOpts: { exactRevision?: number; minRevision?: number } | undefined,
+    build: (
+      plan: DfPlanHandle,
+      df: DataFusionNativeModule,
+      proj: DataFusionProjection,
+    ) => DfPlanHandle,
+    consume: (plan: DfPlanHandle) => Promise<T>,
+    signal?: AbortSignal,
+  ): Promise<T> {
     return this.admission.run(async () => {
       const cancelHandle = new this.native.DfCancelHandle();
       const onAbort = () => cancelHandle.cancel();
@@ -503,8 +531,7 @@ export class DataFusionProjection {
         const root = this.engine.snapshot(snapshotOpts, cancelHandle);
         try {
           const plan = build(root, this.native, this);
-          const res = await plan.collect();
-          return mapResult ? mapResult(res) : res;
+          return await consume(plan);
         } finally {
           root.releaseSnapshot();
         }

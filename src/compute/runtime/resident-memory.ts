@@ -20,10 +20,28 @@ function sum(bytes: ResidentBytes): number {
 export class ResidentMemoryBudget {
   readonly limit: number;
   #scanBytes = 0;
+  #workspace = 0;
+
+  // Charge only live query columns, independently of the cache eviction limit.
+  reserveWorkspace(bytes: number) {
+    if (!Number.isSafeInteger(bytes) || bytes < 0) throw new RangeError("Invalid workspace size");
+    this.#workspace += bytes;
+    return () => {
+      this.#workspace -= bytes;
+      bytes = 0;
+    };
+  }
+
+  get workspaceBytes() {
+    return this.#workspace;
+  }
 
   scanCapacity(requested: number, bytesPerLane: number) {
     if (requested <= 1 || !(bytesPerLane > 0)) return 1;
-    const free = Math.max(0, this.limit - this.snapshot().total - this.#scanBytes);
+    const free = Math.max(
+      0,
+      this.limit - this.snapshot().total - this.#scanBytes - this.#workspace,
+    );
     const available = Math.min(requested, 1 + Math.floor(free / bytesPerLane));
     return available >= 4 ? 4 : available >= 2 ? 2 : 1;
   }

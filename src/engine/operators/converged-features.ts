@@ -9,7 +9,7 @@ import {
   standardizedOffsetColumns,
   visitTurnWindows,
 } from "./offset-response.ts";
-import { getRerankCandidateIndex, type RerankContext } from "./rerank-types.ts";
+import { candidatePositions, getRerankCandidateIndex, type RerankContext } from "./rerank-types.ts";
 import {
   reciprocalRankResponse,
   responseScale,
@@ -177,6 +177,7 @@ function createCandidateColumns(
   const f0 = new Float64Array(n);
   const logLen = new Float64Array(n);
   const recencyNorm = new Float64Array(n);
+  const unique = candidatePositions(candidates).size === n;
 
   for (let i = 0; i < n; i++) {
     const c = candidates[i]!;
@@ -184,7 +185,7 @@ function createCandidateColumns(
     vec[i] = c.vectorScore ?? 0;
     f0[i] = c.combinedScore;
     logLen[i] = Math.log1p(c.statement.length);
-    const ts = index.timestampMs.get(c.id) ?? null;
+    const ts = unique ? index.timestampAt(i) : (index.timestampMs.get(c.id) ?? null);
     if (ts !== null) {
       recencyNorm[i] = ts;
     } else if (typeof c.turnOrdinal === "number" && Number.isFinite(c.turnOrdinal)) {

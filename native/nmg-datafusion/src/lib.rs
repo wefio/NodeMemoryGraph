@@ -1296,6 +1296,26 @@ impl NmgEngine {
         ))
     }
 
+    /// Resolve once per candidate projection. Only the current revision owns
+    /// the mutable ID index. Visibility is checked again by the scan itself.
+    #[napi]
+    pub fn resolve_slots(&self, ids: Vec<String>, revision: f64) -> Result<Int32Array> {
+        let state = self.state.read().unwrap();
+        if state.latest_revision as f64 != revision {
+            return Err(Error::from_reason("slot index revision changed"));
+        }
+        Ok(Int32Array::new(
+            ids.iter()
+                .map(|id| {
+                    state
+                        .id_to_slot
+                        .get(id)
+                        .map_or(-1, |&(slot, _)| slot as i32)
+                })
+                .collect(),
+        ))
+    }
+
     /// Estimated cache payload across retained revisions. Shared partitions and
     /// whitening arrays count once. Excludes allocator and runtime overhead.
     #[napi]

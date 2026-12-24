@@ -74,6 +74,57 @@ describe(
   "datafusion-projection (integration)",
   { skip: !native && "native addon not built" },
   () => {
+    it("streams scores by physical slot across partitions, delta replacement and deletion", async () => {
+      const proj = new DataFusionProjection({ dims: 16, partitionCount: 4, native: native! });
+      const { engine, native: df } = proj;
+      const batch = makeSyntheticBatch(40, 16, 8, 13);
+      engine.loadSealed(batch, 1);
+      const first = batch.ids[0]!,
+        second = batch.ids[1]!;
+      assert.deepEqual([...engine.resolveSlots([second, "missing", first], 1)], [1, -1, 0]);
+      const q = makeQuery(16, 8);
+      const build = (root: ReturnType<typeof engine.snapshot>) =>
+        root.withColumn("sim", proj.vecDot(q)).select([df.dfCol("slot"), df.dfCol("sim")]);
+      const old = build(engine.snapshot({ exactRevision: 1 }));
+      engine.applyDelta(makeSyntheticBatch(1, 16, 1, 77), 2);
+      assert.throws(() => engine.resolveSlots([first], 1), /revision/);
+      assert.equal(engine.resolveSlots([first], 2)[0], 40);
+      engine.deleteIds([second], true, 3);
+      const before = await old.collectSlotScores();
+      assert.ok(Number.isFinite(before.raw[0]));
+      assert.ok(Number.isNaN(before.raw[1]));
+      old.releaseSnapshot();
+      const result = await proj.withPlan({ exactRevision: 3 }, build, (plan) =>
+        plan.collectSlotScores(),
+      );
+      assert.equal(result.raw.length, 41);
+      assert.ok(Number.isNaN(result.raw[0]) && Number.isNaN(result.raw[1]));
+      assert.equal(result.white, undefined);
+      const expected = await build(engine.snapshot()).collect();
+      assert.equal(expected.rowCount, 39);
+      for (const [i, slot] of expected.slot!.entries())
+        assert.equal(result.raw[slot], expected.extraF64[0]!.values[i]);
+      const w = engine.whitenQuery(q, { exactRevision: 3 })!;
+      assert.ok(w);
+      const pair = new Float32Array([...q, ...w.qWhite]);
+      const both = engine
+        .snapshot()
+        .withColumn("pair", proj.vecDotBatch(pair, 2))
+        .withWhiteInvNorm("white_inv_norm")
+        .select(["slot", "pair", "white_inv_norm"].map((name) => df.dfCol(name)));
+      const streamed = await both.collectSlotScores(w.qWhiteDotMu);
+      const reference = await both.collect();
+      for (const [i, slot] of reference.slot!.entries()) {
+        assert.equal(streamed.raw[slot], reference.batchScores[0]!.values[2 * i]);
+        assert.equal(
+          streamed.white![slot],
+          (reference.batchScores[0]!.values[2 * i + 1]! - w.qWhiteDotMu) *
+            reference.extraF64[0]!.values[i]!,
+        );
+      }
+      both.releaseSnapshot();
+    });
+
     it("releases managed plans and cached vectors independently of V8 finalizers", async () => {
       const proj = new DataFusionProjection({
         dims: 32,

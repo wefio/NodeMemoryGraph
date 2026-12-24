@@ -532,10 +532,11 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
     semantic: MemoryVectorQuery,
     primary?: Map<string, Float32Array>,
     trace?: EvaluationTrace,
+    rows?: ReadonlyMap<string, number>,
   ): Promise<{
-    readonly scores: Map<string, number>;
+    readonly scores: Pick<ReadonlyMap<string, number>, "get" | "has">;
     readonly vectorSoa?: SegmentedVectorSoa;
-    readonly whiteScores?: ReadonlyMap<string, number>;
+    readonly whiteScores?: Pick<ReadonlyMap<string, number>, "get">;
     readonly datafusionVectors?: import("../../engine/operators/rerank-types.ts").DataFusionVectorAccess;
   }> {
     const db = this.reader(view);
@@ -552,6 +553,7 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
         return fallbackResult.scores;
       },
       trace,
+      rows,
     );
     if (result.usedDataFusion) {
       return {

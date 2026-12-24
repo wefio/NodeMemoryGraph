@@ -64,6 +64,7 @@ import {
   inputScored,
   numParam,
   candidatesById,
+  candidatePositions,
   type RerankCandidate,
   type RerankContext,
   type ScoredCandidateId,
@@ -825,7 +826,7 @@ function terminalDemand(
     graph.edges.some((edge) => edge.from === sink.id)
   )
     return;
-  return new Set(candidates.map((row) => row.id)).size === candidates.length ? limit : undefined;
+  return candidatePositions(candidates).size === candidates.length ? limit : undefined;
 }
 
 function rankGraphResult(
@@ -1146,16 +1147,18 @@ function applyScoredRanking<T extends RerankCandidate>(
   { scores }: ScoredRanking,
   limit?: number,
 ): T[] {
-  const byId = candidatesById(candidates);
+  const positions = candidatePositions(candidates);
+  const used = new Uint8Array(candidates.length);
   const ordered: T[] = [];
   for (const { id, score, tailPick } of scores) {
-    const candidate = byId.get(id);
-    if (!candidate || !Number.isFinite(score)) continue;
-    ordered.push({ ...candidate, combinedScore: score, ...(tailPick ? { tailPick } : {}) });
+    const row = positions.get(id);
+    if (row === undefined || used[row] || !Number.isFinite(score)) continue;
+    ordered.push({ ...candidates[row]!, combinedScore: score, ...(tailPick ? { tailPick } : {}) });
     if (ordered.length === limit) return ordered;
-    byId.delete(id);
+    used[row] = 1;
   }
-  return [...ordered, ...byId.values()];
+  for (const row of positions.values()) if (!used[row]) ordered.push(candidates[row]!);
+  return ordered;
 }
 
 function applyRanks<T extends RerankCandidate>(

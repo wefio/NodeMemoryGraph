@@ -105,6 +105,16 @@ const MAX_IDLE_READERS = 4;
 const SURFACE_TRIGRAM_WEIGHT = 0.35;
 export const LOCAL_MEMORY_NAMESPACE = "local-memory-v1";
 
+function candidateAlignment(
+  memories: readonly MemoryRecord[],
+  projection?: LiveCandidateProjection,
+) {
+  if (projection && memories.length === projection.ids.length) {
+    return { ids: projection.ids, rows: projection.cjkPostings.idToProjRow };
+  }
+  return { ids: memories.map(({ id }) => id), rows: undefined };
+}
+
 function localNamespace(db: DatabaseSync): string | undefined {
   const exists = db
     .prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name=?")
@@ -380,23 +390,33 @@ export class SqliteMemoryBackend implements MemoryBackend {
     db: DatabaseSync,
     memories: MemoryRecord[],
     lexical: Map<string, number> | undefined,
-    vector: Map<string, number> | undefined,
+    vector: Pick<ReadonlyMap<string, number>, "get" | "has"> | undefined,
     matched: Map<string, readonly string[]> | undefined,
     matchOnly: boolean,
     turns: Map<string, { sessionId: string | null; ordinal: number | null }> | undefined,
   ) {
-    return withSourceTurnMetadata(
-      db,
-      this.namespace,
-      memories.map((value) => ({
+    const bySource =
+      turns ??
+      sourceTurns(
+        db,
+        this.namespace,
+        memories.map((row) => row.evidenceId),
+      );
+    return memories.map((value) => {
+      const row: MemoryHybridPage["candidates"][number] = {
         entity: { kind: "memory", value },
         bm25: lexical?.get(value.id) ?? 0,
-        ...(matched ? { matchedTerms: matched.get(value.id) ?? [] } : {}),
-        ...(matchOnly ? { vectorObserved: vector?.has(value.id) ?? false } : {}),
         recordScore: vector?.get(value.id) ?? 0,
-      })),
-      turns,
-    );
+      };
+      if (matched) row.matchedTerms = matched.get(value.id) ?? [];
+      if (matchOnly) row.vectorObserved = vector?.has(value.id) ?? false;
+      const meta = bySource.get(value.evidenceId);
+      if (meta) {
+        row.sourceSessionId = meta.sessionId;
+        row.turnOrdinal = meta.ordinal;
+      }
+      return row;
+    });
   }
 
   private resolveHybridChannels(
@@ -636,10 +656,7 @@ export class SqliteMemoryBackend implements MemoryBackend {
       query,
       execution,
     );
-    const ids =
-      projection && memories.length === projection.ids.length
-        ? projection.ids
-        : memories.map(({ id }) => id);
+    const { ids, rows } = candidateAlignment(memories, projection);
     const { matchOnly, matched, lexical } = this.resolveHybridChannels(
       db,
       query.text,
@@ -655,6 +672,7 @@ export class SqliteMemoryBackend implements MemoryBackend {
       semantic,
       undefined,
       trace,
+      rows,
     );
     const page: MemoryHybridPage = {
       exhaustive: true,
@@ -690,10 +708,7 @@ export class SqliteMemoryBackend implements MemoryBackend {
       query,
       execution,
     );
-    const ids =
-      projection && memories.length === projection.ids.length
-        ? projection.ids
-        : memories.map(({ id }) => id);
+    const { ids } = candidateAlignment(memories, projection);
     const { matchOnly, matched, lexical } = this.resolveHybridChannels(
       db,
       query.text,

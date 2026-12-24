@@ -646,10 +646,12 @@ type SmoothPool = ReturnType<typeof smoothPool>;
 
 function smoothOrder(pool: SmoothPool, k: number | undefined, marginal: boolean, maxW: number) {
   const { base, upper, radius } = pool;
-  const order = Uint32Array.from(base.keys());
+  const order = new Uint32Array(base.length);
+  for (let i = 0; i < order.length; i++) order[i] = i;
   // A fixed kth-score cutoff is unsafe once the selected sessions change.
   // Visit decreasing upper bounds and certify each ordinary slot separately.
-  if (marginal) return order.sort((a, b) => upper[b]! - upper[a]!);
+  if (marginal)
+    return order.sort((a, b) => (upper[a]! < upper[b]! ? 1 : upper[a]! > upper[b]! ? -1 : 0));
   if (k === undefined || k >= base.length || maxW < 0) return order;
   const cutoff = base.slice().sort()[base.length - k]! - radius;
   return order.filter((i) => upper[i]! >= cutoff);

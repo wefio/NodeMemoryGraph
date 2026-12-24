@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Instant;
+use futures::TryStreamExt;
 
 use datafusion::arrow::array::{
     Array, FixedSizeListArray, Float64Array as ArrowF64, Int32Array as ArrowI32,
@@ -215,6 +216,12 @@ enum PlanStep {
         exprs: Vec<(DfExpr, bool)>,
     },
     Limit(usize),
+}
+
+#[napi(object)]
+pub struct SlotScores {
+    pub raw: Float64Array,
+    pub white: Option<Float64Array>,
 }
 
 /// Direct N-API wrapper around DataFusion `LogicalPlanBuilder`.
@@ -578,6 +585,73 @@ impl DfPlan {
             has_sort_exec,
             has_repartition_exec,
             formatted,
+        })
+    }
+
+    /// Consume the vector projection in Arrow batches. Slots survive filtering,
+    /// partition reordering and tombstones. No batch or ID column escapes.
+    #[napi]
+    pub async fn collect_slot_scores(&self, white_bias: Option<f64>) -> Result<SlotScores> {
+        let rows = self.pinned_snapshot()?.total_rows;
+        let (ctx, physical, _) = self.compile().await?;
+        let mut stream = datafusion::physical_plan::execute_stream(physical, ctx.task_ctx())
+            .map_err(|e| Error::from_reason(e.to_string()))?;
+        let mut raw = vec![f64::NAN; rows];
+        let mut white = white_bias.map(|_| vec![f64::NAN; rows]);
+        while let Some(batch) = stream
+            .try_next()
+            .await
+            .map_err(|e| Error::from_reason(e.to_string()))?
+        {
+            let invalid = || Error::from_reason("invalid vector score projection");
+            let col = |name: &str| batch.column_by_name(name).map(|a| a.as_any());
+            let slots = col("slot")
+                .and_then(|a| a.downcast_ref::<ArrowI32>())
+                .ok_or_else(invalid)?;
+            if slots.null_count() != 0 || slots.values().iter().any(|&s| s as usize >= rows) {
+                return Err(invalid());
+            }
+            if let (Some(bias), Some(out)) = (white_bias, white.as_mut()) {
+                let pair = col("pair")
+                    .and_then(|a| a.downcast_ref::<FixedSizeListArray>())
+                    .ok_or_else(invalid)?;
+                let inv = col("white_inv_norm")
+                    .and_then(|a| a.downcast_ref::<ArrowF64>())
+                    .ok_or_else(invalid)?;
+                if pair.value_length() != 2 {
+                    return Err(invalid());
+                }
+                let vals = pair
+                    .values()
+                    .as_any()
+                    .downcast_ref::<ArrowF64>()
+                    .ok_or_else(invalid)?;
+                for (i, &slot) in slots.values().iter().enumerate() {
+                    if pair.is_null(i) {
+                        continue;
+                    }
+                    let j = pair.value_offset_at(i);
+                    if vals.is_valid(j) {
+                        raw[slot as usize] = vals.value(j);
+                    }
+                    if inv.is_valid(i) && vals.is_valid(j + 1) {
+                        out[slot as usize] = (vals.value(j + 1) - bias) * inv.value(i);
+                    }
+                }
+            } else {
+                let sim = col("sim")
+                    .and_then(|a| a.downcast_ref::<ArrowF64>())
+                    .ok_or_else(invalid)?;
+                for (i, &slot) in slots.values().iter().enumerate() {
+                    if sim.is_valid(i) {
+                        raw[slot as usize] = sim.value(i);
+                    }
+                }
+            }
+        }
+        Ok(SlotScores {
+            raw: Float64Array::new(raw),
+            white: white.map(Float64Array::new),
         })
     }
 

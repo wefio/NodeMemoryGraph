@@ -469,3 +469,41 @@ test("createMlpV3Residual matches between eager matrix and lazy columns and runs
   );
   assert.equal(ranked[0]?.id, "c0");
 });
+
+test("Rocchio merges unordered and tied feedback probes without excluding any scoring rows", () => {
+  const fixture = makeFixture();
+  const candidates = Array.from({ length: 67 }, (_, i) => ({
+    ...fixture.candidates[0]!,
+    id: String(i),
+    combinedScore: (i * 23) % 9,
+  }));
+  const expected = candidates
+    .map((_, i) => i)
+    .sort((a, b) => candidates[b]!.combinedScore - candidates[a]!.combinedScore || a - b)
+    .slice(0, 20)
+    .map(String);
+  const probed: string[] = [];
+  let scored = 0;
+  computeRocchioScores({
+    candidates,
+    queryText: "test",
+    queryVector: fixture.queryVector,
+    datafusionVectors: {
+      resolveSlots: unexpectedBridge,
+      feedbackMean: unexpectedBridge,
+      feedbackMax: unexpectedBridge,
+      getVectorsByIds(ids) {
+        probed.push(...ids);
+        return new Map(
+          ids.filter((id) => expected.indexOf(id) >= 15).map((id) => [id, fixture.queryVector]),
+        );
+      },
+      scoreQueryForIds(_query, ids) {
+        scored = ids.length;
+        return new Float64Array(ids.length);
+      },
+    },
+  });
+  assert.deepEqual(probed, expected);
+  assert.equal(scored, candidates.length);
+});

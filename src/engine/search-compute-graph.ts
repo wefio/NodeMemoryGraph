@@ -42,7 +42,7 @@ import {
 import { matchQueryNeeds, type QueryNeeds } from "./operators/query-coverage.ts";
 import { selectExpectedCoverage, selectMmr } from "./operators/expected-coverage.ts";
 import { lengthAwareSelection } from "./operators/response-readout.ts";
-import { rankLocalLogOdds } from "./operators/local-log-odds.ts";
+import { fuseLocalLogOdds, rankLocalLogOdds } from "./operators/local-log-odds.ts";
 import { searchableMemory } from "./model.ts";
 import {
   capSupplementalTailScores,
@@ -151,7 +151,7 @@ function selectBudgetedResponse(
 const tailPick = Symbol("tailPick");
 type TailSelection = { readonly [tailPick]?: true };
 type RankableMemory = Pick<SearchCandidate, "memory" | "combinedScore">;
-type HybridSignals = ReadonlyMap<string, MemoryHybridPage["candidates"][number]>;
+type HybridSignals = Pick<ReadonlyMap<string, HybridCandidateRow>, "get" | "keys">;
 
 export const ADJACENT_ROLE_SWITCH_VECTOR_WEIGHT = 0.25;
 
@@ -251,15 +251,31 @@ export function blendAdjacentRoleSwitchSignals(
     for (let i = 1; i < list.length; i++) {
       const blended = blendSessionRow(list[i - 1]!, list[i]!, weight, page);
       if (blended === undefined) continue;
-      if (!updates) updates = new Map(signals);
+      if (!updates) updates = new Map();
       const cur = list[i]!;
       updates.set(cur.entity.value.id, { ...cur, recordScore: blended });
     }
   }
-  return updates ?? signals;
+  if (!updates) return signals;
+  const changed = updates;
+  return { keys: () => signals.keys(), get: (id) => changed.get(id) ?? signals.get(id) };
 }
 
 function indexHybridSignals(page: MemoryHybridPage): HybridSignals {
+  const rows = page.cjkPostings?.idToProjRow;
+  if (
+    rows &&
+    rows.size === page.candidates.length &&
+    page.candidates.every((row, i) => rows.get(row.entity.value.id) === i)
+  ) {
+    return {
+      keys: () => rows.keys(),
+      get(id) {
+        const row = rows.get(id);
+        return row === undefined ? undefined : page.candidates[row];
+      },
+    };
+  }
   const signals = new Map<string, MemoryHybridPage["candidates"][number]>();
   for (const row of page.candidates) signals.set(row.entity.value.id, row);
   return signals;
@@ -278,22 +294,37 @@ function alignNeeds(
   return aligned;
 }
 
+function indexChosenRows<T extends RankableMemory>(
+  ranked: readonly T[],
+  chosen: readonly { id: string }[],
+) {
+  const wanted = new Set(chosen.map((row) => row.id));
+  const selected = new Map<string, T>();
+  for (const row of ranked) if (wanted.has(row.memory.id)) selected.set(row.memory.id, row);
+  return selected;
+}
+
+function sharedQueryNeeds(
+  candidates: readonly { statement: string }[],
+  text: string,
+  budget: ResponseBudget | undefined,
+  graph: ComputeGraphSpec | false | undefined,
+  uniqueCount?: number,
+) {
+  if (!budget?.objective || !graph || uniqueCount !== candidates.length) return;
+  if (graph.nodes.some((node) => node.op === "query_need_match"))
+    return matchQueryNeeds(
+      candidates.map((row) => row.statement),
+      text,
+    );
+}
+
 async function selectStandardHybrid<T extends RankableMemory>(
   ranked: readonly T[],
   text: string,
   limit: number,
   rerankGraph: ComputeGraphSpec | false | undefined,
-  turnMeta?: ReadonlyMap<
-    string,
-    {
-      sourceSessionId?: string | null;
-      turnOrdinal?: number | null;
-      bm25?: number;
-      recordScore?: number;
-      matchedTerms?: readonly string[];
-      vectorObserved?: boolean;
-    }
-  >,
+  turnMeta?: Pick<HybridSignals, "get">,
   budget?: ResponseBudget,
   trace?: SnapshotResponseExecution["trace"],
   vocabulary?: MemorySnapshotPort["retrievalVocabulary"],
@@ -306,9 +337,10 @@ async function selectStandardHybrid<T extends RankableMemory>(
   datafusionVectors?: MemoryHybridPage["datafusionVectors"],
 ): Promise<(T & TailSelection)[]> {
   if (rerankGraph === false && !budget) return ranked.slice(0, limit);
-  const byId = new Map<string, T>();
+  // Only budgeted selection needs to check uniqueness before ranking.
+  const budgetIndex = budget ? new Map<string, T>() : undefined;
   const candidates = ranked.map((candidate) => {
-    byId.set(candidate.memory.id, candidate);
+    budgetIndex?.set(candidate.memory.id, candidate);
     const meta = turnMeta?.get(candidate.memory.id);
     const normalizedStatement = normalizedStatements?.get(candidate.memory.id);
     return toRerankCandidateFromRecord(candidate.memory, candidate.combinedScore, {
@@ -326,16 +358,7 @@ async function selectStandardHybrid<T extends RankableMemory>(
   });
   // A shared Q has two consumers. Preserve source alignment during ranking
   // and gather its sparse rows in ranked order only at the selection boundary.
-  const shared =
-    budget?.objective &&
-    rerankGraph &&
-    byId.size === candidates.length &&
-    rerankGraph.nodes.some((node) => node.op === "query_need_match")
-      ? matchQueryNeeds(
-          candidates.map((row) => row.statement),
-          text,
-        )
-      : undefined;
+  const shared = sharedQueryNeeds(candidates, text, budget, rerankGraph, budgetIndex?.size);
   const ordered =
     rerankGraph === false
       ? candidates
@@ -359,6 +382,7 @@ async function selectStandardHybrid<T extends RankableMemory>(
   const chosen = budget
     ? selectBudgetedResponse(ordered, text, budget, limit, aligned)
     : ordered.slice(0, limit);
+  const byId = budgetIndex ?? indexChosenRows(ranked, chosen);
   return chosen.map((row) => ({
     ...byId.get(row.id)!,
     combinedScore: row.combinedScore,
@@ -384,10 +408,27 @@ function rankHybridResponses<T extends RankableMemory>(
   candidates: readonly T[],
   byId: HybridSignals,
 ): T[] {
-  return rankLocalLogOdds(candidates, ({ memory }) => {
-    const { recordScore, bm25 } = byId.get(memory.id)!;
-    return { id: memory.id, vectorScore: recordScore, bm25 };
-  }).map(({ candidate, score }) => ({ ...candidate, combinedScore: score }));
+  const vector = hybridScores(candidates, byId);
+  const ranked = candidates.map((candidate, i) => ({ ...candidate, combinedScore: vector[i]! }));
+  return ranked.sort(compareHybrid);
+}
+
+function hybridScores(candidates: readonly RankableMemory[], byId: HybridSignals) {
+  const vector = new Float64Array(candidates.length);
+  const lexical = new Float64Array(candidates.length);
+  for (let i = 0; i < candidates.length; i++) {
+    const signal = byId.get(candidates[i]!.memory.id)!;
+    vector[i] = signal.recordScore;
+    lexical[i] = signal.bm25;
+  }
+  fuseLocalLogOdds(vector, lexical);
+  return vector;
+}
+
+function compareHybrid(a: RankableMemory, b: RankableMemory) {
+  const diff = b.combinedScore - a.combinedScore;
+  if (diff) return diff > 0 ? 1 : -1;
+  return a.memory.id < b.memory.id ? -1 : Number(a.memory.id > b.memory.id);
 }
 
 function attachHybridScores(
@@ -418,7 +459,7 @@ function attachHybridScores(
 
 function lexicalSessionId(
   memory: RankableMemory["memory"],
-  meta: HybridSignals extends ReadonlyMap<string, infer V> ? V | undefined : never,
+  meta: HybridCandidateRow | undefined,
 ): string | undefined {
   return (memory.sourceSessionId ?? memory.sessionId ?? meta?.sourceSessionId) || undefined;
 }
@@ -460,16 +501,25 @@ async function evaluateDeferredNodes(
   vectorSoa?: MemoryHybridPage["vectorSoa"],
   lexicalOnly = false,
 ): Promise<MemorySearchResult[]> {
-  const eligible = page.candidates
-    .map(({ entity }) => entity.value)
-    .filter(
-      (memory) =>
-        searchableMemory(memory, options, port.now) &&
-        inEventWindow(memory, options) &&
-        memory.tier <= (options.maxTier ?? 3),
-    );
-  const unscored = eligible.map((memory) => ({ memory, combinedScore: 0 }));
-  const ranked = page.independentMatch ? unscored : rankHybridResponses(unscored, signals);
+  const eligible: RankableMemory["memory"][] = [];
+  const ranked: { memory: RankableMemory["memory"]; combinedScore: number }[] = [];
+  for (const {
+    entity: { value: memory },
+  } of page.candidates) {
+    if (
+      searchableMemory(memory, options, port.now) &&
+      inEventWindow(memory, options) &&
+      memory.tier <= (options.maxTier ?? 3)
+    ) {
+      eligible.push(memory);
+      ranked.push({ memory, combinedScore: 0 });
+    }
+  }
+  if (!page.independentMatch) {
+    const vector = hybridScores(ranked, signals);
+    for (let i = 0; i < ranked.length; i++) ranked[i]!.combinedScore = vector[i]!;
+    ranked.sort(compareHybrid);
+  }
   const rawSelected = await selectStandardHybrid(
     ranked,
     text,
