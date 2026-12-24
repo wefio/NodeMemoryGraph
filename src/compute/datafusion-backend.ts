@@ -115,7 +115,7 @@ export interface DfExprHandle {
 export interface DfPlanHandle {
   filter(predicate: DfExprHandle): DfPlanHandle;
   withColumn(name: string, expr: DfExprHandle): DfPlanHandle;
-  withWhiteInvNorm?(name: string): DfPlanHandle;
+  withWhiteInvNorm(name: string): DfPlanHandle;
   select(exprs: DfExprHandle[]): DfPlanHandle;
   join(
     right: DfPlanHandle,
@@ -193,26 +193,36 @@ export interface DfEngineHandle {
     options?: { exactRevision?: number; minRevision?: number },
     cancelHandle?: DfCancelHandle,
   ): DfPlanHandle;
-  whitenQuery?(
+  whitenQuery(
     query: Float32Array,
     options?: { exactRevision?: number; minRevision?: number },
   ): DfWhiteningQueryResult | null;
-  getVectorsByIds?(
+  getVectorsByIds(
     ids: string[],
     options?: { exactRevision?: number; minRevision?: number },
   ): Array<Float32Array | null>;
-  scoreQueryForIds?(
+  scoreQueryForIds(
     query: Float32Array,
     ids: string[],
     options?: { exactRevision?: number; minRevision?: number },
     normalizeRows?: boolean,
   ): Float64Array;
-  feedbackColumns?(
-    ids: string[],
+  scoreQueryForSlots(query: Float32Array, slots: Int32Array, revision: number): Float64Array;
+  feedbackMean(
+    slots: Int32Array,
     next: Int32Array,
-    queries: Float32Array,
-    options?: { exactRevision?: number; minRevision?: number },
+    threshold: number,
+    bits: Uint8Array,
+    revision: number,
   ): Float64Array | null;
+  feedbackMax(
+    slots: Int32Array,
+    queries: Float32Array,
+    offsets: Float64Array,
+    sessions: Uint32Array,
+    out: Float64Array,
+    revision: number,
+  ): boolean;
   stats(): DfEngineStats;
 }
 

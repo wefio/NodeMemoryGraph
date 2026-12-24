@@ -36,7 +36,7 @@ r(i) = 0.85 \cdot \tanh\!\left(W_2 \cdot \tanh(W_1 \cdot \tilde{x}_i + b_1) + b_
    与查询无关的分母倒数 \(1 / \|P(v_i - \mu)\|_2\) 按槽位存为单个 `f32`（50k 行约 200 KB）。
 4. **DataFusion 白化共享扫描**。Rust 投影层在 `SegmentSnapshot` 上缓存 `(mu, pcs, inv_norms)`。一次 `vecDotBatch([q, q_w], 2)` 计算两个查询内积，计划通过 `withWhiteInvNorm` 挂载 `white_inv_norm`。重排器直接使用 `precomputedWhiteScores`，白化步骤无需取回候选向量。
 
-   默认 v3 图中，有本地 SoA，或 DataFusion 同时提供白化分数与 `feedbackColumns` 时，[readFeedbackVectors](../../src/engine/search-compute-graph.ts) 跳过全量向量映射。[Rocchio](../../src/engine/operators/dual-view-rerank.ts) 每批向 DataFusion 请求 5 行，最多探查 20 行以选出 5 个有效锚点，再用 `scoreQueryForIds` 对全部候选打分。双向桥接在两个后端共用会话相邻行余弦、均值和分批锚点内积的计算流程。原生侧仅回传锚点、均值向量与标量列。旧版插件及依赖向量映射的算子沿用原有回退路径。
+   默认 v3 图在具备本地 SoA 或 DataFusion 白化分数时，通过 [readFeedbackVectors](../../src/engine/search-compute-graph.ts) 跳过全量向量映射。DataFusion 首次扫描同时返回槽位与分数，反馈阶段固定扫描版本并重新检查实时可见性。[Rocchio](../../src/engine/operators/dual-view-rerank.ts) 每批取 5 行，最多探查 20 行以选出 5 个有效锚点，再调用 `scoreQueryForSlots`。写入时每个槽位保存两个 FP64 逆范数，分别保留 Rocchio 和桥接原有的累加顺序。桥接通过 `feedbackMean` 取得均值和邻接位图，复用查询内的边缓冲区，通过 `feedbackMax` 将合格边的最大值直接写入结果列。原生插件需与 TypeScript 客户端同步构建。明确依赖向量映射的算子仍会请求映射。
 5. **变更阈值惰性刷新**：Rust 投影与 TS `SegmentedVectorSoa` 回退路径仅在首次加载、`compact` 或累计变更达到 \(\max(64, \lfloor 0.05 \cdot N_{\text{basis}} \rfloor)\) 时重算 PCA（\(N_{\text{basis}} < 64\) 的小库在任意变更时刷新）；低于阈值的增量写入仅以 \(O(m \cdot r \cdot d)\) 补充新行的逆范数。
 6. **标准化**：在具有有效向量的候选集合内做 z-score 标准化；缺失向量、\(d \le 5\) 或 \(N \le 6\)（中心化后秩 \(\le 5\)，消除前 5 主成分会坍缩为 \(0/0\)）时统一记为 `0`。
 

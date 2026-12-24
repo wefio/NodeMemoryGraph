@@ -238,6 +238,55 @@ fn visit_alive_rows<'a>(
     }
 }
 
+// Match the distinct f64 reductions in the JS bridge and Rocchio paths.
+// Slot numbers survive compaction. Copy only the final page when appending a delta.
+const PAGE: usize = 4096;
+#[derive(Clone, Copy, Debug)]
+struct Scales {
+    bridge: f64,
+    rocchio: f64,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct FeedbackNorms(std::sync::Arc<Vec<std::sync::Arc<Vec<Scales>>>>);
+
+impl FeedbackNorms {
+    pub fn append(&mut self, vectors: &[f32], dims: usize, prefix: Option<usize>) {
+        use std::sync::Arc;
+        let pages = Arc::make_mut(&mut self.0);
+        for x in vectors.chunks_exact(dims) {
+            if pages.last().is_none_or(|p| p.len() == PAGE) {
+                pages.push(Arc::new(Vec::new()));
+            }
+            let row = match prefix {
+                Some(p) => RowVec::Split(&x[..p], &x[p..]),
+                None => RowVec::Full(x),
+            };
+            let norm = x.iter().map(|&v| f64::from(v).powi(2)).sum::<f64>().sqrt();
+            Arc::make_mut(pages.last_mut().unwrap()).push(Scales {
+                bridge: 1.0 / row.dot_row(row).sqrt(),
+                rocchio: if norm > 1e-12 { 1.0 / norm } else { 0.0 },
+            });
+        }
+    }
+
+    fn get(&self, slot: usize) -> Scales {
+        self.0[slot / PAGE][slot % PAGE]
+    }
+}
+
+fn normalized_dot(row: RowVec<'_>, scale: f64, query: &[f32]) -> f64 {
+    let (a, b) = match row {
+        RowVec::Full(v) => (v, &[][..]),
+        RowVec::Split(a, b) => (a, b),
+    };
+    a.iter()
+        .chain(b)
+        .zip(query)
+        .map(|(&x, &y)| f64::from((f64::from(x) * scale) as f32) * f64::from(y))
+        .sum()
+}
+
 pub(crate) fn score_normalized(
     snapshot: &SegmentSnapshot,
     wanted: &std::collections::HashMap<&str, Vec<usize>>,
@@ -246,91 +295,118 @@ pub(crate) fn score_normalized(
 ) {
     let guard = snapshot.live_forget_fence.read().unwrap();
     visit_alive_rows(snapshot, &guard, |id, row| {
-        let Some(positions) = wanted.get(id) else {
-            return;
-        };
-        let (a, b) = match row.vec {
-            RowVec::Full(v) => (v, &[][..]),
-            RowVec::Split(a, b) => (a, b),
-        };
-        let norm = a
-            .iter()
-            .chain(b)
-            .map(|&x| f64::from(x).powi(2))
-            .sum::<f64>()
-            .sqrt();
-        let scale = if norm > 1e-12 { 1.0 / norm } else { 0. };
-        let score: f64 = a
-            .iter()
-            .chain(b)
-            .zip(query)
-            .map(|(&x, &y)| f64::from((f64::from(x) * scale) as f32) * f64::from(y))
-            .sum();
-        for &i in positions {
-            out[i] = score;
+        if let Some(positions) = wanted.get(id) {
+            let score = normalized_dot(
+                row.vec,
+                snapshot.feedback_norms.get(row.slot).rocchio,
+                query,
+            );
+            for &i in positions {
+                out[i] = score;
+            }
         }
     });
 }
 
-// Candidate order may differ from physical order. Borrow Arrow slices only while the
-// live fence is held. Missing IDs disable the bridge, just like an incomplete map.
-pub(crate) fn feedback_columns(
+// Never cache visibility across calls. Ordered lookups preserve duplicate candidates.
+fn visible_rows<'a>(
+    snapshot: &'a SegmentSnapshot,
+    guard: &HashSet<String>,
+) -> Vec<Option<RowVec<'a>>> {
+    let mut rows = vec![None; snapshot.total_rows];
+    visit_alive_rows(snapshot, guard, |_, row| rows[row.slot] = Some(row.vec));
+    rows
+}
+
+pub(crate) fn score_slots(snapshot: &SegmentSnapshot, slots: &[i32], query: &[f32]) -> Vec<f64> {
+    let guard = snapshot.live_forget_fence.read().unwrap();
+    let rows = visible_rows(snapshot, &guard);
+    slots
+        .iter()
+        .map(|&s| {
+            let i = s as usize;
+            match rows.get(i).copied().flatten() {
+                Some(row) => normalized_dot(row, snapshot.feedback_norms.get(i).rocchio, query),
+                None => f64::NAN,
+            }
+        })
+        .collect()
+}
+
+pub(crate) fn feedback_mean(
     snapshot: &SegmentSnapshot,
-    ids: &[String],
+    slots: &[i32],
     next: &[i32],
-    queries: &[f32],
+    threshold: f64,
+    bits: &mut [u8],
 ) -> Option<Vec<f64>> {
     let guard = snapshot.live_forget_fence.read().unwrap();
-    let wanted: std::collections::HashMap<_, _> = ids
-        .iter()
-        .enumerate()
-        .map(|(i, id)| (id.as_str(), i))
-        .collect();
-    let mut found = vec![None; ids.len()];
-    visit_alive_rows(snapshot, &guard, |id, row| {
-        if let Some(&i) = wanted.get(id) {
-            found[i] = Some(row.vec);
-        }
-    });
-    if wanted.len() != ids.len() {
-        for (i, id) in ids.iter().enumerate() {
-            found[i] = found[wanted[id.as_str()]];
-        }
-    }
-    let rows: Vec<_> = found.into_iter().collect::<Option<_>>()?;
-    let d = snapshot.dims;
-    let inv: Vec<_> = rows.iter().map(|&v| 1.0 / v.dot_row(v).sqrt()).collect();
-    if !inv.iter().all(|x| x.is_finite()) {
-        return None;
-    }
-    if !queries.is_empty() {
-        let mut out = Vec::with_capacity(rows.len() * (queries.len() / d));
-        for (&row, &scale) in rows.iter().zip(&inv) {
-            for q in queries.chunks_exact(d) {
-                let product = match row {
-                    RowVec::Full(a) => bridge_dot(a, q),
-                    RowVec::Split(a, b) => {
-                        bridge_dot(a, &q[..a.len()]) + bridge_dot(b, &q[a.len()..])
-                    }
-                };
-                out.push(product * scale);
+    let rows = visible_rows(snapshot, &guard);
+    let lookup = |slot: i32| {
+        let i = slot as usize;
+        let row = rows.get(i).copied().flatten()?;
+        let scale = snapshot.feedback_norms.get(i).bridge;
+        scale.is_finite().then_some((row, scale))
+    };
+    let mut mean = vec![0.; snapshot.dims];
+    bits.fill(0);
+    for (i, &slot) in slots.iter().enumerate() {
+        let (row, scale) = lookup(slot)?;
+        row.accum_f64(&mut mean, scale);
+        if next[i] >= 0 {
+            let (other, g) = lookup(slots[next[i] as usize])?;
+            if row.dot_row(other) * scale * g >= threshold {
+                bits[i / 8] |= 1 << (i % 8);
             }
         }
-        return Some(out);
     }
-    let mut out = vec![0.; d + rows.len()];
-    let (mean, adjacent) = out.split_at_mut(d);
-    for (i, &row) in rows.iter().enumerate() {
-        row.accum_f64(mean, inv[i]);
-        if next[i] >= 0 {
-            let j = next[i] as usize;
-            adjacent[i] = row.dot_row(rows[j]) * inv[i] * inv[j];
+    for x in &mut mean {
+        *x /= slots.len() as f64;
+    }
+    Some(mean)
+}
+
+// Stream each row into its final maximum. Session zero never excludes an edge.
+pub(crate) fn feedback_max(
+    snapshot: &SegmentSnapshot,
+    slots: &[i32],
+    queries: &[f32],
+    offsets: &[f64],
+    sessions: &[u32],
+    out: &mut [f64],
+) -> bool {
+    let guard = snapshot.live_forget_fence.read().unwrap();
+    let rows = visible_rows(snapshot, &guard);
+    for (i, &slot) in slots.iter().enumerate() {
+        let Some(row) = rows.get(slot as usize).copied().flatten() else {
+            return false;
+        };
+        let scale = snapshot.feedback_norms.get(slot as usize).bridge;
+        if !scale.is_finite() {
+            return false;
         }
+        let mut best = f64::NEG_INFINITY;
+        for (j, q) in queries.chunks_exact(snapshot.dims).enumerate() {
+            if !sessions.is_empty()
+                && sessions[j] != 0
+                && sessions[j] == sessions[offsets.len() + i]
+            {
+                continue;
+            }
+            let product = match row {
+                RowVec::Full(a) => bridge_dot(a, q),
+                RowVec::Split(a, b) => bridge_dot(a, &q[..a.len()]) + bridge_dot(b, &q[a.len()..]),
+            };
+            let score = product * scale - offsets[j];
+            if score.is_nan() {
+                best = score;
+                break;
+            }
+            best = best.max(score);
+        }
+        out[i] = best;
     }
-    for x in mean {
-        *x /= rows.len() as f64;
-    }
-    Some(out)
+    true
 }
 
 // Four independent double accumulators mirror the bridge's dot1Js.
@@ -381,6 +457,7 @@ fn normalize_f32(src: &[f64]) -> Option<Vec<f32>> {
     Some(src.iter().map(|&x| (x * inv) as f32).collect())
 }
 
+#[cfg(test)]
 fn normalize_vec_f32(src: &[f32]) -> Option<Vec<f32>> {
     let norm_sq: f64 = src.iter().map(|&x| (x as f64) * (x as f64)).sum();
     if norm_sq < EPS_NORM_SQ {

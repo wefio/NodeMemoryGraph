@@ -44,9 +44,21 @@ export interface CjkBigramPostings {
 }
 
 export interface DataFusionVectorAccess {
-  /** Empty queries request [candidate mean, successor cosines]. Otherwise
-   * return row-major normalized products. Null means incomplete visibility. */
-  feedbackColumns?(ids: string[], next: Int32Array, queries: Float32Array): Float64Array | null;
+  resolveSlots(ids: readonly string[]): Int32Array;
+  feedbackMean(
+    slots: Int32Array,
+    next: Int32Array,
+    threshold: number,
+    bits: Uint8Array,
+  ): Float64Array | null;
+  /** Session codes are [edge codes, candidate codes]. Zero never excludes a row. */
+  feedbackMax(
+    slots: Int32Array,
+    queries: Float32Array,
+    offsets: Float64Array,
+    sessions: Uint32Array,
+    out: Float64Array,
+  ): boolean;
   getVectorsByIds(ids: readonly string[]): Map<string, Float32Array>;
   scoreQueryForIds(query: Float32Array, ids: readonly string[]): Float64Array;
 }

@@ -329,6 +329,8 @@ pub struct SegmentSnapshot {
     /// Shared real-time fence for explicit `forgetTopic` revocation so even draining
     /// older snapshots immediately suppress newly forgotten records.
     pub live_forget_fence: Arc<std::sync::RwLock<HashSet<String>>>,
+    /// Write-time raw vector scales, independent of the whitening basis.
+    pub feedback_norms: crate::whitening::FeedbackNorms,
     /// Optional cached corpus PCA whitening basis + per-slot inverse residual norms.
     pub whitening: Option<Arc<crate::whitening::WhiteningState>>,
 }

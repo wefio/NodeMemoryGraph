@@ -569,10 +569,7 @@ function readFeedbackVectors(
   ids: Iterable<string>,
 ) {
   if (!semantic || !usesFeedback(options)) return;
-  if (
-    (page.vectorSoa || (page.datafusionVectors?.feedbackColumns && page.whiteScores)) &&
-    !usesMapFeedback(options)
-  )
+  if ((page.vectorSoa || (page.datafusionVectors && page.whiteScores)) && !usesMapFeedback(options))
     return;
   const vectors = page.datafusionVectors
     ? page.datafusionVectors.getVectorsByIds([...ids])

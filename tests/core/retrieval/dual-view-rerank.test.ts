@@ -20,6 +20,10 @@ import {
 import { rerankCandidatesWithGraph } from "../../../src/engine/operators/piecewise-rerank.ts";
 import type { RerankCandidate, RerankContext } from "../../../src/engine/operators/rerank-types.ts";
 
+function unexpectedBridge(): never {
+  assert.fail("Rocchio must not request bridge feedback");
+}
+
 function makeUnitVec(values: number[]): Float32Array {
   const norm = Math.sqrt(values.reduce((s, v) => s + v * v, 0)) || 1;
   return Float32Array.from(values.map((v) => v / norm));
@@ -240,6 +244,9 @@ test("computeWhitenedScores matches direct whitening identity and supports DataF
     queryText: "Kyoto bullet train",
     queryVector,
     datafusionVectors: {
+      resolveSlots: unexpectedBridge,
+      feedbackMean: unexpectedBridge,
+      feedbackMax: unexpectedBridge,
       getVectorsByIds(ids) {
         fetchedIds.push(...ids);
         const out = new Map<string, Float32Array>();
@@ -405,6 +412,9 @@ test("createMlpV3Residual matches between eager matrix and lazy columns and runs
     queryText: "Kyoto bullet train",
     queryVector,
     datafusionVectors: {
+      resolveSlots: unexpectedBridge,
+      feedbackMean: unexpectedBridge,
+      feedbackMax: unexpectedBridge,
       getVectorsByIds(ids) {
         const out = new Map<string, Float32Array>();
         for (const id of ids) {

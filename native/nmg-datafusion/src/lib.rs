@@ -118,6 +118,7 @@ impl DfCancelHandle {
 }
 
 struct LoadStaging {
+    feedback_norms: whitening::FeedbackNorms,
     revision: Option<u64>,
     next_slot: i32,
     id_to_slot: HashMap<String, (usize, usize)>,
@@ -386,6 +387,7 @@ impl NmgEngine {
             forget_fence: Arc::new(HashSet::new()),
             total_rows: 0,
             live_forget_fence: live_forget_fence.clone(),
+            feedback_norms: Default::default(),
             whitening: None,
         };
         let mut revisions = HashMap::new();
@@ -422,6 +424,7 @@ impl NmgEngine {
         let mut state = self.state.write().unwrap();
         let pc = state.partition_count;
         state.staging = Some(LoadStaging {
+            feedback_norms: Default::default(),
             revision: revision.map(|r| r as u64),
             next_slot: 0,
             id_to_slot: HashMap::new(),
@@ -476,6 +479,7 @@ impl NmgEngine {
             }
             staging.part_rows[p] += added;
         }
+        staging.feedback_norms.append(&cols.vectors, dims, mrl_prefix_dim);
         staging.next_slot += n as i32;
         Ok(n as u32)
     }
@@ -535,6 +539,7 @@ impl NmgEngine {
             forget_fence: state.current.forget_fence.clone(),
             total_rows,
             live_forget_fence: state.live_forget_fence.clone(),
+            feedback_norms: staging.feedback_norms,
             whitening: None,
         };
         snap.whitening = fit_whitening_state(&snap).map(Arc::new);
@@ -604,6 +609,8 @@ impl NmgEngine {
         }
 
         let new_total = state.current.total_rows + n;
+        let mut feedback_norms = state.current.feedback_norms.clone();
+        feedback_norms.append(&cols.vectors, state.dims, state.mrl_prefix_dim);
         let mut bitset = state.current.delete_bitset.grow_to(new_total);
         if !deleted_slots.is_empty() {
             bitset = bitset.with_deleted(&deleted_slots);
@@ -640,6 +647,7 @@ impl NmgEngine {
             forget_fence: fence,
             total_rows: new_total,
             live_forget_fence: state.live_forget_fence.clone(),
+            feedback_norms,
             whitening: None,
         };
         let added_mutations = n + deleted_slots.len();
@@ -715,6 +723,7 @@ impl NmgEngine {
             forget_fence: fence,
             total_rows: state.current.total_rows,
             live_forget_fence: state.live_forget_fence.clone(),
+            feedback_norms: state.current.feedback_norms.clone(),
             whitening: None,
         };
         snap.whitening = if slots.is_empty() {
@@ -814,6 +823,7 @@ impl NmgEngine {
             forget_fence: fence,
             total_rows: state.current.total_rows,
             live_forget_fence: state.live_forget_fence.clone(),
+            feedback_norms: state.current.feedback_norms.clone(),
             whitening: None,
         };
         snap.whitening = fit_whitening_state(&snap).map(Arc::new);
@@ -1214,29 +1224,76 @@ impl NmgEngine {
         Ok(Float64Array::new(out))
     }
 
-    /// Empty queries request a normalized candidate mean and one cosine per
-    /// successor. Otherwise return row-major products for the supplied directions.
+    fn feedback_snapshot(&self, revision: f64) -> Result<SegmentSnapshot> {
+        self.resolve_snapshot_locked(
+            &self.state.read().unwrap(),
+            Some(SnapshotOptions {
+                exact_revision: Some(revision),
+                min_revision: None,
+            }),
+        )
+    }
+
     #[napi]
-    pub fn feedback_columns(
+    pub fn score_query_for_slots(
         &self,
-        ids: Vec<String>,
-        next: Int32Array,
-        queries: Float32Array,
-        options: Option<SnapshotOptions>,
-    ) -> Result<Option<Float64Array>> {
-        let snap = {
-            let state = self.state.read().unwrap();
-            self.resolve_snapshot_locked(&state, options)?
-        };
-        if ids.is_empty()
-            || queries.len() % snap.dims != 0
-            || (queries.is_empty() && next.len() != ids.len())
-            || (!queries.is_empty() && !next.is_empty())
-            || next.iter().any(|&j| j < -1 || j >= ids.len() as i32)
-        {
-            return Err(Error::from_reason("invalid feedback column shape"));
+        query: Float32Array,
+        slots: Int32Array,
+        revision: f64,
+    ) -> Result<Float64Array> {
+        let snap = self.feedback_snapshot(revision)?;
+        if query.len() != snap.dims {
+            return Err(Error::from_reason("query vector length mismatch"));
         }
-        Ok(whitening::feedback_columns(&snap, &ids, &next, &queries).map(Float64Array::new))
+        Ok(Float64Array::new(whitening::score_slots(
+            &snap, &slots, &query,
+        )))
+    }
+
+    #[napi]
+    pub fn feedback_mean(
+        &self,
+        slots: Int32Array,
+        next: Int32Array,
+        threshold: f64,
+        mut bits: Uint8Array,
+        revision: f64,
+    ) -> Result<Option<Float64Array>> {
+        let snap = self.feedback_snapshot(revision)?;
+        if slots.is_empty()
+            || next.len() != slots.len()
+            || bits.len() != slots.len().div_ceil(8)
+            || next.iter().any(|&j| j < -1 || j >= slots.len() as i32)
+        {
+            return Err(Error::from_reason("invalid feedback adjacency"));
+        }
+        Ok(
+            whitening::feedback_mean(&snap, &slots, &next, threshold, &mut bits)
+                .map(Float64Array::new),
+        )
+    }
+
+    #[napi]
+    #[allow(clippy::too_many_arguments)]
+    pub fn feedback_max(
+        &self,
+        slots: Int32Array,
+        queries: Float32Array,
+        offsets: Float64Array,
+        sessions: Uint32Array,
+        mut out: Float64Array,
+        revision: f64,
+    ) -> Result<bool> {
+        let snap = self.feedback_snapshot(revision)?;
+        if out.len() != slots.len()
+            || queries.len() != offsets.len() * snap.dims
+            || (!sessions.is_empty() && sessions.len() != slots.len() + offsets.len())
+        {
+            return Err(Error::from_reason("invalid feedback reduction"));
+        }
+        Ok(whitening::feedback_max(
+            &snap, &slots, &queries, &offsets, &sessions, &mut out,
+        ))
     }
 
     #[napi]
