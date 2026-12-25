@@ -621,10 +621,21 @@ async function evaluateDeferredNodes(
   const selected = lexicalOnly
     ? filterLexicalUnmatched(rawSelected, signals, eligible)
     : rawSelected;
+  const hydrated =
+    page.hydrateSelectedMemories && selected.length
+      ? new Map(
+          page
+            .hydrateSelectedMemories(selected.map((row) => row.memory.id))
+            .map((memory) => [memory.id, memory]),
+        )
+      : undefined;
   const scores = new Map(selected.map((row) => [row.memory.id, row]));
   return hydrateCandidates(
     port,
-    selected.map(({ memory }) => ({ kind: "memory", value: memory })),
+    selected.map(({ memory }) => ({
+      kind: "memory",
+      value: hydrated?.get(memory.id) ?? memory,
+    })),
     options,
     false,
     (rows) =>
@@ -633,7 +644,7 @@ async function evaluateDeferredNodes(
         signals,
         text,
       ),
-    eligible,
+    hydrated ? undefined : eligible,
   );
 }
 

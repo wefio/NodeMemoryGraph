@@ -86,7 +86,9 @@ import {
   projectRelationalMemories,
   projectRelationalMemoriesWithTopology,
   readRelationalCounts,
+  hydrateMemoriesByIds,
   hydrateMemoriesFromRows,
+  readLiteHybridCandidates,
   snapshotHydrator,
   readRelationalLexicalMemoryRows,
   readRelationalLexicalSearchPage,
@@ -550,7 +552,7 @@ export class SqliteMemoryBackend implements MemoryBackend {
     return built;
   }
 
-  private snapshotRecords(
+  private readProjectedOrLiteRecords(
     db: DatabaseSync,
     view: MemoryReadView,
     filter: ReturnType<typeof buildMemoryQueryFilter>,
@@ -558,24 +560,39 @@ export class SqliteMemoryBackend implements MemoryBackend {
     { vectorRead, trace, borrowFrozenRecords }: SnapshotResponseExecution,
   ) {
     if (
-      vectorRead !== "cached-exact" &&
-      !(db === this.writer && db.isTransaction !== false) &&
-      canProjectCandidateQuery(query)
+      vectorRead === "cached-exact" ||
+      (db === this.writer && db.isTransaction !== false) ||
+      !canProjectCandidateQuery(query)
     ) {
-      const proj = this.ensureLiveCandidates(db, view, trace);
-      if (proj) {
-        const memories = measureEvaluation(trace, "sqliteCandidateRows", () => {
-          const records = filterLiveCandidateProjection(proj, query);
-          return borrowFrozenRecords ? records : records.map((record) => structuredClone(record));
-        });
-        trace?.count?.("readCandidateRows", memories.length);
-        return {
-          memories,
-          turns: proj.turns,
-          projection: proj,
-        };
-      }
+      return undefined;
     }
+    const proj = this.ensureLiveCandidates(db, view, trace);
+    if (proj) {
+      const memories = measureEvaluation(trace, "sqliteCandidateRows", () => {
+        const records = filterLiveCandidateProjection(proj, query);
+        return borrowFrozenRecords ? records : records.map((record) => structuredClone(record));
+      });
+      trace?.count?.("readCandidateRows", memories.length);
+      return { memories, turns: proj.turns, projection: proj, lite: false };
+    }
+    if (!borrowFrozenRecords) return undefined;
+    const result = measureEvaluation(trace, "sqliteCandidateRows", () =>
+      readLiteHybridCandidates(db, this.namespace, filter),
+    );
+    trace?.count?.("readCandidateRows", result.memories.length);
+    return { memories: result.memories, turns: result.turns, projection: undefined, lite: true };
+  }
+
+  private snapshotRecords(
+    db: DatabaseSync,
+    view: MemoryReadView,
+    filter: ReturnType<typeof buildMemoryQueryFilter>,
+    query: Partial<MemoryEntityQuery>,
+    execution: SnapshotResponseExecution,
+  ) {
+    const projected = this.readProjectedOrLiteRecords(db, view, filter, query, execution);
+    if (projected) return projected;
+    const { vectorRead, trace } = execution;
     const { hit, key, version } = this.lookupSnapshot(db, view, filter, vectorRead);
     const rows = hit
       ? []
@@ -616,6 +633,7 @@ export class SqliteMemoryBackend implements MemoryBackend {
       memories,
       turns: snapshot?.turns,
       projection: undefined,
+      lite: false,
     };
   }
 
@@ -649,7 +667,7 @@ export class SqliteMemoryBackend implements MemoryBackend {
     }
     const db = this.reader(view);
     const filter = buildMemoryQueryFilter(this.namespace, query, "m");
-    const { memories, turns, projection } = this.snapshotRecords(
+    const { memories, turns, projection, lite } = this.snapshotRecords(
       db,
       view,
       filter,
@@ -688,6 +706,11 @@ export class SqliteMemoryBackend implements MemoryBackend {
     attachHiddenHandle(page, "datafusionVectors", res.datafusionVectors);
     attachHiddenHandle(page, "normalizedStatements", projection?.normalizedStatements);
     attachHiddenHandle(page, "cjkPostings", projection?.cjkPostings);
+    if (lite) {
+      attachHiddenHandle(page, "hydrateSelectedMemories", (selectedIds: readonly string[]) =>
+        hydrateMemoriesByIds(db, this.namespace, selectedIds),
+      );
+    }
     return page;
   }
 
@@ -701,7 +724,7 @@ export class SqliteMemoryBackend implements MemoryBackend {
     const { vectorRead, termPostings, trace, retainPrimaryVectors } = execution;
     const db = this.reader(view);
     const filter = buildMemoryQueryFilter(this.namespace, query, "m");
-    const { memories, turns, projection } = this.snapshotRecords(
+    const { memories, turns, projection, lite } = this.snapshotRecords(
       db,
       view,
       filter,
@@ -745,6 +768,11 @@ export class SqliteMemoryBackend implements MemoryBackend {
     attachHiddenHandle(page, "vectorSoa", vectorSoa);
     attachHiddenHandle(page, "normalizedStatements", projection?.normalizedStatements);
     attachHiddenHandle(page, "cjkPostings", projection?.cjkPostings);
+    if (lite) {
+      attachHiddenHandle(page, "hydrateSelectedMemories", (selectedIds: readonly string[]) =>
+        hydrateMemoriesByIds(db, this.namespace, selectedIds),
+      );
+    }
     return page;
   }
 

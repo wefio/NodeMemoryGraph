@@ -41,6 +41,7 @@ import {
 } from "../backend.ts";
 import { queryBounds } from "../entity-rows.ts";
 import { unboundMemoryNode } from "../../engine/model.ts";
+import { INDEXABLE_MEMORY } from "./sqlite-vec-index.ts";
 
 const SURFACE_TRIGRAM_WEIGHT = 0.35;
 
@@ -50,6 +51,20 @@ export const MEMORY_SELECT_COLUMNS = `m.id, m.statement, m.memory_type, m.status
   m.scope, m.session_id, m.source_session_id, m.has_source_session, m.source_actor, m.node_id,
   m.primary_evidence_id, m.supersedes_id, m.event_time, m.created_at, m.valid_from, m.valid_until,
   m.opened_at, m.promoted_at, m.expires_at, m.access_count, m.last_accessed_at, m.ext_json`;
+
+// Scalar fields consumed during eligibility, fusion, reranking and selection.
+// Heavy columns (scope, ext_json, evidence lists, provenance) stay on disk until
+// the winning IDs are hydrated via hydrateMemoriesByIds.
+const LITE_MEMORY_SELECT_COLUMNS = `m.id, m.node_id, m.primary_evidence_id, m.statement,
+  m.state_key, m.event_time, m.source_actor, m.predicate_key, m.valid_from, m.valid_until,
+  m.status, m.residence, m.expires_at, m.supersedes_id, m.session_id, m.tier, m.created_at,
+  m.storage_state, m.has_source_session, m.source_session_id,
+  CASE WHEN instr(m.ext_json, '"relatedMemoryIds"') > 0 THEN m.ext_json ELSE NULL END,
+  s.session_id, COALESCE(s.ordinal, s.rowid)`;
+
+const EMPTY_SCOPE: MemoryScope = Object.freeze({});
+const EMPTY_MARKERS: MemoryMarker[] = Object.freeze([]) as unknown as MemoryMarker[];
+const EMPTY_IDS: string[] = Object.freeze([]) as unknown as string[];
 
 export interface SqlFilter {
   readonly sql: string;
@@ -249,6 +264,178 @@ export function hydrateMemoriesFromRows(
     memories: rows.map((row) => hydrateMemoryFromRow(row, buckets)),
     relations: buckets.relations,
   };
+}
+
+function loadNamespaceMarkers(
+  db: DatabaseSync,
+  namespace: string,
+): Map<string, MemoryMarker[]> | undefined {
+  let markers: Map<string, MemoryMarker[]> | undefined;
+  const stmt = db.prepare(
+    `SELECT memory_id, kind, attr_json FROM nmg_memory_markers
+     WHERE namespace = ? ORDER BY memory_id, ordinal`,
+  );
+  stmt.setReturnArrays(true);
+  for (const row of stmt.iterate(namespace)) {
+    const id = String(row[0]);
+    const attrStr = String(row[2]);
+    const marker: MemoryMarker = attrStr
+      ? { kind: String(row[1]), attributes: JSON.parse(attrStr) as MemoryMarker["attributes"] }
+      : { kind: String(row[1]) };
+    if (!markers) markers = new Map();
+    const list = markers.get(id);
+    if (list) list.push(marker);
+    else markers.set(id, [marker]);
+  }
+  return markers;
+}
+
+function loadNamespaceRelated(
+  db: DatabaseSync,
+  namespace: string,
+): Map<string, string[]> | undefined {
+  let related: Map<string, string[]> | undefined;
+  const stmt = db.prepare(
+    `SELECT source_id, target_id FROM nmg_memory_relations
+     WHERE namespace = ? AND status = 'consolidated' AND origin = 'related'
+     ORDER BY ordinal, created_at, id`,
+  );
+  stmt.setReturnArrays(true);
+  for (const row of stmt.iterate(namespace)) {
+    const src = String(row[0]);
+    const dst = String(row[1]);
+    if (!related) related = new Map();
+    const list = related.get(src);
+    if (list) list.push(dst);
+    else related.set(src, [dst]);
+  }
+  return related;
+}
+
+function liteStrOrNull(value: unknown): string | null {
+  return value === null || value === undefined || value === "" ? null : String(value);
+}
+
+function buildLiteMemoryRecord(
+  row: readonly unknown[],
+  markers: Map<string, MemoryMarker[]> | undefined,
+  related: Map<string, string[]> | undefined,
+): MemoryRecord {
+  const id = String(row[0]);
+  const primaryEvidence = String(row[2]);
+  const extRaw = row[20];
+  const extRelated =
+    extRaw !== null && extRaw !== undefined
+      ? ((JSON.parse(String(extRaw)) as Record<string, unknown>).relatedMemoryIds as
+          string[] | undefined)
+      : undefined;
+  const record: MemoryRecord = {
+    id,
+    nodeId: String(row[1]),
+    evidenceId: primaryEvidence,
+    evidenceIds: primaryEvidence ? [primaryEvidence] : EMPTY_IDS,
+    statement: String(row[3]),
+    memoryType: "fact",
+    stateKey: liteStrOrNull(row[4]),
+    eventTime: liteStrOrNull(row[5]),
+    sourceActor: String(row[6]) as MemoryActor,
+    truthStatus: "asserted",
+    confidence: null,
+    polarity: null,
+    predicateKey: liteStrOrNull(row[7]),
+    extractMethod: null,
+    claims: null,
+    markers: markers?.get(id) ?? EMPTY_MARKERS,
+    scope: EMPTY_SCOPE,
+    validFrom: liteStrOrNull(row[8]),
+    validUntil: liteStrOrNull(row[9]),
+    status: String(row[10]) as MemoryStatus,
+    resolution: "resolved",
+    openedAt: null,
+    relatedMemoryIds: extRelated ?? related?.get(id) ?? EMPTY_IDS,
+    residence: String(row[11]) as MemoryRecord["residence"],
+    promotedAt: null,
+    expiresAt: liteStrOrNull(row[12]),
+    evidenceRole: "support",
+    supersedesId: liteStrOrNull(row[13]),
+    sessionId: liteStrOrNull(row[14]),
+    tier: Number(row[15]) as MemoryRecord["tier"],
+    importance: 0,
+    accessCount: 0,
+    lastAccessedAt: null,
+    writeReason: "",
+    writeSource: "agent",
+    createdAt: String(row[16]),
+  };
+  const storageState = row[17];
+  if (storageState)
+    record.storageState = String(storageState) as Exclude<MemoryStorageState, "indexed">;
+  const hasSourceSession = Number(row[18] ?? 0);
+  if (hasSourceSession === 1) record.sourceSessionId = String(row[19]);
+  else if (hasSourceSession === 2) record.sourceSessionId = null;
+  return record;
+}
+
+/**
+ * Stream lean ranking-only MemoryRecord shells and turn metadata without
+ * reading ext_json/scope/evidence lists or building json_each joins.
+ * Winning IDs must be hydrated via hydrateMemoriesByIds before returning.
+ */
+export function readLiteHybridCandidates(
+  db: DatabaseSync,
+  namespace: string,
+  filter: SqlFilter,
+): {
+  memories: MemoryRecord[];
+  turns: Map<string, { sessionId: string | null; ordinal: number | null }>;
+} {
+  const markers = loadNamespaceMarkers(db, namespace);
+  const related = loadNamespaceRelated(db, namespace);
+  const memories: MemoryRecord[] = [];
+  const turns = new Map<string, { sessionId: string | null; ordinal: number | null }>();
+  const stmt = db.prepare(
+    `SELECT ${LITE_MEMORY_SELECT_COLUMNS}
+     FROM nmg_memories m
+     LEFT JOIN nmg_sources s ON s.namespace = m.namespace AND s.id = m.primary_evidence_id
+     WHERE ${filter.sql} AND ${INDEXABLE_MEMORY}
+     ORDER BY m.id`,
+  );
+  stmt.setReturnArrays(true);
+  for (const row of stmt.iterate(...filter.bind)) {
+    const arr = row as unknown as readonly unknown[];
+    const record = buildLiteMemoryRecord(arr, markers, related);
+    memories.push(record);
+    const srcSession = arr[21];
+    const srcOrdinal = arr[22];
+    if (record.evidenceId && (srcSession !== null || srcOrdinal !== null)) {
+      turns.set(record.evidenceId, {
+        sessionId: srcSession ? String(srcSession) : null,
+        ordinal: typeof srcOrdinal === "number" && Number.isFinite(srcOrdinal) ? srcOrdinal : null,
+      });
+    }
+  }
+  return { memories, turns };
+}
+
+/** Hydrate full MemoryRecords (all columns, scope, markers, evidence lists) for selected IDs. */
+export function hydrateMemoriesByIds(
+  db: DatabaseSync,
+  namespace: string,
+  ids: readonly string[],
+): MemoryRecord[] {
+  if (!ids.length) return [];
+  const out: MemoryRecord[] = [];
+  for (let offset = 0; offset < ids.length; offset += 512) {
+    const chunk = ids.slice(offset, offset + 512);
+    const clauses = ["m.namespace = ?"];
+    const bind: (string | number)[] = [namespace];
+    appendIdListFilter(clauses, bind, "m.id", chunk, "entity IDs");
+    const rows = db
+      .prepare(`SELECT ${MEMORY_SELECT_COLUMNS} FROM nmg_memories m WHERE ${clauses.join(" AND ")}`)
+      .all(...bind);
+    out.push(...hydrateMemoriesFromRows(db, namespace, rows).memories);
+  }
+  return out;
 }
 
 function appendIdListFilter(
