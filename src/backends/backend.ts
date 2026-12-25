@@ -388,6 +388,7 @@ export interface MemoryHybridPage {
   readonly datafusionVectors?: import("../engine/operators/rerank-types.ts").DataFusionVectorAccess;
   readonly normalizedStatements?: ReadonlyMap<string, string>;
   readonly cjkPostings?: import("../engine/operators/rerank-types.ts").CjkBigramPostings;
+  readonly hydrateSelectedMemories?: (ids: readonly string[]) => MemoryRecord[];
   readonly exhaustive?: true;
   readonly independentMatch?: true;
   candidates: Array<

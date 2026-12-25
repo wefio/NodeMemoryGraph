@@ -13,6 +13,15 @@ import {
   LOCAL_MEMORY_NAMESPACE,
   SqliteMemoryBackend,
 } from "../../src/backends/sqlite/sqlite-backend.ts";
+import {
+  buildMemoryQueryFilter,
+  hydrateMemoriesByIds,
+  hydrateMemoriesFromRows,
+  MEMORY_SELECT_COLUMNS,
+  readLiteHybridCandidates,
+  readSourceTurnMetadata,
+} from "../../src/backends/sqlite/sqlite-relational.ts";
+import { INDEXABLE_MEMORY } from "../../src/backends/sqlite/sqlite-vec-index.ts";
 import { CONVERGED_BIDIR_CROSS_V3_GRAPH } from "../../src/engine/operators/converged-rerank.ts";
 import { MemoryEngine } from "../../src/engine/engine.ts";
 import {
@@ -959,3 +968,93 @@ describe(
     });
   },
 );
+
+describe("tao lite candidate hydration (integration)", () => {
+  it("preserves ranking fields on lite reads and restores full records on late hydration", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "nmg-tao-lite-"));
+    const dbPath = join(dir, "store.sqlite");
+    const backend = new SqliteMemoryBackend(dbPath, "lite-ns");
+    const engine = new MemoryEngine(backend, () => "2026-06-01T00:00:00.000Z");
+    try {
+      const a = await engine.remember(
+        {
+          statement: "Alice keeps telescope calibration notes in observatory",
+          residence: "ltg",
+          sessionId: "s1",
+          scope: { project: "sky" },
+          importance: 0.9,
+          confidence: 0.8,
+          markers: [{ kind: "recall_trigger", attributes: { trigger: "calib" } }],
+          evidenceSource: {
+            sourceMessageId: "msg-1",
+            actor: "user",
+            content: "Alice keeps telescope calibration notes in observatory",
+          },
+        },
+        "op-lite-1",
+      );
+      const b = await engine.remember(
+        {
+          statement: "Alice archived old tripod receipt",
+          residence: "ltg",
+          sessionId: "s1",
+          scope: { project: "sky" },
+          resolution: "open",
+          relatedMemoryIds: [a.memory.id],
+          markers: [{ kind: "forget" }],
+          evidenceSource: {
+            sourceMessageId: "msg-2",
+            actor: "user",
+            content: "Alice archived old tripod receipt",
+          },
+        },
+        "op-lite-2",
+      );
+      const db = new DatabaseSync(dbPath, { readOnly: true });
+      try {
+        const filter = buildMemoryQueryFilter("lite-ns", {}, "m");
+        const lite = readLiteHybridCandidates(db, "lite-ns", filter);
+        const fullRows = db
+          .prepare(
+            `SELECT ${MEMORY_SELECT_COLUMNS} FROM nmg_memories m WHERE ${filter.sql} AND ${INDEXABLE_MEMORY} ORDER BY m.id`,
+          )
+          .all(...filter.bind);
+        const full = hydrateMemoriesFromRows(db, "lite-ns", fullRows).memories;
+        assert.deepEqual(
+          lite.memories.map((m) => m.id),
+          full.map((m) => m.id),
+        );
+        for (let i = 0; i < full.length; i++) {
+          assert.equal(lite.memories[i]!.statement, full[i]!.statement);
+          assert.equal(lite.memories[i]!.sessionId, full[i]!.sessionId);
+          assert.equal(lite.memories[i]!.tier, full[i]!.tier);
+          assert.deepEqual(lite.memories[i]!.markers, full[i]!.markers);
+          assert.deepEqual(lite.memories[i]!.relatedMemoryIds, full[i]!.relatedMemoryIds);
+        }
+        const expectedTurns = readSourceTurnMetadata(
+          db,
+          "lite-ns",
+          full.map((m) => m.evidenceId),
+        );
+        assert.deepEqual(lite.turns, expectedTurns);
+        assert.equal(typeof lite.turns.get(a.memory.evidenceId)?.ordinal, "number");
+        assert.deepEqual(
+          lite.memories.map((m) => m.id),
+          [a.memory.id],
+        );
+        const rehydrated = hydrateMemoriesByIds(db, "lite-ns", [a.memory.id, b.memory.id]);
+        const rehydratedById = new Map(rehydrated.map((m) => [m.id, m]));
+        const fullById = new Map(full.map((m) => [m.id, m]));
+        assert.deepEqual(rehydratedById.get(a.memory.id), fullById.get(a.memory.id));
+        assert.deepEqual(rehydratedById.get(b.memory.id)?.markers, [{ kind: "forget" }]);
+        assert.deepEqual(rehydratedById.get(b.memory.id)?.relatedMemoryIds, [a.memory.id]);
+        assert.deepEqual(rehydratedById.get(b.memory.id)?.scope, { project: "sky" });
+      } finally {
+        db.close();
+      }
+    } finally {
+      await backend.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
