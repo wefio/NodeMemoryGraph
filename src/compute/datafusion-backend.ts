@@ -251,6 +251,10 @@ export interface DataFusionNativeModule {
   dfVecDot(query: Float32Array, isSplitMrl: boolean): DfExprHandle;
   dfVecDotBatch(queryMatrix: Float32Array, queryCount: number, isSplitMrl: boolean): DfExprHandle;
   dfFtsScatter(slots: Int32Array, scores: Float32Array): DfExprHandle;
+  computeTopologyColumns?(
+    columns: Float64Array[],
+    prefixLen: number,
+  ): { rrf2: Float64Array; topoBRank: Float64Array; topoBTidf: Float64Array };
   NmgEngine: new (config: {
     dims: number;
     mrlPrefixDim?: number;
@@ -306,6 +310,12 @@ export function loadDataFusionNative(
   options.observer?.({ reason: `addon_load_failed:${reason}`, revision: 0n, queryShape: "init" });
   if (!options.addonPath) cachedNative = null;
   return null;
+}
+
+/** Return the native parallel topology kernel when the addon is available. */
+export function getNativeTopologyColumns(): DataFusionNativeModule["computeTopologyColumns"] {
+  const mod = cachedNative !== undefined ? cachedNative : loadDataFusionNative();
+  return mod?.computeTopologyColumns;
 }
 
 /** Resolve fixed physical partition count decoupled from runtime admission concurrency. */

@@ -2,6 +2,7 @@ mod expr_api;
 mod plan_api;
 mod runtime;
 mod segment;
+mod topology;
 mod vec_ops;
 mod whitening;
 
@@ -1396,4 +1397,12 @@ impl NmgEngine {
             retained_revisions: state.revisions.len() as u32,
         }
     }
+}
+
+#[napi]
+pub fn compute_topology_columns(
+    mut columns: Vec<Float64Array>,
+    prefix_len: u32,
+) -> Result<topology::TopologyColumnsResult> {
+    topology::compute_topology(&mut columns, prefix_len as usize)
 }

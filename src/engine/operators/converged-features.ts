@@ -1,5 +1,6 @@
 import { computeSmoothBridgeSignal, type SmoothHypergraphMode } from "./hypergraph-joint.ts";
 import { boostJoint, computeJointResponse, type JointMatch } from "./joint-match.ts";
+import { getNativeTopologyColumns } from "../../compute/datafusion-backend.ts";
 import { normalize } from "../memory-normalization.ts";
 import { bm25TfFraction } from "./bm25-pool.ts";
 import type { TurnRuns } from "./match-response.ts";
@@ -207,6 +208,16 @@ function buildTopologyColumns(
   scratch: RankScratch,
 ) {
   const frame10 = [bm25, vec, ...offsetCols];
+  const nativeTopology = bm25.length >= 2048 ? getNativeTopologyColumns() : undefined;
+  if (nativeTopology) {
+    const out = nativeTopology(frame10, 2);
+    return {
+      rrf2: out.rrf2,
+      zOffsets: offsetCols,
+      topoBTidf: out.topoBTidf,
+      topoBRank: out.topoBRank,
+    };
+  }
   // The first two columns are always BM25 and vector, even when constant.
   let rrf2!: Float64Array;
   const topoBRank = reciprocalRankResponse(
