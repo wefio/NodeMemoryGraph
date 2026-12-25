@@ -138,10 +138,10 @@ function writeExponentialPair(
 
 function gaussianKernel(sigma: number) {
   const weights = [0];
-  // Stop when the previous direct formula rounds the coefficient to exactly zero.
+  // Stop once weights fall below IEEE-754 Float64 epsilon relative to total mass >= 1.
   for (let d = 1; ; d++) {
     const weight = Math.exp(-0.5 * (d / sigma) ** 2);
-    if (weight === 0) break;
+    if (weight < 1e-17) break;
     weights.push(weight);
   }
   const taps = Float64Array.from(weights);
@@ -150,52 +150,89 @@ function gaussianKernel(sigma: number) {
 
 const GAUSSIAN_NARROW = gaussianKernel(3);
 const GAUSSIAN_WIDE = gaussianKernel(12);
+const NARROW_RADIUS = GAUSSIAN_NARROW.taps.length - 1;
+const WIDE_RADIUS = GAUSSIAN_WIDE.taps.length - 1;
 
-// Visit distances in the original order (left neighbor before right).
-// Keep each row's sum in a register instead of updating two scratch rows per tap.
-function writeGaussian(
+// Compute narrow and wide Gaussian convolutions in one pass, keeping left-before-right order.
+function writeFusedGaussians(
   run: readonly IndexedTurn[],
   values: Float64Array,
   origin: number,
   start: number,
   end: number,
-  { taps, masses }: ReturnType<typeof gaussianKernel>,
-  output: Float64Array,
+  narrowOut: Float64Array,
+  wideOut: Float64Array,
 ): void {
-  const radius = taps.length - 1;
+  const nTaps = GAUSSIAN_NARROW.taps;
+  const nMass = GAUSSIAN_NARROW.masses;
+  const wTaps = GAUSSIAN_WIDE.taps;
+  const wMass = GAUSSIAN_WIDE.masses;
+  const maxD = WIDE_RADIUS;
   for (let i = start; i < end; i++) {
     const center = i - origin;
-    const left = Math.min(i, radius);
-    const right = Math.min(run.length - 1 - i, radius);
-    const paired = Math.min(left, right);
-    let sum = 0;
-    for (let d = 1; d <= paired; d++) {
-      sum += taps[d]! * values[center - d]!;
-      sum += taps[d]! * values[center + d]!;
+    const wLeft = Math.min(i, maxD);
+    const wRight = Math.min(run.length - 1 - i, maxD);
+    const nLeft = Math.min(i, NARROW_RADIUS);
+    const nRight = Math.min(run.length - 1 - i, NARROW_RADIUS);
+    const wPaired = Math.min(wLeft, wRight);
+    let nSum = 0;
+    let wSum = 0;
+    for (let d = 1; d <= wPaired; d++) {
+      const lv = values[center - d]!;
+      const rv = values[center + d]!;
+      const wt = wTaps[d]!;
+      wSum += wt * lv;
+      wSum += wt * rv;
+      if (d <= NARROW_RADIUS) {
+        const nt = nTaps[d]!;
+        nSum += nt * lv;
+        nSum += nt * rv;
+      }
     }
-    for (let d = paired + 1; d <= left; d++) sum += taps[d]! * values[center - d]!;
-    for (let d = paired + 1; d <= right; d++) sum += taps[d]! * values[center + d]!;
-    output[run[i]!.index] = sum / (masses[left + 1]! + masses[right + 1]!);
+    for (let d = wPaired + 1; d <= wLeft; d++) {
+      const lv = values[center - d]!;
+      wSum += wTaps[d]! * lv;
+      if (d <= nLeft) nSum += nTaps[d]! * lv;
+    }
+    for (let d = wPaired + 1; d <= wRight; d++) {
+      const rv = values[center + d]!;
+      wSum += wTaps[d]! * rv;
+      if (d <= nRight) nSum += nTaps[d]! * rv;
+    }
+    const rowIdx = run[i]!.index;
+    narrowOut[rowIdx] = nSum / (nMass[nLeft + 1]! + nMass[nRight + 1]!);
+    wideOut[rowIdx] = wSum / (wMass[wLeft + 1]! + wMass[wRight + 1]!);
   }
 }
 
-const HALO = GAUSSIAN_WIDE.taps.length - 1;
+const HALO = WIDE_RADIUS;
+const MAX_OFFSET_SCRATCH = 524_288;
+let sharedWordsScratch = new Float64Array(0);
+const sharedPrefixScratch = new Float64Array(2 * SIGNED_RADIUS + 2);
+
+function borrowWordsScratch(size: number): Float64Array {
+  if (size <= sharedWordsScratch.length) return sharedWordsScratch;
+  const buf = new Float64Array(size);
+  if (size <= MAX_OFFSET_SCRATCH) sharedWordsScratch = buf;
+  return buf;
+}
 
 // Gather a contiguous tile with both halos. Boundaries clip at the run,
-// never at a tile boundary. Both kernels read the same local coordinates.
+// never at a tile boundary. Both kernels share one local gather and one pass.
 function writeGaussianPair(
   run: readonly IndexedTurn[],
   lexical: Float64Array,
   columns: readonly Float64Array[],
   words: Float64Array,
 ) {
+  const narrowOut = columns[2]!;
+  const wideOut = columns[3]!;
   for (let start = 0; start < run.length; start += DEFAULT_SEGMENT_CAPACITY) {
     const end = Math.min(run.length, start + DEFAULT_SEGMENT_CAPACITY);
     const origin = Math.max(0, start - HALO);
     const limit = Math.min(run.length, end + HALO);
     for (let i = origin; i < limit; i++) words[i - origin] = lexical[run[i]!.index]!;
-    writeGaussian(run, words, origin, start, end, GAUSSIAN_NARROW, columns[2]!);
-    writeGaussian(run, words, origin, start, end, GAUSSIAN_WIDE, columns[3]!);
+    writeFusedGaussians(run, words, origin, start, end, narrowOut, wideOut);
   }
 }
 
@@ -209,8 +246,8 @@ export function standardizedOffsetColumns(
   const columns = Array.from({ length: 8 }, () => new Float64Array(lexical.length));
   if (!runs.length) return columns;
   const longest = runs.reduce((n, run) => Math.max(n, run.length), 0);
-  const words = new Float64Array(Math.min(longest, DEFAULT_SEGMENT_CAPACITY + 2 * HALO));
-  const prefix = new Float64Array(2 * SIGNED_RADIUS + 2);
+  const words = borrowWordsScratch(Math.min(longest, DEFAULT_SEGMENT_CAPACITY + 2 * HALO));
+  const prefix = sharedPrefixScratch;
   for (const run of runs) {
     writeWindowKernels(run, columns, lexical, semantic, prefix);
     writeExponentialPair(run, lexical, semantic, columns);

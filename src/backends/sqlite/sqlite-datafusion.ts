@@ -194,6 +194,16 @@ async function runDataFusionScoreQuery(
     },
     (plan) => plan.collectSlotScores(whitened?.qWhiteDotMu),
   );
+  let allAlignedValid = aligned.length === ids.length;
+  if (allAlignedValid) {
+    for (let i = 0; i < aligned.length; i++) {
+      const s = aligned[i]!;
+      if (s < 0 || !Number.isFinite(result.raw[s])) {
+        allAlignedValid = false;
+        break;
+      }
+    }
+  }
   const slots = {
     get(id: string) {
       const row = rows.get(id);
@@ -207,6 +217,7 @@ async function runDataFusionScoreQuery(
     whiteScores: result.white ? scoreLookup(result.white, slots) : undefined,
     rawScores: result.raw,
     alignedSlots: aligned,
+    alignedIds: allAlignedValid ? ids : undefined,
     slots,
   };
 }
@@ -214,11 +225,23 @@ async function runDataFusionScoreQuery(
 function makeVectorAccess(
   loaded: LoadedState,
   slots: Pick<ScoreLookup, "get">,
+  alignedIds?: readonly string[],
+  alignedSlots?: Int32Array,
 ): DataFusionVectorAccess {
   const { engine } = loaded.projection;
   const revision = loaded.revision;
   const rev = { exactRevision: revision };
   const resolveSlots = (ids: readonly string[]) => {
+    if (alignedIds && alignedSlots && ids.length === alignedIds.length) {
+      let matched = true;
+      for (let i = 0; i < ids.length; i++) {
+        if (ids[i] !== alignedIds[i]) {
+          matched = false;
+          break;
+        }
+      }
+      if (matched) return alignedSlots;
+    }
     const out = new Int32Array(ids.length);
     for (let i = 0; i < ids.length; i++) out[i] = slots.get(ids[i]!) ?? -1;
     return out;
@@ -462,7 +485,12 @@ export class SqliteDataFusionCoordinator {
         ...(dfRes.whiteScores ? { whiteScores: dfRes.whiteScores } : {}),
         rawScores: dfRes.rawScores,
         alignedSlots: dfRes.alignedSlots,
-        datafusionVectors: makeVectorAccess(snapshot, dfRes.slots),
+        datafusionVectors: makeVectorAccess(
+          snapshot,
+          dfRes.slots,
+          dfRes.alignedIds,
+          dfRes.alignedSlots,
+        ),
         usedDataFusion: true,
       };
     } catch (err) {
