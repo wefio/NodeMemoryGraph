@@ -285,7 +285,6 @@ const FTS_GRAMMATICAL_STOPWORDS = new Set([
   "should",
   "can",
   "could",
-  "may",
   "might",
   "must",
   "to",
