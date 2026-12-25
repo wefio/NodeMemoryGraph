@@ -16,7 +16,13 @@ import { normalize } from "./memory-normalization.ts";
 import { recallTriggersFromStoredMarkers } from "../scheduler/orchestration/recall-triggers.ts";
 import { hostTimeZone, queryEventWindow, referenceTimeZone } from "./advanced-query.ts";
 import { hybridScore, lexicalTextScore, searchTerms } from "./operators/search-ranking.ts";
-import type { MemoryContext, MemorySearchResult, NodeRelation, TesseraHit } from "./types.ts";
+import type {
+  MemoryContext,
+  MemoryRecord,
+  MemorySearchResult,
+  NodeRelation,
+  TesseraHit,
+} from "./types.ts";
 import type {
   HybridCandidateColumns,
   MemoryEntity,
@@ -469,6 +475,14 @@ function compareHybrid(a: RankableMemory, b: RankableMemory) {
   return a.memory.id < b.memory.id ? -1 : Number(a.memory.id > b.memory.id);
 }
 
+function loadHydratedMemoryMap(
+  page: MemoryHybridPage,
+  ids: readonly string[],
+): Map<string, MemoryRecord> | undefined {
+  if (!page.hydrateSelectedMemories || ids.length === 0) return undefined;
+  return new Map(page.hydrateSelectedMemories(ids).map((memory) => [memory.id, memory]));
+}
+
 function attachHybridScores(
   selected: readonly SearchCandidate[],
   byId: HybridSignals,
@@ -744,14 +758,10 @@ async function evaluateDeferredColumnar(
     if (chosenIds.has(id)) idxById.set(id, eligibleIdx[i]!);
   }
   const selectedSignals = buildSelectedColumnSignals(columns, rawSelected, idxById);
-  const hydrated =
-    page.hydrateSelectedMemories && rawSelected.length
-      ? new Map(
-          page
-            .hydrateSelectedMemories(rawSelected.map((row) => row.memory.id))
-            .map((memory) => [memory.id, memory]),
-        )
-      : undefined;
+  const hydrated = loadHydratedMemoryMap(
+    page,
+    rawSelected.map((row) => row.memory.id),
+  );
   const scores = new Map(rawSelected.map((row) => [row.memory.id, row]));
   return hydrateCandidates(
     port,
@@ -763,7 +773,7 @@ async function evaluateDeferredColumnar(
     false,
     (rows) =>
       attachHybridScores(
-        rows.map((row) => ({ ...row, ...scores.get(row.memory.id)! })),
+        rows.map((row) => ({ ...row, ...scores.get(row.memory.id)!, memory: row.memory })),
         selectedSignals,
         text,
       ),
@@ -831,14 +841,10 @@ async function evaluateDeferredNodes(
   const selected = lexicalOnly
     ? filterLexicalUnmatched(rawSelected, signals, eligible)
     : rawSelected;
-  const hydrated =
-    page.hydrateSelectedMemories && selected.length
-      ? new Map(
-          page
-            .hydrateSelectedMemories(selected.map((row) => row.memory.id))
-            .map((memory) => [memory.id, memory]),
-        )
-      : undefined;
+  const hydrated = loadHydratedMemoryMap(
+    page,
+    selected.map((row) => row.memory.id),
+  );
   const scores = new Map(selected.map((row) => [row.memory.id, row]));
   return hydrateCandidates(
     port,
@@ -850,7 +856,7 @@ async function evaluateDeferredNodes(
     false,
     (rows) =>
       attachHybridScores(
-        rows.map((row) => ({ ...row, ...scores.get(row.memory.id)! })),
+        rows.map((row) => ({ ...row, ...scores.get(row.memory.id)!, memory: row.memory })),
         signals,
         text,
       ),
@@ -1022,7 +1028,14 @@ function evaluateHybridPage(
             ranked.map((row) => row.memory),
           )
         : rawSelected;
-      return attachHybridScores(selected, signals, text);
+      const hydrated = loadHydratedMemoryMap(
+        page,
+        selected.map((row) => row.memory.id),
+      );
+      const restored = hydrated
+        ? selected.map((row) => ({ ...row, memory: hydrated.get(row.memory.id) ?? row.memory }))
+        : selected;
+      return attachHybridScores(restored, signals, text);
     },
   );
 }

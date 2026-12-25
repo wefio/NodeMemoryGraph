@@ -1,4 +1,5 @@
 import { measureEvaluation } from "../../compute/evaluation-timing.ts";
+import { currentResidentMemoryLimit } from "../../compute/runtime/scheduler.ts";
 import { existsSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -57,6 +58,7 @@ import {
   estimateCandidateBytes,
   fitsSnapshot,
   filterLiveCandidateProjection,
+  resolveCandidateProjectionLimits,
   type LiveCandidateProjection,
 } from "./sqlite-candidate-projection.ts";
 import { SqliteMemoryVectors } from "./sqlite-vectors.ts";
@@ -539,6 +541,7 @@ export class SqliteMemoryBackend implements MemoryBackend {
     ) {
       return cur;
     }
+    const limits = resolveCandidateProjectionLimits(currentResidentMemoryLimit());
     const built = measureEvaluation(trace, "sqliteCandidateRows", () =>
       buildLiveCandidateProjection(
         db,
@@ -547,6 +550,8 @@ export class SqliteMemoryBackend implements MemoryBackend {
         version,
         changes,
         (evidenceIds) => sourceTurns(db, this.namespace, evidenceIds),
+        true,
+        limits,
       ),
     );
     this.liveCandidates = built;
@@ -577,7 +582,10 @@ export class SqliteMemoryBackend implements MemoryBackend {
       trace?.count?.("readCandidateRows", memories.length);
       return { memories, turns: proj.turns, projection: proj, lite: Boolean(proj.lite) };
     }
-    if (!borrowFrozenRecords) return undefined;
+    const limits = resolveCandidateProjectionLimits(currentResidentMemoryLimit());
+    if (!borrowFrozenRecords || limits.liteMaxRows <= 0 || limits.maxTextUnits <= 0) {
+      return undefined;
+    }
     const result = measureEvaluation(trace, "sqliteCandidateRows", () =>
       readLiteHybridCandidates(db, this.namespace, filter),
     );
