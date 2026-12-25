@@ -225,8 +225,8 @@ function makeVectorAccess(
     resolveSlots,
     feedbackMean: (order, next, threshold, bits) =>
       engine.feedbackMean(order, next, threshold, bits, revision),
-    feedbackMax: (order, queries, offsets, sessions, out) =>
-      engine.feedbackMax(order, queries, offsets, sessions, out, revision),
+    feedbackMax: (order, queries, offsets, sessions, out, rocchio) =>
+      engine.feedbackMax(order, queries, offsets, sessions, out, revision, rocchio),
     getVectorsByIds(ids: readonly string[]): Map<string, Float32Array> {
       const list = [...ids];
       const fetched = engine.getVectorsByIds(list, rev);

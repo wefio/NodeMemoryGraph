@@ -7,6 +7,7 @@
 
 import {
   sharedConstrainedBridge,
+  constrainedBridge,
   rerankSetHypergraph,
   type SetHypergraphOptions,
   type SmoothHypergraphMode,
@@ -34,8 +35,9 @@ import {
   scoreConvergedCandidates,
   scoreConvergedPrefix,
   scoreSmoothHypergraphPrefix,
+  prepareOrdinaryPrefix,
 } from "./converged-scorer.ts";
-import { createMlpV3Residual } from "./dual-view-rerank.ts";
+import { createMlpV3Residual, prepareRocchioProbe } from "./dual-view-rerank.ts";
 import { standardizeResponse } from "./response-readout.ts";
 import { qkvOperators, qkvGraph } from "./qkv.ts";
 import { positiveReadout } from "./bounded-readout.ts";
@@ -311,6 +313,15 @@ function readScores(context: RerankContext, rawScores: Float64Array, feedback: b
   return { scores: rows.map(({ index, score }) => ({ id: candidates[index]!.id, score })) };
 }
 
+function maybePrepareRocchioProbe(
+  context: RerankContext,
+  smoothOpt: SmoothHypergraphOptions | undefined,
+): RerankContext["rocchioProbe"] {
+  if (context.candidates.length < TINY_POOL_THRESHOLD) return undefined;
+  if (smoothOpt?.mode !== "bidir_cross" || smoothOpt.residualModel !== "mlp_v3") return undefined;
+  return prepareRocchioProbe(context);
+}
+
 function evaluateBridgeColumns(
   context: RerankContext,
   match: ConvergedMatchResponses,
@@ -318,25 +329,37 @@ function evaluateBridgeColumns(
   joint: JointMatch | undefined,
   smoothOpt: SmoothHypergraphOptions | undefined,
 ) {
+  const probe = maybePrepareRocchioProbe(context, smoothOpt);
+  if (probe) context = { ...context, rocchioProbe: probe };
   const scan = smoothOpt?.mode === "bidir_cross" ? context.sharedScan : undefined;
   const columns = evaluateConvergedColumns(
     context,
     match,
     turns,
     joint,
-    scan ? undefined : smoothOpt?.mode,
-    !!smoothOpt?.selection?.unmetTailSlots,
+    scan || probe ? undefined : smoothOpt?.mode,
+    Boolean(smoothOpt?.selection?.unmetTailSlots),
   );
-  if (!scan) return columns;
-  return sharedConstrainedBridge(
-    scan,
+  if (!scan && !probe) return columns;
+  const ordinaryPrefix =
+    probe && smoothOpt
+      ? prepareOrdinaryPrefix(columns, context, smoothOpt, context.terminalLimit)
+      : undefined;
+  const args = [
     context,
     match.normalizedStatements,
     match.queryText,
     columns.zF0,
     columns.topoBTidf,
     true,
-  ).then((sparseBridge) => ({ ...columns, sparseBridge }));
+  ] as const;
+  const finish = (sparseBridge: Float64Array | 0) => {
+    const result = { ...columns, sparseBridge, ordinaryPrefix };
+    return probe ? { ...result, smoothResidual: createMlpV3Residual(result, context) } : result;
+  };
+  return scan
+    ? sharedConstrainedBridge(scan, ...args).then(finish)
+    : finish(constrainedBridge(...args));
 }
 
 export const {

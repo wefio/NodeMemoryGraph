@@ -588,6 +588,12 @@ export function evaluateConvergedResponses(
 }
 
 export type ConvergedColumns = ReturnType<typeof evaluateConvergedColumns> & {
+  readonly ordinaryPrefix?: {
+    readonly base: Float64Array;
+    readonly order: Uint32Array;
+    readonly limit: number;
+    readonly maxWeight: number;
+  };
   /** Optional candidate-local correction for the bounded smooth readout. */
   readonly smoothResidual?: (index: number) => number;
 };

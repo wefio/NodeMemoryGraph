@@ -760,12 +760,36 @@ describe(
       assert.equal(afterForget[0], null);
     });
 
+    it("keeps parallel feedback bit-exact across uneven chunks and duplicate slots", () => {
+      const dims = 256;
+      const n = 4101;
+      const batch = makeSyntheticBatch(n, dims, 17, 32);
+      const slots = Int32Array.from({ length: n }, (_, i) => (i * 13) % (n - 1));
+      const next = Int32Array.from(slots, (_, i) => (i + 1) % n);
+      const offsets = Float64Array.of(0.1, -0.2);
+      const q = batch.vectors.slice(0, 2 * dims);
+      const probe = batch.vectors.slice(2 * dims, 3 * dims);
+      function run(partitionCount: number) {
+        const { engine } = new DataFusionProjection({ dims, partitionCount, native: native! });
+        engine.loadSealed(batch, 1);
+        const bits = new Uint8Array(Math.ceil(n / 8));
+        const mean = engine.feedbackMean(slots, next, 0, bits, 1);
+        assert.ok(mean);
+        const out = new Float64Array(2 * n);
+        assert.ok(engine.feedbackMax(slots, q, offsets, new Uint32Array(), out, 1, probe));
+        assert.deepEqual(out.subarray(n), engine.scoreQueryForSlots(probe, slots, 1));
+        return { mean, bits, out };
+      }
+      assert.deepEqual(run(3), run(1));
+    });
+
     for (const mrlPrefixDim of [undefined, 3]) {
       it(`scores aligned feedback columns with fences (prefix ${mrlPrefixDim ?? "full"})`, () => {
         const dims = 8;
         const { engine } = new DataFusionProjection({
           dims,
           partitionCount: 2,
+          maxRetainedRevisions: 3,
           mrlPrefixDim,
           native: native!,
         });
@@ -794,6 +818,13 @@ describe(
         assert.ok(engine.feedbackMax(slots, q, offsets, Uint32Array.of(1, 2, 2, 1), out, 1));
         assert.deepEqual([...out], [0, 0.55]);
         const first = q.subarray(0, dims);
+        const fused = new Float64Array(2 * slots.length);
+        const sessions = Uint32Array.of(1, 2, 2, 1);
+        assert.ok(engine.feedbackMax(slots, q, offsets, sessions, fused, 1, first));
+        assert.deepEqual(fused.subarray(0, slots.length), out);
+        assert.deepEqual(fused.subarray(slots.length), engine.scoreQueryForSlots(first, slots, 1));
+        assert.throws(() => engine.feedbackMax(slots, q, offsets, sessions, out, 1, first));
+        assert.throws(() => engine.feedbackMax(slots, q, offsets, sessions, fused, 1, q));
         assert.deepEqual(
           engine.scoreQueryForSlots(first, Int32Array.of(1, 0, 0), 1),
           Float64Array.of(0, Math.fround(0.6), Math.fround(0.6)),
@@ -807,6 +838,7 @@ describe(
         assert.equal(engine.feedbackMean(slots, next, 0, bits, 2), null);
         assert.ok(engine.feedbackMean(slots, next, 0, bits, 1));
         engine.deleteIds([ids[1]!], true, 3);
+        assert.equal(engine.feedbackMax(slots, q, offsets, sessions, fused, 1, first), false);
         assert.equal(
           engine.feedbackMax(Int32Array.of(0, 2), q, offsets, new Uint32Array(), out, 2),
           false,
@@ -864,6 +896,7 @@ describe(
         const score = index.scoresWithDataFusionAsync.bind(index);
         let fetched = 0,
           scored = 0,
+          fused = 0,
           batches = 0;
         index.scoresWithDataFusionAsync = async (...args) => {
           const result = await score(...args);
@@ -882,6 +915,11 @@ describe(
           };
           access.feedbackMax = (...args) => {
             batches++;
+            if (args[5]) {
+              assert.equal(batches, 1);
+              assert.equal(args[4].length, docs.length * 2);
+              fused++;
+            }
             return reduce(...args);
           };
           return result;
@@ -895,7 +933,8 @@ describe(
           fetched >= 5 && fetched < docs.length,
           JSON.stringify({ fetched, scored, batches }),
         );
-        assert.equal(scored, docs.length);
+        assert.equal(scored, 0);
+        assert.equal(fused, 1);
         assert.ok(batches >= 1);
         assert.deepEqual(
           primary.results.map((r) => r.memory.id),

@@ -118,121 +118,90 @@ fn collect_alive_rows<'a>(
     out
 }
 
+struct BatchRows<'a> {
+    slots: &'a ArrowI32,
+    ids: &'a StringArray,
+    first: &'a [f32],
+    width: usize,
+    tail: Option<(&'a [f32], usize)>,
+}
+
+impl<'a> BatchRows<'a> {
+    fn row(&self, i: usize) -> RowVec<'a> {
+        let first = &self.first[i * self.width..(i + 1) * self.width];
+        match self.tail {
+            Some((tail, d)) => RowVec::Split(first, &tail[i * d..(i + 1) * d]),
+            None => RowVec::Full(first),
+        }
+    }
+}
+
+fn batches(snapshot: &SegmentSnapshot) -> impl Iterator<Item = BatchRows<'_>> {
+    let width = snapshot
+        .mrl_prefix_dim
+        .filter(|&p| p > 0 && p < snapshot.dims)
+        .unwrap_or(snapshot.dims);
+    snapshot
+        .partitions
+        .iter()
+        .flat_map(|p| p.batches.iter())
+        .filter(|b| b.num_rows() > 0)
+        .map(move |batch| {
+            let values = |i: usize, d: usize| {
+                let list = batch
+                    .column(i)
+                    .as_any()
+                    .downcast_ref::<FixedSizeListArray>()
+                    .unwrap();
+                let arr = list.values().as_any().downcast_ref::<ArrowF32>().unwrap();
+                &arr.values()[list.offset() * d..]
+            };
+            let tail = snapshot.dims - width;
+            BatchRows {
+                slots: batch.column(0).as_any().downcast_ref().unwrap(),
+                ids: batch.column(1).as_any().downcast_ref().unwrap(),
+                first: values(7, width),
+                width,
+                tail: (tail > 0).then(|| (values(8, tail), tail)),
+            }
+        })
+}
+
+fn visible(
+    snapshot: &SegmentSnapshot,
+    guard: &HashSet<String>,
+    slot: usize,
+    batch: &BatchRows<'_>,
+    i: usize,
+) -> bool {
+    if snapshot.delete_bitset.deleted_count() > 0 && snapshot.delete_bitset.is_deleted(slot) {
+        return false;
+    }
+    if snapshot.forget_fence.is_empty() && guard.is_empty() {
+        return true;
+    }
+    let id = batch.ids.value(i);
+    !snapshot.forget_fence.contains(id) && !guard.contains(id)
+}
+
 fn visit_alive_rows<'a>(
     snapshot: &'a SegmentSnapshot,
     live_guard: &HashSet<String>,
     mut visit: impl FnMut(&str, AliveRow<'a>),
 ) {
-    let dims = snapshot.dims;
-    let split = match snapshot.mrl_prefix_dim {
-        Some(p) if p > 0 && p < dims => Some((p, dims - p)),
-        _ => None,
-    };
-    let has_deletes = snapshot.delete_bitset.deleted_count() > 0;
-    let has_fence = !snapshot.forget_fence.is_empty() || !live_guard.is_empty();
-
-    for part in snapshot.partitions.iter() {
-        for batch in part.batches.iter() {
-            let n = batch.num_rows();
-            if n == 0 {
+    for batch in batches(snapshot) {
+        for i in 0..batch.slots.len() {
+            let Ok(slot) = usize::try_from(batch.slots.value(i)) else {
                 continue;
-            }
-            let slots = batch.column(0).as_any().downcast_ref::<ArrowI32>().unwrap();
-            let ids = batch
-                .column(1)
-                .as_any()
-                .downcast_ref::<StringArray>()
-                .unwrap();
-            match split {
-                Some((p, tail)) => {
-                    let pl = batch
-                        .column(7)
-                        .as_any()
-                        .downcast_ref::<FixedSizeListArray>()
-                        .unwrap();
-                    let tl = batch
-                        .column(8)
-                        .as_any()
-                        .downcast_ref::<FixedSizeListArray>()
-                        .unwrap();
-                    let pv = pl
-                        .values()
-                        .as_any()
-                        .downcast_ref::<ArrowF32>()
-                        .unwrap()
-                        .values();
-                    let tv = tl
-                        .values()
-                        .as_any()
-                        .downcast_ref::<ArrowF32>()
-                        .unwrap()
-                        .values();
-                    let p_off = pl.offset() * p;
-                    let t_off = tl.offset() * tail;
-                    for r in 0..n {
-                        let s = slots.value(r);
-                        if s < 0 {
-                            continue;
-                        }
-                        let slot = s as usize;
-                        if has_deletes && snapshot.delete_bitset.is_deleted(slot) {
-                            continue;
-                        }
-                        if has_fence {
-                            let id = ids.value(r);
-                            if snapshot.forget_fence.contains(id) || live_guard.contains(id) {
-                                continue;
-                            }
-                        }
-                        visit(
-                            ids.value(r),
-                            AliveRow {
-                                slot,
-                                vec: RowVec::Split(
-                                    &pv[p_off + r * p..p_off + (r + 1) * p],
-                                    &tv[t_off + r * tail..t_off + (r + 1) * tail],
-                                ),
-                            },
-                        );
-                    }
-                }
-                None => {
-                    let vl = batch
-                        .column(7)
-                        .as_any()
-                        .downcast_ref::<FixedSizeListArray>()
-                        .unwrap();
-                    let vv = vl
-                        .values()
-                        .as_any()
-                        .downcast_ref::<ArrowF32>()
-                        .unwrap()
-                        .values();
-                    let v_off = vl.offset() * dims;
-                    for r in 0..n {
-                        let s = slots.value(r);
-                        if s < 0 {
-                            continue;
-                        }
-                        let slot = s as usize;
-                        if has_deletes && snapshot.delete_bitset.is_deleted(slot) {
-                            continue;
-                        }
-                        if has_fence {
-                            let id = ids.value(r);
-                            if snapshot.forget_fence.contains(id) || live_guard.contains(id) {
-                                continue;
-                            }
-                        }
-                        visit(
-                            ids.value(r),
-                            AliveRow {
-                                slot,
-                                vec: RowVec::Full(&vv[v_off + r * dims..v_off + (r + 1) * dims]),
-                            },
-                        );
-                    }
-                }
+            };
+            if visible(snapshot, live_guard, slot, &batch, i) {
+                visit(
+                    batch.ids.value(i),
+                    AliveRow {
+                        slot,
+                        vec: batch.row(i),
+                    },
+                );
             }
         }
     }
@@ -271,7 +240,8 @@ impl FeedbackNorms {
     }
 
     pub fn resident_bytes(&self, seen: &mut HashSet<usize>) -> usize {
-        self.0.iter()
+        self.0
+            .iter()
             .filter(|page| seen.insert(std::sync::Arc::as_ptr(page) as usize))
             .map(|page| page.capacity() * size_of::<Scales>())
             .sum()
@@ -315,29 +285,93 @@ pub(crate) fn score_normalized(
     });
 }
 
-// Never cache visibility across calls. Ordered lookups preserve duplicate candidates.
-fn visible_rows<'a>(
+// Cache physical addresses only. Every operation holds a fresh live fence read guard.
+fn lookup_rows<'a>(
     snapshot: &'a SegmentSnapshot,
-    guard: &HashSet<String>,
-) -> Vec<Option<RowVec<'a>>> {
-    let mut rows = vec![None; snapshot.total_rows];
-    visit_alive_rows(snapshot, guard, |_, row| rows[row.slot] = Some(row.vec));
-    rows
+    guard: &'a HashSet<String>,
+) -> impl Fn(i32) -> Option<RowVec<'a>> + Sync + 'a {
+    let views: Vec<_> = batches(snapshot).collect();
+    let locations = snapshot.feedback_locations.get_or_init(|| {
+        let mut index = vec![[u32::MAX, 0]; snapshot.total_rows];
+        for (b, view) in views.iter().enumerate() {
+            for i in 0..view.slots.len() {
+                let s = view.slots.value(i);
+                if s >= 0 {
+                    index[s as usize] = [b as u32, i as u32];
+                }
+            }
+        }
+        index
+    });
+    move |slot| {
+        let slot = slot as usize;
+        let &[b, i] = locations.get(slot)?;
+        let view = views.get(b as usize)?;
+        visible(snapshot, guard, slot, view, i as usize).then(|| view.row(i as usize))
+    }
+}
+
+fn workers(snapshot: &SegmentSnapshot, n: usize) -> usize {
+    if n.saturating_mul(snapshot.dims) < 1 << 20 {
+        return 1;
+    }
+    snapshot
+        .partitions
+        .len()
+        .min(std::thread::available_parallelism().map_or(1, usize::from))
+        .clamp(1, 8)
+}
+
+// Disjoint output ranges preserve the input order and each dot product's reduction order.
+fn parallel_rows(
+    out: &mut [f64],
+    extra: &mut [f64],
+    width: usize,
+    f: impl Fn(usize) -> Option<(f64, f64)> + Sync,
+) -> bool {
+    let run = |start: usize, dst: &mut [f64], second: &mut [f64]| {
+        for (i, x) in dst.iter_mut().enumerate() {
+            let Some((v, w)) = f(start + i) else {
+                return false;
+            };
+            *x = v;
+            if !second.is_empty() {
+                second[i] = w;
+            }
+        }
+        true
+    };
+    if width == 1 || out.is_empty() {
+        return run(0, out, extra);
+    }
+    let chunk = out.len().div_ceil(width);
+    std::thread::scope(|scope| {
+        let mut rest = extra;
+        let mut jobs = Vec::new();
+        for (j, dst) in out.chunks_mut(chunk).enumerate() {
+            let (second, next) = rest.split_at_mut(rest.len().min(dst.len()));
+            rest = next;
+            let run = &run;
+            jobs.push(scope.spawn(move || run(j * chunk, dst, second)));
+        }
+        jobs.into_iter().all(|job| job.join().unwrap())
+    })
 }
 
 pub(crate) fn score_slots(snapshot: &SegmentSnapshot, slots: &[i32], query: &[f32]) -> Vec<f64> {
     let guard = snapshot.live_forget_fence.read().unwrap();
-    let rows = visible_rows(snapshot, &guard);
-    slots
-        .iter()
-        .map(|&s| {
-            let i = s as usize;
-            match rows.get(i).copied().flatten() {
-                Some(row) => normalized_dot(row, snapshot.feedback_norms.get(i).rocchio, query),
-                None => f64::NAN,
-            }
-        })
-        .collect()
+    let lookup = lookup_rows(snapshot, &guard);
+    let mut out = vec![f64::NAN; slots.len()];
+    parallel_rows(&mut out, &mut [], workers(snapshot, slots.len()), |i| {
+        let s = slots[i];
+        Some((
+            lookup(s).map_or(f64::NAN, |row| {
+                normalized_dot(row, snapshot.feedback_norms.get(s as usize).rocchio, query)
+            }),
+            0.,
+        ))
+    });
+    out
 }
 
 pub(crate) fn feedback_mean(
@@ -348,32 +382,58 @@ pub(crate) fn feedback_mean(
     bits: &mut [u8],
 ) -> Option<Vec<f64>> {
     let guard = snapshot.live_forget_fence.read().unwrap();
-    let rows = visible_rows(snapshot, &guard);
+    let rows = lookup_rows(snapshot, &guard);
     let lookup = |slot: i32| {
-        let i = slot as usize;
-        let row = rows.get(i).copied().flatten()?;
-        let scale = snapshot.feedback_norms.get(i).bridge;
+        let row = rows(slot)?;
+        let scale = snapshot.feedback_norms.get(slot as usize).bridge;
         scale.is_finite().then_some((row, scale))
     };
     let mut mean = vec![0.; snapshot.dims];
     bits.fill(0);
-    for (i, &slot) in slots.iter().enumerate() {
-        let (row, scale) = lookup(slot)?;
-        row.accum_f64(&mut mean, scale);
-        if next[i] >= 0 {
-            let (other, g) = lookup(slots[next[i] as usize])?;
-            if row.dot_row(other) * scale * g >= threshold {
-                bits[i / 8] |= 1 << (i % 8);
+    // Keep the mean in candidate order. Adjacent-row comparisons are independent.
+    let adjacency = |start: usize, bytes: &mut [u8]| {
+        for (j, byte) in bytes.iter_mut().enumerate() {
+            let first = start + 8 * j;
+            for i in first..(first + 8).min(slots.len()) {
+                if next[i] < 0 {
+                    continue;
+                }
+                let (row, scale) = lookup(slots[i])?;
+                let (other, g) = lookup(slots[next[i] as usize])?;
+                if row.dot_row(other) * scale * g >= threshold {
+                    *byte |= 1 << (i % 8);
+                }
             }
         }
-    }
+        Some(())
+    };
+    let width = workers(snapshot, slots.len());
+    std::thread::scope(|scope| {
+        let mut jobs = Vec::new();
+        if width == 1 {
+            adjacency(0, bits)?;
+        } else {
+            let size = bits.len().div_ceil(width - 1).max(1);
+            for (j, bytes) in bits.chunks_mut(size).enumerate() {
+                let adjacency = &adjacency;
+                jobs.push(scope.spawn(move || adjacency(j * size * 8, bytes)));
+            }
+        }
+        for &slot in slots {
+            let (row, scale) = lookup(slot)?;
+            row.accum_f64(&mut mean, scale);
+        }
+        for job in jobs {
+            job.join().unwrap()?;
+        }
+        Some(())
+    })?;
     for x in &mut mean {
         *x /= slots.len() as f64;
     }
     Some(mean)
 }
 
-// Stream each row into its final maximum. Session zero never excludes an edge.
 pub(crate) fn feedback_max(
     snapshot: &SegmentSnapshot,
     slots: &[i32],
@@ -381,16 +441,17 @@ pub(crate) fn feedback_max(
     offsets: &[f64],
     sessions: &[u32],
     out: &mut [f64],
+    rocchio: Option<&[f32]>,
 ) -> bool {
     let guard = snapshot.live_forget_fence.read().unwrap();
-    let rows = visible_rows(snapshot, &guard);
-    for (i, &slot) in slots.iter().enumerate() {
-        let Some(row) = rows.get(slot as usize).copied().flatten() else {
-            return false;
-        };
-        let scale = snapshot.feedback_norms.get(slot as usize).bridge;
-        if !scale.is_finite() {
-            return false;
+    let lookup = lookup_rows(snapshot, &guard);
+    let (best, feedback) = out.split_at_mut(slots.len());
+    parallel_rows(best, feedback, workers(snapshot, slots.len()), |i| {
+        let slot = slots[i];
+        let row = lookup(slot)?;
+        let scales = snapshot.feedback_norms.get(slot as usize);
+        if !scales.bridge.is_finite() {
+            return None;
         }
         let mut best = f64::NEG_INFINITY;
         for (j, q) in queries.chunks_exact(snapshot.dims).enumerate() {
@@ -404,16 +465,18 @@ pub(crate) fn feedback_max(
                 RowVec::Full(a) => bridge_dot(a, q),
                 RowVec::Split(a, b) => bridge_dot(a, &q[..a.len()]) + bridge_dot(b, &q[a.len()..]),
             };
-            let score = product * scale - offsets[j];
+            let score = product * scales.bridge - offsets[j];
             if score.is_nan() {
                 best = score;
                 break;
             }
             best = best.max(score);
         }
-        out[i] = best;
-    }
-    true
+        Some((
+            best,
+            rocchio.map_or(0., |q| normalized_dot(row, scales.rocchio, q)),
+        ))
+    })
 }
 
 // Four independent double accumulators mirror the bridge's dot1Js.

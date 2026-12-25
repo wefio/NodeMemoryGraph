@@ -730,11 +730,10 @@ function buildRocchioQuery(
   return normalizeVec(qPrfRaw, dim);
 }
 
-function computeRocchioWithDataFusion(context: RerankContext, qRaw: Float32Array): Float64Array {
-  const { candidates, datafusionVectors } = context;
-  const n = candidates.length;
+export function prepareRocchioProbe(context: RerankContext): RerankContext["rocchioProbe"] {
+  const { candidates, datafusionVectors, queryVector: qRaw } = context;
+  if (!datafusionVectors || !qRaw?.length || context.vectorSoa || context.feedbackVectors) return;
   const dim = qRaw.length;
-  if (!datafusionVectors) return new Float64Array(n);
   const order = rocchioPrefix(candidates, ROCCHIO_TOP_K * 4);
   const anchors: number[] = [];
   const anchorVecs = new Map<number, Float32Array>();
@@ -754,22 +753,27 @@ function computeRocchioWithDataFusion(context: RerankContext, qRaw: Float32Array
       if (anchors.length >= ROCCHIO_TOP_K) break;
     }
   }
-  if (anchors.length === 0) return new Float64Array(n);
-  const qPrf = buildRocchioQuery(candidates, anchors, (idx) => anchorVecs.get(idx)!, qRaw, dim);
-  const rawScores = datafusionVectors.scoreQueryForIds(
-    qPrf,
-    candidates.map((c) => c.id),
-  );
+  if (anchors.length === 0) return;
+  return {
+    query: buildRocchioQuery(candidates, anchors, (idx) => anchorVecs.get(idx)!, qRaw, dim),
+  };
+}
+
+function computeRocchioWithDataFusion(context: RerankContext): Float64Array {
+  const n = context.candidates.length;
+  const probe = context.rocchioProbe ?? prepareRocchioProbe(context);
+  if (!probe || !context.datafusionVectors) return new Float64Array(n);
+  const rawScores =
+    probe.scores ??
+    context.datafusionVectors.scoreQueryForIds(
+      probe.query,
+      context.candidates.map((c) => c.id),
+    );
   const valid = new Uint8Array(n);
-  const scores = new Float64Array(n);
   for (let i = 0; i < n; i++) {
-    const s = rawScores[i]!;
-    if (Number.isFinite(s)) {
-      valid[i] = 1;
-      scores[i] = s;
-    }
+    if (Number.isFinite(rawScores[i]!)) valid[i] = 1;
   }
-  return standardizeValid(scores, valid);
+  return standardizeValid(rawScores, valid);
 }
 
 /**
@@ -785,7 +789,7 @@ export function computeRocchioScores(
   const n = candidates.length;
   if (!qRaw || qRaw.length === 0 || n === 0) return new Float64Array(n);
   if (!preloaded && !context.vectorSoa && !context.feedbackVectors && context.datafusionVectors) {
-    return computeRocchioWithDataFusion(context, qRaw);
+    return computeRocchioWithDataFusion(context);
   }
   const dim = qRaw.length;
   const vecs = preloaded ?? collectCandidateVectors(context, dim);
