@@ -5,24 +5,24 @@ type ScoreBuffer = Float32Array | Float64Array;
 /** The native ABI of the pinned 7.8.7 platform packages. Strides are in bytes. */
 interface NumKong {
   dot(left: Float32Array, right: Float32Array): number;
-  dotsPackedSize(rows: number, dimensions: number, dtype: "f32"): number;
+  dotsPackedSize(rows: number, dimensions: number, dtype: "f32" | "u1"): number;
   dotsPack(
-    values: Float32Array,
+    values: Float32Array | Uint8Array,
     rows: number,
     dimensions: number,
     stride: number,
-    dtype: "f32",
+    dtype: "f32" | "u1",
   ): { buffer: ArrayBuffer };
   dotsPacked(
-    query: Float32Array,
+    query: Float32Array | Uint8Array,
     packed: ArrayBuffer,
-    out: Float64Array,
+    out: Float64Array | Uint32Array,
     queryRows: number,
     rows: number,
     dimensions: number,
     queryStride: number,
     outputStride: number,
-    dtype: "f32",
+    dtype: "f32" | "u1",
   ): void;
 }
 
@@ -260,6 +260,72 @@ function packRows(values: Float32Array, rows: number, dimensions: number, maxByt
     if (buffer instanceof ArrayBuffer && buffer.byteLength === bytes) return { native, buffer };
   } catch {
     // Unsupported kernels and failed packing leave the original rows usable.
+  }
+}
+
+export function binaryPackingSizeU1(rows: number, paddedDims: number): number {
+  if (
+    paddedDims < SIMD_MIN_DIMENSIONS ||
+    paddedDims % 8 !== 0 ||
+    rows < 1 ||
+    rows * (paddedDims / 8) > MAX_NATIVE_BYTES ||
+    rows * 4 > MAX_NATIVE_BYTES
+  )
+    return 0;
+  try {
+    const bytes = nativeAddon()?.dotsPackedSize(rows, paddedDims, "u1") ?? 0;
+    return bytes > 0 && bytes <= MAX_NATIVE_BYTES ? bytes : 0;
+  } catch {
+    return 0;
+  }
+}
+
+export interface PackedBinaryRowsU1 {
+  readonly buffer: ArrayBuffer;
+  score(queryPlanes: Uint8Array, queryRows: number, out: Uint32Array): boolean;
+}
+
+export function packBinaryRowsU1(
+  signBits: Uint8Array,
+  rows: number,
+  paddedDims: number,
+  maxBytes: number,
+): PackedBinaryRowsU1 | undefined {
+  const native = nativeAddon();
+  if (!native) return undefined;
+  const bytes = binaryPackingSizeU1(rows, paddedDims);
+  if (!bytes || bytes > maxBytes) return undefined;
+  const rowBytes = paddedDims / 8;
+  if (signBits.byteLength < rows * rowBytes) return undefined;
+  try {
+    const { buffer } = native.dotsPack(signBits, rows, paddedDims, rowBytes, "u1");
+    if (!(buffer instanceof ArrayBuffer) || buffer.byteLength !== bytes) return undefined;
+    return {
+      buffer,
+      score(queryPlanes: Uint8Array, queryRows: number, out: Uint32Array): boolean {
+        if (queryPlanes.byteLength < queryRows * rowBytes || out.length < queryRows * rows) {
+          return false;
+        }
+        try {
+          native.dotsPacked(
+            queryPlanes,
+            buffer,
+            out,
+            queryRows,
+            rows,
+            paddedDims,
+            rowBytes,
+            rows * 4,
+            "u1",
+          );
+          return true;
+        } catch {
+          return false;
+        }
+      },
+    };
+  } catch {
+    return undefined;
   }
 }
 

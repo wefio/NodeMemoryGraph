@@ -1,0 +1,261 @@
+import type { DatabaseSync } from "node:sqlite";
+import {
+  PROGRESSIVE_VECTOR_FORMAT_VERSION,
+  ProgressiveBinaryMatrix,
+  encodeHotBlob,
+  encodeProgressiveVector,
+  reconstructProgressiveVector,
+  type ProgressiveBitWidth,
+} from "../../compute/progressive-vectors.ts";
+import type {
+  ProgressiveHotSnapshot,
+  ProgressiveVectorEntry,
+  ProgressiveVectorStore,
+} from "../backend.ts";
+
+const FETCH_BATCH_SIZE = 500;
+
+function toUint8Copy(blob: unknown): Uint8Array {
+  const view = blob instanceof Uint8Array ? blob : new Uint8Array(blob as ArrayBufferLike);
+  const copy = new Uint8Array(view.byteLength);
+  copy.set(view);
+  return copy;
+}
+
+function asBitWidth(value: number): ProgressiveBitWidth {
+  if (value === 4 || value === 8) return value;
+  throw new RangeError(`Unsupported progressive total_bits: ${value}`);
+}
+
+export class SqliteProgressiveVectorStore implements ProgressiveVectorStore {
+  readonly #db: DatabaseSync;
+  readonly #namespace: string;
+
+  constructor(db: DatabaseSync, namespace: string) {
+    this.#db = db;
+    this.#namespace = namespace;
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS nmg_progressive_vectors_hot (
+        namespace TEXT NOT NULL,
+        model TEXT NOT NULL,
+        slot INTEGER NOT NULL,
+        id TEXT NOT NULL,
+        format_version INTEGER NOT NULL,
+        dimensions INTEGER NOT NULL,
+        padded_dims INTEGER NOT NULL,
+        total_bits INTEGER NOT NULL,
+        hot_blob BLOB NOT NULL,
+        PRIMARY KEY(namespace, model, slot),
+        UNIQUE(namespace, model, id)
+      );
+      CREATE TABLE IF NOT EXISTS nmg_progressive_vectors_cold (
+        namespace TEXT NOT NULL,
+        model TEXT NOT NULL,
+        slot INTEGER NOT NULL,
+        cold_blob BLOB NOT NULL,
+        PRIMARY KEY(namespace, model, slot)
+      ) WITHOUT ROWID;
+    `);
+  }
+
+  upsertBatch(
+    model: string,
+    entries: readonly ProgressiveVectorEntry[],
+    totalBits: ProgressiveBitWidth = 8,
+  ): number {
+    if (entries.length === 0) return 0;
+    const db = this.#db;
+    const findSlot = db.prepare(
+      "SELECT slot FROM nmg_progressive_vectors_hot WHERE namespace=? AND model=? AND id=?",
+    );
+    const maxSlotRow = db
+      .prepare(
+        "SELECT COALESCE(MAX(slot), -1) AS max_slot FROM nmg_progressive_vectors_hot WHERE namespace=? AND model=?",
+      )
+      .get(this.#namespace, model) as { max_slot: number };
+    let nextSlot = Number(maxSlotRow.max_slot) + 1;
+
+    const upsertHot = db.prepare(`
+      INSERT INTO nmg_progressive_vectors_hot
+        (namespace, model, slot, id, format_version, dimensions, padded_dims, total_bits, hot_blob)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(namespace, model, slot) DO UPDATE SET
+        format_version=excluded.format_version,
+        dimensions=excluded.dimensions,
+        padded_dims=excluded.padded_dims,
+        total_bits=excluded.total_bits,
+        hot_blob=excluded.hot_blob
+    `);
+    const upsertCold = db.prepare(`
+      INSERT INTO nmg_progressive_vectors_cold (namespace, model, slot, cold_blob)
+      VALUES (?, ?, ?, ?)
+      ON CONFLICT(namespace, model, slot) DO UPDATE SET
+        cold_blob=excluded.cold_blob
+    `);
+
+    const ownsTx = !db.isTransaction;
+    if (ownsTx) db.exec("BEGIN");
+    try {
+      for (const entry of entries) {
+        const existing = findSlot.get(this.#namespace, model, entry.id) as
+          { slot: number } | undefined;
+        const slot = existing ? Number(existing.slot) : nextSlot++;
+        const { hot, cold } = encodeProgressiveVector(entry.vector, totalBits);
+        const hotBlob = encodeHotBlob(hot);
+        upsertHot.run(
+          this.#namespace,
+          model,
+          slot,
+          entry.id,
+          PROGRESSIVE_VECTOR_FORMAT_VERSION,
+          hot.dimensions,
+          hot.paddedDims,
+          cold.totalBits,
+          hotBlob,
+        );
+        upsertCold.run(this.#namespace, model, slot, cold.planes);
+      }
+      if (ownsTx) db.exec("COMMIT");
+    } catch (error) {
+      if (ownsTx && db.isTransaction) db.exec("ROLLBACK");
+      throw error;
+    }
+    return entries.length;
+  }
+
+  deleteIds(model: string, ids: readonly string[]): number {
+    if (ids.length === 0) return 0;
+    const db = this.#db;
+    const findSlot = db.prepare(
+      "SELECT slot FROM nmg_progressive_vectors_hot WHERE namespace=? AND model=? AND id=?",
+    );
+    const delHot = db.prepare(
+      "DELETE FROM nmg_progressive_vectors_hot WHERE namespace=? AND model=? AND slot=?",
+    );
+    const delCold = db.prepare(
+      "DELETE FROM nmg_progressive_vectors_cold WHERE namespace=? AND model=? AND slot=?",
+    );
+    let removed = 0;
+    const ownsTx = !db.isTransaction;
+    if (ownsTx) db.exec("BEGIN");
+    try {
+      for (const id of ids) {
+        const row = findSlot.get(this.#namespace, model, id) as { slot: number } | undefined;
+        if (!row) continue;
+        const slot = Number(row.slot);
+        delCold.run(this.#namespace, model, slot);
+        delHot.run(this.#namespace, model, slot);
+        removed += 1;
+      }
+      if (ownsTx) db.exec("COMMIT");
+    } catch (error) {
+      if (ownsTx && db.isTransaction) db.exec("ROLLBACK");
+      throw error;
+    }
+    return removed;
+  }
+
+  count(model: string): number {
+    const row = this.#db
+      .prepare(
+        "SELECT COUNT(*) AS n FROM nmg_progressive_vectors_hot WHERE namespace=? AND model=?",
+      )
+      .get(this.#namespace, model) as { n: number };
+    return Number(row.n);
+  }
+
+  loadHotMatrix(model: string, maxBytes = Infinity): ProgressiveHotSnapshot | null {
+    const rows = this.#db
+      .prepare(
+        `SELECT slot, id, format_version, dimensions, padded_dims, total_bits, hot_blob
+         FROM nmg_progressive_vectors_hot
+         WHERE namespace=? AND model=?
+         ORDER BY slot ASC`,
+      )
+      .all(this.#namespace, model) as Array<{
+      slot: number;
+      id: string;
+      format_version: number;
+      dimensions: number;
+      padded_dims: number;
+      total_bits: number;
+      hot_blob: Uint8Array;
+    }>;
+    if (rows.length === 0) return null;
+    const first = rows[0]!;
+    if (Number(first.format_version) !== PROGRESSIVE_VECTOR_FORMAT_VERSION) {
+      throw new Error(`Unsupported progressive vector format version: ${first.format_version}`);
+    }
+    const dimensions = Number(first.dimensions);
+    const paddedDims = Number(first.padded_dims);
+    const totalBits = asBitWidth(Number(first.total_bits));
+    const ids: string[] = new Array(rows.length);
+    const slots = new Int32Array(rows.length);
+    const slotToRow = new Map<number, number>();
+    const blobs: Uint8Array[] = new Array(rows.length);
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i]!;
+      const slot = Number(r.slot);
+      ids[i] = String(r.id);
+      slots[i] = slot;
+      slotToRow.set(slot, i);
+      blobs[i] = toUint8Copy(r.hot_blob);
+    }
+    const matrix = ProgressiveBinaryMatrix.fromHotBlobs(
+      blobs,
+      dimensions,
+      paddedDims,
+      slots,
+      maxBytes,
+    );
+    return { model, matrix, ids, slots, slotToRow, dimensions, paddedDims, totalBits };
+  }
+
+  fetchColdPatches(model: string, slots: ArrayLike<number>): Map<number, Uint8Array> {
+    const out = new Map<number, Uint8Array>();
+    const unique: number[] = [];
+    const seen = new Set<number>();
+    for (let i = 0; i < slots.length; i++) {
+      const slot = Number(slots[i]);
+      if (!seen.has(slot)) {
+        seen.add(slot);
+        unique.push(slot);
+      }
+    }
+    for (let start = 0; start < unique.length; start += FETCH_BATCH_SIZE) {
+      const batch = unique.slice(start, start + FETCH_BATCH_SIZE);
+      const placeholders = batch.map(() => "?").join(",");
+      const rows = this.#db
+        .prepare(
+          `SELECT slot, cold_blob FROM nmg_progressive_vectors_cold
+           WHERE namespace=? AND model=? AND slot IN (${placeholders})`,
+        )
+        .all(this.#namespace, model, ...batch) as Array<{ slot: number; cold_blob: Uint8Array }>;
+      for (const r of rows) out.set(Number(r.slot), toUint8Copy(r.cold_blob));
+    }
+    return out;
+  }
+
+  reconstructSlots(
+    model: string,
+    snapshot: ProgressiveHotSnapshot,
+    slots: ArrayLike<number>,
+  ): Map<number, Float32Array> {
+    const patches = this.fetchColdPatches(model, slots);
+    const out = new Map<number, Float32Array>();
+    for (const [slot, planes] of patches) {
+      const row = snapshot.slotToRow.get(slot);
+      if (row === undefined) continue;
+      const hot = snapshot.matrix.hotCodeAt(row);
+      out.set(
+        slot,
+        reconstructProgressiveVector(hot, {
+          totalBits: snapshot.totalBits,
+          paddedDims: snapshot.paddedDims,
+          planes,
+        }),
+      );
+    }
+    return out;
+  }
+}
