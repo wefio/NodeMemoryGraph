@@ -36,6 +36,7 @@ import {
   CONSERVATIVE_SMOOTH_KSENSITIVE_RERANK_GRAPH,
   createResidualRetrievalGraph,
 } from "../../../src/engine/operators/smooth-ksensitive-rerank.ts";
+import { normalize } from "../../../src/engine/memory-normalization.ts";
 import { fusedBm25 } from "../../../src/engine/operators/fused-bm25.ts";
 import {
   getRerankCandidateIndex,
@@ -495,4 +496,20 @@ test("MMR trades repeated term coverage for a distinct need within the remaining
   ];
   assert.deepEqual(selectMmr(rows, "orchid rose", 12, 2), [rows[0], rows[2]]);
   assert.deepEqual(selectMmr(rows, "orchid rose", 4, 2), [rows[2]]);
+});
+
+test("ASCII fast-path normalize matches NFKC en-US lowercase for ASCII and Unicode", () => {
+  const inputs = [
+    "",
+    "   ",
+    "route 45 city 98",
+    "  Route 45 CITY 98\t\n",
+    "ABC xyz 0123 !@#$%^&*()",
+    "Ｆｕｌｌｗｉｄｔｈ　ＡＢＣ",
+    "İstanbul İ ß café",
+    "中文 テスト 한국어",
+  ];
+  for (const s of inputs) {
+    assert.equal(normalize(s), s.normalize("NFKC").trim().toLocaleLowerCase("en-US"));
+  }
 });

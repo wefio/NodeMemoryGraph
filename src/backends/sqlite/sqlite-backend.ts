@@ -1161,30 +1161,14 @@ function projectedBm25(ids: readonly string[], projection: LiveCandidateProjecti
   };
 }
 
-function readCrossBm25(
+function readCrossBm25Small(
   db: DatabaseSync,
   namespace: string,
   expression: string,
   surfaceExpr: string,
   ids: readonly string[],
-  projection?: LiveCandidateProjection,
-) {
-  const scores = new Map<string, number>();
-  if (!ids.length || (!expression && !surfaceExpr)) return scores;
-  if (projection) {
-    const { ftsRowidToId } = projection;
-    const projected = projectedBm25(ids, projection);
-    accumulateProjectedBm25(db, "nmg_memory_fts", expression, 1, ftsRowidToId, projected.add);
-    accumulateProjectedBm25(
-      db,
-      "nmg_memory_surface_fts",
-      surfaceExpr,
-      SURFACE_TRIGRAM_WEIGHT,
-      ftsRowidToId,
-      projected.add,
-    );
-    return projected;
-  }
+  scores: Map<string, number>,
+): Map<string, number> {
   const wanted = new Map(
     db
       .prepare(
@@ -1214,6 +1198,65 @@ function readCrossBm25(
   accumulate("nmg_memory_fts", expression, 1);
   accumulate("nmg_memory_surface_fts", surfaceExpr, SURFACE_TRIGRAM_WEIGHT);
   return scores;
+}
+
+function readCrossBm25Large(
+  db: DatabaseSync,
+  namespace: string,
+  expression: string,
+  surfaceExpr: string,
+  ids: readonly string[],
+  scores: Map<string, number>,
+): Map<string, number> {
+  const eligible = new Set(ids);
+  const accumulate = (table: string, expr: string, weight: number): void => {
+    if (!expr) return;
+    // Drive from FTS5 MATCH into the covering rowid index (avoid json_each).
+    const stmt = db.prepare(
+      `SELECT substr(r.key, 8), -f.rank
+       FROM ${table} f
+       CROSS JOIN nmg_memory_fts_rows r
+         ON r.namespace = ? AND r.fts_rowid = f.rowid AND r.key GLOB 'memory:*'
+       WHERE ${table} MATCH ?`,
+    );
+    stmt.setReturnArrays(true);
+    for (const row of stmt.iterate(namespace, expr)) {
+      const id = String(row[0]);
+      if (eligible.has(id)) scores.set(id, (scores.get(id) ?? 0) + Number(row[1]) * weight);
+    }
+  };
+  accumulate("nmg_memory_fts", expression, 1);
+  accumulate("nmg_memory_surface_fts", surfaceExpr, SURFACE_TRIGRAM_WEIGHT);
+  return scores;
+}
+
+function readCrossBm25(
+  db: DatabaseSync,
+  namespace: string,
+  expression: string,
+  surfaceExpr: string,
+  ids: readonly string[],
+  projection?: LiveCandidateProjection,
+) {
+  const scores = new Map<string, number>();
+  if (!ids.length || (!expression && !surfaceExpr)) return scores;
+  if (projection) {
+    const { ftsRowidToId } = projection;
+    const projected = projectedBm25(ids, projection);
+    accumulateProjectedBm25(db, "nmg_memory_fts", expression, 1, ftsRowidToId, projected.add);
+    accumulateProjectedBm25(
+      db,
+      "nmg_memory_surface_fts",
+      surfaceExpr,
+      SURFACE_TRIGRAM_WEIGHT,
+      ftsRowidToId,
+      projected.add,
+    );
+    return projected;
+  }
+  return ids.length <= 512
+    ? readCrossBm25Small(db, namespace, expression, surfaceExpr, ids, scores)
+    : readCrossBm25Large(db, namespace, expression, surfaceExpr, ids, scores);
 }
 
 function sourceTurns(db: DatabaseSync, namespace: string, ids: string[]) {

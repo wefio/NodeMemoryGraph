@@ -8,7 +8,14 @@ export function wordSegments(text: string): Intl.Segments {
 }
 
 export function normalize(value: string): string {
-  return value.normalize("NFKC").trim().toLocaleLowerCase("en-US");
+  let hasUpper = false;
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    if (code >= 128) return value.normalize("NFKC").trim().toLocaleLowerCase("en-US");
+    if (code >= 65 && code <= 90) hasUpper = true;
+  }
+  const trimmed = value.trim();
+  return hasUpper ? trimmed.toLowerCase() : trimmed;
 }
 
 /**
