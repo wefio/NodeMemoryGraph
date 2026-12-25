@@ -23,6 +23,12 @@ import {
 } from "../../src/backends/sqlite/sqlite-relational.ts";
 import { INDEXABLE_MEMORY } from "../../src/backends/sqlite/sqlite-vec-index.ts";
 import { CONVERGED_BIDIR_CROSS_V3_GRAPH } from "../../src/engine/operators/converged-rerank.ts";
+import {
+  RankScratch,
+  reciprocalRankResponse,
+  standardizeResponseInPlace,
+  tensorIdfResponse,
+} from "../../src/engine/operators/response-readout.ts";
 import { MemoryEngine } from "../../src/engine/engine.ts";
 import {
   bumpDataFusionRevision,
@@ -1055,6 +1061,58 @@ describe("tao lite candidate hydration (integration)", () => {
     } finally {
       await backend.close();
       rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("native topology columns (integration)", { skip: !native?.computeTopologyColumns }, () => {
+  it("matches JS reciprocalRankResponse, tensorIdfResponse, and standardized offsets", () => {
+    const n = 4105;
+    const cols = Array.from({ length: 10 }, (_, c) => {
+      const a = new Float64Array(n);
+      if (c === 3) return a; // constant zero column
+      let s = 9187 + c * 31;
+      for (let i = 0; i < n; i++) {
+        s ^= s << 13;
+        s ^= s >>> 17;
+        s ^= s << 5;
+        if (c === 0)
+          a[i] = i % 7 === 0 ? Math.abs(s / 2147483648) : 0; // sparse
+        else a[i] = s / 2147483648;
+      }
+      return a;
+    });
+    const jsCols = cols.map((c) => c.slice());
+    let jsRrf2!: Float64Array;
+    const jsRank = reciprocalRankResponse(
+      jsCols,
+      {
+        length: 2,
+        write: (values) => {
+          jsRrf2 = values;
+        },
+      },
+      new RankScratch(n),
+    );
+    const jsTidf = standardizeResponseInPlace(tensorIdfResponse(jsCols));
+    for (let c = 2; c < jsCols.length; c++) standardizeResponseInPlace(jsCols[c]!);
+
+    const nativeCols = cols.map((c) => c.slice());
+    const out = native!.computeTopologyColumns!(nativeCols, 2);
+    const assertClose = (a: Float64Array, b: Float64Array, label: string) => {
+      assert.equal(a.length, b.length, label);
+      let maxDiff = 0;
+      for (let i = 0; i < a.length; i++) {
+        const d = Math.abs(a[i]! - b[i]!);
+        if (d > maxDiff) maxDiff = d;
+      }
+      assert.ok(maxDiff <= 1e-12, `${label} maxDiff=${maxDiff}`);
+    };
+    assertClose(out.rrf2, jsRrf2, "rrf2");
+    assertClose(out.topoBRank, jsRank, "topoBRank");
+    assertClose(out.topoBTidf, jsTidf, "topoBTidf");
+    for (let c = 2; c < cols.length; c++) {
+      assertClose(nativeCols[c]!, jsCols[c]!, `offset[${c}]`);
     }
   });
 });
