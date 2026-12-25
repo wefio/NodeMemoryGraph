@@ -4,6 +4,7 @@ import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { MemoryOperationConflict } from "../backend.ts";
 import type {
+  HybridCandidateColumns,
   MemoryBackend,
   MemoryCommitOutcome,
   MemoryCommitReceipt,
@@ -693,15 +694,25 @@ export class SqliteMemoryBackend implements MemoryBackend {
       trace,
       rows,
     );
-    const page: MemoryHybridPage = {
-      exhaustive: true,
-      ...(matchOnly ? { independentMatch: true as const } : {}),
-      vectorIds: [],
-      lexicalIds: [],
-      candidates: measureEvaluation(trace, "sqliteTurnMetadata", () =>
-        this.buildHybridCandidates(db, memories, lexical, res.scores, matched, matchOnly, turns),
-      ),
-    };
+    const page = attachHybridPageColumns(
+      {
+        exhaustive: true,
+        ...(matchOnly ? { independentMatch: true as const } : {}),
+        vectorIds: [],
+        lexicalIds: [],
+        candidates: [],
+      },
+      matchOnly,
+      matched,
+      projection,
+      ids,
+      lexical,
+      res,
+      () =>
+        measureEvaluation(trace, "sqliteTurnMetadata", () =>
+          this.buildHybridCandidates(db, memories, lexical, res.scores, matched, matchOnly, turns),
+        ),
+    );
     attachHiddenHandle(page, "vectorSoa", res.vectorSoa);
     attachHiddenHandle(page, "whiteScores", res.whiteScores);
     attachHiddenHandle(page, "datafusionVectors", res.datafusionVectors);
@@ -1108,6 +1119,50 @@ function attachHiddenHandle<T extends object>(target: T, key: PropertyKey, value
   }
 }
 
+function attachHybridPageColumns(
+  page: MemoryHybridPage,
+  matchOnly: boolean,
+  matched: unknown,
+  projection: LiveCandidateProjection | undefined,
+  ids: readonly string[],
+  lexical: ReturnType<typeof readCrossBm25> | undefined,
+  res: { readonly rawScores?: Float64Array; readonly alignedSlots?: Int32Array },
+  buildCandidates: () => MemoryHybridPage["candidates"],
+): MemoryHybridPage {
+  const canColumnar =
+    !matchOnly &&
+    !matched &&
+    projection &&
+    ids === projection.ids &&
+    res.rawScores !== undefined &&
+    res.alignedSlots !== undefined;
+  if (!canColumnar) {
+    page.candidates = buildCandidates();
+    return page;
+  }
+  let cached: MemoryHybridPage["candidates"] | undefined;
+  Object.defineProperty(page, "candidates", {
+    enumerable: true,
+    configurable: true,
+    get: () => (cached ??= buildCandidates()),
+  });
+  const bm25 =
+    lexical && "values" in lexical && lexical.values instanceof Float64Array
+      ? lexical.values
+      : undefined;
+  const columns: HybridCandidateColumns = {
+    memories: projection.records,
+    ...(bm25 ? { bm25 } : {}),
+    vectorRaw: res.rawScores,
+    vectorSlots: res.alignedSlots,
+    sourceSessionId: projection.turnSessionIds,
+    turnOrdinal: projection.turnOrdinals,
+    normalizedStatements: projection.normalizedStatementList,
+  };
+  attachHiddenHandle(page, "columns", columns);
+  return page;
+}
+
 function canScanIndexableProjection(query: MemoryEntityQuery): boolean {
   return (
     query.kind === "memory" &&
@@ -1142,6 +1197,7 @@ function projectedBm25(ids: readonly string[], projection: LiveCandidateProjecti
     const rows = projection.cjkPostings.idToProjRow;
     const scores = new Float64Array(ids.length);
     return {
+      values: scores,
       add(id: string, score: number) {
         const row = rows.get(id);
         if (row !== undefined) scores[row]! += score;

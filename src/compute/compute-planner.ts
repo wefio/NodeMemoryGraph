@@ -24,7 +24,47 @@ import {
 } from "./compute-lowering.ts";
 import { hasNamedResources } from "./resource-locks.ts";
 
+export type RetrievalScale = "small" | "medium" | "large";
+
+export interface RetrievalScaleProfile {
+  readonly scale: RetrievalScale;
+  readonly preservePhysicalOrder: boolean;
+  readonly nativeTopology: boolean;
+  readonly columnarDeferredInput: boolean;
+}
+
+export const RETRIEVAL_SCALE_THRESHOLDS = {
+  mediumMinRows: 2_048,
+  largeMinRows: 100_000,
+} as const;
+
+export function resolveRetrievalScaleProfile(candidateCount: number): RetrievalScaleProfile {
+  if (candidateCount >= RETRIEVAL_SCALE_THRESHOLDS.largeMinRows) {
+    return {
+      scale: "large",
+      preservePhysicalOrder: true,
+      nativeTopology: true,
+      columnarDeferredInput: true,
+    };
+  }
+  if (candidateCount >= RETRIEVAL_SCALE_THRESHOLDS.mediumMinRows) {
+    return {
+      scale: "medium",
+      preservePhysicalOrder: true,
+      nativeTopology: true,
+      columnarDeferredInput: true,
+    };
+  }
+  return {
+    scale: "small",
+    preservePhysicalOrder: false,
+    nativeTopology: false,
+    columnarDeferredInput: false,
+  };
+}
+
 export interface PhysicalPlanOptions {
+  readonly scale?: RetrievalScale;
   readonly enableDce?: boolean;
   readonly enableCse?: boolean;
   readonly enableLinearFusion?: boolean;
@@ -63,6 +103,7 @@ export interface PhysicalWaveGroup {
 
 export interface PhysicalExecutionPlan {
   readonly logicalGraphId: string;
+  readonly scale?: RetrievalScale;
   readonly configIdentity?: string;
   readonly backendVersionSignature?: string;
   readonly outputNodeId: string;
@@ -676,6 +717,7 @@ export function compileComputeGraph<TContext = unknown>(
 
   const basePlan = {
     logicalGraphId: spec.id,
+    ...(options.scale ? { scale: options.scale } : {}),
     configIdentity: options.configIdentity,
     backendVersionSignature: backendVersionFor(options),
     outputNodeId: work.output,
@@ -710,6 +752,7 @@ export function compileComputeGraph<TContext = unknown>(
 /** Produce a compact human- and machine-readable explanation of a PhysicalExecutionPlan. */
 export function explainComputePlan(plan: PhysicalExecutionPlan): {
   graphId: string;
+  scale?: RetrievalScale;
   outputNodeId: string;
   steps: Array<{
     id: string;
@@ -730,6 +773,7 @@ export function explainComputePlan(plan: PhysicalExecutionPlan): {
 } {
   return {
     graphId: plan.logicalGraphId,
+    ...(plan.scale ? { scale: plan.scale } : {}),
     outputNodeId: plan.outputNodeId,
     steps: plan.order.map((node) => ({
       id: node.id,

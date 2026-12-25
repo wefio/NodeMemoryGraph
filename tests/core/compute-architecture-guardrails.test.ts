@@ -9,6 +9,10 @@ import {
   adaptExternalAlgorithm,
 } from "../../src/compute/compute-contracts.ts";
 import {
+  RETRIEVAL_SCALE_THRESHOLDS,
+  resolveRetrievalScaleProfile,
+} from "../../src/compute/compute-planner.ts";
+import {
   ComputeMemoCache,
   ComputeRegistry,
   INPUT_NODE_ID,
@@ -901,4 +905,32 @@ test("memo byte admission respects pins, replacement, mutable views and LRU orde
   assert.equal(cache.size, 1);
   cache.clear();
   assert.equal(cache.estimatedBytes, 0);
+});
+
+test("resolveRetrievalScaleProfile governs small/medium/large flags and explainComputePlan reports scale", () => {
+  const small = resolveRetrievalScaleProfile(RETRIEVAL_SCALE_THRESHOLDS.mediumMinRows - 1);
+  assert.deepEqual(small, {
+    scale: "small",
+    preservePhysicalOrder: false,
+    nativeTopology: false,
+    columnarDeferredInput: false,
+  });
+  const medium = resolveRetrievalScaleProfile(RETRIEVAL_SCALE_THRESHOLDS.mediumMinRows);
+  assert.deepEqual(medium, {
+    scale: "medium",
+    preservePhysicalOrder: true,
+    nativeTopology: true,
+    columnarDeferredInput: true,
+  });
+  const large = resolveRetrievalScaleProfile(RETRIEVAL_SCALE_THRESHOLDS.largeMinRows);
+  assert.deepEqual(large, {
+    scale: "large",
+    preservePhysicalOrder: true,
+    nativeTopology: true,
+    columnarDeferredInput: true,
+  });
+  const plan = compileComputeGraph(DEFAULT_ENGINE_SEARCH_GRAPH, ENGINE_SEARCH_REGISTRY, {
+    scale: "large",
+  });
+  assert.equal(explainComputePlan(plan).scale, "large");
 });

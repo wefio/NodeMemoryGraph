@@ -1199,3 +1199,65 @@ describe("physical-order converged rerank", () => {
     );
   });
 });
+
+describe("columnar hybrid candidate contract (integration)", { skip: !native }, () => {
+  it("exposes parallel columns and lazy candidates getter with identical hybrid search output", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "nmg-col-"));
+    const dbPath = join(dir, "store.sqlite");
+    const backend = new SqliteMemoryBackend(dbPath, LOCAL_MEMORY_NAMESPACE, false);
+    const engine = new MemoryEngine(backend, () => "2026-06-01T00:00:00.000Z");
+    const prevMode = process.env.NMG_DATAFUSION_MODE;
+    const prevMin = process.env.NMG_DATAFUSION_MIN_ROWS;
+    const dims = 128;
+    const indexId = "col-128";
+    try {
+      const docs = [];
+      const vecs = [];
+      for (let i = 0; i < 12; i++) {
+        const st = `Observatory log ${i} about calibration and starlight`;
+        const saved = await engine.remember(
+          { statement: st, tier: 2, residence: "ltg", sessionId: `s-${i % 3}` },
+          `col-op-${i}`,
+        );
+        docs.push({ id: saved.memory.id, statement: st, text: st });
+        vecs.push(Array.from(makeQuery(dims, 700 + i)));
+      }
+      backend.vectorIndex.save(indexId, docs, vecs);
+      process.env.NMG_DATAFUSION_MODE = "primary";
+      process.env.NMG_DATAFUSION_MIN_ROWS = "1";
+      const qv = Array.from(makeQuery(dims, 777));
+      const view = await backend.openRead();
+      try {
+        const page = await backend.allHybridCandidatesAsync(
+          view,
+          { kind: "memory", text: "calibration starlight" },
+          { indexId, mode: "hybrid", vector: qv },
+          "hybrid",
+          { borrowFrozenRecords: true },
+        );
+        assert.ok(page.columns, "expected parallel columns on DataFusion projection path");
+        assert.equal(page.columns.memories.length, 12);
+        assert.equal(page.columns.bm25?.length, 12);
+        assert.equal(page.columns.vectorSlots?.length, 12);
+        assert.ok(page.columns.vectorRaw && page.columns.vectorRaw.length >= 12);
+        assert.equal(page.columns.normalizedStatements?.length, 12);
+        // Lazy getter still materializes exact candidate objects when accessed directly.
+        const materialized = page.candidates;
+        assert.equal(materialized.length, 12);
+        for (let i = 0; i < 12; i++) {
+          assert.equal(materialized[i]!.entity.value.id, page.columns.memories[i]!.id);
+          assert.equal(materialized[i]!.bm25, page.columns.bm25![i]!);
+        }
+      } finally {
+        await backend.closeRead(view);
+      }
+    } finally {
+      if (prevMode === undefined) delete process.env.NMG_DATAFUSION_MODE;
+      else process.env.NMG_DATAFUSION_MODE = prevMode;
+      if (prevMin === undefined) delete process.env.NMG_DATAFUSION_MIN_ROWS;
+      else process.env.NMG_DATAFUSION_MIN_ROWS = prevMin;
+      await backend.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

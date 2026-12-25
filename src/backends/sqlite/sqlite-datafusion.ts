@@ -205,6 +205,8 @@ async function runDataFusionScoreQuery(
   return {
     scores: scoreLookup(result.raw, slots),
     whiteScores: result.white ? scoreLookup(result.white, slots) : undefined,
+    rawScores: result.raw,
+    alignedSlots: aligned,
     slots,
   };
 }
@@ -426,6 +428,8 @@ export class SqliteDataFusionCoordinator {
   ): Promise<{
     scores: ScoreLookup;
     whiteScores?: ScoreLookup;
+    rawScores?: Float64Array;
+    alignedSlots?: Int32Array;
     datafusionVectors?: DataFusionVectorAccess;
     usedDataFusion: boolean;
   }> {
@@ -456,6 +460,8 @@ export class SqliteDataFusionCoordinator {
       return {
         scores: dfRes.scores,
         ...(dfRes.whiteScores ? { whiteScores: dfRes.whiteScores } : {}),
+        rawScores: dfRes.rawScores,
+        alignedSlots: dfRes.alignedSlots,
         datafusionVectors: makeVectorAccess(snapshot, dfRes.slots),
         usedDataFusion: true,
       };
