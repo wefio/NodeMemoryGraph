@@ -381,6 +381,16 @@ export interface SnapshotResponseExecution {
   readonly trace?: import("../compute/evaluation-timing.ts").EvaluationTrace;
 }
 
+export interface HybridCandidateColumns {
+  readonly memories: readonly MemoryRecord[];
+  readonly bm25?: Float64Array;
+  readonly vectorRaw?: Float64Array;
+  readonly vectorSlots?: Int32Array;
+  readonly sourceSessionId?: readonly (string | null)[];
+  readonly turnOrdinal?: Int32Array;
+  readonly normalizedStatements?: readonly string[];
+}
+
 export interface MemoryHybridPage {
   readonly primaryVectors?: ReadonlyMap<string, Float32Array>;
   readonly vectorSoa?: import("../compute/segmented-vector-soa.ts").SegmentedVectorSoa;
@@ -388,6 +398,7 @@ export interface MemoryHybridPage {
   readonly datafusionVectors?: import("../engine/operators/rerank-types.ts").DataFusionVectorAccess;
   readonly normalizedStatements?: ReadonlyMap<string, string>;
   readonly cjkPostings?: import("../engine/operators/rerank-types.ts").CjkBigramPostings;
+  readonly columns?: HybridCandidateColumns;
   readonly hydrateSelectedMemories?: (ids: readonly string[]) => MemoryRecord[];
   readonly exhaustive?: true;
   readonly independentMatch?: true;

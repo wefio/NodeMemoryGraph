@@ -8,6 +8,8 @@ import {
   DEFAULT_COMPUTE_CONTRACTS,
   adaptExternalAlgorithm,
 } from "../../src/compute/compute-contracts.ts";
+import { resolveHostExecutionThresholds } from "../../src/scheduler/config/capability-config.ts";
+import { resolveParameterConfig } from "../../src/scheduler/config/parameter-config.ts";
 import {
   ComputeMemoCache,
   ComputeRegistry,
@@ -901,4 +903,38 @@ test("memo byte admission respects pins, replacement, mutable views and LRU orde
   assert.equal(cache.size, 1);
   cache.clear();
   assert.equal(cache.estimatedBytes, 0);
+});
+
+test("resolveHostExecutionThresholds adapts to CPU cores and supports env/config overrides", () => {
+  assert.deepEqual(resolveHostExecutionThresholds(undefined, 2), {
+    cpuCores: 2,
+    nativeTopologyMinRows: 4_096,
+    physicalOrderMinRows: 2_048,
+  });
+  assert.deepEqual(resolveHostExecutionThresholds(undefined, 4), {
+    cpuCores: 4,
+    nativeTopologyMinRows: 2_048,
+    physicalOrderMinRows: 2_048,
+  });
+  assert.deepEqual(resolveHostExecutionThresholds(undefined, 8), {
+    cpuCores: 8,
+    nativeTopologyMinRows: 1_024,
+    physicalOrderMinRows: 2_048,
+  });
+  assert.deepEqual(
+    resolveHostExecutionThresholds({ nativeTopologyMinRows: 512, physicalOrderMinRows: 0 }, 2),
+    {
+      cpuCores: 2,
+      nativeTopologyMinRows: 512,
+      physicalOrderMinRows: 0,
+    },
+  );
+  const cfg = resolveParameterConfig({
+    environment: {
+      NMG_NATIVE_TOPOLOGY_MIN_ROWS: "3000",
+      NMG_PHYSICAL_ORDER_MIN_ROWS: "4096",
+    },
+  });
+  assert.equal(cfg.optimization.nativeTopologyMinRows, 3000);
+  assert.equal(cfg.optimization.physicalOrderMinRows, 4096);
 });

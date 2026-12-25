@@ -42,6 +42,9 @@ export interface LiveCandidateProjection {
   readonly rawStateKey: readonly (string | null)[];
   readonly rawSupersedesId: readonly (string | null)[];
   readonly turns: ReturnType<typeof readSourceTurnMetadata>;
+  readonly turnSessionIds: readonly (string | null)[];
+  readonly turnOrdinals: Int32Array;
+  readonly normalizedStatementList: readonly string[];
   readonly ftsRowidToId: ReadonlyMap<number, string>;
   readonly normalizedStatements: ReadonlyMap<string, string>;
   readonly cjkPostings: CjkBigramPostings;
@@ -244,6 +247,27 @@ export function fitsSnapshot(rows: readonly Record<string, unknown>[]): boolean 
  * scalars and share empty containers; winning IDs are hydrated late via
  * hydrateMemoriesByIds.
  */
+function buildProjectionColumnArrays(
+  records: readonly MemoryRecord[],
+  turns: ReturnType<typeof readSourceTurnMetadata>,
+  normalizedStatements: ReadonlyMap<string, string>,
+) {
+  const n = records.length;
+  const turnSessionIds = new Array<string | null>(n);
+  const turnOrdinals = new Int32Array(n).fill(-1);
+  const normalizedStatementList = new Array<string>(n);
+  for (let i = 0; i < n; i++) {
+    const rec = records[i]!;
+    const meta = turns.get(rec.evidenceId);
+    turnSessionIds[i] = meta?.sessionId ?? null;
+    if (meta?.ordinal !== null && meta?.ordinal !== undefined) {
+      turnOrdinals[i] = meta.ordinal;
+    }
+    normalizedStatementList[i] = normalizedStatements.get(rec.id) ?? rec.statement;
+  }
+  return { turnSessionIds, turnOrdinals, normalizedStatementList };
+}
+
 export function buildLiteCandidateProjection(
   db: DatabaseSync,
   namespace: string,
@@ -273,7 +297,9 @@ export function buildLiteCandidateProjection(
   );
   const ftsRowidToId = loadFtsRowidMap(db, namespace);
   const cjkPostings = buildCjkBigramPostings(lite.records, normalizedStatements);
-  let estimatedBytes = lite.records.length * 512 + lite.textUnits * 4 + lite.ids.length * 8;
+  const colArrays = buildProjectionColumnArrays(lite.records, lite.turns, normalizedStatements);
+  let estimatedBytes =
+    lite.records.length * 512 + lite.textUnits * 4 + lite.ids.length * 8 + lite.records.length * 12;
   for (const list of cjkPostings.postings.values()) estimatedBytes += list.byteLength + 128;
   return {
     lite: true,
@@ -291,6 +317,7 @@ export function buildLiteCandidateProjection(
     rawStateKey: lite.rawStateKey,
     rawSupersedesId: lite.rawSupersedesId,
     turns: lite.turns,
+    ...colArrays,
     ftsRowidToId,
     normalizedStatements,
     cjkPostings,
@@ -368,8 +395,9 @@ export function buildLiveCandidateProjection(
   const turns = loadTurns(records.map((r) => r.evidenceId));
   const ftsRowidToId = loadFtsRowidMap(db, namespace);
   const cjkPostings = buildCjkBigramPostings(records, normalizedStatements);
+  const colArrays = buildProjectionColumnArrays(records, turns, normalizedStatements);
   // IDs share the record strings. Charge the resident array of references.
-  estimatedBytes += ids.length * 8;
+  estimatedBytes += ids.length * 8 + records.length * 12;
   for (const list of cjkPostings.postings.values()) estimatedBytes += list.byteLength + 128;
   return {
     estimatedBytes,
@@ -386,6 +414,7 @@ export function buildLiveCandidateProjection(
     rawStateKey,
     rawSupersedesId,
     turns,
+    ...colArrays,
     ftsRowidToId,
     normalizedStatements,
     cjkPostings,

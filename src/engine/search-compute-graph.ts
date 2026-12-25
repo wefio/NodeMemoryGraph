@@ -1,3 +1,4 @@
+import { activeHostExecutionThresholds } from "../scheduler/config/parameter-config.ts";
 import { DEFAULT_SEGMENT_CAPACITY } from "../compute/segmented-vector-soa.ts";
 import { candidatePositions, type RerankCandidate } from "./operators/rerank-types.ts";
 import {
@@ -17,6 +18,7 @@ import { hostTimeZone, queryEventWindow, referenceTimeZone } from "./advanced-qu
 import { hybridScore, lexicalTextScore, searchTerms } from "./operators/search-ranking.ts";
 import type { MemoryContext, MemorySearchResult, NodeRelation, TesseraHit } from "./types.ts";
 import type {
+  HybridCandidateColumns,
   MemoryEntity,
   MemoryEntityQuery,
   MemoryHybridPage,
@@ -536,13 +538,13 @@ function unrerankedRows(
   return rows.sort(compareHybrid).slice(0, limit);
 }
 
-const PHYSICAL_ORDER_MIN_ROWS = 2_048;
-
 function preservesPhysicalOrder(
   graph: ComputeGraphSpec | false | undefined,
   candidateCount: number,
 ): boolean {
-  if (!graph || candidateCount < PHYSICAL_ORDER_MIN_ROWS) return false;
+  if (!graph || candidateCount < activeHostExecutionThresholds().physicalOrderMinRows) {
+    return false;
+  }
   const outputNode = graph.nodes.find((node) => node.id === graph.output);
   return outputNode?.op === "converged_rerank";
 }
@@ -577,6 +579,196 @@ function deferredRerankRows(
       return a.id < b.id ? -1 : Number(a.id > b.id);
     });
   return candidates;
+}
+
+function canUseColumnarDeferred(
+  page: MemoryHybridPage,
+  options: MemoryQueryOptions,
+  budget: ResponseBudget | undefined,
+  lexicalOnly: boolean,
+  params: Readonly<Record<string, unknown>>,
+): page is MemoryHybridPage & { readonly columns: HybridCandidateColumns } {
+  return Boolean(
+    page.exhaustive &&
+    params.deferredNodes === true &&
+    !lexicalOnly &&
+    !page.independentMatch &&
+    !page.vectorSoa &&
+    !page.primaryVectors &&
+    page.columns &&
+    !(options.rerankGraph === false && !budget),
+  );
+}
+
+function buildSelectedColumnSignals(
+  columns: HybridCandidateColumns,
+  selected: readonly (RankableMemory & TailSelection)[],
+  idxById: ReadonlyMap<string, number>,
+): HybridSignals {
+  const map = new Map<string, HybridCandidateRow>();
+  const { memories, bm25, vectorRaw, vectorSlots, sourceSessionId, turnOrdinal } = columns;
+  for (const { memory } of selected) {
+    const idx = idxById.get(memory.id);
+    if (idx === undefined) continue;
+    const slot = vectorSlots?.[idx] ?? -1;
+    const rawVec = slot >= 0 && vectorRaw ? vectorRaw[slot]! : 0;
+    const recordScore = Number.isFinite(rawVec) ? rawVec : 0;
+    const ord = turnOrdinal ? turnOrdinal[idx]! : -1;
+    map.set(memory.id, {
+      entity: { kind: "memory", value: memories[idx]! },
+      bm25: bm25 ? bm25[idx]! : 0,
+      recordScore,
+      sourceSessionId: sourceSessionId?.[idx] ?? null,
+      turnOrdinal: ord >= 0 ? ord : null,
+    });
+  }
+  return map;
+}
+
+function sortRerankCandidates(candidates: RerankCandidate[]): void {
+  candidates.sort((a, b) => {
+    const diff = b.combinedScore - a.combinedScore;
+    if (diff) return diff > 0 ? 1 : -1;
+    return a.id < b.id ? -1 : Number(a.id > b.id);
+  });
+}
+
+function resolveColumnarFeedbackIds(
+  page: MemoryHybridPage & { readonly columns: HybridCandidateColumns },
+  options: MemoryQueryOptions,
+  semantic: MemoryVectorQuery | undefined,
+): string[] {
+  if (!semantic || !usesFeedback(options)) return [];
+  if (page.datafusionVectors && page.whiteScores && !usesMapFeedback(options)) return [];
+  return page.columns.memories.map((m) => m.id);
+}
+
+function readColumnarChannels(columns: HybridCandidateColumns, eligibleIdx: Int32Array) {
+  const m = eligibleIdx.length;
+  const { bm25, vectorRaw, vectorSlots } = columns;
+  const vector = new Float64Array(m);
+  const lexical = new Float64Array(m);
+  for (let i = 0; i < m; i++) {
+    const idx = eligibleIdx[i]!;
+    lexical[i] = bm25 ? bm25[idx]! : 0;
+    const slot = vectorSlots?.[idx] ?? -1;
+    const raw = slot >= 0 && vectorRaw ? vectorRaw[slot]! : 0;
+    vector[i] = Number.isFinite(raw) ? raw : 0;
+  }
+  return { vector, lexical };
+}
+
+function buildColumnarRerankCandidates(
+  columns: HybridCandidateColumns,
+  eligible: readonly RankableMemory["memory"][],
+  eligibleIdx: Int32Array,
+  sortByScore: boolean,
+): RerankCandidate[] {
+  const m = eligible.length;
+  const { sourceSessionId, turnOrdinal, normalizedStatements } = columns;
+  const { vector, lexical } = readColumnarChannels(columns, eligibleIdx);
+  const score = fitLocalLogOdds(vector, lexical);
+  const candidates = new Array<RerankCandidate>(m);
+  for (let i = 0; i < m; i++) {
+    const idx = eligibleIdx[i]!;
+    const memory = eligible[i]!;
+    const ord = turnOrdinal ? turnOrdinal[idx]! : -1;
+    const sessionId = memory.sourceSessionId ?? memory.sessionId ?? sourceSessionId?.[idx] ?? null;
+    candidates[i] = toRerankCandidateFromRecord(memory, score(vector[i]!, lexical[i]!), {
+      normalizedStatement: normalizedStatements?.[idx],
+      sessionId,
+      turnOrdinal: ord >= 0 ? ord : null,
+      bm25: lexical[i],
+      vectorScore: vector[i],
+    });
+  }
+  if (sortByScore) sortRerankCandidates(candidates);
+  return candidates;
+}
+
+async function evaluateDeferredColumnar(
+  port: MemorySnapshotPort,
+  page: MemoryHybridPage & { readonly columns: HybridCandidateColumns },
+  text: string,
+  options: MemoryQueryOptions,
+  limit: number,
+  budget?: ResponseBudget,
+  vocabulary?: MemorySnapshotPort["retrievalVocabulary"],
+  feedbackVectors?: ReadonlyMap<string, Float32Array>,
+  queryVector?: Float32Array,
+): Promise<MemorySearchResult[]> {
+  const { columns } = page;
+  const maxTier = options.maxTier ?? 3;
+  const eligible: RankableMemory["memory"][] = [];
+  const eligibleIdx = new Int32Array(columns.memories.length);
+  for (let i = 0; i < columns.memories.length; i++) {
+    const memory = columns.memories[i]!;
+    if (
+      searchableMemory(memory, options, port.now) &&
+      inEventWindow(memory, options) &&
+      memory.tier <= maxTier
+    ) {
+      eligibleIdx[eligible.length] = i;
+      eligible.push(memory);
+    }
+  }
+  const rerankGraph = fullCandidateRerankGraph(options.rerankGraph);
+  const candidates = buildColumnarRerankCandidates(
+    columns,
+    eligible,
+    eligibleIdx.subarray(0, eligible.length),
+    !preservesPhysicalOrder(rerankGraph, eligible.length),
+  );
+  const chosen = await chooseHybrid(
+    candidates,
+    text,
+    limit,
+    rerankGraph,
+    budget,
+    options.evaluationTrace,
+    vocabulary,
+    queryVector,
+    page,
+    feedbackVectors,
+    page.vectorSoa,
+  );
+  const selectedById = indexChosenRows(eligible, chosen, (row) => row.id);
+  const rawSelected = chosen.map((row) => ({
+    memory: selectedById.get(row.id)!,
+    ...selectedScore(row, budget),
+  }));
+  const chosenIds = new Set(rawSelected.map((row) => row.memory.id));
+  const idxById = new Map<string, number>();
+  for (let i = 0; i < eligible.length; i++) {
+    const id = eligible[i]!.id;
+    if (chosenIds.has(id)) idxById.set(id, eligibleIdx[i]!);
+  }
+  const selectedSignals = buildSelectedColumnSignals(columns, rawSelected, idxById);
+  const hydrated =
+    page.hydrateSelectedMemories && rawSelected.length
+      ? new Map(
+          page
+            .hydrateSelectedMemories(rawSelected.map((row) => row.memory.id))
+            .map((memory) => [memory.id, memory]),
+        )
+      : undefined;
+  const scores = new Map(rawSelected.map((row) => [row.memory.id, row]));
+  return hydrateCandidates(
+    port,
+    rawSelected.map(({ memory }) => ({
+      kind: "memory",
+      value: hydrated?.get(memory.id) ?? memory,
+    })),
+    options,
+    false,
+    (rows) =>
+      attachHybridScores(
+        rows.map((row) => ({ ...row, ...scores.get(row.memory.id)! })),
+        selectedSignals,
+        text,
+      ),
+    hydrated ? undefined : eligible,
+  );
 }
 
 async function evaluateDeferredNodes(
@@ -767,9 +959,24 @@ function evaluateHybridPage(
           backfill: params.budgetBackfill === true,
         }
       : undefined;
-  const signals = blendAdjacentRoleSwitchSignals(page, indexHybridSignals(page));
   const vocabulary = params.cacheVocabulary === true ? port.retrievalVocabulary : undefined;
   const queryVector = semantic?.vector ? Float32Array.from(semantic.vector) : undefined;
+  if (canUseColumnarDeferred(page, options, budget, lexicalOnly, params)) {
+    const feedbackIds = resolveColumnarFeedbackIds(page, options, semantic);
+    const feedbackVectors = readFeedbackVectors(port, page, options, semantic, feedbackIds);
+    return evaluateDeferredColumnar(
+      port,
+      page,
+      text,
+      options,
+      limit,
+      budget,
+      vocabulary,
+      feedbackVectors,
+      queryVector,
+    );
+  }
+  const signals = blendAdjacentRoleSwitchSignals(page, indexHybridSignals(page));
   if (page.exhaustive && params.deferredNodes === true) {
     const feedbackVectors = readFeedbackVectors(port, page, options, semantic, signals.keys());
     return evaluateDeferredNodes(

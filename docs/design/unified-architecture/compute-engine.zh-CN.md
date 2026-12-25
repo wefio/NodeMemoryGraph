@@ -23,14 +23,15 @@ flowchart TB
   Realizations --> Storage["权威存储与公共服务 (MemoryBackend, MemoryPlan, EmbeddingClient)"]
 ```
 
-- **逻辑计算图（`ComputeGraphSpec`）**：使用 `src/core/compute-contracts.ts` 中的领域契约表达计算需求与数据流，不固化具体后端查询或执行顺序优化。
+- **逻辑计算图（`ComputeGraphSpec`）**：使用 `src/compute/compute-contracts.ts` 中的领域契约表达计算需求与数据流，不固化具体后端查询或执行顺序优化。
+- **分层归属**：`src/scheduler/config/` 持有宿主阈值与预算（`runtime.*`、`optimization.*`，`affectsResult: false`）；`src/compute/` 持有与机器无关的逻辑图、规划与调度；`src/engine/` 持有算子与列式消费（`MemoryHybridPage.columns`）；`src/backends/sqlite/` 持有物理投影与类型化列数组，禁反向导入 `compute`/`engine`。
 - `resolveEffectiveNmgConfig` 绑定 L0 公共默认值与已注册图配方、L1 共享配置、L2 宿主覆盖。`bindMemoryEngineConfig` 向引擎提供检索、视图、投影、写入和生命周期图。HTTP 子句融合、写入预处理和画像也读取同一份有效配置。能力绑定保留来源并参与结果身份。未获准的语义变体触发 `PolicyViolationError`。各层都按同一份声明式 schema 校验：未知分区、未知参数或类型不符会直接失败，不再静默沿用 L0 默认值。
-- `PhysicalExecutionPlan` 解析 `$contract`，经由 `ComputeBackendRegistry`（`src/core/compute-lowering.ts`）将合格逻辑区域委托给对应后端，消除冗余或无用节点，并将合格的纯同步链与 DAG 编译为 V8 固定槽位闭包。`PLAN_CACHE` 按图身份、`ComputeRegistry` 实例令牌与代数、活跃后端适配器版本签名以及语义配置缓存物理计划。
+- `PhysicalExecutionPlan` 解析 `$contract`，经由 `ComputeBackendRegistry`（`src/compute/compute-lowering.ts`）将合格逻辑区域委托给对应后端，消除冗余或无用节点，并将合格的纯同步链与 DAG 编译为 V8 固定槽位闭包。`PLAN_CACHE` 按图身份、`ComputeRegistry` 实例令牌与代数、活跃后端适配器版本签名以及语义配置缓存物理计划。
 - `executeComputeGraph` 将每个异步计划交给 `UnifiedRuntimeScheduler.executePlan`，子图递归进入同一就绪循环。`evaluateSyncComputeGraph` 在未传 memo 缓存与诊断器时走预编译的 `syncKernel` 快路径，其余情形回退至同步拓扑解释循环。两条路径共享算子、输入、缓存签名和输出生命周期规则。
 
 ## 后端优化委托与降级转换
 
-`ComputeBackendRegistry`（`src/core/compute-lowering.ts`）将声明式后端能力（`supportedExprKinds`、`supportedOperations`、`boundaryConversionCostMs`）与匹配规则（`SQLITE_BACKEND_ADAPTER` `relational-v2`、`PORTABLE_BACKEND_ADAPTER` `portable-v1`、`JS_V8_BACKEND_ADAPTER` `v8-slot-v1`）从公共规划器分离：
+`ComputeBackendRegistry`（`src/compute/compute-lowering.ts`）将声明式后端能力（`supportedExprKinds`、`supportedOperations`、`boundaryConversionCostMs`）与匹配规则（`SQLITE_BACKEND_ADAPTER` `relational-v2`、`PORTABLE_BACKEND_ADAPTER` `portable-v1`、`JS_V8_BACKEND_ADAPTER` `v8-slot-v1`）从公共规划器分离：
 
 - **凸区域校验与成本门控**：`isLegalConvexRegion` 校验单出口支配、DAG 凸性、无外部重入环及副作用／锁安全；`shouldApplyLowering` 仅在降级与转换成本之和不超过 `estimatedBaselineMs * optimization.costRatioThreshold` 时才委托。
 - **SQLite 下推与便携等义回退**：合格算子与区域降级为 `src/backends/sqlite/sqlite-relational.ts` 的单快照查询（`project_memories_with_topology`、`user_profile_query`、`lexical_search_page`、`ordered_get_page`、`profileEvidenceLinks` 与 UTC 偏移时间戳比较），其余情况经 `MemorySnapshotPort` 等义回退至 `portable_scan`。
@@ -58,6 +59,8 @@ Node daemon、portable RPC 和项目 STG 用同一解析器从 `NMG_CONFIG_PATH`
 | `optimization.enableLinearFusion` | 启用纯无资源同步算子的线性 `fused_chain` 融合。 |
 | `optimization.enableSyncKernel` | 启用面向无锁同步 DAG 的 V8 槽位闭包编译。 |
 | `optimization.costRatioThreshold` | 允许下推的最大 `(lowered + conversion) / baseline` 成本阈值。 |
+| `optimization.nativeTopologyMinRows` | Rust 并行拓扑最小行数（`0`=自动：`<=2`核`4096`/`<=6`核`2048`/`>=7`核`1024`；`NMG_NATIVE_TOPOLOGY_MIN_ROWS`）。 |
+| `optimization.physicalOrderMinRows` | `converged_rerank` 跳过预排序的最小行数（默认 `2048`；`NMG_PHYSICAL_ORDER_MIN_ROWS`）。 |
 
 物理策略独立于 `resultIdentityHash`，`PLAN_CACHE` 与 `ComputeMemoCache` 纳入活跃后端适配器版本及下推目标。`maintenance` 和 `stgSync` 保留兼容解析；声明驱动的 STG 合并使用 `stgConsolidation`。
 
@@ -91,32 +94,29 @@ CPU 放置考虑就绪工作、输入字节、通信和叶节点余量。默认�
 
 ## 生产计算图覆盖与模块依赖
 
-生产路径通过窄快照端口（只读快照 `MemorySnapshotPort` 位于 `src/core/memory/hydration.ts`；未提交变更草稿 `MemoryPlan` 位于 `MemoryEngine.mutate` 内）执行计算图：
+生产路径通过窄快照端口（只读快照 `MemorySnapshotPort` 位于 `src/engine/hydration.ts`；未提交变更草稿 `MemoryPlan` 位于 `MemoryEngine.mutate` 内）执行计算图：
 
 | 业务入口 | 生产计算图（`ComputeGraphSpec`） | 注册表与所属模块 |
 | --- | --- | --- |
-| 检索及上下文 | `PRODUCTION_ENGINE_SEARCH_GRAPH` | [`ENGINE_SEARCH_REGISTRY`](../../decisions/implemented/2026-12-08-unified-retrieval-execution.zh-CN.md) |
+| 检索及上下文 | `UNIFIED_CONVERGED_SEARCH_GRAPH` | [`ENGINE_SEARCH_REGISTRY`](../../decisions/implemented/2026-12-08-unified-retrieval-execution.zh-CN.md) |
 | 实验性联想召回 | `NMG_NAMED_RECIPES` 中显式启用的配方 | `ENGINE_SEARCH_REGISTRY` 与[联想激活](../associative-activation.zh-CN.md)（`memory.associative_activation`） |
-| 精确记录与图扩展读取 | `DEFAULT_GET_CONTEXT_GRAPH` | `ENGINE_VIEW_REGISTRY`（`src/core/memory/view-compute-graphs.ts`） |
-| 有界邻域浏览 | `DEFAULT_NEIGHBORHOOD_GRAPH` | `ENGINE_VIEW_REGISTRY`（`src/core/memory/view-compute-graphs.ts`） |
-| 多维关系图按需投影 | `DEFAULT_PROJECT_GRAPH` | `ENGINE_VIEW_REGISTRY`（`src/core/memory/view-compute-graphs.ts`） |
-| 用户画像范围投影 | `DEFAULT_USER_PROFILE_GRAPH` | `ENGINE_VIEW_REGISTRY`（`src/core/memory/view-compute-graphs.ts`） |
-| 批量写入变更计划 | `DEFAULT_REMEMBER_PLAN_GRAPH` | `ENGINE_WRITE_REGISTRY`（`src/core/memory/write-compute-graphs.ts`） |
-| 生命周期与关系变更计划 | `DEFAULT_LIFECYCLE_PLAN_GRAPH` | `ENGINE_WRITE_REGISTRY`（`src/core/memory/write-compute-graphs.ts`） |
-| 候选重排 | `CONSERVATIVE_SMOOTH_KSENSITIVE_RERANK_GRAPH` | `RERANK_COMPUTE_REGISTRY`，[BM25 与评分曲线](../../decisions/implemented/2026-12-04-fused-bm25-rerank.zh-CN.md) |
-| HTTP 多子句融合与拼页 | `DEFAULT_HTTP_SEARCH_GRAPH` | `HTTP_SEARCH_COMPUTE_REGISTRY`（`src/integration/http-search-graph.ts`）；与引擎搜索、`retrieval-graph.ts` 和 `PortableMemoryService` 共用 `src/core/memory/page-stitch-operators.ts` 中的双通道融合、按时间排序、尾段分数封顶（`capSupplementalTailScores`）与补齐拼页原语 |
-| HTTP 写入对话预处理 | `DEFAULT_HTTP_WRITE_PREPROCESS_GRAPH` | `HTTP_WRITE_PREPROCESS_REGISTRY`（`src/integration/http-write-preprocess.ts`） |
-| HTTP 画像摘要投影 | `DEFAULT_HTTP_PROFILE_GRAPH` | `HTTP_PROFILE_COMPUTE_REGISTRY`（`src/integration/http-profile-view.ts`） |
+| 精确记录与图扩展 | `DEFAULT_GET_CONTEXT_GRAPH` | `ENGINE_VIEW_REGISTRY`（`src/engine/view-compute-graphs.ts`） |
+| 有界邻域 | `DEFAULT_NEIGHBORHOOD_GRAPH` | `ENGINE_VIEW_REGISTRY` |
+| 多维关系图投影 | `DEFAULT_PROJECT_GRAPH` | `ENGINE_VIEW_REGISTRY` |
+| 用户画像投影 | `DEFAULT_USER_PROFILE_GRAPH` | `ENGINE_VIEW_REGISTRY` |
+| 批量写入计划 | `DEFAULT_REMEMBER_PLAN_GRAPH` | `ENGINE_WRITE_REGISTRY`（`src/engine/write-compute-graphs.ts`） |
+| 生命周期与关系计划 | `DEFAULT_LIFECYCLE_PLAN_GRAPH` | `ENGINE_WRITE_REGISTRY` |
+| 候选重排 | `CONVERGED_BIDIR_CROSS_V3_GRAPH` | `RERANK_COMPUTE_REGISTRY`，[BM25 与评分曲线](../../decisions/implemented/2026-12-04-fused-bm25-rerank.zh-CN.md) |
+| HTTP 子句融合与拼页 | `DEFAULT_HTTP_SEARCH_GRAPH` | `HTTP_SEARCH_COMPUTE_REGISTRY`（`src/host/http/http-search-graph.ts`）；共享拼页原语（`src/engine/operators/page-stitch-operators.ts`） |
+| HTTP 写入预处理 | `DEFAULT_HTTP_WRITE_PREPROCESS_GRAPH` | `HTTP_WRITE_PREPROCESS_REGISTRY`（`src/host/http/http-write-preprocess.ts`） |
+| HTTP 画像摘要 | `DEFAULT_HTTP_PROFILE_GRAPH` | `HTTP_PROFILE_COMPUTE_REGISTRY`（`src/host/http/http-profile-view.ts`） |
 
 - **依赖方向护栏**：`tests/core/compute-architecture-guardrails.test.ts` 自动化校验核心计算层、规划器、领域计算图与读取视图模块零导入 SQLite 或 `MemoryEngine`，同时存储后端模块零导入计算层。
 - **保留的事务耦合边界**：`MemoryEngine` 仅保留参数前置校验、只读快照打开／关闭生命周期及基于 `MemoryBackend.commit` 的乐观并发重试／凭据重放。写入图仅在 `MemoryPlan` 上生成未提交变更，不直接提交数据库事务。
-- **入口**。CLI、daemon RPC 和 MCP 宿主适配器到达 `PortableMemoryService` 及 SQLite 引擎。WorkBuddy 和 DSH 在客户端复用召回、工作区和协调能力。本地 HTTP 和 Onlion 将检索交给 `HttpMemoryService`，Onlion 管理分区和待合并日志的可见性。`runGraphExperiments` 和解耦检索使用生产图执行器。OoO 的 Agent 任务调度负责会话、授权与任务提交生命周期。
+- **入口**：CLI/RPC/MCP 走 `PortableMemoryService`（SQLite）；WorkBuddy/DSH 复用客户端辅助模块；本地 HTTP/Onlion 走 `HttpMemoryService`（Onlion 管分区与待合并日志）；`runGraphExperiments` 复用生产执行器；OoO 管任务调度。
 
 ## 算子接入规范与扩展边界
 
-新增或评估算法时遵循以下规则：
-
-1. 先检查 `src/core/compute-contracts.ts` 中的 `MEMORY_COMPUTE_CONTRACTS`，优先匹配或复用已有契约与中间结果，不在业务入口复制链路。
-2. 明确区分**工程优化**（保持语义严格等价的 CSE、DCE、SQL 谓词下推、线性 `fused_chain` 融合，按输出一致性和延迟／内存指标验收）与**算法实验**（允许改变排序与召回结果的算子／配方变更，按冻结评测集与 `findParetoOptimalGraphs` 帕累托前沿验收）。
-3. 当新实现完整覆盖旧实现时同步迁移调用方并清理废弃模块，不长期保留两套等价生产流程。
-4. 可编译后端保持轻量局部演化：`relational_query` 直接下推给 SQLite 查询优化器（`SqliteMemoryBackend.projectMemories`）或便携扫描，稳定的同步纯链路可通过 `enableLinearFusion` 融合交由 V8 内联执行，无需引入重型编译器基础设施。
+1. 先查 `MEMORY_COMPUTE_CONTRACTS`（`src/compute/compute-contracts.ts`），优先复用已有契约与中间结果。
+2. 区分**工程优化**（语义等价）与**算法实验**（按冻结评测集与 `findParetoOptimalGraphs` 验收）。
+3. 新实现覆盖旧实现后清理废弃路径；保持轻量下推与 V8 槽位闭包，不引入重型编译器。

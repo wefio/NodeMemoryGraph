@@ -2,9 +2,11 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { resolveNmgDataDir } from "../../cli/data-path.ts";
 import {
+  resolveHostExecutionThresholds,
   resolveLayeredConfig,
   type ConfigLayer,
   type ConfigProvenanceEntry,
+  type HostExecutionThresholds,
   type NmgLayerConfig,
   type OptimizationPolicy,
   type OptimizationPolicyOverride,
@@ -188,7 +190,20 @@ function envOptimizationOverrides(env: NodeJS.ProcessEnv): OptimizationPolicyOve
     backendRaw === "auto" || backendRaw === "sqlite" || backendRaw === "portable"
       ? backendRaw
       : undefined;
-  return backend ? { backend } : undefined;
+  const nativeTopologyMinRows = intEnv(env.NMG_NATIVE_TOPOLOGY_MIN_ROWS, 0, 1_000_000);
+  const physicalOrderMinRows = intEnv(env.NMG_PHYSICAL_ORDER_MIN_ROWS, 0, 1_000_000);
+  const out: OptimizationPolicyOverride = {
+    ...(backend ? { backend } : {}),
+    ...(nativeTopologyMinRows !== undefined ? { nativeTopologyMinRows } : {}),
+    ...(physicalOrderMinRows !== undefined ? { physicalOrderMinRows } : {}),
+  };
+  return Object.keys(out).length ? out : undefined;
+}
+
+export function activeHostExecutionThresholds(
+  env: NodeJS.ProcessEnv = process.env,
+): HostExecutionThresholds {
+  return resolveHostExecutionThresholds(envOptimizationOverrides(env));
 }
 
 const MERGE_SECTIONS = [

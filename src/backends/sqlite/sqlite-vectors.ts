@@ -537,6 +537,8 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
     readonly scores: Pick<ReadonlyMap<string, number>, "get" | "has">;
     readonly vectorSoa?: SegmentedVectorSoa;
     readonly whiteScores?: Pick<ReadonlyMap<string, number>, "get">;
+    readonly rawScores?: Float64Array;
+    readonly alignedSlots?: Int32Array;
     readonly datafusionVectors?: import("../../engine/operators/rerank-types.ts").DataFusionVectorAccess;
   }> {
     const db = this.reader(view);
@@ -559,6 +561,8 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
       return {
         scores: result.scores,
         ...(result.whiteScores ? { whiteScores: result.whiteScores } : {}),
+        ...(result.rawScores ? { rawScores: result.rawScores } : {}),
+        ...(result.alignedSlots ? { alignedSlots: result.alignedSlots } : {}),
         ...(result.datafusionVectors ? { datafusionVectors: result.datafusionVectors } : {}),
       };
     }
