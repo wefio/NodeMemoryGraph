@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { availableParallelism } from "node:os";
 import { canonicalizeComputeValue } from "../../compute/canonical-value.ts";
 import type { ComputeGraphSpec, ComputeNodeSpec } from "../../compute/compute-contracts.ts";
 
@@ -56,9 +57,46 @@ export interface OptimizationPolicyOverride {
   readonly enableLinearFusion?: boolean;
   readonly enableSyncKernel?: boolean;
   readonly costRatioThreshold?: number;
+  readonly nativeTopologyMinRows?: number;
+  readonly physicalOrderMinRows?: number;
 }
 
-export type OptimizationPolicy = Required<OptimizationPolicyOverride>;
+type OptionalOptimizationLimits = "nativeTopologyMinRows" | "physicalOrderMinRows";
+export type OptimizationPolicy = Required<
+  Omit<OptimizationPolicyOverride, OptionalOptimizationLimits>
+> &
+  Pick<OptimizationPolicyOverride, OptionalOptimizationLimits>;
+
+export interface HostExecutionThresholds {
+  readonly cpuCores: number;
+  readonly nativeTopologyMinRows: number;
+  readonly physicalOrderMinRows: number;
+}
+
+export function resolveNativeTopologyMinRows(
+  configured = 0,
+  cpuCores = Math.max(1, availableParallelism()),
+): number {
+  if (configured > 0) return configured;
+  if (cpuCores <= 2) return 4_096;
+  if (cpuCores <= 6) return 2_048;
+  return 1_024;
+}
+
+export function resolveHostExecutionThresholds(
+  optimization?: Pick<OptimizationPolicyOverride, "nativeTopologyMinRows" | "physicalOrderMinRows">,
+  cpuCores = Math.max(1, availableParallelism()),
+): HostExecutionThresholds {
+  const cores = Math.max(1, Math.floor(cpuCores));
+  return {
+    cpuCores: cores,
+    nativeTopologyMinRows: resolveNativeTopologyMinRows(
+      optimization?.nativeTopologyMinRows ?? 0,
+      cores,
+    ),
+    physicalOrderMinRows: optimization?.physicalOrderMinRows ?? 2_048,
+  };
+}
 
 export interface NmgLayerConfig {
   readonly schemaVersion?: 1;
@@ -436,6 +474,25 @@ export const L0_PARAMETER_SCHEMA: readonly ParameterSchemaEntry[] = [
     max: 2.0,
     affectsResult: false,
     summary: "Maximum lowered-to-baseline cost ratio permitted before skipping backend delegation.",
+  },
+  {
+    path: "optimization.nativeTopologyMinRows",
+    kind: "integer",
+    default: 0,
+    min: 0,
+    max: 1_000_000,
+    affectsResult: false,
+    summary:
+      "Minimum candidate rows to delegate topology columns to native Rust (0 = auto by host CPU cores).",
+  },
+  {
+    path: "optimization.physicalOrderMinRows",
+    kind: "integer",
+    default: 2048,
+    min: 0,
+    max: 1_000_000,
+    affectsResult: false,
+    summary: "Minimum candidate rows to preserve physical order on converged_rerank graphs.",
   },
 ] as const;
 

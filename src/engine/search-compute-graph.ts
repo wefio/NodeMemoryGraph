@@ -1,4 +1,4 @@
-import { resolveRetrievalScaleProfile } from "../compute/compute-planner.ts";
+import { activeHostExecutionThresholds } from "../scheduler/config/parameter-config.ts";
 import { DEFAULT_SEGMENT_CAPACITY } from "../compute/segmented-vector-soa.ts";
 import { candidatePositions, type RerankCandidate } from "./operators/rerank-types.ts";
 import {
@@ -542,7 +542,9 @@ function preservesPhysicalOrder(
   graph: ComputeGraphSpec | false | undefined,
   candidateCount: number,
 ): boolean {
-  if (!graph || !resolveRetrievalScaleProfile(candidateCount).preservePhysicalOrder) return false;
+  if (!graph || candidateCount < activeHostExecutionThresholds().physicalOrderMinRows) {
+    return false;
+  }
   const outputNode = graph.nodes.find((node) => node.id === graph.output);
   return outputNode?.op === "converged_rerank";
 }
@@ -594,7 +596,6 @@ function canUseColumnarDeferred(
     !page.vectorSoa &&
     !page.primaryVectors &&
     page.columns &&
-    resolveRetrievalScaleProfile(page.columns.memories.length).columnarDeferredInput &&
     !(options.rerankGraph === false && !budget),
   );
 }

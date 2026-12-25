@@ -1,6 +1,6 @@
 import { computeSmoothBridgeSignal, type SmoothHypergraphMode } from "./hypergraph-joint.ts";
 import { boostJoint, computeJointResponse, type JointMatch } from "./joint-match.ts";
-import { resolveRetrievalScaleProfile } from "../../compute/compute-planner.ts";
+import { activeHostExecutionThresholds } from "../../scheduler/config/parameter-config.ts";
 import { getNativeTopologyColumns } from "../../compute/datafusion-backend.ts";
 import { normalize } from "../memory-normalization.ts";
 import { bm25TfFraction } from "./bm25-pool.ts";
@@ -209,9 +209,10 @@ function buildTopologyColumns(
   scratch: RankScratch,
 ) {
   const frame10 = [bm25, vec, ...offsetCols];
-  const nativeTopology = resolveRetrievalScaleProfile(bm25.length).nativeTopology
-    ? getNativeTopologyColumns()
-    : undefined;
+  const nativeTopology =
+    bm25.length >= activeHostExecutionThresholds().nativeTopologyMinRows
+      ? getNativeTopologyColumns()
+      : undefined;
   if (nativeTopology) {
     const out = nativeTopology(frame10, 2);
     return {

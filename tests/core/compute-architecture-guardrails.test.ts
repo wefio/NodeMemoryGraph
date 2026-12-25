@@ -8,10 +8,8 @@ import {
   DEFAULT_COMPUTE_CONTRACTS,
   adaptExternalAlgorithm,
 } from "../../src/compute/compute-contracts.ts";
-import {
-  RETRIEVAL_SCALE_THRESHOLDS,
-  resolveRetrievalScaleProfile,
-} from "../../src/compute/compute-planner.ts";
+import { resolveHostExecutionThresholds } from "../../src/scheduler/config/capability-config.ts";
+import { resolveParameterConfig } from "../../src/scheduler/config/parameter-config.ts";
 import {
   ComputeMemoCache,
   ComputeRegistry,
@@ -907,30 +905,36 @@ test("memo byte admission respects pins, replacement, mutable views and LRU orde
   assert.equal(cache.estimatedBytes, 0);
 });
 
-test("resolveRetrievalScaleProfile governs small/medium/large flags and explainComputePlan reports scale", () => {
-  const small = resolveRetrievalScaleProfile(RETRIEVAL_SCALE_THRESHOLDS.mediumMinRows - 1);
-  assert.deepEqual(small, {
-    scale: "small",
-    preservePhysicalOrder: false,
-    nativeTopology: false,
-    columnarDeferredInput: false,
+test("resolveHostExecutionThresholds adapts to CPU cores and supports env/config overrides", () => {
+  assert.deepEqual(resolveHostExecutionThresholds(undefined, 2), {
+    cpuCores: 2,
+    nativeTopologyMinRows: 4_096,
+    physicalOrderMinRows: 2_048,
   });
-  const medium = resolveRetrievalScaleProfile(RETRIEVAL_SCALE_THRESHOLDS.mediumMinRows);
-  assert.deepEqual(medium, {
-    scale: "medium",
-    preservePhysicalOrder: true,
-    nativeTopology: true,
-    columnarDeferredInput: true,
+  assert.deepEqual(resolveHostExecutionThresholds(undefined, 4), {
+    cpuCores: 4,
+    nativeTopologyMinRows: 2_048,
+    physicalOrderMinRows: 2_048,
   });
-  const large = resolveRetrievalScaleProfile(RETRIEVAL_SCALE_THRESHOLDS.largeMinRows);
-  assert.deepEqual(large, {
-    scale: "large",
-    preservePhysicalOrder: true,
-    nativeTopology: true,
-    columnarDeferredInput: true,
+  assert.deepEqual(resolveHostExecutionThresholds(undefined, 8), {
+    cpuCores: 8,
+    nativeTopologyMinRows: 1_024,
+    physicalOrderMinRows: 2_048,
   });
-  const plan = compileComputeGraph(DEFAULT_ENGINE_SEARCH_GRAPH, ENGINE_SEARCH_REGISTRY, {
-    scale: "large",
+  assert.deepEqual(
+    resolveHostExecutionThresholds({ nativeTopologyMinRows: 512, physicalOrderMinRows: 0 }, 2),
+    {
+      cpuCores: 2,
+      nativeTopologyMinRows: 512,
+      physicalOrderMinRows: 0,
+    },
+  );
+  const cfg = resolveParameterConfig({
+    environment: {
+      NMG_NATIVE_TOPOLOGY_MIN_ROWS: "3000",
+      NMG_PHYSICAL_ORDER_MIN_ROWS: "4096",
+    },
   });
-  assert.equal(explainComputePlan(plan).scale, "large");
+  assert.equal(cfg.optimization.nativeTopologyMinRows, 3000);
+  assert.equal(cfg.optimization.physicalOrderMinRows, 4096);
 });
