@@ -378,6 +378,7 @@ impl NmgEngine {
         ];
         let live_forget_fence = Arc::new(RwLock::new(HashSet::new()));
         let initial = SegmentSnapshot {
+            feedback_locations: Default::default(),
             revision: 0,
             schema: schema.clone(),
             dims,
@@ -530,6 +531,7 @@ impl NmgEngine {
 
         let rev = staging.revision.unwrap_or(state.latest_revision + 1);
         let mut snap = SegmentSnapshot {
+            feedback_locations: Default::default(),
             revision: rev,
             schema,
             dims: state.dims,
@@ -638,6 +640,7 @@ impl NmgEngine {
             .map(|r| r as u64)
             .unwrap_or(state.latest_revision + 1);
         let mut snap = SegmentSnapshot {
+            feedback_locations: Default::default(),
             revision: rev,
             schema: state.schema.clone(),
             dims: state.dims,
@@ -714,6 +717,7 @@ impl NmgEngine {
             .map(|r| r as u64)
             .unwrap_or(state.latest_revision + 1);
         let mut snap = SegmentSnapshot {
+            feedback_locations: Default::default(),
             revision: rev,
             schema: state.schema.clone(),
             dims: state.dims,
@@ -814,6 +818,7 @@ impl NmgEngine {
             .map(|r| r as u64)
             .unwrap_or(state.latest_revision + 1);
         let mut snap = SegmentSnapshot {
+            feedback_locations: Default::default(),
             revision: rev,
             schema: state.schema.clone(),
             dims: state.dims,
@@ -1283,16 +1288,18 @@ impl NmgEngine {
         sessions: Uint32Array,
         mut out: Float64Array,
         revision: f64,
+        rocchio: Option<Float32Array>,
     ) -> Result<bool> {
         let snap = self.feedback_snapshot(revision)?;
-        if out.len() != slots.len()
+        if out.len() != slots.len() * (1 + usize::from(rocchio.is_some()))
+            || rocchio.as_ref().is_some_and(|q| q.len() != snap.dims)
             || queries.len() != offsets.len() * snap.dims
             || (!sessions.is_empty() && sessions.len() != slots.len() + offsets.len())
         {
             return Err(Error::from_reason("invalid feedback reduction"));
         }
         Ok(whitening::feedback_max(
-            &snap, &slots, &queries, &offsets, &sessions, &mut out,
+            &snap, &slots, &queries, &offsets, &sessions, &mut out, rocchio.as_deref(),
         ))
     }
 
@@ -1337,6 +1344,9 @@ impl NmgEngine {
                     bytes += (basis + w.inv_norms.len()) * size_of::<f32>();
                 }
             }
+            if let Some(index) = snap.feedback_locations.get() {
+                bytes += index.capacity() * size_of::<[u32; 2]>();
+            }
             bytes += snap.feedback_norms.resident_bytes(&mut scales);
         }
         bytes as f64
@@ -1360,6 +1370,7 @@ impl NmgEngine {
         }; snapshot.partitions.len()]);
         snapshot.delete_bitset = DeleteBitset::empty(0);
         snapshot.feedback_norms = Default::default();
+        snapshot.feedback_locations = Default::default();
         snapshot.whitening = None;
         snapshot.total_rows = 0;
     }

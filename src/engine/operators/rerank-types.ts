@@ -58,12 +58,15 @@ export interface DataFusionVectorAccess {
     offsets: Float64Array,
     sessions: Uint32Array,
     out: Float64Array,
+    /** When present, out holds N bridge maxima followed by N Rocchio scores. */
+    rocchio?: Float32Array,
   ): boolean;
   getVectorsByIds(ids: readonly string[]): Map<string, Float32Array>;
   scoreQueryForIds(query: Float32Array, ids: readonly string[]): Float64Array;
 }
 
 export interface RerankContext {
+  readonly rocchioProbe?: { readonly query: Float32Array; scores?: Float64Array };
   readonly sharedScan?: import("../../compute/shared-scan.ts").SharedScan;
   readonly feedbackVectors?: ReadonlyMap<string, Float32Array>;
   readonly vectorSoa?: import("../../compute/segmented-vector-soa.ts").SegmentedVectorSoa;

@@ -18,6 +18,7 @@ import { smoothSlotWeight, type SmoothHypergraphOptions } from "./hypergraph-joi
 import {
   CONVERGED_FEATURE_DIM,
   CONVERGED_FEATURE_NAMES,
+  type ConvergedColumns,
   type ConvergedFeatureMatrix,
   type ConvergedInput,
   type SelectionContext,
@@ -596,6 +597,74 @@ export function scoreConvergedPrefix(
   if (local) return positiveReadout(local, matrix.numCandidates, k, preserveMinimum);
 }
 
+function canPrepareOrdinaryPrefix(
+  n: number,
+  opt: SmoothHypergraphOptions,
+  limit: number | undefined,
+): limit is number {
+  if (!limit || limit >= n || !Number.isSafeInteger(limit) || limit < 1) return false;
+  return Boolean(opt.selection && opt.speakerPrior && opt.sessionScatter && opt.lambda >= 0);
+}
+
+function collectOrdinaryBase(
+  matrix: ConvergedInput,
+  context: SelectionContext,
+  speaker: Float64Array | undefined,
+  scatter: Float64Array,
+) {
+  const n = matrix.numCandidates;
+  const base = new Float64Array(n);
+  const best = new Map<string, number>();
+  let minimum = Infinity;
+  for (let i = 0; i < n; i++) {
+    const b = prefixAnchor(matrix, i) + (speaker?.[i] ?? 0) + scatter[i]!;
+    base[i] = b;
+    if (b < minimum) minimum = b;
+    const session = context.candidates[i]!.sessionId;
+    if (session && b > (best.get(session) ?? -Infinity)) best.set(session, b);
+  }
+  return { base, minimum, best };
+}
+
+function filterOrdinaryPrefix(
+  base: Float64Array,
+  minimum: number,
+  floor: number,
+  maxWeight: number,
+): Uint32Array {
+  const shift = Math.max(0, 1 - (minimum - CONVERGED_RESIDUAL_ALPHA));
+  const order = new Uint32Array(base.length);
+  let kept = 0;
+  for (let i = 0; i < base.length; i++) {
+    const upper = base[i]! + CONVERGED_RESIDUAL_ALPHA + maxWeight;
+    // Preserve ties both before and after the positive shift.
+    if (!(upper < floor && upper + shift < floor + shift)) order[kept++] = i;
+  }
+  return order.subarray(0, kept);
+}
+
+// Before feedback, k different sessions supply k lower-bound witnesses.
+// After any k-1 picks one witness is still unused and has no session decay.
+// Only ordinary competition can use this bound. Supplements retain every row.
+export function prepareOrdinaryPrefix(
+  matrix: ConvergedInput,
+  context: SelectionContext,
+  opt: SmoothHypergraphOptions,
+  limit: number | undefined,
+): ConvergedColumns["ordinaryPrefix"] {
+  if (!canPrepareOrdinaryPrefix(matrix.numCandidates, opt, limit)) return;
+  const maxWeight = smoothSlotWeight(limit, opt);
+  const speaker = resolveSpeakerPrior(opt, context);
+  const scatter = resolveSessionScatter(matrix, opt, context);
+  if (!scatter) return;
+  const { base, minimum, best } = collectOrdinaryBase(matrix, context, speaker, scatter);
+  if (best.size < limit) return;
+  const floor =
+    Float64Array.from(best.values()).sort()[best.size - limit]! - CONVERGED_RESIDUAL_ALPHA;
+  const order = filterOrdinaryPrefix(base, minimum, floor, maxWeight);
+  return { base, order, limit, maxWeight };
+}
+
 function smoothPool(
   matrix: ConvergedInput,
   h2: Float64Array | 0,
@@ -604,6 +673,7 @@ function smoothPool(
   offset4From3 = false,
   speakerPrior?: Float64Array,
   sessionScatter?: Float64Array,
+  prepared?: Float64Array,
 ) {
   const n = matrix.numCandidates;
   const base = new Float64Array(n);
@@ -613,9 +683,10 @@ function smoothPool(
   let minimum = Infinity;
   for (let i = 0; i < n; i++) {
     const a =
+      prepared?.[i] ??
       prefixAnchor(matrix, i) +
-      (speakerPrior ? speakerPrior[i]! : 0) +
-      (sessionScatter ? sessionScatter[i]! : 0);
+        (speakerPrior ? speakerPrior[i]! : 0) +
+        (sessionScatter ? sessionScatter[i]! : 0);
     base[i] = a;
     minimum = Math.min(minimum, a);
     upper[i] = a + radius + Math.max(0, maxW) * bonus(i);
@@ -644,10 +715,16 @@ function smoothPool(
 
 type SmoothPool = ReturnType<typeof smoothPool>;
 
-function smoothOrder(pool: SmoothPool, k: number | undefined, marginal: boolean, maxW: number) {
+function smoothOrder(
+  pool: SmoothPool,
+  k: number | undefined,
+  marginal: boolean,
+  maxW: number,
+  ordinary?: Uint32Array,
+) {
   const { base, upper, radius } = pool;
-  const order = new Uint32Array(base.length);
-  for (let i = 0; i < order.length; i++) order[i] = i;
+  const order = ordinary?.slice() ?? new Uint32Array(base.length);
+  if (!ordinary) for (let i = 0; i < order.length; i++) order[i] = i;
   // A fixed kth-score cutoff is unsafe once the selected sessions change.
   // Visit decreasing upper bounds and certify each ordinary slot separately.
   if (marginal)
@@ -727,6 +804,65 @@ function resolveSessionScatter(
   return computeSessionScatter(context.candidates, anchors);
 }
 
+function matchOrdinaryPrefix(
+  matrix: ConvergedInput,
+  state: SelectionState | undefined,
+  k: number | undefined,
+  scale: number,
+  opt: SmoothHypergraphOptions,
+  maxW: number,
+): ConvergedColumns["ordinaryPrefix"] {
+  const prepared = "ordinaryPrefix" in matrix ? matrix.ordinaryPrefix : undefined;
+  if (!prepared || !state || k !== prepared.limit || scale !== 1) return undefined;
+  if (opt.mode !== "bidir_cross" || !opt.speakerPrior || !opt.sessionScatter) return undefined;
+  return maxW >= 0 && maxW <= prepared.maxWeight ? prepared : undefined;
+}
+
+function selectSmoothPrefixSlots(
+  pool: SmoothPool,
+  order: Uint32Array,
+  used: Uint8Array,
+  candidates: readonly { readonly id: string }[],
+  picks: number,
+  opt: SmoothHypergraphOptions,
+  state?: SelectionState,
+) {
+  const scores: ScoredCandidateId[] = [];
+  let prevScore = Infinity;
+  for (let s = 1; s <= picks; s++) {
+    const w = smoothSlotWeight(s, opt);
+    const i = pickSmoothSlot(pool, order, used, w, s, state);
+    if (i === -1) break;
+    used[i] = 1;
+    const raw = pool.exact(i) + w * pool.bonus(i) + pool.shift;
+    prevScore = Math.min(prevScore, state ? state.score(i, raw) : raw);
+    state?.accept(i, s);
+    scores.push({
+      id: candidates[i]!.id,
+      score: prevScore,
+      ...(state?.lastTailPick === i ? { tailPick: true } : {}),
+    });
+  }
+  return { scores, prevScore };
+}
+
+function appendUnpickedSmoothRows(
+  pool: SmoothPool,
+  order: Uint32Array,
+  used: Uint8Array,
+  candidates: readonly { readonly id: string }[],
+  prevScore: number,
+  scores: ScoredCandidateId[],
+) {
+  const rest = order.filter((i) => !used[i]);
+  for (const i of rest) pool.exact(i);
+  rest.sort((a, b) => pool.base[b]! - pool.base[a]! || a - b);
+  for (const i of rest) {
+    prevScore = Math.min(prevScore, pool.base[i]! + pool.shift);
+    scores.push({ id: candidates[i]!.id, score: prevScore });
+  }
+}
+
 /** Full eligible pool, with residuals evaluated once on first competitive use. */
 export function scoreSmoothHypergraphPrefix(
   matrix: ConvergedInput,
@@ -748,41 +884,31 @@ export function scoreSmoothHypergraphPrefix(
     () => matrix.rareTerms ?? (context ? readoutRareTerms(context) : []),
     picks,
   );
+  const prefix = matchOrdinaryPrefix(matrix, state, k, scale, opt, maxW);
   const pool = smoothPool(
     matrix,
     h2,
     scale,
     maxW,
     opt.offset4From3,
-    resolveSpeakerPrior(opt, context),
-    resolveSessionScatter(matrix, opt, context),
+    prefix ? undefined : resolveSpeakerPrior(opt, context),
+    prefix ? undefined : resolveSessionScatter(matrix, opt, context),
+    prefix?.base,
   );
-  const order = smoothOrder(pool, k, !!state, maxW);
+  const order = smoothOrder(pool, k, Boolean(state), maxW, prefix?.order);
+  if (prefix) count?.("ordinaryPrefixRows", order.length);
   const used = new Uint8Array(n);
-  const scores: ScoredCandidateId[] = [];
-  let prevScore = Infinity;
-  for (let s = 1; s <= picks; s++) {
-    const w = smoothSlotWeight(s, opt);
-    const i = pickSmoothSlot(pool, order, used, w, s, state);
-    if (i === -1) break;
-    used[i] = 1;
-    const raw = pool.exact(i) + w * pool.bonus(i) + pool.shift;
-    prevScore = Math.min(prevScore, state ? state.score(i, raw) : raw);
-    state?.accept(i, s);
-    scores.push({
-      id: candidates[i]!.id,
-      score: prevScore,
-      ...(state?.lastTailPick === i ? { tailPick: true } : {}),
-    });
-  }
+  const { scores, prevScore } = selectSmoothPrefixSlots(
+    pool,
+    order,
+    used,
+    candidates,
+    picks,
+    opt,
+    state,
+  );
   if (k === undefined && picks < n) {
-    const rest = order.filter((i) => !used[i]);
-    for (const i of rest) pool.exact(i);
-    rest.sort((a, b) => pool.base[b]! - pool.base[a]! || a - b);
-    for (const i of rest) {
-      prevScore = Math.min(prevScore, pool.base[i]! + pool.shift);
-      scores.push({ id: candidates[i]!.id, score: prevScore });
-    }
+    appendUnpickedSmoothRows(pool, order, used, candidates, prevScore, scores);
   }
   traceSmoothReadout(count, matrix, pool.evaluated(), state);
   return { scores };

@@ -1338,16 +1338,21 @@ function resolveBridgeRows(context: RerankContext, next: Int32Array): BridgeRows
     sessions?.forEach((session, i) => {
       codes[edges.length + i] = session ? (groups.get(session) ?? 0) : 0;
     });
+    const probe = sessions ? undefined : context.rocchioProbe;
+    // The first reduction owns a packed [max, Rocchio] buffer. Cross edges use only max.
+    const output = probe ? new Float64Array(out.buffer, out.byteOffset, 2 * out.length) : out;
     if (
       !access.feedbackMax(
         slots,
         matrix.subarray(0, edges.length * d),
         offsets.subarray(0, edges.length),
         codes,
-        out,
+        output,
+        probe?.query,
       )
     )
       return false;
+    if (probe) probe.scores = output.subarray(out.length);
     for (let i = 0; i < out.length; i++) {
       if (!Number.isFinite(out[i])) out[i] = 0;
       else if (has) has[i] = 1;
@@ -1508,7 +1513,7 @@ function prepareConstrainedBidirTailResolved(
   );
   const softScale = computeSoftSingleHopScale(anchors, zF0, allTerms, unmetTerms, marginDampened);
   const tailDecay = marginDampened ? MARGIN_TAIL_DECAY : CONSTRAINED_TAIL_DECAY;
-  const raw = new Float64Array(n);
+  const raw = context.rocchioProbe ? new Float64Array(2 * n).subarray(0, n) : new Float64Array(n);
   return {
     rows,
     queries: edges,
@@ -1660,7 +1665,9 @@ function prepareConstrainedBridge(
   );
 }
 
-function constrainedBridge(...args: Parameters<typeof prepareConstrainedBridge>): Float64Array | 0 {
+export function constrainedBridge(
+  ...args: Parameters<typeof prepareConstrainedBridge>
+): Float64Array | 0 {
   const job = prepareConstrainedBridge(...args);
   if (job === 0 || job instanceof Float64Array) return job;
   if (!job.rows.score(job.queries, job.out)) return 0;

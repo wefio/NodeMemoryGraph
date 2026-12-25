@@ -229,6 +229,7 @@ export interface DfEngineHandle {
     sessions: Uint32Array,
     out: Float64Array,
     revision: number,
+    rocchio?: Float32Array,
   ): boolean;
   resolveSlots(ids: readonly string[], revision: number): Int32Array;
   residentVectorBytes(): number;
