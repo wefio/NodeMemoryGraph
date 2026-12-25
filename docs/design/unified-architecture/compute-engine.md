@@ -23,14 +23,15 @@ flowchart TB
   Realizations --> Storage["Authoritative Storage & Services (MemoryBackend, MemoryPlan, EmbeddingClient)"]
 ```
 
-- **Logical graph (`ComputeGraphSpec`):** expresses typed dataflow and domain contracts (`src/core/compute-contracts.ts`) without binding concrete storage queries or execution order tricks.
+- **Logical graph (`ComputeGraphSpec`):** expresses typed dataflow and domain contracts (`src/compute/compute-contracts.ts`) without binding concrete storage queries or execution order tricks.
+- **Layer ownership:** `src/scheduler/config/` owns host-adaptive thresholds and budgets (`runtime.*`, `optimization.*`, `affectsResult: false`); `src/compute/` owns host-agnostic graphs, planning, and scheduling; `src/engine/` owns operators and columnar consumption (`MemoryHybridPage.columns`); `src/backends/sqlite/` owns physical projections and typed arrays without importing `compute` or `engine`.
 - `resolveEffectiveNmgConfig` binds L0 public defaults and registered graph recipes, L1 shared configuration, and L2 host overrides. `bindMemoryEngineConfig` supplies search, views, projection, write and lifecycle graphs to the engine. HTTP service options use the same resolved configuration for clause fusion, preprocessing and profile rendering. Bindings carry provenance and contribute to result identity. Unapproved semantic variants raise `PolicyViolationError`. Every layer is validated against the same declared schema: an unknown section, an unknown parameter, or a value of the wrong type fails closed instead of silently keeping the L0 default.
-- `PhysicalExecutionPlan` resolves `$contract`, delegates eligible logical regions through `ComputeBackendRegistry` (`src/core/compute-lowering.ts`), eliminates common or dead nodes, and compiles eligible pure synchronous chains and DAGs into V8 slot-indexed closures. `PLAN_CACHE` keys compiled plans on graph identity, `ComputeRegistry` identity and generation, active backend adapter version signatures, and semantic options.
+- `PhysicalExecutionPlan` resolves `$contract`, delegates eligible logical regions through `ComputeBackendRegistry` (`src/compute/compute-lowering.ts`), eliminates common or dead nodes, and compiles eligible pure synchronous chains and DAGs into V8 slot-indexed closures. `PLAN_CACHE` keys compiled plans on graph identity, `ComputeRegistry` identity and generation, active backend adapter version signatures, and semantic options.
 - `executeComputeGraph` submits every asynchronous plan to `UnifiedRuntimeScheduler.executePlan`. Child plans recursively enter the same dependency loop. `evaluateSyncComputeGraph` uses compiled `syncKernel` fast paths when no memo cache or diagnostics are attached, and falls back to the ordinary synchronous loop otherwise. Both use common operator, input, memo-signature and output-lifetime rules.
 
 ## Backend optimization delegation and lowering
 
-`ComputeBackendRegistry` (`src/core/compute-lowering.ts`) separates backend capabilities, conversion rules, and lowering targets (`SQLITE_BACKEND_ADAPTER` `relational-v2`, `PORTABLE_BACKEND_ADAPTER` `portable-v1`, `JS_V8_BACKEND_ADAPTER` `v8-slot-v1`) from core planning:
+`ComputeBackendRegistry` (`src/compute/compute-lowering.ts`) separates backend capabilities, conversion rules, and lowering targets (`SQLITE_BACKEND_ADAPTER` `relational-v2`, `PORTABLE_BACKEND_ADAPTER` `portable-v1`, `JS_V8_BACKEND_ADAPTER` `v8-slot-v1`) from core planning:
 
 - **Convexity and cost gating:** `isLegalConvexRegion` checks single-exit dominance, DAG convexity, and effect/lock safety; `shouldApplyLowering` delegates when lowered plus conversion cost clears `estimatedBaselineMs * optimization.costRatioThreshold`.
 - **SQLite pushdowns and parity:** Regions lower into indexed SQL queries (`project_memories_with_topology`, `user_profile_query`, `lexical_search_page`, `ordered_get_page`, `profileEvidenceLinks`, UTC-normalized timestamps) in `src/backends/sqlite/sqlite-relational.ts`, falling back identically to `portable_scan`.
@@ -58,6 +59,8 @@ Node daemon and portable RPC paths resolve L1 from `NMG_CONFIG_PATH` or the serv
 | `optimization.enableLinearFusion` | Merges pure resource-free sync chains into `fused_chain`. |
 | `optimization.enableSyncKernel` | Compiles lock-free sync DAGs into V8 slot closures. |
 | `optimization.costRatioThreshold` | Maximum `(lowered + conversion) / baseline` cost ratio to delegate. |
+| `optimization.nativeTopologyMinRows` | Min rows for native Rust topology (`0` = auto: `<=2` cores `4096`, `<=6` `2048`, `>=7` `1024`; `NMG_NATIVE_TOPOLOGY_MIN_ROWS`). |
+| `optimization.physicalOrderMinRows` | Min rows to skip pre-sorting on `converged_rerank` graphs (default `2048`; `NMG_PHYSICAL_ORDER_MIN_ROWS`). |
 
 Physical runtime and optimization policies sit outside `resultIdentityHash`, while `PLAN_CACHE` and `ComputeMemoCache` track backend adapter versions and lowered targets. `maintenance` and `stgSync` stay parsed for compatibility; claim-driven STG consolidation uses `stgConsolidation`.
 
@@ -91,29 +94,29 @@ Operators declare capabilities progressively via `ComputeRegisterOptions` resolv
 
 ## Production graph coverage and module dependencies
 
-Production memory paths execute registered compute graphs through narrow ports (`MemorySnapshotPort` in `src/core/memory/hydration.ts` for reads; `MemoryPlan` inside `MemoryEngine.mutate` for uncommitted change plans):
+Production memory paths execute registered compute graphs through narrow ports (`MemorySnapshotPort` in `src/engine/hydration.ts` for reads; `MemoryPlan` inside `MemoryEngine.mutate` for uncommitted change plans):
 
 | Surface | Production Graph (`ComputeGraphSpec`) | Registry / Owner |
 | --- | --- | --- |
-| Search and context | `PRODUCTION_ENGINE_SEARCH_GRAPH` | [`ENGINE_SEARCH_REGISTRY`](../../decisions/implemented/2026-12-08-unified-retrieval-execution.md) |
+| Search and context | `UNIFIED_CONVERGED_SEARCH_GRAPH` | [`ENGINE_SEARCH_REGISTRY`](../../decisions/implemented/2026-12-08-unified-retrieval-execution.md) |
 | Experimental associative recall | Opt-in recipes in `NMG_NAMED_RECIPES` | `ENGINE_SEARCH_REGISTRY` + [associative activation](../associative-activation.md) (`memory.associative_activation`) |
-| Exact record hydration & expansion | `DEFAULT_GET_CONTEXT_GRAPH` | `ENGINE_VIEW_REGISTRY` (`src/core/memory/view-compute-graphs.ts`) |
-| Bounded neighborhood browsing | `DEFAULT_NEIGHBORHOOD_GRAPH` | `ENGINE_VIEW_REGISTRY` (`src/core/memory/view-compute-graphs.ts`) |
-| Multi-dimensional pivot graph projection | `DEFAULT_PROJECT_GRAPH` | `ENGINE_VIEW_REGISTRY` (`src/core/memory/view-compute-graphs.ts`) |
-| User profile scope projection | `DEFAULT_USER_PROFILE_GRAPH` | `ENGINE_VIEW_REGISTRY` (`src/core/memory/view-compute-graphs.ts`) |
-| Batch remember change planning | `DEFAULT_REMEMBER_PLAN_GRAPH` | `ENGINE_WRITE_REGISTRY` (`src/core/memory/write-compute-graphs.ts`) |
-| Lifecycle & link mutation planning | `DEFAULT_LIFECYCLE_PLAN_GRAPH` | `ENGINE_WRITE_REGISTRY` (`src/core/memory/write-compute-graphs.ts`) |
-| Candidate rerank | `CONSERVATIVE_SMOOTH_KSENSITIVE_RERANK_GRAPH` | `RERANK_COMPUTE_REGISTRY`, [BM25 and scoring curves](../../decisions/implemented/2026-12-04-fused-bm25-rerank.md) |
-| HTTP multi-clause fusion & page stitch | `DEFAULT_HTTP_SEARCH_GRAPH` | `HTTP_SEARCH_COMPUTE_REGISTRY` (`src/integration/http-search-graph.ts`); shares dual-channel fusion, ordering, `capSupplementalTailScores`, and stitching (`src/core/memory/page-stitch-operators.ts`) |
-| HTTP turn preprocessing | `DEFAULT_HTTP_WRITE_PREPROCESS_GRAPH` | `HTTP_WRITE_PREPROCESS_REGISTRY` (`src/integration/http-write-preprocess.ts`) |
-| HTTP profile supplement projection | `DEFAULT_HTTP_PROFILE_GRAPH` | `HTTP_PROFILE_COMPUTE_REGISTRY` (`src/integration/http-profile-view.ts`) |
+| Exact record hydration & expansion | `DEFAULT_GET_CONTEXT_GRAPH` | `ENGINE_VIEW_REGISTRY` (`src/engine/view-compute-graphs.ts`) |
+| Bounded neighborhood | `DEFAULT_NEIGHBORHOOD_GRAPH` | `ENGINE_VIEW_REGISTRY` |
+| Pivot graph projection | `DEFAULT_PROJECT_GRAPH` | `ENGINE_VIEW_REGISTRY` |
+| User profile projection | `DEFAULT_USER_PROFILE_GRAPH` | `ENGINE_VIEW_REGISTRY` |
+| Batch remember plan | `DEFAULT_REMEMBER_PLAN_GRAPH` | `ENGINE_WRITE_REGISTRY` (`src/engine/write-compute-graphs.ts`) |
+| Lifecycle & link plan | `DEFAULT_LIFECYCLE_PLAN_GRAPH` | `ENGINE_WRITE_REGISTRY` |
+| Candidate rerank | `CONVERGED_BIDIR_CROSS_V3_GRAPH` | `RERANK_COMPUTE_REGISTRY`, [BM25 and scoring curves](../../decisions/implemented/2026-12-04-fused-bm25-rerank.md) |
+| HTTP clause fusion & stitch | `DEFAULT_HTTP_SEARCH_GRAPH` | `HTTP_SEARCH_COMPUTE_REGISTRY` (`src/host/http/http-search-graph.ts`); shared stitch helpers (`src/engine/operators/page-stitch-operators.ts`) |
+| HTTP turn preprocess | `DEFAULT_HTTP_WRITE_PREPROCESS_GRAPH` | `HTTP_WRITE_PREPROCESS_REGISTRY` (`src/host/http/http-write-preprocess.ts`) |
+| HTTP profile supplement | `DEFAULT_HTTP_PROFILE_GRAPH` | `HTTP_PROFILE_COMPUTE_REGISTRY` (`src/host/http/http-profile-view.ts`) |
 
 - **Dependency isolation:** `tests/core/compute-architecture-guardrails.test.ts` enforces zero imports from SQLite or `MemoryEngine` inside core compute, planner, domain graph, and hydration modules, and zero compute imports inside SQLite storage modules.
 - **Transactional coupling boundary:** `MemoryEngine` retains `openRead`/`closeRead` lifetime control, synchronous pre-read input validation, and optimistic `mutate` retry/receipt replay over `MemoryBackend.commit`. Write graphs only plan entity mutations onto `MemoryPlan` and never commit directly.
-- **Entry points.** CLI, daemon RPC and MCP host adapters reach `PortableMemoryService` and its SQLite engine. WorkBuddy and DSH use shared recall, workspace and coordination helpers on the client side. Local HTTP and Onlion delegate retrieval to `HttpMemoryService`; Onlion owns partition and pending-log visibility. `runGraphExperiments` and decoupled retrieval use the production graph executor. Agent task scheduling in the OoO integration owns session, authorization and task-commit lifecycles.
+- **Entries.** CLI/RPC/MCP use `PortableMemoryService` (SQLite); WorkBuddy/DSH share client helpers; local HTTP/Onlion use `HttpMemoryService` (Onlion owns partition/pending-log visibility). `runGraphExperiments` uses the production executor. OoO owns task scheduling.
 
 ## Operator onboarding and extension boundaries
 
-1. Check `MEMORY_COMPUTE_CONTRACTS` in `src/core/compute-contracts.ts` before adding a new operator so compatible contracts share callers and intermediate results.
-2. Separate **engineering optimizations** (semantics-preserving transforms validated by exact equivalence and latency/memory deltas) from **algorithmic experiments** (evaluated over frozen benchmarks and `findParetoOptimalGraphs`).
-3. Retire superseded implementations once callers migrate rather than retaining parallel paths, and keep lowering lightweight via declarative backend rules and V8 slot closures without external compiler toolchains.
+1. Check `MEMORY_COMPUTE_CONTRACTS` (`src/compute/compute-contracts.ts`) before adding an operator so compatible contracts share callers and intermediate results.
+2. Separate **engineering optimizations** (semantics-preserving transforms) from **algorithmic experiments** (evaluated on frozen benchmarks and `findParetoOptimalGraphs`).
+3. Retire superseded paths after migration; keep lowering lightweight via declarative backend rules and V8 slot closures.
