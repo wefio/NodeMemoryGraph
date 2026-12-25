@@ -37,6 +37,11 @@ import {
   createResidualRetrievalGraph,
 } from "../../../src/engine/operators/smooth-ksensitive-rerank.ts";
 import { normalize } from "../../../src/engine/memory-normalization.ts";
+import {
+  ftsContentTerms,
+  ftsExpression,
+  ftsProximityExpression,
+} from "../../../src/engine/operators/search-ranking.ts";
 import { fusedBm25 } from "../../../src/engine/operators/fused-bm25.ts";
 import {
   getRerankCandidateIndex,
@@ -542,4 +547,21 @@ test("fused Gaussian offset columns match direct full-tail convolution within 1e
     assert.ok(Math.abs(cols[2]![i]! - refGaussian(3, i)) <= 1e-12, `narrow mismatch at ${i}`);
     assert.ok(Math.abs(cols[3]![i]! - refGaussian(12, i)) <= 1e-12, `wide mismatch at ${i}`);
   }
+});
+
+test("ftsContentTerms/ftsExpression strip grammatical stopwords and preserve temporal/negation cues", () => {
+  assert.deepEqual(ftsContentTerms("What did we decide before the last meeting?"), [
+    "decide",
+    "before",
+    "last",
+    "meeting",
+  ]);
+  assert.equal(ftsExpression("What is not in the report?"), '"not" OR "report"');
+  // All-stopword query falls back to original terms so lexical search never empties out.
+  assert.equal(ftsExpression("is it that"), '"it" OR "that"');
+  assert.equal(
+    ftsProximityExpression("What did Alice Alice buy after dinner with Bob?"),
+    'NEAR("alice" "buy", 3) OR NEAR("buy" "after", 3) OR NEAR("after" "dinner", 3) OR NEAR("dinner" "bob", 3)',
+  );
+  assert.equal(ftsProximityExpression("single"), "");
 });

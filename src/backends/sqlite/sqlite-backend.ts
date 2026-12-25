@@ -36,6 +36,7 @@ import { requestHash } from "../../engine/model.ts";
 import { ensureLocalDaemonSchema, migrate } from "./legacy/schema.ts";
 import {
   ftsExpression,
+  ftsProximityExpression,
   ftsTermExpressions,
   surfaceTrigramExpression,
 } from "../../engine/operators/search-ranking.ts";
@@ -106,6 +107,7 @@ import {
 const LOCAL_MEMORY_TABLE = "nmg_local_memory";
 const MAX_IDLE_READERS = 4;
 const SURFACE_TRIGRAM_WEIGHT = 0.35;
+const PROXIMITY_NEAR_WEIGHT = 0.25;
 export const LOCAL_MEMORY_NAMESPACE = "local-memory-v1";
 
 function candidateAlignment(
@@ -453,6 +455,7 @@ export class SqliteMemoryBackend implements MemoryBackend {
               surfaceTrigramExpression(queryText),
               ids,
               projection,
+              ftsProximityExpression(queryText),
             ),
           );
     return { matchOnly, matched, lexical };
@@ -1225,6 +1228,7 @@ function readCrossBm25Small(
   surfaceExpr: string,
   ids: readonly string[],
   scores: Map<string, number>,
+  proximityExpr = "",
 ): Map<string, number> {
   const wanted = new Map(
     db
@@ -1254,6 +1258,7 @@ function readCrossBm25Small(
   };
   accumulate("nmg_memory_fts", expression, 1);
   accumulate("nmg_memory_surface_fts", surfaceExpr, SURFACE_TRIGRAM_WEIGHT);
+  accumulate("nmg_memory_fts", proximityExpr, PROXIMITY_NEAR_WEIGHT);
   return scores;
 }
 
@@ -1264,6 +1269,7 @@ function readCrossBm25Large(
   surfaceExpr: string,
   ids: readonly string[],
   scores: Map<string, number>,
+  proximityExpr = "",
 ): Map<string, number> {
   const eligible = new Set(ids);
   const accumulate = (table: string, expr: string, weight: number): void => {
@@ -1284,6 +1290,7 @@ function readCrossBm25Large(
   };
   accumulate("nmg_memory_fts", expression, 1);
   accumulate("nmg_memory_surface_fts", surfaceExpr, SURFACE_TRIGRAM_WEIGHT);
+  accumulate("nmg_memory_fts", proximityExpr, PROXIMITY_NEAR_WEIGHT);
   return scores;
 }
 
@@ -1294,6 +1301,7 @@ function readCrossBm25(
   surfaceExpr: string,
   ids: readonly string[],
   projection?: LiveCandidateProjection,
+  proximityExpr = "",
 ) {
   const scores = new Map<string, number>();
   if (!ids.length || (!expression && !surfaceExpr)) return scores;
@@ -1309,11 +1317,19 @@ function readCrossBm25(
       ftsRowidToId,
       projected.add,
     );
+    accumulateProjectedBm25(
+      db,
+      "nmg_memory_fts",
+      proximityExpr,
+      PROXIMITY_NEAR_WEIGHT,
+      ftsRowidToId,
+      projected.add,
+    );
     return projected;
   }
   return ids.length <= 512
-    ? readCrossBm25Small(db, namespace, expression, surfaceExpr, ids, scores)
-    : readCrossBm25Large(db, namespace, expression, surfaceExpr, ids, scores);
+    ? readCrossBm25Small(db, namespace, expression, surfaceExpr, ids, scores, proximityExpr)
+    : readCrossBm25Large(db, namespace, expression, surfaceExpr, ids, scores, proximityExpr);
 }
 
 function sourceTurns(db: DatabaseSync, namespace: string, ids: string[]) {

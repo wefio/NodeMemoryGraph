@@ -244,10 +244,117 @@ function collapse(value: unknown): string {
     .trim();
 }
 
+const FTS_GRAMMATICAL_STOPWORDS = new Set([
+  "a",
+  "an",
+  "the",
+  "and",
+  "or",
+  "but",
+  "if",
+  "then",
+  "else",
+  "when",
+  "where",
+  "why",
+  "how",
+  "what",
+  "which",
+  "who",
+  "whom",
+  "whose",
+  "is",
+  "are",
+  "was",
+  "were",
+  "be",
+  "been",
+  "being",
+  "am",
+  "do",
+  "does",
+  "did",
+  "doing",
+  "have",
+  "has",
+  "had",
+  "having",
+  "will",
+  "would",
+  "shall",
+  "should",
+  "can",
+  "could",
+  "may",
+  "might",
+  "must",
+  "to",
+  "of",
+  "in",
+  "on",
+  "at",
+  "by",
+  "for",
+  "with",
+  "this",
+  "that",
+  "these",
+  "those",
+  "it",
+  "its",
+  "they",
+  "them",
+  "their",
+  "theirs",
+  "we",
+  "us",
+  "our",
+  "ours",
+  "you",
+  "your",
+  "yours",
+  "he",
+  "him",
+  "his",
+  "she",
+  "her",
+  "hers",
+  "me",
+  "my",
+  "mine",
+  "myself",
+  "yourself",
+  "so",
+  "than",
+  "as",
+]);
+
+function quoteFtsTerm(term: string): string {
+  return `"${term.replaceAll('"', '""')}"`;
+}
+
+/** Query terms with pure grammatical stopwords removed (falls back to all terms if empty). */
+export function ftsContentTerms(query: string): string[] {
+  const all = searchTerms(normalize(query));
+  const filtered = all.filter((term) => !FTS_GRAMMATICAL_STOPWORDS.has(term));
+  return filtered.length > 0 ? filtered : all;
+}
+
 export function ftsExpression(query: string): string {
-  return ftsTermExpressions(query)
-    .map(({ expression }) => expression)
-    .join(" OR ");
+  return ftsContentTerms(query).map(quoteFtsTerm).join(" OR ");
+}
+
+/** FTS5 NEAR expression over consecutive distinct content terms for proximity boosting. */
+export function ftsProximityExpression(query: string, distance = 3): string {
+  const terms = ftsContentTerms(query);
+  const pairs: string[] = [];
+  for (let i = 0; i < terms.length - 1; i++) {
+    const left = terms[i]!;
+    const right = terms[i + 1]!;
+    if (left === right) continue;
+    pairs.push(`NEAR(${quoteFtsTerm(left)} ${quoteFtsTerm(right)}, ${distance})`);
+  }
+  return pairs.join(" OR ");
 }
 
 export function ftsTermExpressions(query: string) {
