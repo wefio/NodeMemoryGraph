@@ -417,6 +417,84 @@ export function readLiteHybridCandidates(
   return { memories, turns };
 }
 
+/**
+ * Stream lean ranking-only rows plus raw filter columns (no JSON.parse of scope/ext)
+ * for a namespace-wide TAO lite resident projection. Returns undefined if statement
+ * text exceeds maxText.
+ */
+export function readLiteProjectionRows(
+  db: DatabaseSync,
+  namespace: string,
+  maxText: number,
+):
+  | {
+      records: MemoryRecord[];
+      ids: string[];
+      rawEventTime: (string | null)[];
+      rawSessionId: string[];
+      rawScope: string[];
+      rawStateKey: (string | null)[];
+      rawSupersedesId: (string | null)[];
+      turns: Map<string, { sessionId: string | null; ordinal: number | null }>;
+      textUnits: number;
+    }
+  | undefined {
+  const markers = loadNamespaceMarkers(db, namespace);
+  const related = loadNamespaceRelated(db, namespace);
+  const records: MemoryRecord[] = [];
+  const ids: string[] = [];
+  const rawEventTime: (string | null)[] = [];
+  const rawSessionId: string[] = [];
+  const rawScope: string[] = [];
+  const rawStateKey: (string | null)[] = [];
+  const rawSupersedesId: (string | null)[] = [];
+  const turns = new Map<string, { sessionId: string | null; ordinal: number | null }>();
+  let remaining = maxText;
+  let textUnits = 0;
+  const stmt = db.prepare(
+    `SELECT ${LITE_MEMORY_SELECT_COLUMNS}, m.scope
+     FROM nmg_memories m
+     LEFT JOIN nmg_sources s ON s.namespace = m.namespace AND s.id = m.primary_evidence_id
+     WHERE m.namespace = ? AND ${INDEXABLE_MEMORY}
+     ORDER BY m.id`,
+  );
+  stmt.setReturnArrays(true);
+  for (const row of stmt.iterate(namespace)) {
+    const arr = row as unknown as readonly unknown[];
+    const stmtLen = String(arr[3]).length;
+    remaining -= stmtLen;
+    if (remaining < 0) return undefined;
+    textUnits += stmtLen;
+    const record = buildLiteMemoryRecord(arr, markers, related);
+    records.push(record);
+    ids.push(record.id);
+    rawEventTime.push(record.eventTime);
+    rawSessionId.push(record.sessionId ?? "");
+    rawScope.push(String(arr[23] ?? "{}"));
+    rawStateKey.push(record.stateKey);
+    rawSupersedesId.push(record.supersedesId);
+    const srcSession = arr[21];
+    const srcOrdinal = arr[22];
+    if (record.evidenceId && (srcSession !== null || srcOrdinal !== null)) {
+      turns.set(record.evidenceId, {
+        sessionId: srcSession ? String(srcSession) : null,
+        ordinal: typeof srcOrdinal === "number" && Number.isFinite(srcOrdinal) ? srcOrdinal : null,
+      });
+    }
+  }
+  return {
+    records,
+    ids,
+    rawEventTime,
+    rawSessionId,
+    rawScope,
+    rawStateKey,
+    rawSupersedesId,
+    turns,
+    textUnits,
+  };
+}
+
 /** Hydrate full MemoryRecords (all columns, scope, markers, evidence lists) for selected IDs. */
 export function hydrateMemoriesByIds(
   db: DatabaseSync,

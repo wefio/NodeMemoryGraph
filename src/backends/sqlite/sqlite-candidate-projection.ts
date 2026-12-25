@@ -8,6 +8,7 @@ import type { MemoryEntityQuery } from "../backend.ts";
 import {
   hydrateMemoriesFromRows,
   MEMORY_SELECT_COLUMNS,
+  readLiteProjectionRows,
   readSourceTurnMetadata,
 } from "./sqlite-relational.ts";
 import { INDEXABLE_MEMORY } from "./sqlite-vec-index.ts";
@@ -26,6 +27,7 @@ export function estimateCandidateBytes(rows: readonly Record<string, unknown>[])
 }
 
 export interface LiveCandidateProjection {
+  readonly lite?: true;
   readonly estimatedBytes: number;
   readonly db: DatabaseSync;
   readonly version: number;
@@ -220,6 +222,7 @@ function buildCjkBigramPostings(
 }
 
 const MAX_PROJECTION_ROWS = 100_000;
+const MAX_LITE_PROJECTION_ROWS = 500_000;
 const MAX_PROJECTION_TEXT = 64 * 1024 ** 2;
 const HYDRATE_BATCH = 1024;
 function textUnits(row: Record<string, unknown>): number {
@@ -235,6 +238,65 @@ export function fitsSnapshot(rows: readonly Record<string, unknown>[]): boolean 
   return true;
 }
 
+/**
+ * Build a TAO-style lite resident projection for oversized namespaces
+ * (100k < N <= 500k, statement text <= 64 MiB). Records hold only ranking
+ * scalars and share empty containers; winning IDs are hydrated late via
+ * hydrateMemoriesByIds.
+ */
+export function buildLiteCandidateProjection(
+  db: DatabaseSync,
+  namespace: string,
+  revision: number,
+  version: number,
+  changes: number,
+): LiveCandidateProjection | undefined {
+  if (
+    db
+      .prepare(
+        `SELECT 1 FROM nmg_memories m WHERE m.namespace = ? AND ${INDEXABLE_MEMORY}
+    LIMIT 1 OFFSET ?`,
+      )
+      .get(namespace, MAX_LITE_PROJECTION_ROWS)
+  )
+    return undefined;
+  const lite = readLiteProjectionRows(db, namespace, MAX_PROJECTION_TEXT);
+  if (!lite) return undefined;
+  const normalizedStatements = new Map<string, string>();
+  for (const rec of lite.records) {
+    Object.freeze(rec);
+    const norm = normalize(rec.statement);
+    normalizedStatements.set(rec.id, norm === rec.statement ? rec.statement : norm);
+  }
+  const isCanonicalEventTime = Uint8Array.from(lite.rawEventTime, (et) =>
+    Number(et !== null && isCanonicalTimestamp(et)),
+  );
+  const ftsRowidToId = loadFtsRowidMap(db, namespace);
+  const cjkPostings = buildCjkBigramPostings(lite.records, normalizedStatements);
+  let estimatedBytes = lite.records.length * 512 + lite.textUnits * 4 + lite.ids.length * 8;
+  for (const list of cjkPostings.postings.values()) estimatedBytes += list.byteLength + 128;
+  return {
+    lite: true,
+    estimatedBytes,
+    db,
+    version,
+    changes,
+    revision,
+    records: lite.records,
+    ids: Object.freeze(lite.ids),
+    rawEventTime: lite.rawEventTime,
+    isCanonicalEventTime,
+    rawSessionId: lite.rawSessionId,
+    rawScope: lite.rawScope,
+    rawStateKey: lite.rawStateKey,
+    rawSupersedesId: lite.rawSupersedesId,
+    turns: lite.turns,
+    ftsRowidToId,
+    normalizedStatements,
+    cjkPostings,
+  };
+}
+
 export function buildLiveCandidateProjection(
   db: DatabaseSync,
   namespace: string,
@@ -242,8 +304,9 @@ export function buildLiveCandidateProjection(
   version: number,
   changes: number,
   loadTurns: (ids: string[]) => ReturnType<typeof readSourceTurnMetadata>,
+  allowLite = true,
 ): LiveCandidateProjection | undefined {
-  // Reject oversized namespaces before hydrating a prefix we cannot cache.
+  // For oversized namespaces, skip full record materialization and build the lite projection directly.
   if (
     db
       .prepare(
@@ -251,8 +314,11 @@ export function buildLiveCandidateProjection(
     LIMIT 1 OFFSET ?`,
       )
       .get(namespace, MAX_PROJECTION_ROWS)
-  )
-    return undefined;
+  ) {
+    return allowLite
+      ? buildLiteCandidateProjection(db, namespace, revision, version, changes)
+      : undefined;
+  }
   // Keep only hydrated records and filter columns. The raw SQL rows and
   // evidence buckets for each batch can die before reading the next batch.
   const records: MemoryRecord[] = [];
@@ -287,7 +353,11 @@ export function buildLiveCandidateProjection(
        WHERE m.namespace = ? AND ${INDEXABLE_MEMORY} ORDER BY m.id`);
   for (const row of stmt.iterate(namespace)) {
     remaining -= textUnits(row);
-    if (remaining < 0) return undefined;
+    if (remaining < 0) {
+      return allowLite
+        ? buildLiteCandidateProjection(db, namespace, revision, version, changes)
+        : undefined;
+    }
     rows.push(row);
     if (rows.length === HYDRATE_BATCH) flush();
   }
