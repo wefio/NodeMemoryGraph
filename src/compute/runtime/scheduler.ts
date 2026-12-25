@@ -174,6 +174,13 @@ export function currentScan() {
   return current?.readPermit?.active ? current.scan : undefined;
 }
 
+export function currentResidentMemoryLimit(): number | undefined {
+  const current = scope.getStore();
+  return (
+    current?.readPermit?.owner.residentMemory.limit ?? current?.scheduler?.residentMemory.limit
+  );
+}
+
 export function withSharedScan<T>(scan: NonNullable<RuntimeScope["scan"]>, run: () => T): T {
   return scope.run({ ...scope.getStore()!, scan }, run);
 }

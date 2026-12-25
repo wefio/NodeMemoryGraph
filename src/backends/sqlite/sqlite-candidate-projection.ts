@@ -224,16 +224,44 @@ function buildCjkBigramPostings(
   return { recordCount: records.length, idToProjRow, postings };
 }
 
-const MAX_PROJECTION_ROWS = 100_000;
-const MAX_LITE_PROJECTION_ROWS = 500_000;
-const MAX_PROJECTION_TEXT = 64 * 1024 ** 2;
+const DEFAULT_BUDGET_BYTES = 256 * 1024 ** 2;
+const BASE_FULL_PROJECTION_ROWS = 100_000;
+const BASE_LITE_PROJECTION_ROWS = 500_000;
+const BASE_PROJECTION_TEXT_UNITS = 64 * 1024 ** 2;
+const MIN_POSITIVE_FULL_ROWS = 1_024;
+const MIN_POSITIVE_LITE_ROWS = 4_096;
+const MIN_POSITIVE_TEXT_UNITS = 256 * 1024;
 const HYDRATE_BATCH = 1024;
+
+export interface CandidateProjectionLimits {
+  readonly fullMaxRows: number;
+  readonly liteMaxRows: number;
+  readonly maxTextUnits: number;
+}
+
+export function resolveCandidateProjectionLimits(
+  budgetBytes: number = DEFAULT_BUDGET_BYTES,
+): CandidateProjectionLimits {
+  if (!Number.isFinite(budgetBytes) || budgetBytes <= 0) {
+    return { fullMaxRows: 0, liteMaxRows: 0, maxTextUnits: 0 };
+  }
+  const scale = budgetBytes / DEFAULT_BUDGET_BYTES;
+  return {
+    fullMaxRows: Math.max(MIN_POSITIVE_FULL_ROWS, Math.floor(BASE_FULL_PROJECTION_ROWS * scale)),
+    liteMaxRows: Math.max(MIN_POSITIVE_LITE_ROWS, Math.floor(BASE_LITE_PROJECTION_ROWS * scale)),
+    maxTextUnits: Math.max(MIN_POSITIVE_TEXT_UNITS, Math.floor(BASE_PROJECTION_TEXT_UNITS * scale)),
+  };
+}
+
 function textUnits(row: Record<string, unknown>): number {
   return String(row.statement).length + String(row.ext_json).length;
 }
-export function fitsSnapshot(rows: readonly Record<string, unknown>[]): boolean {
-  if (rows.length > MAX_PROJECTION_ROWS) return false;
-  let remaining = MAX_PROJECTION_TEXT;
+export function fitsSnapshot(
+  rows: readonly Record<string, unknown>[],
+  limits: CandidateProjectionLimits = resolveCandidateProjectionLimits(),
+): boolean {
+  if (rows.length > limits.fullMaxRows) return false;
+  let remaining = limits.maxTextUnits;
   for (const row of rows) {
     remaining -= textUnits(row);
     if (remaining < 0) return false;
@@ -274,17 +302,19 @@ export function buildLiteCandidateProjection(
   revision: number,
   version: number,
   changes: number,
+  limits: CandidateProjectionLimits = resolveCandidateProjectionLimits(),
 ): LiveCandidateProjection | undefined {
+  if (limits.liteMaxRows <= 0 || limits.maxTextUnits <= 0) return undefined;
   if (
     db
       .prepare(
         `SELECT 1 FROM nmg_memories m WHERE m.namespace = ? AND ${INDEXABLE_MEMORY}
     LIMIT 1 OFFSET ?`,
       )
-      .get(namespace, MAX_LITE_PROJECTION_ROWS)
+      .get(namespace, limits.liteMaxRows)
   )
     return undefined;
-  const lite = readLiteProjectionRows(db, namespace, MAX_PROJECTION_TEXT);
+  const lite = readLiteProjectionRows(db, namespace, limits.maxTextUnits);
   if (!lite) return undefined;
   const normalizedStatements = new Map<string, string>();
   for (const rec of lite.records) {
@@ -332,7 +362,13 @@ export function buildLiveCandidateProjection(
   changes: number,
   loadTurns: (ids: string[]) => ReturnType<typeof readSourceTurnMetadata>,
   allowLite = true,
+  limits: CandidateProjectionLimits = resolveCandidateProjectionLimits(),
 ): LiveCandidateProjection | undefined {
+  if (limits.fullMaxRows <= 0 || limits.maxTextUnits <= 0) {
+    return allowLite
+      ? buildLiteCandidateProjection(db, namespace, revision, version, changes, limits)
+      : undefined;
+  }
   // For oversized namespaces, skip full record materialization and build the lite projection directly.
   if (
     db
@@ -340,10 +376,10 @@ export function buildLiveCandidateProjection(
         `SELECT 1 FROM nmg_memories m WHERE m.namespace = ? AND ${INDEXABLE_MEMORY}
     LIMIT 1 OFFSET ?`,
       )
-      .get(namespace, MAX_PROJECTION_ROWS)
+      .get(namespace, limits.fullMaxRows)
   ) {
     return allowLite
-      ? buildLiteCandidateProjection(db, namespace, revision, version, changes)
+      ? buildLiteCandidateProjection(db, namespace, revision, version, changes, limits)
       : undefined;
   }
   // Keep only hydrated records and filter columns. The raw SQL rows and
@@ -357,7 +393,7 @@ export function buildLiveCandidateProjection(
   const rawStateKey: (string | null)[] = [];
   const rawSupersedesId: (string | null)[] = [];
   let estimatedBytes = 0;
-  let remaining = MAX_PROJECTION_TEXT;
+  let remaining = limits.maxTextUnits;
   const rows: Record<string, unknown>[] = [];
   function flush() {
     const batch = hydrateMemoriesFromRows(db, namespace, rows).memories;
@@ -382,7 +418,7 @@ export function buildLiveCandidateProjection(
     remaining -= textUnits(row);
     if (remaining < 0) {
       return allowLite
-        ? buildLiteCandidateProjection(db, namespace, revision, version, changes)
+        ? buildLiteCandidateProjection(db, namespace, revision, version, changes, limits)
         : undefined;
     }
     rows.push(row);
