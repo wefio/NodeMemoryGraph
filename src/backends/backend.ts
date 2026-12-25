@@ -23,6 +23,10 @@ import type {
   ImplicitCfNeighbor,
   ImplicitCfRecordInput,
 } from "../engine/operators/implicit-cf-graph.ts";
+import type {
+  ProgressiveBinaryMatrix,
+  ProgressiveBitWidth,
+} from "../compute/progressive-vectors.ts";
 
 export const MAX_MEMORY_COMMIT_ENTITIES = 512;
 
@@ -440,6 +444,39 @@ export interface MemoryVectorIndex {
     dimensions: number,
   ): Map<string, Float32Array>;
   meanVector?(view: MemoryReadView, indexId: string, dimensions: number): Float64Array | undefined;
+}
+
+export interface ProgressiveVectorEntry {
+  id: string;
+  vector: Float32Array;
+}
+
+export interface ProgressiveHotSnapshot {
+  readonly model: string;
+  readonly matrix: ProgressiveBinaryMatrix;
+  readonly ids: string[];
+  readonly slots: Int32Array;
+  readonly slotToRow: Map<number, number>;
+  readonly dimensions: number;
+  readonly paddedDims: number;
+  readonly totalBits: ProgressiveBitWidth;
+}
+
+export interface ProgressiveVectorStore {
+  upsertBatch(
+    model: string,
+    entries: readonly ProgressiveVectorEntry[],
+    totalBits?: ProgressiveBitWidth,
+  ): number;
+  deleteIds(model: string, ids: readonly string[]): number;
+  count(model: string): number;
+  loadHotMatrix(model: string, maxBytes?: number): ProgressiveHotSnapshot | null;
+  fetchColdPatches(model: string, slots: ArrayLike<number>): Map<number, Uint8Array>;
+  reconstructSlots(
+    model: string,
+    snapshot: ProgressiveHotSnapshot,
+    slots: ArrayLike<number>,
+  ): Map<number, Float32Array>;
 }
 
 export class MemoryOperationConflict extends Error {
