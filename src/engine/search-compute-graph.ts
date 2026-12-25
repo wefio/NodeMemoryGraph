@@ -536,10 +536,22 @@ function unrerankedRows(
   return rows.sort(compareHybrid).slice(0, limit);
 }
 
+const PHYSICAL_ORDER_MIN_ROWS = 2_048;
+
+function preservesPhysicalOrder(
+  graph: ComputeGraphSpec | false | undefined,
+  candidateCount: number,
+): boolean {
+  if (!graph || candidateCount < PHYSICAL_ORDER_MIN_ROWS) return false;
+  const outputNode = graph.nodes.find((node) => node.id === graph.output);
+  return outputNode?.op === "converged_rerank";
+}
+
 function deferredRerankRows(
   eligible: readonly RankableMemory["memory"][],
   page: MemoryHybridPage,
   signals: HybridSignals,
+  sortByScore = true,
 ) {
   const score = page.independentMatch
     ? undefined
@@ -558,7 +570,7 @@ function deferredRerankRows(
       );
     }
   }
-  if (score)
+  if (score && sortByScore)
     candidates.sort((a, b) => {
       const diff = b.combinedScore - a.combinedScore;
       if (diff) return diff > 0 ? 1 : -1;
@@ -593,17 +605,23 @@ async function evaluateDeferredNodes(
       eligible.push(memory);
     }
   }
-  // Keep eligibility in evidence order. Only the reranker needs score order.
+  // Keep eligibility in evidence order. Skip score sorting for order-independent converged graphs.
   let rawSelected: (RankableMemory & TailSelection)[];
   if (options.rerankGraph === false && !budget) {
     rawSelected = unrerankedRows(eligible, page, signals, limit);
   } else {
-    const candidates = deferredRerankRows(eligible, page, signals);
+    const rerankGraph = fullCandidateRerankGraph(options.rerankGraph);
+    const candidates = deferredRerankRows(
+      eligible,
+      page,
+      signals,
+      !preservesPhysicalOrder(rerankGraph, eligible.length),
+    );
     const chosen = await chooseHybrid(
       candidates,
       text,
       limit,
-      fullCandidateRerankGraph(options.rerankGraph),
+      rerankGraph,
       budget,
       options.evaluationTrace,
       vocabulary,
