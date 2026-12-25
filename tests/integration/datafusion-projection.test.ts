@@ -14,6 +14,10 @@ import {
   SqliteMemoryBackend,
 } from "../../src/backends/sqlite/sqlite-backend.ts";
 import {
+  buildLiteCandidateProjection,
+  filterLiveCandidateProjection,
+} from "../../src/backends/sqlite/sqlite-candidate-projection.ts";
+import {
   buildMemoryQueryFilter,
   hydrateMemoriesByIds,
   hydrateMemoriesFromRows,
@@ -1055,6 +1059,23 @@ describe("tao lite candidate hydration (integration)", () => {
         assert.deepEqual(rehydratedById.get(b.memory.id)?.markers, [{ kind: "forget" }]);
         assert.deepEqual(rehydratedById.get(b.memory.id)?.relatedMemoryIds, [a.memory.id]);
         assert.deepEqual(rehydratedById.get(b.memory.id)?.scope, { project: "sky" });
+        const liteProj = buildLiteCandidateProjection(db, "lite-ns", 1, 1, 0);
+        assert.ok(liteProj?.lite);
+        assert.ok(liteProj.estimatedBytes > 0);
+        assert.deepEqual(
+          filterLiveCandidateProjection(liteProj, { scope: { project: "sky" } }).map((m) => m.id),
+          [a.memory.id],
+        );
+        assert.deepEqual(
+          filterLiveCandidateProjection(liteProj, { scope: { project: "other" } }),
+          [],
+        );
+        assert.equal(
+          liteProj.normalizedStatements.get(a.memory.id),
+          a.memory.statement.toLowerCase(),
+        );
+        assert.deepEqual(liteProj.turns, expectedTurns);
+        assert.ok(liteProj.ftsRowidToId.size >= 1);
       } finally {
         db.close();
       }

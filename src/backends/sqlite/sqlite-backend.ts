@@ -568,12 +568,13 @@ export class SqliteMemoryBackend implements MemoryBackend {
     }
     const proj = this.ensureLiveCandidates(db, view, trace);
     if (proj) {
+      if (proj.lite && !borrowFrozenRecords) return undefined;
       const memories = measureEvaluation(trace, "sqliteCandidateRows", () => {
         const records = filterLiveCandidateProjection(proj, query);
         return borrowFrozenRecords ? records : records.map((record) => structuredClone(record));
       });
       trace?.count?.("readCandidateRows", memories.length);
-      return { memories, turns: proj.turns, projection: proj, lite: false };
+      return { memories, turns: proj.turns, projection: proj, lite: Boolean(proj.lite) };
     }
     if (!borrowFrozenRecords) return undefined;
     const result = measureEvaluation(trace, "sqliteCandidateRows", () =>
