@@ -27,6 +27,8 @@ import {
 } from "../../src/backends/sqlite/sqlite-relational.ts";
 import { INDEXABLE_MEMORY } from "../../src/backends/sqlite/sqlite-vec-index.ts";
 import { CONVERGED_BIDIR_CROSS_V3_GRAPH } from "../../src/engine/operators/converged-rerank.ts";
+import { rerankCandidatesWithGraph } from "../../src/engine/operators/piecewise-rerank.ts";
+import type { RerankCandidate } from "../../src/engine/operators/rerank-types.ts";
 import {
   RankScratch,
   reciprocalRankResponse,
@@ -1135,5 +1137,65 @@ describe("native topology columns (integration)", { skip: !native?.computeTopolo
     for (let c = 2; c < cols.length; c++) {
       assertClose(nativeCols[c]!, jsCols[c]!, `offset[${c}]`);
     }
+  });
+});
+
+describe("physical-order converged rerank", () => {
+  it("produces identical Top-K IDs for id ASC vs combinedScore DESC input order", () => {
+    const queryText = "starlight telescope calibration ridge observatory";
+    const dims = 16;
+    const candidates: RerankCandidate[] = Array.from({ length: 40 }, (_, i) => {
+      const id = `m_${String(i).padStart(4, "0")}`;
+      const score = ((i * 17) % 40) / 40 + (i % 7 === 0 ? 0.5 : 0);
+      return {
+        id,
+        statement:
+          i % 5 === 0
+            ? `Starlight telescope calibration log ${i} at ridge observatory.`
+            : `Routine engineering journal entry ${i} about schedules and budgets.`,
+        eventTime: `2026-06-${String((i % 28) + 1).padStart(2, "0")}T12:00:00.000Z`,
+        sessionId: `s-${i % 6}`,
+        nodeId: `n-${i % 6}`,
+        turnOrdinal: i,
+        combinedScore: score,
+        bm25: i % 5 === 0 ? 3.5 + (i % 3) * 0.2 : 0.1 * (i % 4),
+        vectorScore: 0.2 + ((i * 13) % 40) / 60,
+      };
+    });
+    const sorted = [...candidates].sort((a, b) => {
+      const diff = b.combinedScore - a.combinedScore;
+      if (diff) return diff > 0 ? 1 : -1;
+      return a.id < b.id ? -1 : Number(a.id > b.id);
+    });
+    const vectors = new Map<string, Float32Array>(
+      candidates.map((c, i) => [c.id, makeQuery(dims, 500 + i)]),
+    );
+    const queryVec = makeQuery(dims, 999);
+    const fromPhysical = rerankCandidatesWithGraph(
+      candidates,
+      queryText,
+      CONVERGED_BIDIR_CROSS_V3_GRAPH,
+      undefined,
+      undefined,
+      20,
+      undefined,
+      vectors,
+      queryVec,
+    );
+    const fromSorted = rerankCandidatesWithGraph(
+      sorted,
+      queryText,
+      CONVERGED_BIDIR_CROSS_V3_GRAPH,
+      undefined,
+      undefined,
+      20,
+      undefined,
+      vectors,
+      queryVec,
+    );
+    assert.deepEqual(
+      fromPhysical.map((r) => r.id),
+      fromSorted.map((r) => r.id),
+    );
   });
 });
