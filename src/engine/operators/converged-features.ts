@@ -95,9 +95,14 @@ function countOccurrences(text: string, term: string): number {
 // the sorted runs in the same order as the explicit PPR neighborhood.
 // Both term responses use the same three-turn window. Isolated rows keep
 // their own value, and the two inputs stay raw until propagation finishes.
-function propagateTerms(idf: Float64Array, sat: Float64Array, { runs }: TurnRuns) {
+function propagateTerms(
+  idf: Float64Array,
+  sat: Float64Array,
+  { runs }: TurnRuns,
+  skipSatProp = false,
+) {
   const litTurnProp = idf.slice();
-  const litSatTurnProp = sat.slice();
+  const litSatTurnProp = skipSatProp ? new Float64Array(0) : sat.slice();
   for (const run of runs) {
     visitTurnWindows(run, 1, (target, start, end) => {
       let binary = 0;
@@ -105,15 +110,15 @@ function propagateTerms(idf: Float64Array, sat: Float64Array, { runs }: TurnRuns
       for (let k = start; k < end; k++) {
         const index = run[k]!.index;
         binary += idf[index]!;
-        saturated += sat[index]!;
+        if (!skipSatProp) saturated += sat[index]!;
       }
       litTurnProp[target] = binary / (end - start);
-      litSatTurnProp[target] = saturated / (end - start);
+      if (!skipSatProp) litSatTurnProp[target] = saturated / (end - start);
     });
   }
   return {
     litTurnProp: standardizeResponseInPlace(litTurnProp),
-    litSatTurnProp: standardizeResponseInPlace(litSatTurnProp),
+    litSatTurnProp: skipSatProp ? litSatTurnProp : standardizeResponseInPlace(litSatTurnProp),
   };
 }
 
@@ -206,7 +211,7 @@ function buildTopologyColumns(
   bm25: Float64Array,
   vec: Float64Array,
   offsetCols: Float64Array[],
-  scratch: RankScratch,
+  scratch?: RankScratch,
 ) {
   const frame10 = [bm25, vec, ...offsetCols];
   const nativeTopology =
@@ -425,6 +430,23 @@ export function readoutRareTerms(context: SelectionContext) {
   return terms;
 }
 
+const MAX_LITERAL_SCRATCH = 524_288;
+let sharedHitIdx = new Int32Array(0);
+let sharedHitSat = new Float64Array(0);
+
+function borrowLiteralScratch(size: number): { hitIdx: Int32Array; hitSat: Float64Array } {
+  if (size <= sharedHitIdx.length && size <= sharedHitSat.length) {
+    return { hitIdx: sharedHitIdx, hitSat: sharedHitSat };
+  }
+  const hitIdx = size <= sharedHitIdx.length ? sharedHitIdx : new Int32Array(size);
+  const hitSat = size <= sharedHitSat.length ? sharedHitSat : new Float64Array(size);
+  if (size <= MAX_LITERAL_SCRATCH) {
+    sharedHitIdx = hitIdx;
+    sharedHitSat = hitSat;
+  }
+  return { hitIdx, hitSat };
+}
+
 function buildLiteralColumns(
   queryText: string,
   candidates: RerankContext["candidates"],
@@ -434,6 +456,7 @@ function buildLiteralColumns(
   supports?: number[][],
   rareTerms?: RareTerm[],
   scratch?: RankScratch,
+  skipSatProp = false,
 ) {
   const n = candidates.length;
   const terms = searchTerms(normalize(queryText));
@@ -442,11 +465,15 @@ function buildLiteralColumns(
   const litFracRaw = new Float64Array(n);
   if (terms.length) {
     const avgLen = averageStatementLength(normalizedStatements);
-    const candIdxOfProjRow = buildCandIdxOfProjRow(candidates, cjkPostings);
+    const hasCjk = Boolean(cjkPostings) && terms.some((t) => CJK_RUN_PATTERN.test(t));
+    const candIdxOfProjRow = hasCjk ? buildCandIdxOfProjRow(candidates, cjkPostings) : undefined;
+    const hitBuf = scratch
+      ? { hitIdx: scratch.order, hitSat: scratch.maxima }
+      : borrowLiteralScratch(n);
     const acc: SparseHitAccumulator = {
       // Only the written prefix [0, hitCount) is consumed for each term.
-      hitIdx: scratch?.order ?? new Int32Array(n),
-      hitSat: scratch?.maxima ?? new Float64Array(n),
+      hitIdx: hitBuf.hitIdx,
+      hitSat: hitBuf.hitSat,
       hitCount: 0,
       maxSat: 0,
       minSat: Infinity,
@@ -483,7 +510,7 @@ function buildLiteralColumns(
     normalizeTermAccumulator(litSatRaw, norms.satNormSq);
     for (let i = 0; i < n; i++) litFracRaw[i] = litFracRaw[i]! / terms.length;
   }
-  const propagated = propagateTerms(litIdfRaw, litSatRaw, turns);
+  const propagated = propagateTerms(litIdfRaw, litSatRaw, turns, skipSatProp);
   return {
     litIdf: standardizeResponseInPlace(litIdfRaw),
     litSat: standardizeResponseInPlace(litSatRaw),
@@ -544,7 +571,7 @@ function writeFeatureRow(
   data[base + 19] = columns.litSat[i]!;
   data[base + 20] = columns.litFrac[i]!;
   data[base + 21] = columns.litTurnProp[i]!;
-  data[base + 22] = columns.litSatTurnProp[i]!;
+  data[base + 22] = columns.litSatTurnProp[i] ?? 0;
   data[base + 23] =
     columns.years.size > 0 && columns.years.has(c.eventTime?.slice(0, 4) ?? "") ? 1 : 0;
   data[base + 24] = columns.isDateQ && DATE_CAND_RE.test(c.statement) ? 1 : 0;
@@ -635,6 +662,13 @@ export function materializeConverged(input: ConvergedInput): ConvergedFeatureMat
   };
 }
 
+function allocateTopologyScratch(rowCount: number): RankScratch | undefined {
+  const useNative =
+    rowCount >= activeHostExecutionThresholds().nativeTopologyMinRows &&
+    Boolean(getNativeTopologyColumns());
+  return useNative ? undefined : new RankScratch(rowCount);
+}
+
 /** Keep population statistics and propagation on all rows. Only the
  * terminal readout knows which local coordinates need materialization. */
 export function evaluateConvergedColumns(
@@ -644,6 +678,7 @@ export function evaluateConvergedColumns(
   joint?: JointMatch,
   smoothMode?: SmoothHypergraphMode,
   collectRare = false,
+  v3Compact = false,
 ) {
   const { candidates } = context;
   const { bm25, vec, f0 } = base;
@@ -651,9 +686,8 @@ export function evaluateConvergedColumns(
   const zVec = standardizeResponse(vec);
   const zF0 = standardizeResponse(f0);
   const offsets = standardizedOffsetColumns(zBm25, zVec, turns.runs);
-  // Topology publishes independent output columns. Its scratch is dead before
-  // the first literal scan and can be reused without retaining a global pool.
-  const scratch = new RankScratch(candidates.length);
+  // Skip RankScratch allocation when native Rust handles topology columns.
+  const scratch = allocateTopologyScratch(bm25.length);
   const topology = buildTopologyColumns(bm25, vec, offsets, scratch);
   const supports = joint ? new Array<number[]>(candidates.length) : undefined;
   const rareTerms: RareTerm[] | undefined = collectRare ? [] : undefined;
@@ -666,6 +700,7 @@ export function evaluateConvergedColumns(
     supports,
     rareTerms,
     scratch,
+    v3Compact,
   );
   let jointBonus: Float64Array | undefined;
   if (joint && supports) {
@@ -711,7 +746,7 @@ export function evaluateConvergedColumns(
     isDateQ: DATE_QUERY_RE.test(queryText),
     isNumQ: NUM_QUERY_RE.test(queryText),
     linkDense: relatedDense(candidates, zVec),
-    ...queryMarginStats(zF0),
+    ...(v3Compact ? { gap20: 0, headStd: 0 } : queryMarginStats(zF0)),
     qNumTerms: Math.log1p(literal.terms.length),
   };
   return {

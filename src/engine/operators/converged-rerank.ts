@@ -339,6 +339,7 @@ function evaluateBridgeColumns(
     joint,
     scan || probe ? undefined : smoothOpt?.mode,
     Boolean(smoothOpt?.selection?.unmetTailSlots),
+    smoothOpt?.residualModel === "mlp_v3",
   );
   if (!scan && !probe) return columns;
   const ordinaryPrefix =

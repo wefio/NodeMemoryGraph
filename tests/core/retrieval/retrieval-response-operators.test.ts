@@ -513,3 +513,33 @@ test("ASCII fast-path normalize matches NFKC en-US lowercase for ASCII and Unico
     assert.equal(normalize(s), s.normalize("NFKC").trim().toLocaleLowerCase("en-US"));
   }
 });
+
+test("fused Gaussian offset columns match direct full-tail convolution within 1e-12", () => {
+  const n = 150;
+  const rng = seededRandom(4242);
+  const lex = Float64Array.from({ length: n }, () => rng() * 2 - 1);
+  const sem = Float64Array.from({ length: n }, () => rng() * 2 - 1);
+  const runs = [Array.from({ length: n }, (_, i) => ({ index: i, turn: i }))];
+  const cols = standardizedOffsetColumns(lex, sem, runs);
+  const refGaussian = (sigma: number, i: number) => {
+    let num = 0;
+    let den = 0;
+    for (let d = 1; ; d++) {
+      const w = Math.exp(-0.5 * (d / sigma) ** 2);
+      if (w === 0) break;
+      if (i - d >= 0) {
+        num += w * lex[i - d]!;
+        den += w;
+      }
+      if (i + d < n) {
+        num += w * lex[i + d]!;
+        den += w;
+      }
+    }
+    return num / den;
+  };
+  for (let i = 0; i < n; i++) {
+    assert.ok(Math.abs(cols[2]![i]! - refGaussian(3, i)) <= 1e-12, `narrow mismatch at ${i}`);
+    assert.ok(Math.abs(cols[3]![i]! - refGaussian(12, i)) <= 1e-12, `wide mismatch at ${i}`);
+  }
+});
