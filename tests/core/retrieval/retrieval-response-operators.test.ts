@@ -36,7 +36,7 @@ import {
   CONSERVATIVE_SMOOTH_KSENSITIVE_RERANK_GRAPH,
   createResidualRetrievalGraph,
 } from "../../../src/engine/operators/smooth-ksensitive-rerank.ts";
-import { normalize } from "../../../src/engine/memory-normalization.ts";
+import { eventDateIndexText, normalize } from "../../../src/engine/memory-normalization.ts";
 import {
   ftsContentTerms,
   ftsExpression,
@@ -564,4 +564,74 @@ test("ftsContentTerms/ftsExpression strip grammatical stopwords and preserve tem
     'NEAR("alice" "buy", 3) OR NEAR("buy" "after", 3) OR NEAR("after" "dinner", 3) OR NEAR("dinner" "bob", 3)',
   );
   assert.equal(ftsProximityExpression("single"), "");
+});
+
+test("ftsContentTerms preserves all calendar months, abbreviations, weekdays, and eventDateIndexText tokens", () => {
+  const months = [
+    "january",
+    "february",
+    "march",
+    "april",
+    "may",
+    "june",
+    "july",
+    "august",
+    "september",
+    "october",
+    "november",
+    "december",
+  ];
+  const monthAbbrs = [
+    "jan",
+    "feb",
+    "mar",
+    "apr",
+    "jun",
+    "jul",
+    "aug",
+    "sep",
+    "sept",
+    "oct",
+    "nov",
+    "dec",
+  ];
+  const weekdays = [
+    "monday",
+    "tuesday",
+    "wednesday",
+    "thursday",
+    "friday",
+    "saturday",
+    "sunday",
+    "mon",
+    "tue",
+    "wed",
+    "thu",
+    "fri",
+    "sat",
+    "sun",
+  ];
+
+  // Pair each calendar token with a non-stopword sentinel so the all-stopword fallback cannot mask a removal.
+  for (const token of [...months, ...monthAbbrs, ...weekdays]) {
+    assert.ok(
+      ftsContentTerms(`${token} bicycle`).includes(token),
+      `expected calendar token "${token}" to be preserved`,
+    );
+  }
+
+  for (let m = 1; m <= 12; m++) {
+    const mm = String(m).padStart(2, "0");
+    const monthName = months[m - 1]!;
+    const expanded = eventDateIndexText(`2023-${mm}-18T10:30:00Z`);
+    const terms = new Set(ftsContentTerms(`${expanded} bicycle`));
+    assert.ok(terms.has(monthName), `month ${monthName} missing from FTS terms for ${expanded}`);
+    assert.ok(terms.has("2023"), `year missing from FTS terms for ${expanded}`);
+    assert.ok(terms.has("18"), `day missing from FTS terms for ${expanded}`);
+    assert.ok(
+      terms.has(`2023年${m}月18日`),
+      `Chinese full date missing from FTS terms for ${expanded}`,
+    );
+    assert.deepEqual(ftsContentTerms(`on 18 ${monthName} 2023`), ["18", monthName, "2023"]);
+  }
 });
