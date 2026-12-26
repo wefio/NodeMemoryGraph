@@ -1,4 +1,8 @@
 const VECTOR_WEIGHT = 0.75;
+const LEXICAL_VARIANCE_FLOOR = 1e-4;
+const MAX_SELECTIVITY_PRIOR = 4;
+const BASE_SELECTIVITY_WEIGHT = 0.25;
+const SINGLETON_SELECTIVITY_WEIGHT = 0.75;
 
 interface ChannelScores {
   id: string;
@@ -48,6 +52,17 @@ function calibrate({ count, mean, m2 }: Moments) {
   return (score: number) => (score - mean) / deviation;
 }
 
+function calibrateLexical(lexical: Moments, populationCount: number) {
+  if (!lexical.count) return (score: number) => score;
+  const deviation = Math.sqrt(lexical.m2 / lexical.count + LEXICAL_VARIANCE_FLOOR);
+  const rarity =
+    populationCount > lexical.count
+      ? Math.min(MAX_SELECTIVITY_PRIOR, Math.log((populationCount + 1) / (lexical.count + 1)))
+      : 0;
+  const prior = (BASE_SELECTIVITY_WEIGHT + SINGLETON_SELECTIVITY_WEIGHT / lexical.count) * rarity;
+  return (score: number) => (score - lexical.mean) / deviation + prior;
+}
+
 function lexicalOnly(_vector: number, bm25: number) {
   return bm25 > 0 ? Math.log1p(bm25) : 0;
 }
@@ -73,7 +88,7 @@ export function fitLocalLogOdds(
 export function fitLocalLogOddsFromMoments(vector: Moments, lexical: Moments) {
   if (!vector.count) return lexicalOnly;
   const vectorEvidence = calibrate(vector);
-  const lexicalEvidence = calibrate(lexical);
+  const lexicalEvidence = calibrateLexical(lexical, vector.count);
   return (raw: number, bm25: number) => {
     const v = vectorEvidence(raw);
     return bm25 > 0
