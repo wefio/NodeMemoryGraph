@@ -4,6 +4,11 @@ const HOP1_BOOST_TOP_K = 30;
 const HOP1_SEED_K = 5;
 const HOP1_RESTART = 0.5;
 const HOP1_WEIGHT = 0.25;
+const HOP1_COACT_WEIGHT = 0.15;
+const HOP1_COACT_GATE_MIN = 0.45;
+const HOP1_COACT_MAX_REM_TERMS = 5;
+const HOP1_COACT_MIN_REM_IDF = 3.0;
+const HOP1_COACT_UNMET_IDF_FLOOR = 0.5;
 const HOP1_MAX_Z = 4;
 const HOP1_MIN_DF = 2;
 const HOP1_MAX_DF_FLOOR = 25;
@@ -130,6 +135,8 @@ const STOPWORDS = new Set([
 
 interface LocalTermGraph {
   readonly size: number;
+  readonly dfMap: ReadonlyMap<string, number>;
+  readonly termToId: ReadonlyMap<string, number>;
   readonly termIdf: Float64Array;
   readonly termDocs: readonly (readonly number[])[];
   readonly docTerms: readonly (readonly number[])[];
@@ -270,6 +277,8 @@ function buildLocalTermGraph(
   }
   return {
     size,
+    dfMap: df,
+    termToId,
     termIdf: Float64Array.from(idfList),
     termDocs,
     docTerms,
@@ -277,11 +286,17 @@ function buildLocalTermGraph(
   };
 }
 
-function computeSeedSoftmax(scores: Float64Array, pool: Int32Array): Float64Array {
+interface SeedSoftmaxResult {
+  readonly seed: Float64Array;
+  readonly top1PoolPos: number;
+  readonly margin: number;
+}
+
+function computeSeedSoftmax(scores: Float64Array, pool: Int32Array): SeedSoftmaxResult {
   const size = pool.length;
   const seed = new Float64Array(size);
   const top = selectTopKPositions(scores, pool, HOP1_SEED_K);
-  if (top.length === 0) return seed;
+  if (top.length === 0) return { seed, top1PoolPos: -1, margin: 0 };
   let maxScore = -Infinity;
   for (const p of top) {
     const s = scores[pool[p]!]!;
@@ -296,7 +311,8 @@ function computeSeedSoftmax(scores: Float64Array, pool: Int32Array): Float64Arra
   if (sum > 0) {
     for (const p of top) seed[p] = seed[p]! / sum;
   }
-  return seed;
+  const margin = top.length >= 2 ? scores[pool[top[0]!]!]! - scores[pool[top[1]!]!]! : 0;
+  return { seed, top1PoolPos: top[0]!, margin };
 }
 
 function selectTopKPositions(scores: Float64Array, pool: Int32Array, k: number): number[] {
@@ -367,32 +383,134 @@ function normalizePositiveLogZ(raw: Float64Array, poolSize: number): Float64Arra
   return logged;
 }
 
+interface SharpResidualIntent {
+  readonly gate: number;
+  readonly remTerms: readonly { readonly tid: number; readonly idf: number }[];
+  readonly remIdfSum: number;
+}
+
+function computeMoEGate(unmetRatio: number, margin: number): number {
+  const z = 2.4 * (unmetRatio - 0.35) - Math.max(0, margin - 0.5);
+  return 1 / (1 + Math.exp(-z));
+}
+
+function extractSharpResidualIntent(
+  queryText: string,
+  top1Stmt: string,
+  graph: LocalTermGraph,
+  margin: number,
+): SharpResidualIntent | null {
+  const anchorToks = new Set(top1Stmt.toLowerCase().match(TOKEN_PATTERN) ?? []);
+  const qToks = tokenizeRivetTerms(queryText);
+  let totalQIdf = 0;
+  let unmetQIdf = 0;
+  let maxRemIdf = 0;
+  let remIdfSum = 0;
+  const remTerms: { tid: number; idf: number }[] = [];
+  for (const tok of qToks) {
+    const df = graph.dfMap.get(tok) ?? 0;
+    const idf =
+      df > 0 ? Math.max(0, Math.log((graph.size + 1) / (df + 1))) : Math.log(graph.size + 1);
+    totalQIdf += idf;
+    if (anchorToks.has(tok) || !(idf > HOP1_COACT_UNMET_IDF_FLOOR)) continue;
+    unmetQIdf += idf;
+    if (idf > maxRemIdf) maxRemIdf = idf;
+    const tid = graph.termToId.get(tok);
+    if (tid !== undefined) {
+      remTerms.push({ tid, idf });
+      remIdfSum += idf;
+    }
+  }
+  if (
+    remTerms.length < 1 ||
+    remTerms.length > HOP1_COACT_MAX_REM_TERMS ||
+    maxRemIdf < HOP1_COACT_MIN_REM_IDF
+  ) {
+    return null;
+  }
+  const unmetRatio = totalQIdf > 1e-6 ? unmetQIdf / totalQIdf : 0;
+  const gate = computeMoEGate(unmetRatio, margin);
+  if (gate < HOP1_COACT_GATE_MIN) return null;
+  return { gate, remTerms, remIdfSum };
+}
+
+function applyTopKBoost(
+  scores: Float64Array,
+  pool: Int32Array,
+  signal: Float64Array,
+  weight: number,
+): void {
+  const boostZ = normalizePositiveLogZ(signal, pool.length);
+  const topBoosted = selectPoolIndices(signal, HOP1_BOOST_TOP_K);
+  for (let i = 0; i < topBoosted.length; i++) {
+    const p = topBoosted[i]!;
+    const z = boostZ[p]!;
+    if (z > 0) scores[pool[p]!] = scores[pool[p]!]! + weight * z;
+  }
+}
+
+function applyCoactivationBoost(
+  scores: Float64Array,
+  pool: Int32Array,
+  graph: LocalTermGraph,
+  spread: Float64Array,
+  top1Stmt: string,
+  margin: number,
+  queryText: string,
+): void {
+  const intent = extractSharpResidualIntent(queryText, top1Stmt, graph, margin);
+  if (!intent || !(intent.remIdfSum > 0)) return;
+  const pIntent1 = new Float64Array(pool.length);
+  for (const { tid, idf } of intent.remTerms) {
+    const docs = graph.termDocs[tid]!;
+    const share = idf / intent.remIdfSum / docs.length;
+    for (const d of docs) pIntent1[d] = pIntent1[d]! + share;
+  }
+  const pIntentSpread = propagateOneHop(graph, pIntent1);
+  const coact = new Float64Array(pool.length);
+  for (let p = 0; p < pool.length; p++) {
+    const pIntent2 = HOP1_RESTART * pIntent1[p]! + (1 - HOP1_RESTART) * pIntentSpread[p]!;
+    const prod = spread[p]! * pIntent2;
+    coact[p] = prod > 0 ? Math.sqrt(prod) : 0;
+  }
+  applyTopKBoost(scores, pool, coact, HOP1_COACT_WEIGHT * intent.gate);
+}
+
 /**
  * In-place 1-hop restart propagation (HOP1-R):
  *   p1 = 0.5 * s + 0.5 * sT,  score[i] += 0.25 * clip(z(log1p(P * p1[i])), 0, 4)
  * Runs strictly on the Stage-1 Top-1,000 local pool with zero extra embeddings or tables.
  * Score boosts are applied only to the Top-30 pool positions ranked by `p1` (while z-score
  * normalization stays over all positive pool entries) to avoid lifting mid-tail distractors.
+ * When `queryText` is provided and the query has a sharp uncovered rare intent
+ * (1..5 remaining terms, max IDF >= 3.0, MoE gate >= 0.45), also adds a sparse Top-30
+ * dual-source co-activation boost `0.15 * gate * z(sqrt(sT * p_intent2))`.
  */
 export function applyHop1RivetBoost(
   scores: Float64Array,
   statementAt: (index: number) => string,
+  queryText?: string,
 ): void {
   if (scores.length < HOP1_MIN_ROWS || !hasScoreVariance(scores)) return;
   const pool = selectPoolIndices(scores, HOP1_POOL_LIMIT);
   const graph = buildLocalTermGraph(pool, statementAt);
   if (!graph) return;
-  const seed = computeSeedSoftmax(scores, pool);
+  const { seed, top1PoolPos, margin } = computeSeedSoftmax(scores, pool);
   const spread = propagateOneHop(graph, seed);
   const restarted = new Float64Array(pool.length);
   for (let p = 0; p < pool.length; p++) {
     restarted[p] = HOP1_RESTART * seed[p]! + (1 - HOP1_RESTART) * spread[p]!;
   }
-  const boostZ = normalizePositiveLogZ(restarted, pool.length);
-  const topBoosted = selectPoolIndices(restarted, HOP1_BOOST_TOP_K);
-  for (let i = 0; i < topBoosted.length; i++) {
-    const p = topBoosted[i]!;
-    const z = boostZ[p]!;
-    if (z > 0) scores[pool[p]!] = scores[pool[p]!]! + HOP1_WEIGHT * z;
+  applyTopKBoost(scores, pool, restarted, HOP1_WEIGHT);
+  if (queryText && top1PoolPos >= 0) {
+    applyCoactivationBoost(
+      scores,
+      pool,
+      graph,
+      spread,
+      statementAt(pool[top1PoolPos]!),
+      margin,
+      queryText,
+    );
   }
 }
