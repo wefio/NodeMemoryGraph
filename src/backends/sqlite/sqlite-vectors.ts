@@ -82,13 +82,14 @@ export interface SqliteMemoryVectorsOptions {
 export interface ProgressiveCoarseScreenResult {
   readonly candidateIds: string[];
   readonly scores: Map<string, number>;
-  readonly globalVectorMoments: ProgressiveMoments;
+  readonly globalVectorMoments?: ProgressiveMoments;
   readonly primaryVectors: Map<string, Float32Array>;
   readonly vectorSoa: SegmentedVectorSoa;
 }
 
 const DEFAULT_PROGRESSIVE_COARSE_K = 500;
 const DEFAULT_PROGRESSIVE_TOTAL_BITS: ProgressiveBitWidth = 8;
+const MAX_RECONSTRUCTED_CACHE_SLOTS = 2048;
 
 interface ProgressiveHotCache {
   readonly db: DatabaseSync;
@@ -97,6 +98,8 @@ interface ProgressiveHotCache {
   readonly model: string;
   readonly snapshot: ProgressiveHotSnapshot;
   readonly idToSlot: Map<string, number>;
+  readonly reconstructedCache: Map<number, Float32Array>;
+  reconstructedBytes: number;
 }
 
 function soaKey(db: DatabaseSync, model: string, dimensions: number): SoaKey {
@@ -614,12 +617,19 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
     const prog = this.progressiveHotCache?.snapshot.matrix;
     const progTotal = prog?.byteLength ?? 0;
     const progPacking = prog?.packingBytes ?? 0;
+    const progReconstructed = this.progressiveHotCache?.reconstructedBytes ?? 0;
     const state = this.soaState;
-    if (!state?.ok) return { packing: progPacking, vectors: cached + progTotal - progPacking };
+    if (!state?.ok) {
+      return {
+        packing: progPacking,
+        vectors: cached + progTotal - progPacking + progReconstructed,
+      };
+    }
     const { total, packing } = state.soa.residentBytes();
     return {
       packing: packing + progPacking,
-      vectors: cached + total - packing + state.chunkBytes + progTotal - progPacking,
+      vectors:
+        cached + total - packing + state.chunkBytes + progTotal - progPacking + progReconstructed,
     };
   }
 
@@ -642,6 +652,10 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
   canScoreProgressive(view: MemoryReadView, model: string): boolean {
     if (this.storageMode === "fp32" || !this.progressiveStore) return false;
     return this.progressiveStore.count(model, this.reader(view)) > 0;
+  }
+
+  getProgressiveCoarseK(): number {
+    return this.progressiveCoarseK;
   }
 
   private ensureProgressiveHot(db: DatabaseSync, model: string): ProgressiveHotCache | null {
@@ -670,7 +684,16 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
     const idToSlot = new Map<string, number>();
     for (let i = 0; i < snapshot.ids.length; i++)
       idToSlot.set(snapshot.ids[i]!, snapshot.slots[i]!);
-    const cache: ProgressiveHotCache = { db, version, changes, model, snapshot, idToSlot };
+    const cache: ProgressiveHotCache = {
+      db,
+      version,
+      changes,
+      model,
+      snapshot,
+      idToSlot,
+      reconstructedCache: new Map(),
+      reconstructedBytes: 0,
+    };
     this.progressiveHotCache = cache;
     return cache;
   }
@@ -693,9 +716,10 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
       ? { slots: new Int32Array(0), moments: { count: 0, mean: 0, m2: 0 } }
       : snapshot.matrix.topK(queryUnit, coarseK);
     const unionSlots = collectUnionSlots(top.slots, extraIds, idToSlot);
-    const reconstructed = this.progressiveStore.reconstructSlots(
+    const reconstructed = fetchWithReconstructedCache(
+      cache,
+      this.progressiveStore,
       semantic.indexId,
-      snapshot,
       unionSlots,
       db,
     );
@@ -714,7 +738,9 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
       vectorSoa.upsert(id, vec);
     }
     vectorSoa.seal();
-    return { candidateIds, scores, globalVectorMoments: top.moments, primaryVectors, vectorSoa };
+    const globalVectorMoments =
+      !isZero && unionSlots.length < snapshot.ids.length ? top.moments : undefined;
+    return { candidateIds, scores, globalVectorMoments, primaryVectors, vectorSoa };
   }
 
   canScoreWithDataFusion(
@@ -1311,6 +1337,38 @@ function scoreWithSoaProjection(
   }
   if (trace) trace("sqliteVectorCosine", performance.now() - t0);
   return scores;
+}
+
+function fetchWithReconstructedCache(
+  cache: ProgressiveHotCache,
+  store: SqliteProgressiveVectorStore,
+  model: string,
+  slots: readonly number[],
+  db: DatabaseSync,
+): Map<number, Float32Array> {
+  const out = new Map<number, Float32Array>();
+  const missing: number[] = [];
+  for (const slot of slots) {
+    const hit = cache.reconstructedCache.get(slot);
+    if (hit) out.set(slot, hit);
+    else missing.push(slot);
+  }
+  if (missing.length === 0) return out;
+  const loaded = store.reconstructSlots(model, cache.snapshot, missing, db);
+  for (const [slot, vec] of loaded) {
+    out.set(slot, vec);
+    if (cache.reconstructedCache.size >= MAX_RECONSTRUCTED_CACHE_SLOTS) {
+      const oldest = cache.reconstructedCache.keys().next().value;
+      if (oldest !== undefined) {
+        const oldVec = cache.reconstructedCache.get(oldest);
+        cache.reconstructedCache.delete(oldest);
+        if (oldVec) cache.reconstructedBytes -= oldVec.byteLength;
+      }
+    }
+    cache.reconstructedCache.set(slot, vec);
+    cache.reconstructedBytes += vec.byteLength;
+  }
+  return out;
 }
 
 function collectUnionSlots(

@@ -280,7 +280,70 @@ test("progressive retrieval matches FP32 top targets, materializes shortlist onl
       scopedPage.candidates.some((c) => c.entity.value.id === seededProg.privateId),
       false,
     );
+
+    // Common token matching >100 memories must stay capped at coarseK + lexicalK while keeping globalLexicalMoments.
+    const commonCounters: Record<string, number> = {};
+    const commonTrace: EvaluationTrace = Object.assign(() => {}, {
+      count(name: string, value: number) {
+        commonCounters[name] = value;
+      },
+    });
+    const commonPage = progBackend.allHybridCandidates(
+      view,
+      { kind: "memory", text: "routine entry" },
+      semantic,
+      "hybrid",
+      { trace: commonTrace },
+    );
+    assert.ok(
+      commonPage.candidates.length <= 40,
+      `expected capped shortlist (<= 40) on common token, got ${commonPage.candidates.length}`,
+    );
+    assert.equal(commonCounters.readCandidateRows, commonPage.candidates.length);
+    assert.ok(commonPage.globalLexicalMoments);
+    assert.ok(commonPage.globalLexicalMoments.count > 100);
+    assert.ok(commonPage.lexicalIds.length <= 20);
+
+    // Verify fitLocalLogOdds honors globalLexicalMoments too.
+    const lexVec = Float64Array.from([0.8, 0.7]);
+    const lexArr2 = Float64Array.from([3.0, 1.0]);
+    assert.notEqual(
+      fitLocalLogOdds(lexVec, lexArr2, undefined, { count: 100, mean: 0.5, m2: 1.0 })(0.8, 3.0),
+      fitLocalLogOdds(lexVec, lexArr2)(0.8, 3.0),
+    );
   } finally {
     await progBackend.closeRead(view);
+  }
+});
+
+test("progressive retrieval omits noisy 1-bit global moments when no truncation occurs", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "nmg-prog-notrunc-"));
+  const dbPath = join(dir, "mem.sqlite");
+  const backend = new SqliteMemoryBackend(dbPath, "prog-notrunc", false, {
+    storageMode: "progressive",
+    progressiveCoarseK: 500,
+    progressiveTotalBits: 8,
+  });
+  const engine = new MemoryEngine(backend);
+  t.after(async () => {
+    await backend.close();
+    removeTempDirectory(dir);
+  });
+
+  const seeded = await seedCorpus(engine, backend);
+  const semantic = { indexId: MODEL, vector: seeded.queryVec, mode: "hybrid" as const };
+  const view = await backend.openRead();
+  try {
+    const page = backend.allHybridCandidates(
+      view,
+      { kind: "memory", text: "routine entry" },
+      semantic,
+      "hybrid",
+    );
+    assert.equal(page.candidates.length, seeded.saved.length);
+    assert.equal(page.globalVectorMoments, undefined);
+    assert.equal(page.globalLexicalMoments, undefined);
+  } finally {
+    await backend.closeRead(view);
   }
 });

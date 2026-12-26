@@ -399,6 +399,7 @@ export interface MemoryHybridPage {
   readonly primaryVectors?: ReadonlyMap<string, Float32Array>;
   readonly vectorSoa?: import("../compute/segmented-vector-soa.ts").SegmentedVectorSoa;
   readonly globalVectorMoments?: import("../compute/progressive-vectors.ts").ProgressiveMoments;
+  readonly globalLexicalMoments?: import("../compute/progressive-vectors.ts").ProgressiveMoments;
   readonly whiteScores?: Pick<ReadonlyMap<string, number>, "get">;
   readonly datafusionVectors?: import("../engine/operators/rerank-types.ts").DataFusionVectorAccess;
   readonly normalizedStatements?: ReadonlyMap<string, string>;

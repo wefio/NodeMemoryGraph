@@ -56,12 +56,18 @@ export function fitLocalLogOdds(
   vector: Float64Array,
   lexical: Float64Array,
   globalVectorMoments?: Moments,
+  globalLexicalMoments?: Moments,
 ) {
   const v =
     globalVectorMoments && globalVectorMoments.count > 0
       ? globalVectorMoments
       : positiveMoments(vector);
-  return v.count ? fitLocalLogOddsFromMoments(v, positiveMoments(lexical)) : lexicalOnly;
+  if (!v.count) return lexicalOnly;
+  const l =
+    globalLexicalMoments && globalLexicalMoments.count > 0
+      ? globalLexicalMoments
+      : positiveMoments(lexical);
+  return fitLocalLogOddsFromMoments(v, l);
 }
 
 export function fitLocalLogOddsFromMoments(vector: Moments, lexical: Moments) {
@@ -80,8 +86,9 @@ export function fuseLocalLogOdds(
   vector: Float64Array,
   lexical: Float64Array,
   globalVectorMoments?: Moments,
+  globalLexicalMoments?: Moments,
 ) {
-  const score = fitLocalLogOdds(vector, lexical, globalVectorMoments);
+  const score = fitLocalLogOdds(vector, lexical, globalVectorMoments, globalLexicalMoments);
   for (let i = 0; i < vector.length; i++) vector[i] = score(vector[i]!, lexical[i]!);
 }
 
@@ -90,6 +97,7 @@ export function rankLocalLogOdds<T>(
   candidates: readonly T[],
   scoresOf: (candidate: T) => ChannelScores,
   globalVectorMoments?: Moments,
+  globalLexicalMoments?: Moments,
 ): Array<{ candidate: T; score: number }> {
   const scores = candidates.map(scoresOf);
   const vector = new Float64Array(scores.length);
@@ -98,7 +106,7 @@ export function rankLocalLogOdds<T>(
     vector[i] = scores[i]!.vectorScore;
     lexical[i] = scores[i]!.bm25;
   }
-  fuseLocalLogOdds(vector, lexical, globalVectorMoments);
+  fuseLocalLogOdds(vector, lexical, globalVectorMoments, globalLexicalMoments);
   const ranked = scores.map(({ id }, i) => ({ candidate: candidates[i]!, id, score: vector[i]! }));
   return ranked.sort((a, b) => b.score - a.score || (a.id < b.id ? -1 : Number(a.id > b.id)));
 }
