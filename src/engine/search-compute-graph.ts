@@ -452,8 +452,15 @@ function rankHybridResponses<T extends RankableMemory>(
   candidates: readonly T[],
   byId: HybridSignals,
   globalVectorMoments?: MemoryHybridPage["globalVectorMoments"],
+  globalLexicalMoments?: MemoryHybridPage["globalLexicalMoments"],
 ): T[] {
-  const score = hybridScorer(candidates, byId, (row) => row.memory.id, globalVectorMoments);
+  const score = hybridScorer(
+    candidates,
+    byId,
+    (row) => row.memory.id,
+    globalVectorMoments,
+    globalLexicalMoments,
+  );
   const ranked = candidates.map((candidate, i) => ({ ...candidate, combinedScore: score(i) }));
   return ranked.sort(compareHybrid);
 }
@@ -463,6 +470,7 @@ function hybridScorer<T>(
   byId: HybridSignals,
   id: (row: T) => string,
   globalVectorMoments?: MemoryHybridPage["globalVectorMoments"],
+  globalLexicalMoments?: MemoryHybridPage["globalLexicalMoments"],
 ) {
   const vector = new Float64Array(candidates.length);
   const lexical = new Float64Array(candidates.length);
@@ -471,7 +479,7 @@ function hybridScorer<T>(
     vector[i] = signal.recordScore;
     lexical[i] = signal.bm25;
   }
-  const score = fitLocalLogOdds(vector, lexical, globalVectorMoments);
+  const score = fitLocalLogOdds(vector, lexical, globalVectorMoments, globalLexicalMoments);
   return (i: number) => score(vector[i]!, lexical[i]!);
 }
 
@@ -553,7 +561,13 @@ function unrerankedRows(
 ) {
   if (page.independentMatch)
     return eligible.slice(0, limit).map((memory) => ({ memory, combinedScore: 0 }));
-  const score = hybridScorer(eligible, signals, (row) => row.id, page.globalVectorMoments);
+  const score = hybridScorer(
+    eligible,
+    signals,
+    (row) => row.id,
+    page.globalVectorMoments,
+    page.globalLexicalMoments,
+  );
   const rows = eligible.map((memory, i) => ({ memory, combinedScore: score(i) }));
   return rows.sort(compareHybrid).slice(0, limit);
 }
@@ -577,7 +591,13 @@ function deferredRerankRows(
 ) {
   const score = page.independentMatch
     ? undefined
-    : hybridScorer(eligible, signals, (row) => row.id, page.globalVectorMoments);
+    : hybridScorer(
+        eligible,
+        signals,
+        (row) => row.id,
+        page.globalVectorMoments,
+        page.globalLexicalMoments,
+      );
   const candidates = new Array<RerankCandidate>(eligible.length);
   // Fit once across eligible rows, then score and project in one pass.
   for (let start = 0; start < eligible.length; start += DEFAULT_SEGMENT_CAPACITY) {
@@ -684,11 +704,12 @@ function buildColumnarRerankCandidates(
   eligibleIdx: Int32Array,
   sortByScore: boolean,
   globalVectorMoments?: MemoryHybridPage["globalVectorMoments"],
+  globalLexicalMoments?: MemoryHybridPage["globalLexicalMoments"],
 ): RerankCandidate[] {
   const m = eligible.length;
   const { sourceSessionId, turnOrdinal, normalizedStatements } = columns;
   const { vector, lexical } = readColumnarChannels(columns, eligibleIdx);
-  const score = fitLocalLogOdds(vector, lexical, globalVectorMoments);
+  const score = fitLocalLogOdds(vector, lexical, globalVectorMoments, globalLexicalMoments);
   const candidates = new Array<RerankCandidate>(m);
   for (let i = 0; i < m; i++) {
     const idx = eligibleIdx[i]!;
@@ -740,6 +761,7 @@ async function evaluateDeferredColumnar(
     eligibleIdx.subarray(0, eligible.length),
     !preservesPhysicalOrder(rerankGraph, eligible.length),
     page.globalVectorMoments,
+    page.globalLexicalMoments,
   );
   const chosen = await chooseHybrid(
     candidates,
@@ -1014,7 +1036,12 @@ function evaluateHybridPage(
     options,
     false,
     async (candidates) => {
-      const ranked = rankHybridResponses(candidates, signals, page.globalVectorMoments);
+      const ranked = rankHybridResponses(
+        candidates,
+        signals,
+        page.globalVectorMoments,
+        page.globalLexicalMoments,
+      );
       const rawSelected =
         options.evidenceShortlist && !budget
           ? evidenceShortlist(ranked, page.vectorIds, page.lexicalIds, limit)
@@ -1182,6 +1209,7 @@ function evaluateRawResponses(
                 return { id: memory.id, bm25, vectorScore: recordScore };
               },
               page.globalVectorMoments,
+              page.globalLexicalMoments,
             );
       const chosen =
         typeof params.characterBudget === "number"

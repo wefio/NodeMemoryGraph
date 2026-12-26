@@ -690,15 +690,15 @@ export class SqliteMemoryBackend implements MemoryBackend {
     }
     const db = this.reader(view);
     const filter = buildMemoryQueryFilter(this.namespace, query, "m");
-    const lexicalScores = measureEvaluation(trace, "sqliteBm25Responses", () =>
-      readFilteredLexicalScores(db, this.namespace, filter, query.text),
+    const maxLexicalIds = this.vectorIndex.getProgressiveCoarseK();
+    const lexical = measureEvaluation(trace, "sqliteBm25Responses", () =>
+      readFilteredLexicalScores(db, this.namespace, query, filter, query.text, maxLexicalIds),
     );
-    const lexicalIds = [...lexicalScores.keys()];
     const screen = measureEvaluation(trace, "sqliteVectorResponses", () =>
-      this.vectorIndex.coarseScreenProgressive(view, semantic, lexicalIds),
+      this.vectorIndex.coarseScreenProgressive(view, semantic, lexical.topIds, maxLexicalIds),
     );
     if (!screen) return undefined;
-    const wantedIds = unionIdLists(screen.candidateIds, lexicalIds);
+    const wantedIds = unionIdLists(screen.candidateIds, lexical.topIds);
     const memories = measureEvaluation(trace, "sqliteCandidateRows", () =>
       loadFilteredMemoriesByIds(db, this.namespace, filter, wantedIds),
     );
@@ -711,14 +711,15 @@ export class SqliteMemoryBackend implements MemoryBackend {
     const page: MemoryHybridPage = {
       exhaustive: true,
       globalVectorMoments: screen.globalVectorMoments,
+      globalLexicalMoments: lexical.globalLexicalMoments,
       primaryVectors: screen.primaryVectors,
       vectorIds: screen.candidateIds,
-      lexicalIds,
+      lexicalIds: lexical.topIds,
       candidates: measureEvaluation(trace, "sqliteTurnMetadata", () =>
         this.buildHybridCandidates(
           db,
           memories,
-          lexicalScores,
+          lexical.scores,
           screen.scores,
           undefined,
           false,
@@ -1378,19 +1379,74 @@ function readCrossBm25Large(
 
 const PROGRESSIVE_FETCH_BATCH = 500;
 
+interface ProgressiveLexicalResult {
+  readonly scores: Map<string, number>;
+  readonly topIds: string[];
+  readonly globalLexicalMoments?: import("../../compute/progressive-vectors.ts").ProgressiveMoments;
+}
+
+function positiveScoreMoments(
+  scores: ReadonlyMap<string, number>,
+): import("../../compute/progressive-vectors.ts").ProgressiveMoments {
+  let count = 0;
+  let mean = 0;
+  let m2 = 0;
+  for (const value of scores.values()) {
+    if (!(value > 0)) continue;
+    count += 1;
+    const delta = value - mean;
+    mean += delta / count;
+    m2 += delta * (value - mean);
+  }
+  return { count, mean, m2 };
+}
+
+function selectTopLexicalIds(scores: ReadonlyMap<string, number>, limit: number): string[] {
+  const cap = Math.max(0, limit);
+  if (cap === 0 || scores.size === 0) return [];
+  if (scores.size <= cap) return [...scores.keys()];
+  const entries = [...scores.entries()];
+  entries.sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : Number(a[0] > b[0])));
+  const topIds = new Array<string>(cap);
+  for (let i = 0; i < cap; i++) topIds[i] = entries[i]![0];
+  return topIds;
+}
+
 function readFilteredLexicalScores(
   db: DatabaseSync,
   namespace: string,
+  query: Partial<MemoryEntityQuery>,
   filter: ReturnType<typeof buildMemoryQueryFilter>,
   queryText: string,
-): Map<string, number> {
+  maxLexicalIds: number,
+): ProgressiveLexicalResult {
   const scores = new Map<string, number>();
   const expression = ftsExpression(queryText);
   const surfaceExpr = surfaceTrigramExpression(queryText);
   const proximityExpr = ftsProximityExpression(queryText);
-  if (!expression && !surfaceExpr && !proximityExpr) return scores;
+  if (!expression && !surfaceExpr && !proximityExpr) return { scores, topIds: [] };
+  const unfiltered =
+    filter.metadataOnly &&
+    query.scope === undefined &&
+    query.excludeScope === undefined &&
+    !query.sessionId;
   const accumulate = (table: string, expr: string, weight: number): void => {
     if (!expr) return;
+    if (unfiltered) {
+      const stmt = db.prepare(
+        `SELECT substr(r.key, 8), -f.rank
+         FROM ${table} f
+         CROSS JOIN nmg_memory_fts_rows r
+           ON r.namespace = ? AND r.fts_rowid = f.rowid AND r.key GLOB 'memory:*'
+         WHERE ${table} MATCH ?`,
+      );
+      stmt.setReturnArrays(true);
+      for (const row of stmt.iterate(namespace, expr)) {
+        const id = String(row[0]);
+        scores.set(id, (scores.get(id) ?? 0) + Number(row[1]) * weight);
+      }
+      return;
+    }
     const stmt = db.prepare(
       `SELECT m.id, -f.rank
        FROM ${table} f
@@ -1409,7 +1465,10 @@ function readFilteredLexicalScores(
   accumulate("nmg_memory_fts", expression, 1);
   accumulate("nmg_memory_surface_fts", surfaceExpr, SURFACE_TRIGRAM_WEIGHT);
   accumulate("nmg_memory_fts", proximityExpr, PROXIMITY_NEAR_WEIGHT);
-  return scores;
+  const topIds = selectTopLexicalIds(scores, maxLexicalIds);
+  const globalLexicalMoments =
+    scores.size > maxLexicalIds ? positiveScoreMoments(scores) : undefined;
+  return { scores, topIds, globalLexicalMoments };
 }
 
 function unionIdLists(first: readonly string[], second: readonly string[]): string[] {

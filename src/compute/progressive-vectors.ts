@@ -163,23 +163,69 @@ export function encodeProgressiveVector(
   };
 }
 
+const UNPACK_MAG_SCRATCH = new Map<number, Uint8Array>();
+const UNPACK_ROT_SCRATCH = new Map<number, Float32Array>();
+
+function getUnpackScratch(paddedDims: number): { mags: Uint8Array; y: Float32Array } {
+  let mags = UNPACK_MAG_SCRATCH.get(paddedDims);
+  let y = UNPACK_ROT_SCRATCH.get(paddedDims);
+  if (!mags) {
+    mags = new Uint8Array(paddedDims);
+    UNPACK_MAG_SCRATCH.set(paddedDims, mags);
+  }
+  if (!y) {
+    y = new Float32Array(paddedDims);
+    UNPACK_ROT_SCRATCH.set(paddedDims, y);
+  }
+  return { mags, y };
+}
+
+function unpackPlaneBits(
+  planes: Uint8Array,
+  planesCount: number,
+  rowBytes: number,
+  mags: Uint8Array,
+): void {
+  mags.fill(0);
+  for (let p = 0; p < planesCount; p++) {
+    const bitVal = 1 << p;
+    const planeOff = p * rowBytes;
+    for (let b = 0; b < rowBytes; b++) {
+      const byte = planes[planeOff + b]!;
+      if (byte === 0) continue;
+      const base = b << 3;
+      for (let bit = 0; bit < 8; bit++) {
+        if ((byte & (1 << bit)) !== 0) mags[base + bit]! |= bitVal;
+      }
+    }
+  }
+}
+
+function applySignedMagnitudes(
+  signBits: Uint8Array,
+  mags: Uint8Array,
+  rowBytes: number,
+  step: number,
+  y: Float32Array,
+): void {
+  for (let b = 0; b < rowBytes; b++) {
+    const sByte = signBits[b]!;
+    const base = b << 3;
+    for (let bit = 0; bit < 8; bit++) {
+      const sign = (sByte & (1 << bit)) !== 0 ? 1 : -1;
+      y[base + bit] = sign * (mags[base + bit]! + 0.5) * step;
+    }
+  }
+}
+
 function unpackRotatedMagnitude(hot: ProgressiveHotCode, cold: ProgressiveColdPatch): Float32Array {
   const { paddedDims, signBits, scale } = hot;
   const planesCount = cold.totalBits - 1;
   const rowBytes = paddedDims >> 3;
-  const levels = 1 << planesCount;
-  const step = scale / levels;
-  const y = new Float32Array(paddedDims);
-  for (let j = 0; j < paddedDims; j++) {
-    const byteIdx = j >> 3;
-    const bit = j & 7;
-    let mag = 0;
-    for (let p = 0; p < planesCount; p++) {
-      mag |= ((cold.planes[p * rowBytes + byteIdx]! >>> bit) & 1) << p;
-    }
-    const sign = ((signBits[byteIdx]! >>> bit) & 1) !== 0 ? 1 : -1;
-    y[j] = sign * (mag + 0.5) * step;
-  }
+  const step = scale / (1 << planesCount);
+  const { mags, y } = getUnpackScratch(paddedDims);
+  unpackPlaneBits(cold.planes, planesCount, rowBytes, mags);
+  applySignedMagnitudes(signBits, mags, rowBytes, step, y);
   return y;
 }
 
