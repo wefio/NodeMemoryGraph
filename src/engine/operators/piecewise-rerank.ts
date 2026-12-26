@@ -843,6 +843,7 @@ function rankGraphResult(
   cjkPostings?: RerankContext["cjkPostings"],
   precomputedWhiteScores?: RerankContext["precomputedWhiteScores"],
   datafusionVectors?: RerankContext["datafusionVectors"],
+  whiteningSoa?: RerankContext["whiteningSoa"],
 ): string[] | ScoredRanking {
   return evaluateSyncComputeGraph<
     readonly ScoredCandidateId[],
@@ -856,6 +857,7 @@ function rankGraphResult(
     queryNeeds,
     feedbackVectors,
     vectorSoa,
+    whiteningSoa,
     cjkPostings,
     queryVector,
     precomputedWhiteScores,
@@ -1025,6 +1027,7 @@ export async function rankCandidatesForSearch(
   cjkPostings?: RerankContext["cjkPostings"],
   precomputedWhiteScores?: RerankContext["precomputedWhiteScores"],
   datafusionVectors?: RerankContext["datafusionVectors"],
+  whiteningSoa?: RerankContext["whiteningSoa"],
 ): Promise<RerankCandidate[]> {
   const builtin = builtinRanking(queryNeeds, candidates.length);
   const sharedScan = vectorSoa && builtin && currentScan();
@@ -1042,6 +1045,7 @@ export async function rankCandidatesForSearch(
       feedbackVectors,
       queryVector,
       vectorSoa,
+      whiteningSoa,
       cjkPostings,
       precomputedWhiteScores,
       datafusionVectors,
@@ -1079,6 +1083,7 @@ export async function rankCandidatesForSearch(
       cjkPostings,
       precomputedWhiteScores,
       datafusionVectors,
+      whiteningSoa,
     );
   }
   const profile = trace && traceGraphExecution(trace, "ranking.");
@@ -1112,6 +1117,7 @@ export function rerankCandidatesWithGraph<T extends RerankCandidate>(
   cjkPostings?: RerankContext["cjkPostings"],
   precomputedWhiteScores?: RerankContext["precomputedWhiteScores"],
   datafusionVectors?: RerankContext["datafusionVectors"],
+  whiteningSoa?: RerankContext["whiteningSoa"],
 ): T[] {
   if (candidates.length < 2) return candidates.slice(0, limit);
   const result = rankGraphResult(
@@ -1128,6 +1134,7 @@ export function rerankCandidatesWithGraph<T extends RerankCandidate>(
     cjkPostings,
     precomputedWhiteScores,
     datafusionVectors,
+    whiteningSoa,
   );
   return orderedRanking(result, candidates, limit);
 }

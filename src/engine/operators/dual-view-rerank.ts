@@ -614,8 +614,9 @@ function resolveWhiteningBasis(
   vecs: readonly (Float32Array | undefined)[],
   dim: number,
 ): WhiteningBasis | undefined {
-  if (context.vectorSoa && context.vectorSoa.dimensions === dim) {
-    return getSoaWhiteningBasis(context.vectorSoa);
+  const basisSoa = context.whiteningSoa ?? context.vectorSoa;
+  if (basisSoa && basisSoa.dimensions === dim) {
+    return getSoaWhiteningBasis(basisSoa);
   }
   const present: Float32Array[] = [];
   for (const v of vecs) if (v) present.push(v);

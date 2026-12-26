@@ -398,6 +398,8 @@ export interface HybridCandidateColumns {
 export interface MemoryHybridPage {
   readonly primaryVectors?: ReadonlyMap<string, Float32Array>;
   readonly vectorSoa?: import("../compute/segmented-vector-soa.ts").SegmentedVectorSoa;
+  /** Optional corpus-sampled SoA used purely for a query-invariant White5 whitening basis. */
+  readonly whiteningSoa?: import("../compute/segmented-vector-soa.ts").SegmentedVectorSoa;
   readonly globalVectorMoments?: import("../compute/progressive-vectors.ts").ProgressiveMoments;
   readonly globalLexicalMoments?: import("../compute/progressive-vectors.ts").ProgressiveMoments;
   readonly whiteScores?: Pick<ReadonlyMap<string, number>, "get">;
@@ -406,7 +408,10 @@ export interface MemoryHybridPage {
   readonly cjkPostings?: import("../engine/operators/rerank-types.ts").CjkBigramPostings;
   readonly columns?: HybridCandidateColumns;
   readonly hydrateSelectedMemories?: (ids: readonly string[]) => MemoryRecord[];
+  /** True when statistical calibration covers the full eligible corpus (not just channel top-k). */
   readonly exhaustive?: true;
+  /** True when materialized candidates were truncated to a bounded shortlist despite full-corpus moments. */
+  readonly shortlisted?: true;
   readonly independentMatch?: true;
   candidates: Array<
     MemoryVectorCandidate & {

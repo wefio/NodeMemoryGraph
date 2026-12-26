@@ -452,3 +452,76 @@ test("default storageMode='auto' preserves FP32 mode when legacy nmg_memory_vect
     await reopened.closeRead(view);
   }
 });
+
+test("high-selectivity pre-filtering retains all rare-scope matches, sets shortlisted accurately, and de-biases 1-bit variance", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "nmg-prog-prefilter-"));
+  const dbPath = join(dir, "mem.sqlite");
+  const backend = new SqliteMemoryBackend(dbPath, "prefilter-ns", false, {
+    storageMode: "progressive",
+    progressiveCoarseK: 20,
+    progressiveTotalBits: 8,
+  });
+  const engine = new MemoryEngine(backend);
+  t.after(async () => {
+    await backend.close();
+    removeTempDirectory(dir);
+  });
+
+  const rng = makeRng(123);
+  const queryVec = makeUnitVector(rng, DIMS);
+  const items = [];
+  const vectors: number[][] = [];
+  for (let i = 0; i < 120; i++) {
+    const isRare = i >= 115;
+    items.push({
+      statement: `entry item ${i} general log`,
+      nodeName: isRare ? "rare" : "other",
+      scope: { tag: isRare ? "rare" : "other" },
+    });
+    vectors.push(
+      isRare
+        ? positiveMeanVector(queryVec, makeUnitVector(rng, DIMS), 0.15)
+        : makeNearVector(queryVec, rng, 0.02),
+    );
+  }
+  const saved = await engine.rememberMany(items);
+  backend.vectorIndex.save(
+    MODEL,
+    saved.map(({ memory }) => ({
+      id: memory.id,
+      statement: memory.statement,
+      text: memory.statement,
+    })),
+    vectors,
+  );
+  const rareIds = saved.slice(115).map((s) => s.memory.id);
+  const semantic = { indexId: MODEL, vector: queryVec, mode: "hybrid" as const };
+
+  const view = await backend.openRead();
+  try {
+    // High-selectivity filter must return all 5 rare memories even though coarseK=20 < 115 decoys.
+    const rarePage = backend.allHybridCandidates(
+      view,
+      { kind: "memory", text: "unrelated-token-xyz", scope: { tag: "rare" } },
+      semantic,
+      "hybrid",
+    );
+    assert.equal(rarePage.candidates.length, 5);
+    assert.equal(rarePage.shortlisted, undefined);
+    const gotIds = new Set(rarePage.candidates.map((c) => c.entity.value.id));
+    for (const id of rareIds) assert.ok(gotIds.has(id));
+
+    // Unfiltered query with coarseK=20 on 120 rows must set shortlisted=true and positive de-biased m2.
+    const fullPage = backend.allHybridCandidates(
+      view,
+      { kind: "memory", text: "unrelated-token-xyz" },
+      semantic,
+      "hybrid",
+    );
+    assert.equal(fullPage.shortlisted, true);
+    assert.equal(fullPage.candidates.length, 20);
+    assert.ok(fullPage.globalVectorMoments && fullPage.globalVectorMoments.m2 > 0);
+  } finally {
+    await backend.closeRead(view);
+  }
+});

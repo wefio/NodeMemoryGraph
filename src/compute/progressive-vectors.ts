@@ -350,12 +350,17 @@ function combinePlaneScores(
   qPlanes: ProgressiveQueryPlanes,
   andAt: (plane: number, row: number) => number,
   out: Float32Array | Float64Array,
+  allowedMask?: Uint8Array,
 ): ProgressiveMoments {
   const { lo, step, planePopcounts } = qPlanes;
   let count = 0;
   let mean = 0;
   let m2 = 0;
   for (let r = 0; r < rows; r++) {
+    if (allowedMask && allowedMask[r] !== 1) {
+      out[r] = -Infinity;
+      continue;
+    }
     const l1 = l1Norms[r]!;
     let dotEst = 0;
     if (l1 > 1e-6) {
@@ -384,10 +389,18 @@ function extractTopK(
   scores: Float32Array | Float64Array,
   slots: Int32Array,
   k: number,
+  allowedMask?: Uint8Array,
 ): { slots: Int32Array; scores: Float32Array } {
-  const limit = Math.max(0, Math.min(k, scores.length));
+  const order: number[] = [];
+  if (allowedMask) {
+    for (let i = 0; i < scores.length; i++) {
+      if (allowedMask[i] === 1) order.push(i);
+    }
+  } else {
+    for (let i = 0; i < scores.length; i++) order.push(i);
+  }
+  const limit = Math.max(0, Math.min(k, order.length));
   if (limit === 0) return { slots: new Int32Array(0), scores: new Float32Array(0) };
-  const order = Array.from({ length: scores.length }, (_, i) => i);
   order.sort((a, b) => scores[b]! - scores[a]! || slots[a]! - slots[b]!);
   const outSlots = new Int32Array(limit);
   const outScores = new Float32Array(limit);
@@ -540,11 +553,15 @@ export class ProgressiveBinaryMatrix {
   scoreAll(
     query: Float32Array,
     out: Float32Array | Float64Array,
-    options?: { forceScalar?: boolean },
+    options?: { forceScalar?: boolean; allowedMask?: Uint8Array },
   ): ProgressiveMoments {
     if (this.rows === 0) return { count: 0, mean: 0, m2: 0 };
     if (query.length !== this.dimensions || out.length !== this.rows) {
       throw new RangeError("Progressive query or output shape mismatch");
+    }
+    const allowedMask = options?.allowedMask;
+    if (allowedMask && allowedMask.length !== this.rows) {
+      throw new RangeError("Progressive allowedMask length mismatch");
     }
     const qPlanes = quantizeQueryToBitPlanes(query, this.paddedDims);
     const useNative = !options?.forceScalar && this.#ensurePacking();
@@ -563,6 +580,7 @@ export class ProgressiveBinaryMatrix {
           qPlanes,
           (plane, row) => andBuf[plane * this.rows + row]!,
           out,
+          allowedMask,
         );
       }
       this.#packed = undefined;
@@ -582,17 +600,22 @@ export class ProgressiveBinaryMatrix {
           this.#rowBytes,
         ),
       out,
+      allowedMask,
     );
   }
 
-  topK(query: Float32Array, k: number, options?: { forceScalar?: boolean }): ProgressiveTopKResult {
+  topK(
+    query: Float32Array,
+    k: number,
+    options?: { forceScalar?: boolean; allowedMask?: Uint8Array },
+  ): ProgressiveTopKResult {
     const scores =
       this.#scoreScratch && this.#scoreScratch.length >= this.rows
         ? this.#scoreScratch
         : (this.#scoreScratch = new Float32Array(this.rows));
     const view = scores.subarray(0, this.rows);
     const moments = this.scoreAll(query, view, options);
-    const picked = extractTopK(view, this.slots, k);
+    const picked = extractTopK(view, this.slots, k, options?.allowedMask);
     return { slots: picked.slots, scores: picked.scores, moments };
   }
 }

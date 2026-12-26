@@ -692,6 +692,7 @@ export class SqliteMemoryBackend implements MemoryBackend {
     const filter = buildMemoryQueryFilter(this.namespace, query, "m");
     const maxLexicalIds = this.vectorIndex.getProgressiveCoarseK();
     const unfiltered = isUnfilteredLexicalQuery(query, filter);
+    const allowedIds = loadAllowedMemoryIds(db, filter, unfiltered);
     const lexical = unfiltered
       ? measureEvaluation(trace, "sqliteBm25Responses", () =>
           readProgressiveLexicalUnfiltered(db, this.namespace, query.text, maxLexicalIds),
@@ -700,7 +701,13 @@ export class SqliteMemoryBackend implements MemoryBackend {
           readFilteredLexicalScores(db, this.namespace, query, filter, query.text, maxLexicalIds),
         );
     const screen = measureEvaluation(trace, "sqliteVectorResponses", () =>
-      this.vectorIndex.coarseScreenProgressive(view, semantic, lexical.topIds, maxLexicalIds),
+      this.vectorIndex.coarseScreenProgressive(
+        view,
+        semantic,
+        lexical.topIds,
+        maxLexicalIds,
+        allowedIds,
+      ),
     );
     if (!screen) return undefined;
     const wantedIds = unionIdLists(screen.candidateIds, lexical.topIds);
@@ -718,8 +725,10 @@ export class SqliteMemoryBackend implements MemoryBackend {
       this.namespace,
       memories.map((row) => row.evidenceId),
     );
+    const shortlisted = screen.shortlisted || Boolean(lexical.globalLexicalMoments);
     const page: MemoryHybridPage = {
       exhaustive: true,
+      ...(shortlisted ? { shortlisted: true as const } : {}),
       globalVectorMoments: screen.globalVectorMoments,
       globalLexicalMoments: lexical.globalLexicalMoments,
       primaryVectors: screen.primaryVectors,
@@ -738,6 +747,7 @@ export class SqliteMemoryBackend implements MemoryBackend {
       ),
     };
     attachHiddenHandle(page, "vectorSoa", screen.vectorSoa);
+    attachHiddenHandle(page, "whiteningSoa", screen.whiteningSoa);
     return page;
   }
 
@@ -1552,6 +1562,20 @@ function readFilteredLexicalScores(
   const globalLexicalMoments =
     scores.size > maxLexicalIds ? positiveScoreMoments(scores) : undefined;
   return { scores, topIds, globalLexicalMoments };
+}
+
+function loadAllowedMemoryIds(
+  db: DatabaseSync,
+  filter: ReturnType<typeof buildMemoryQueryFilter>,
+  unfiltered: boolean,
+): ReadonlySet<string> | undefined {
+  if (unfiltered) return undefined;
+  return new Set(
+    db
+      .prepare(`SELECT m.id FROM nmg_memories m WHERE ${filter.sql} AND ${INDEXABLE_MEMORY}`)
+      .all(...filter.bind)
+      .map((row) => String(row.id)),
+  );
 }
 
 function unionIdLists(first: readonly string[], second: readonly string[]): string[] {
