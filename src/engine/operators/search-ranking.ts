@@ -339,8 +339,12 @@ export function ftsContentTerms(query: string): string[] {
   return filtered.length > 0 ? filtered : all;
 }
 
+export function ftsExpressionTerms(query: string): string[] {
+  return ftsContentTerms(query).map(quoteFtsTerm);
+}
+
 export function ftsExpression(query: string): string {
-  return ftsContentTerms(query).map(quoteFtsTerm).join(" OR ");
+  return ftsExpressionTerms(query).join(" OR ");
 }
 
 /** FTS5 NEAR expression over consecutive distinct content terms for proximity boosting. */
