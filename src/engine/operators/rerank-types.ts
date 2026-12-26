@@ -70,6 +70,7 @@ export interface RerankContext {
   readonly sharedScan?: import("../../compute/shared-scan.ts").SharedScan;
   readonly feedbackVectors?: ReadonlyMap<string, Float32Array>;
   readonly vectorSoa?: import("../../compute/segmented-vector-soa.ts").SegmentedVectorSoa;
+  readonly whiteningSoa?: import("../../compute/segmented-vector-soa.ts").SegmentedVectorSoa;
   readonly precomputedWhiteScores?: Pick<ReadonlyMap<string, number>, "get">;
   readonly datafusionVectors?: DataFusionVectorAccess;
   readonly cjkPostings?: CjkBigramPostings;

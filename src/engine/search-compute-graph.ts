@@ -363,7 +363,12 @@ async function chooseHybrid(
   feedbackVectors?: ReadonlyMap<string, Float32Array>,
   vectorSoa?: MemoryHybridPage["vectorSoa"],
 ) {
-  const { cjkPostings, whiteScores: precomputedWhiteScores, datafusionVectors } = page ?? {};
+  const {
+    cjkPostings,
+    whiteScores: precomputedWhiteScores,
+    datafusionVectors,
+    whiteningSoa,
+  } = page ?? {};
   // A shared Q has two consumers. Preserve source alignment during ranking
   // and gather its sparse rows in ranked order only at the selection boundary.
   const shared = sharedQueryNeeds(
@@ -390,6 +395,7 @@ async function chooseHybrid(
           cjkPostings,
           precomputedWhiteScores,
           datafusionVectors,
+          whiteningSoa,
         );
   const aligned = alignNeeds(shared, candidates, ordered);
   if (aligned) trace?.count?.("reusedNeedRows", aligned.needs.length);

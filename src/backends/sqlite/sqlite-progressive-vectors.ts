@@ -2,6 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import {
   PROGRESSIVE_VECTOR_FORMAT_VERSION,
   ProgressiveBinaryMatrix,
+  decodeHotBlob,
   encodeHotBlob,
   encodeProgressiveVector,
   reconstructProgressiveVector,
@@ -56,7 +57,112 @@ export class SqliteProgressiveVectorStore implements ProgressiveVectorStore {
         cold_blob BLOB NOT NULL,
         PRIMARY KEY(namespace, model, slot)
       ) WITHOUT ROWID;
+      CREATE TABLE IF NOT EXISTS nmg_progressive_vector_chunks (
+        namespace TEXT NOT NULL,
+        model TEXT NOT NULL,
+        id TEXT NOT NULL,
+        chunk_index INTEGER NOT NULL,
+        dimensions INTEGER NOT NULL,
+        padded_dims INTEGER NOT NULL,
+        total_bits INTEGER NOT NULL,
+        hot_blob BLOB NOT NULL,
+        cold_blob BLOB NOT NULL,
+        PRIMARY KEY(namespace, model, id, chunk_index)
+      ) WITHOUT ROWID;
     `);
+  }
+
+  upsertChunksBatch(
+    model: string,
+    entries: readonly { id: string; chunkIndex: number; vector: Float32Array }[],
+    totalBits: ProgressiveBitWidth = 8,
+  ): number {
+    if (entries.length === 0) return 0;
+    const db = this.#db;
+    const upsert = db.prepare(`
+      INSERT INTO nmg_progressive_vector_chunks
+        (namespace, model, id, chunk_index, dimensions, padded_dims, total_bits, hot_blob, cold_blob)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(namespace, model, id, chunk_index) DO UPDATE SET
+        dimensions=excluded.dimensions,
+        padded_dims=excluded.padded_dims,
+        total_bits=excluded.total_bits,
+        hot_blob=excluded.hot_blob,
+        cold_blob=excluded.cold_blob
+    `);
+    const ownsTx = !db.isTransaction;
+    if (ownsTx) db.exec("BEGIN");
+    try {
+      for (const entry of entries) {
+        const { hot, cold } = encodeProgressiveVector(entry.vector, totalBits);
+        upsert.run(
+          this.#namespace,
+          model,
+          entry.id,
+          entry.chunkIndex,
+          hot.dimensions,
+          hot.paddedDims,
+          cold.totalBits,
+          encodeHotBlob(hot),
+          cold.planes,
+        );
+      }
+      if (ownsTx) db.exec("COMMIT");
+    } catch (error) {
+      if (ownsTx && db.isTransaction) db.exec("ROLLBACK");
+      throw error;
+    }
+    return entries.length;
+  }
+
+  reconstructChunksForIds(
+    model: string,
+    ids: readonly string[],
+    db: DatabaseSync = this.#db,
+  ): Map<string, Float32Array[]> {
+    const out = new Map<string, Float32Array[]>();
+    if (ids.length === 0) return out;
+    const hasAny = db
+      .prepare("SELECT 1 FROM nmg_progressive_vector_chunks WHERE namespace=? AND model=? LIMIT 1")
+      .get(this.#namespace, model);
+    if (!hasAny) return out;
+    const unique = [...new Set(ids)];
+    for (let start = 0; start < unique.length; start += FETCH_BATCH_SIZE) {
+      const batch = unique.slice(start, start + FETCH_BATCH_SIZE);
+      const placeholders = batch.map(() => "?").join(",");
+      const rows = db
+        .prepare(
+          `SELECT id, dimensions, padded_dims, total_bits, hot_blob, cold_blob
+           FROM nmg_progressive_vector_chunks
+           WHERE namespace=? AND model=? AND id IN (${placeholders})
+           ORDER BY id, chunk_index`,
+        )
+        .all(this.#namespace, model, ...batch) as Array<{
+        id: string;
+        dimensions: number;
+        padded_dims: number;
+        total_bits: number;
+        hot_blob: Uint8Array;
+        cold_blob: Uint8Array;
+      }>;
+      for (const row of rows) {
+        const hot = decodeHotBlob(
+          toUint8Copy(row.hot_blob),
+          Number(row.dimensions),
+          Number(row.padded_dims),
+        );
+        const vec = reconstructProgressiveVector(hot, {
+          totalBits: asBitWidth(Number(row.total_bits)),
+          paddedDims: Number(row.padded_dims),
+          planes: toUint8Copy(row.cold_blob),
+        });
+        const id = String(row.id);
+        const list = out.get(id);
+        if (list) list.push(vec);
+        else out.set(id, [vec]);
+      }
+    }
+    return out;
   }
 
   upsertBatch(
@@ -136,11 +242,15 @@ export class SqliteProgressiveVectorStore implements ProgressiveVectorStore {
     const delCold = db.prepare(
       "DELETE FROM nmg_progressive_vectors_cold WHERE namespace=? AND model=? AND slot=?",
     );
+    const delChunks = db.prepare(
+      "DELETE FROM nmg_progressive_vector_chunks WHERE namespace=? AND model=? AND id=?",
+    );
     let removed = 0;
     const ownsTx = !db.isTransaction;
     if (ownsTx) db.exec("BEGIN");
     try {
       for (const id of ids) {
+        delChunks.run(this.#namespace, model, id);
         const row = findSlot.get(this.#namespace, model, id) as { slot: number } | undefined;
         if (!row) continue;
         const slot = Number(row.slot);
@@ -179,16 +289,19 @@ export class SqliteProgressiveVectorStore implements ProgressiveVectorStore {
     const rows = db
       .prepare("SELECT model, slot FROM nmg_progressive_vectors_hot WHERE namespace=? AND id=?")
       .all(this.#namespace, memoryId) as Array<{ model: string; slot: number }>;
-    if (rows.length === 0) return 0;
     const delCold = db.prepare(
       "DELETE FROM nmg_progressive_vectors_cold WHERE namespace=? AND model=? AND slot=?",
     );
     const delHot = db.prepare(
       "DELETE FROM nmg_progressive_vectors_hot WHERE namespace=? AND model=? AND slot=?",
     );
+    const delChunks = db.prepare(
+      "DELETE FROM nmg_progressive_vector_chunks WHERE namespace=? AND id=?",
+    );
     const ownsTx = !db.isTransaction;
     if (ownsTx) db.exec("BEGIN");
     try {
+      delChunks.run(this.#namespace, memoryId);
       for (const row of rows) {
         const slot = Number(row.slot);
         delCold.run(this.#namespace, row.model, slot);
@@ -223,6 +336,13 @@ export class SqliteProgressiveVectorStore implements ProgressiveVectorStore {
          WHERE c.namespace=? AND NOT EXISTS (
            SELECT 1 FROM nmg_progressive_vectors_hot h
            WHERE h.namespace=c.namespace AND h.model=c.model AND h.slot=c.slot
+         )`,
+      ).run(this.#namespace);
+      db.prepare(
+        `DELETE FROM nmg_progressive_vector_chunks AS v
+         WHERE v.namespace=? AND NOT EXISTS (
+           SELECT 1 FROM nmg_memories m
+           WHERE m.namespace=v.namespace AND m.id=v.id AND ${INDEXABLE_MEMORY}
          )`,
       ).run(this.#namespace);
       if (ownsTx) db.exec("COMMIT");

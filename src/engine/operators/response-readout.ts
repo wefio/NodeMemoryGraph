@@ -242,6 +242,29 @@ export function reciprocalRankResponse(
   return result;
 }
 
+/** Exact upper bound on how many items with the given lengths can fit within budget. */
+export function maxItemsFittingBudget(
+  lengths: readonly number[],
+  budget: number,
+  limit = lengths.length,
+): number {
+  if (!(budget > 0) || lengths.length === 0 || limit <= 0) return 0;
+  let minLen = Infinity;
+  for (const len of lengths) {
+    if (len < minLen) minLen = len;
+  }
+  if (minLen > 0 && Math.floor(budget / minLen) >= limit) return limit;
+  const sorted = lengths.slice().sort((a, b) => a - b);
+  let used = 0;
+  let count = 0;
+  for (const len of sorted) {
+    if (count >= limit || used + len > budget) break;
+    used += len;
+    count += 1;
+  }
+  return count;
+}
+
 /** Length-density and first-fit packing from the lightweight production study. */
 export function lengthAwareSelection<T>(
   ordered: readonly T[],
@@ -251,7 +274,13 @@ export function lengthAwareSelection<T>(
   exponent: number,
   limit = ordered.length,
 ): T[] {
+  if (ordered.length === 0 || limit <= 0 || budget < 0) return [];
   const sizes = ordered.map(length);
+  let minCost = Infinity;
+  for (const cost of sizes) {
+    if (cost < minCost) minCost = cost;
+  }
+  if (minCost > budget) return [];
   const indices = Array.from({ length: ordered.length }, (_, i) => i);
   if (exponent > 0) {
     const densities = lengthAwarePriorities(ordered.map(score), sizes, exponent);
@@ -260,7 +289,7 @@ export function lengthAwareSelection<T>(
   const selected: T[] = [];
   let remaining = budget;
   for (const index of indices) {
-    if (selected.length >= limit) break;
+    if (selected.length >= limit || remaining < minCost) break;
     const cost = sizes[index]!;
     if (cost > remaining) continue;
     remaining -= cost;
