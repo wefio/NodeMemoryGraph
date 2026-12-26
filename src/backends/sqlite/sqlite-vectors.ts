@@ -1,8 +1,9 @@
-import { currentScan } from "../../compute/runtime/scheduler.ts";
+import { currentResidentMemoryLimit, currentScan } from "../../compute/runtime/scheduler.ts";
 import type { EvaluationTrace } from "../../compute/evaluation-timing.ts";
 import type { DatabaseSync } from "node:sqlite";
 import { cosineScorerWithNorm } from "../../compute/vector.ts";
 import { SegmentedVectorSoa } from "../../compute/segmented-vector-soa.ts";
+import type { ProgressiveBitWidth, ProgressiveMoments } from "../../compute/progressive-vectors.ts";
 import { MIN_REGISTER_SHIFT_DOCS } from "../../engine/operators/query-register-shift.ts";
 import {
   dotF32,
@@ -18,6 +19,7 @@ import {
 import { planEmbeddingWindows, resolveEmbedChunkChars } from "../../providers/text-chunking.ts";
 import { encodeVector, scoringVector } from "./legacy/vector-codec.ts";
 import { SqliteDataFusionCoordinator } from "./sqlite-datafusion.ts";
+import { SqliteProgressiveVectorStore } from "./sqlite-progressive-vectors.ts";
 import type {
   MemoryEntityQuery,
   MemoryReadView,
@@ -26,6 +28,8 @@ import type {
   MemoryVectorDocument,
   MemoryVectorIndex,
   MemoryVectorQuery,
+  ProgressiveHotSnapshot,
+  ProgressiveVectorEntry,
 } from "../backend.ts";
 import { queryBounds } from "../entity-rows.ts";
 import {
@@ -67,6 +71,34 @@ type SoaState = SoaKey &
       }
   );
 
+export type SqliteVectorStorageMode = "fp32" | "progressive" | "dual";
+
+export interface SqliteMemoryVectorsOptions {
+  readonly storageMode?: SqliteVectorStorageMode;
+  readonly progressiveCoarseK?: number;
+  readonly progressiveTotalBits?: ProgressiveBitWidth;
+}
+
+export interface ProgressiveCoarseScreenResult {
+  readonly candidateIds: string[];
+  readonly scores: Map<string, number>;
+  readonly globalVectorMoments: ProgressiveMoments;
+  readonly primaryVectors: Map<string, Float32Array>;
+  readonly vectorSoa: SegmentedVectorSoa;
+}
+
+const DEFAULT_PROGRESSIVE_COARSE_K = 500;
+const DEFAULT_PROGRESSIVE_TOTAL_BITS: ProgressiveBitWidth = 8;
+
+interface ProgressiveHotCache {
+  readonly db: DatabaseSync;
+  readonly version: number;
+  readonly changes: number;
+  readonly model: string;
+  readonly snapshot: ProgressiveHotSnapshot;
+  readonly idToSlot: Map<string, number>;
+}
+
 function soaKey(db: DatabaseSync, model: string, dimensions: number): SoaKey {
   const version = Number(db.prepare("PRAGMA data_version").get()!.data_version);
   const changes = Number(db.prepare("SELECT total_changes() AS n").get()!.n);
@@ -94,17 +126,26 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
   private soaState?: SoaState;
   private readonly soaMaxBytes?: number;
   private readonly datafusion: SqliteDataFusionCoordinator;
+  private readonly storageMode: SqliteVectorStorageMode;
+  private readonly progressiveCoarseK: number;
+  private readonly progressiveTotalBits: ProgressiveBitWidth;
+  private readonly progressiveStore?: SqliteProgressiveVectorStore;
+  private progressiveHotCache?: ProgressiveHotCache;
 
   constructor(
     db: DatabaseSync,
     namespace: string,
     reader: (view: MemoryReadView) => DatabaseSync,
     soaMaxBytes?: number,
+    options?: SqliteMemoryVectorsOptions,
   ) {
     this.soaMaxBytes = soaMaxBytes;
     this.db = db;
     this.namespace = namespace;
     this.reader = reader;
+    this.storageMode = options?.storageMode ?? "fp32";
+    this.progressiveCoarseK = options?.progressiveCoarseK ?? DEFAULT_PROGRESSIVE_COARSE_K;
+    this.progressiveTotalBits = options?.progressiveTotalBits ?? DEFAULT_PROGRESSIVE_TOTAL_BITS;
     this.datafusion = new SqliteDataFusionCoordinator(db, namespace);
     db.exec(`CREATE TABLE IF NOT EXISTS nmg_memory_vectors (
       namespace TEXT NOT NULL, model TEXT NOT NULL, id TEXT NOT NULL,
@@ -117,6 +158,17 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
       CREATE TABLE IF NOT EXISTS nmg_memory_vector_import (
         namespace TEXT PRIMARY KEY);`);
     initializeVecIndexes(db);
+    if (this.storageMode !== "fp32") {
+      this.progressiveStore = new SqliteProgressiveVectorStore(db, namespace);
+    }
+  }
+
+  private isProgressiveOnly(): boolean {
+    return this.storageMode === "progressive";
+  }
+
+  private vectorTableName(): "nmg_progressive_vectors_hot" | "nmg_memory_vectors" {
+    return this.isProgressiveOnly() ? "nmg_progressive_vectors_hot" : "nmg_memory_vectors";
   }
 
   importLegacy(): void {
@@ -139,22 +191,24 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
   }
 
   has(indexId: string, dimensions?: number): boolean {
+    const table = this.vectorTableName();
     return !!this.db
       .prepare(
-        `SELECT 1 FROM nmg_memory_vectors WHERE namespace=? AND model=?
+        `SELECT 1 FROM ${table} WHERE namespace=? AND model=?
       AND (? IS NULL OR dimensions=?) LIMIT 1`,
       )
       .get(this.namespace, indexId, dimensions ?? null, dimensions ?? null);
   }
 
   stats(indexId: string) {
+    const table = this.vectorTableName();
     const indexed = this.db
-      .prepare("SELECT count(*) AS n FROM nmg_memory_vectors WHERE namespace=? AND model=?")
+      .prepare(`SELECT count(*) AS n FROM ${table} WHERE namespace=? AND model=?`)
       .get(this.namespace, indexId);
     const pending = this.db
       .prepare(
         `SELECT count(*) AS n FROM nmg_memories m
-      WHERE ${MISSING_VECTOR}`,
+      WHERE ${missingVectorSql(table)}`,
       )
       .get(this.namespace, indexId);
     return { indexed: Number(indexed?.n), pending: Number(pending?.n) };
@@ -176,16 +230,17 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
       this.emptyPending.changes === snapshot.changes
     )
       return [];
+    const table = this.vectorTableName();
     const start = [this.namespace, indexId] as const;
     const selection = after
       ? `same_time AS MATERIALIZED (
-          ${pendingSelection("AND m.created_at=? AND m.id>?", "?", "m.id")}
+          ${pendingSelection("AND m.created_at=? AND m.id>?", "?", "m.id", table)}
         ), pending AS MATERIALIZED (
           SELECT * FROM same_time
           UNION ALL
-          SELECT * FROM (${pendingSelection("AND m.created_at<?", "(SELECT ? - count(*) FROM same_time)")})
+          SELECT * FROM (${pendingSelection("AND m.created_at<?", "(SELECT ? - count(*) FROM same_time)", undefined, table)})
         )`
-      : `pending AS MATERIALIZED (${pendingSelection()})`;
+      : `pending AS MATERIALIZED (${pendingSelection("", "?", "m.created_at DESC, m.id", table)})`;
     const bind = after
       ? [...start, after.createdAt, after.id, limit, ...start, after.createdAt, limit]
       : [...start, limit];
@@ -217,6 +272,10 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
   ): void {
     validateVectors(vectors, documents.length);
     const dimensions = vectors[0]!.length;
+    if (this.isProgressiveOnly()) {
+      this.saveProgressiveOnly(indexId, dimensions, documents, vectors);
+      return;
+    }
     const encoded = vectors.map(encodeVector);
     this.validateSoaBeforeWrite();
     vectorWrite(this.db, () => {
@@ -235,15 +294,65 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
       this.saveChunkBatch(indexId, dimensions, chunks);
       const ids = [...new Set(documents.map(({ id }) => id))];
       syncSavedVectors(this.db, this.namespace, indexId, dimensions, ids);
+      if (this.storageMode === "dual" && this.progressiveStore) {
+        this.upsertIndexableProgressive(indexId, documents, vectors);
+      }
     });
+    this.progressiveHotCache = undefined;
     this.syncSoaAfterSave(indexId, dimensions, documents, vectors);
     this.datafusion.syncAfterSave(this.db, indexId, dimensions, documents, vectors);
+  }
+
+  private saveProgressiveOnly(
+    indexId: string,
+    dimensions: number,
+    documents: readonly MemoryVectorDocument[],
+    vectors: readonly (number[] | Float32Array)[],
+  ): void {
+    const store = this.progressiveStore!;
+    vectorWrite(this.db, () => {
+      const existingDims = store.dimensionsForModel(indexId);
+      if (existingDims !== undefined && existingDims !== dimensions) {
+        throw new Error("Embedding vector dimensions differ from the configured index");
+      }
+      this.upsertIndexableProgressive(indexId, documents, vectors);
+    });
+    this.emptyPending = undefined;
+    this.progressiveHotCache = undefined;
+  }
+
+  private upsertIndexableProgressive(
+    indexId: string,
+    documents: readonly MemoryVectorDocument[],
+    vectors: readonly (number[] | Float32Array)[],
+  ): void {
+    const store = this.progressiveStore;
+    if (!store) return;
+    const findStatement = this.db.prepare(
+      `SELECT 1 FROM nmg_memories m WHERE m.namespace=? AND m.id=? AND m.statement=? AND ${INDEXABLE_MEMORY}`,
+    );
+    const entries: ProgressiveVectorEntry[] = [];
+    for (let i = 0; i < documents.length; i++) {
+      const doc = documents[i]!;
+      if (doc.chunkIndex !== undefined) continue;
+      if (!findStatement.get(this.namespace, doc.id, doc.statement)) continue;
+      const raw = vectors[i]!;
+      entries.push({
+        id: doc.id,
+        vector: raw instanceof Float32Array ? raw : Float32Array.from(raw),
+      });
+    }
+    if (entries.length > 0) store.upsertBatch(indexId, entries, this.progressiveTotalBits);
   }
 
   /** Remove derived vectors immediately when a memory is deleted, forgotten, or retained. */
   deleteForMemory(memoryId: string): void {
     this.validateSoaBeforeWrite();
-    vectorWrite(this.db, () => this.deleteMemoryRows(memoryId));
+    vectorWrite(this.db, () => {
+      this.deleteMemoryRows(memoryId);
+      this.progressiveStore?.deleteMemoryAllModels(memoryId);
+    });
+    this.progressiveHotCache = undefined;
     this.datafusion.syncAfterDelete(memoryId);
     const cur = this.soaState;
     if (!cur?.ok) {
@@ -292,9 +401,11 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
   rebuildDerivedIndex(): void {
     vectorWrite(this.db, () => {
       this.pruneOrphanRows();
+      this.progressiveStore?.pruneOrphans();
       rebuildVecIndexes(this.db);
     });
     this.soaState = undefined;
+    this.progressiveHotCache = undefined;
     this.datafusion.invalidate();
   }
 
@@ -303,8 +414,10 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
     vectorWrite(this.db, () => {
       pruneVecOrphans(this.db, this.namespace);
       this.pruneOrphanRows();
+      this.progressiveStore?.pruneOrphans();
     });
     this.soaState = undefined;
+    this.progressiveHotCache = undefined;
   }
 
   private pruneOrphanRows(): void {
@@ -498,14 +611,21 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
 
   residentBytes() {
     const cached = (this.snapshot?.copy.allocatedBytes() ?? 0) + this.datafusion.residentBytes();
+    const prog = this.progressiveHotCache?.snapshot.matrix;
+    const progTotal = prog?.byteLength ?? 0;
+    const progPacking = prog?.packingBytes ?? 0;
     const state = this.soaState;
-    if (!state?.ok) return { packing: 0, vectors: cached };
+    if (!state?.ok) return { packing: progPacking, vectors: cached + progTotal - progPacking };
     const { total, packing } = state.soa.residentBytes();
-    return { packing, vectors: cached + total - packing + state.chunkBytes };
+    return {
+      packing: packing + progPacking,
+      vectors: cached + total - packing + state.chunkBytes + progTotal - progPacking,
+    };
   }
 
   releasePacking() {
     if (this.soaState?.ok) this.soaState.soa.releasePacking();
+    this.progressiveHotCache?.snapshot.matrix.releasePacking();
   }
 
   finishRead(db: DatabaseSync) {
@@ -515,7 +635,86 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
   clearSnapshot() {
     this.snapshot = undefined;
     this.soaState = undefined;
+    this.progressiveHotCache = undefined;
     this.datafusion.releaseResident();
+  }
+
+  canScoreProgressive(view: MemoryReadView, model: string): boolean {
+    if (this.storageMode === "fp32" || !this.progressiveStore) return false;
+    return this.progressiveStore.count(model, this.reader(view)) > 0;
+  }
+
+  private ensureProgressiveHot(db: DatabaseSync, model: string): ProgressiveHotCache | null {
+    const store = this.progressiveStore;
+    if (!store) return null;
+    const version = Number(db.prepare("PRAGMA data_version").get()!.data_version);
+    const changes = Number(db.prepare("SELECT total_changes() AS n").get()!.n);
+    const cur = this.progressiveHotCache;
+    if (
+      cur &&
+      cur.db === db &&
+      cur.version === version &&
+      cur.changes === changes &&
+      cur.model === model
+    ) {
+      return cur;
+    }
+    const limit = currentResidentMemoryLimit();
+    const maxBytes =
+      typeof limit === "number" && Number.isFinite(limit) && limit > 0 ? limit : Infinity;
+    const snapshot = store.loadHotMatrix(model, maxBytes, db);
+    if (!snapshot) {
+      this.progressiveHotCache = undefined;
+      return null;
+    }
+    const idToSlot = new Map<string, number>();
+    for (let i = 0; i < snapshot.ids.length; i++)
+      idToSlot.set(snapshot.ids[i]!, snapshot.slots[i]!);
+    const cache: ProgressiveHotCache = { db, version, changes, model, snapshot, idToSlot };
+    this.progressiveHotCache = cache;
+    return cache;
+  }
+
+  coarseScreenProgressive(
+    view: MemoryReadView,
+    semantic: MemoryVectorQuery,
+    extraIds: readonly string[],
+    coarseK = this.progressiveCoarseK,
+  ): ProgressiveCoarseScreenResult | null {
+    const db = this.reader(view);
+    const cache = this.ensureProgressiveHot(db, semantic.indexId);
+    if (!cache || !this.progressiveStore) return null;
+    const { snapshot, idToSlot } = cache;
+    const queryUnit = normalizeF32(semantic.vector);
+    const queryNorm = Math.sqrt(squaredL2Norm(queryUnit));
+    const isZero =
+      queryUnit.length !== snapshot.dimensions || !Number.isFinite(queryNorm) || queryNorm <= 0;
+    const top = isZero
+      ? { slots: new Int32Array(0), moments: { count: 0, mean: 0, m2: 0 } }
+      : snapshot.matrix.topK(queryUnit, coarseK);
+    const unionSlots = collectUnionSlots(top.slots, extraIds, idToSlot);
+    const reconstructed = this.progressiveStore.reconstructSlots(
+      semantic.indexId,
+      snapshot,
+      unionSlots,
+      db,
+    );
+    const scores = new Map<string, number>();
+    const primaryVectors = new Map<string, Float32Array>();
+    const vectorSoa = new SegmentedVectorSoa({ dimensions: snapshot.dimensions });
+    const candidateIds: string[] = [];
+    for (const slot of unionSlots) {
+      const row = snapshot.slotToRow.get(slot);
+      const vec = reconstructed.get(slot);
+      if (row === undefined || !vec) continue;
+      const id = snapshot.ids[row]!;
+      candidateIds.push(id);
+      scores.set(id, isZero ? 0 : finiteCosine(dotF32(queryUnit, vec)));
+      primaryVectors.set(id, vec);
+      vectorSoa.upsert(id, vec);
+    }
+    vectorSoa.seal();
+    return { candidateIds, scores, globalVectorMoments: top.moments, primaryVectors, vectorSoa };
   }
 
   canScoreWithDataFusion(
@@ -1114,13 +1313,44 @@ function scoreWithSoaProjection(
   return scores;
 }
 
-const MISSING_VECTOR = `m.namespace=? AND ${INDEXABLE_MEMORY}
-  AND NOT EXISTS (SELECT 1 FROM nmg_memory_vectors v
-    WHERE v.namespace=m.namespace AND v.model=? AND v.id=m.id)`;
+function collectUnionSlots(
+  topSlots: Int32Array,
+  extraIds: readonly string[],
+  idToSlot: ReadonlyMap<string, number>,
+): number[] {
+  const seen = new Set<number>();
+  const union: number[] = [];
+  for (let i = 0; i < topSlots.length; i++) {
+    const slot = topSlots[i]!;
+    if (!seen.has(slot)) {
+      seen.add(slot);
+      union.push(slot);
+    }
+  }
+  for (const id of extraIds) {
+    const slot = idToSlot.get(id);
+    if (slot !== undefined && !seen.has(slot)) {
+      seen.add(slot);
+      union.push(slot);
+    }
+  }
+  return union;
+}
 
-function pendingSelection(boundary = "", limit = "?", order = "m.created_at DESC, m.id"): string {
+function missingVectorSql(table: "nmg_progressive_vectors_hot" | "nmg_memory_vectors"): string {
+  return `m.namespace=? AND ${INDEXABLE_MEMORY}
+  AND NOT EXISTS (SELECT 1 FROM ${table} v
+    WHERE v.namespace=m.namespace AND v.model=? AND v.id=m.id)`;
+}
+
+function pendingSelection(
+  boundary = "",
+  limit = "?",
+  order = "m.created_at DESC, m.id",
+  table: "nmg_progressive_vectors_hot" | "nmg_memory_vectors" = "nmg_memory_vectors",
+): string {
   return `SELECT m.namespace, m.id, m.statement, m.event_time AS eventTime, m.created_at AS createdAt
-    FROM nmg_memories m WHERE ${MISSING_VECTOR} ${boundary}
+    FROM nmg_memories m WHERE ${missingVectorSql(table)} ${boundary}
     ORDER BY ${order} LIMIT ${limit}`;
 }
 
