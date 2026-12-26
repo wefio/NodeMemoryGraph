@@ -37,6 +37,7 @@ import { requestHash } from "../../engine/model.ts";
 import { ensureLocalDaemonSchema, migrate } from "./legacy/schema.ts";
 import {
   ftsExpression,
+  ftsExpressionTerms,
   ftsProximityExpression,
   ftsTermExpressions,
   surfaceTrigramExpression,
@@ -1621,6 +1622,60 @@ function finalizeSinglePassTopIds(
   return topIds;
 }
 
+const PROGRESSIVE_FTS_PRUNE_MIN_ROWS = 5_000;
+const PROGRESSIVE_FTS_DF_CACHE_MAX = 4_096;
+
+interface FtsHighDfCache {
+  version: number;
+  changes: number;
+  totalRows: number;
+  highDf: Map<string, boolean>;
+}
+
+const ftsHighDfCaches = new WeakMap<DatabaseSync, FtsHighDfCache>();
+
+function getFtsHighDfCache(db: DatabaseSync): FtsHighDfCache {
+  const version = Number(db.prepare("PRAGMA data_version").get()!.data_version);
+  const changes = Number(db.prepare("SELECT total_changes() AS n").get()!.n);
+  const cached = ftsHighDfCaches.get(db);
+  if (cached && cached.version === version && cached.changes === changes) return cached;
+  const totalRows = Number(db.prepare("SELECT COUNT(*) AS n FROM nmg_memory_fts").get()!.n);
+  const next: FtsHighDfCache = { version, changes, totalRows, highDf: new Map() };
+  ftsHighDfCaches.set(db, next);
+  return next;
+}
+
+function isHighDfFtsTerm(db: DatabaseSync, cache: FtsHighDfCache, quotedTerm: string): boolean {
+  const hit = cache.highDf.get(quotedTerm);
+  if (hit !== undefined) return hit;
+  const offset = Math.floor(cache.totalRows * 0.5);
+  const row = db
+    .prepare("SELECT 1 FROM nmg_memory_fts WHERE nmg_memory_fts MATCH ? LIMIT 1 OFFSET ?")
+    .get(quotedTerm, offset);
+  const high = row !== undefined;
+  if (cache.highDf.size >= PROGRESSIVE_FTS_DF_CACHE_MAX) cache.highDf.clear();
+  cache.highDf.set(quotedTerm, high);
+  return high;
+}
+
+/**
+ * Drop FTS5 OR terms whose document frequency exceeds 0.5 * N, where SQLite's
+ * RSJ-IDF clamps to 1e-6. Uses MATCH with the table's own tokenizer so Porter
+ * stemming matches exactly, and keeps all terms when every term is high-DF.
+ */
+export function pruneHighDfFtsExpression(
+  db: DatabaseSync,
+  queryText: string,
+  minRows = PROGRESSIVE_FTS_PRUNE_MIN_ROWS,
+): string {
+  const terms = ftsExpressionTerms(queryText);
+  if (terms.length <= 1) return terms[0] ?? "";
+  const cache = getFtsHighDfCache(db);
+  if (cache.totalRows < minRows) return terms.join(" OR ");
+  const informative = terms.filter((term) => !isHighDfFtsTerm(db, cache, term));
+  return (informative.length > 0 ? informative : terms).join(" OR ");
+}
+
 function readProgressiveLexicalSinglePass(
   db: DatabaseSync,
   namespace: string,
@@ -1628,7 +1683,7 @@ function readProgressiveLexicalSinglePass(
   maxLexicalIds: number,
   vectorCandidateIds: readonly string[],
 ): ProgressiveLexicalResult {
-  const expression = ftsExpression(queryText);
+  const expression = pruneHighDfFtsExpression(db, queryText);
   const surfaceExpr = surfaceTrigramExpression(queryText);
   const primaryTable: FtsMemoryTable = expression ? "nmg_memory_fts" : "nmg_memory_surface_fts";
   const primaryExpr = expression || surfaceExpr;
