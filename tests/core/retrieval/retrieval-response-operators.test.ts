@@ -24,6 +24,7 @@ import {
 } from "../../../src/engine/operators/offset-response.ts";
 import {
   lengthAwareSelection,
+  maxItemsFittingBudget,
   RankScratch,
   reciprocalRankResponse,
   standardizeResponse,
@@ -634,4 +635,51 @@ test("ftsContentTerms preserves all calendar months, abbreviations, weekdays, an
     );
     assert.deepEqual(ftsContentTerms(`on 18 ${monthName} 2023`), ["18", monthName, "2023"]);
   }
+});
+
+test("maxItemsFittingBudget and lengthAwareSelection stop early with exact packed output", () => {
+  assert.equal(maxItemsFittingBudget([50, 20, 30, 100], 60, 10), 2);
+  assert.equal(maxItemsFittingBudget([50, 20, 30, 100], 10, 10), 0);
+  assert.equal(maxItemsFittingBudget([5, 5, 5, 5], 100, 3), 3);
+  assert.equal(maxItemsFittingBudget([], 100, 5), 0);
+
+  const items = [
+    { id: "a", score: 5, len: 60 },
+    { id: "b", score: 4, len: 30 },
+    { id: "c", score: 3, len: 20 },
+    { id: "d", score: 2, len: 25 },
+  ];
+  assert.deepEqual(
+    lengthAwareSelection(
+      items,
+      (x) => x.score,
+      (x) => x.len,
+      70,
+      0,
+      10,
+    ).map((x) => x.id),
+    ["a"],
+  );
+  assert.deepEqual(
+    lengthAwareSelection(
+      items,
+      (x) => x.score,
+      (x) => x.len,
+      10,
+      0,
+      10,
+    ),
+    [],
+  );
+  assert.deepEqual(
+    lengthAwareSelection(
+      items,
+      (x) => x.score,
+      (x) => x.len,
+      60,
+      0,
+      10,
+    ).map((x) => x.id),
+    ["a"],
+  );
 });

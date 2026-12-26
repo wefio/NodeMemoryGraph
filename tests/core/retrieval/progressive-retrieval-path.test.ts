@@ -525,3 +525,72 @@ test("high-selectivity pre-filtering retains all rare-scope matches, sets shortl
     await backend.closeRead(view);
   }
 });
+
+test("progressive mode stores and scores MaxP sub-chunks without FP32 tables and purges on delete", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "nmg-prog-chunks-"));
+  const dbPath = join(dir, "mem.sqlite");
+  const backend = new SqliteMemoryBackend(dbPath, "chunks-ns");
+  const engine = new MemoryEngine(backend);
+  t.after(async () => {
+    await backend.close();
+    removeTempDirectory(dir);
+  });
+
+  const saved = await engine.rememberMany([
+    { statement: "long multi-section calibration document alpha", nodeName: "doc" },
+  ]);
+  const memory = saved[0]!.memory;
+  const rng = makeRng(777);
+  const queryVec = makeUnitVector(rng, DIMS);
+  const orthVec = makeUnitVector(rng, DIMS);
+  // Make primary orthogonal-ish and chunkIndex=0 strongly aligned with queryVec.
+  backend.vectorIndex.save(
+    MODEL,
+    [
+      { id: memory.id, statement: memory.statement, text: memory.statement },
+      { id: memory.id, statement: memory.statement, text: "chunk 0", chunkIndex: 0 },
+    ],
+    [orthVec, queryVec],
+  );
+
+  const ro = new DatabaseSync(dbPath, { readOnly: true });
+  try {
+    assert.equal(
+      Number(ro.prepare("SELECT COUNT(*) AS n FROM nmg_memory_vector_chunks").get()!.n),
+      0,
+    );
+    assert.equal(
+      Number(ro.prepare("SELECT COUNT(*) AS n FROM nmg_progressive_vector_chunks").get()!.n),
+      1,
+    );
+  } finally {
+    ro.close();
+  }
+
+  const view = await backend.openRead();
+  try {
+    const scores = backend.vectorIndex.scoresFor(view, [memory.id], {
+      indexId: MODEL,
+      vector: queryVec,
+      mode: "hybrid",
+    });
+    const combined = scores.get(memory.id)!;
+    assert.ok(
+      combined > 0.7 && combined < 0.99,
+      `expected damped 0.8*MaxP + 0.2*AvgP score in (0.7, 0.99), got ${combined}`,
+    );
+  } finally {
+    await backend.closeRead(view);
+  }
+
+  backend.vectorIndex.deleteForMemory(memory.id);
+  const ro2 = new DatabaseSync(dbPath, { readOnly: true });
+  try {
+    assert.equal(
+      Number(ro2.prepare("SELECT COUNT(*) AS n FROM nmg_progressive_vector_chunks").get()!.n),
+      0,
+    );
+  } finally {
+    ro2.close();
+  }
+});

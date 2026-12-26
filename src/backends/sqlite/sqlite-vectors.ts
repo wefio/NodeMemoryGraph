@@ -341,17 +341,22 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
       `SELECT 1 FROM nmg_memories m WHERE m.namespace=? AND m.id=? AND m.statement=? AND ${INDEXABLE_MEMORY}`,
     );
     const entries: ProgressiveVectorEntry[] = [];
+    const chunkEntries: Array<{ id: string; chunkIndex: number; vector: Float32Array }> = [];
     for (let i = 0; i < documents.length; i++) {
       const doc = documents[i]!;
-      if (doc.chunkIndex !== undefined) continue;
       if (!findStatement.get(this.namespace, doc.id, doc.statement)) continue;
       const raw = vectors[i]!;
-      entries.push({
-        id: doc.id,
-        vector: raw instanceof Float32Array ? raw : Float32Array.from(raw),
-      });
+      const vector = raw instanceof Float32Array ? raw : Float32Array.from(raw);
+      if (doc.chunkIndex !== undefined) {
+        chunkEntries.push({ id: doc.id, chunkIndex: doc.chunkIndex, vector });
+      } else {
+        entries.push({ id: doc.id, vector });
+      }
     }
     if (entries.length > 0) store.upsertBatch(indexId, entries, this.progressiveTotalBits);
+    if (chunkEntries.length > 0) {
+      store.upsertChunksBatch(indexId, chunkEntries, this.progressiveTotalBits);
+    }
   }
 
   /** Remove derived vectors immediately when a memory is deleted, forgotten, or retained. */
@@ -764,6 +769,16 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
       !isZero && shortlisted
         ? debiasQuantizedMoments(top.moments, top.slots, top.scores, snapshot, materialized.scores)
         : undefined;
+    if (!isZero) {
+      applyProgressiveChunks(
+        this.progressiveStore,
+        semantic.indexId,
+        db,
+        queryUnit,
+        materialized.candidateIds,
+        materialized.scores,
+      );
+    }
     const whiteningSoa =
       snapshot.ids.length > MAX_RECONSTRUCTED_CACHE_SLOTS
         ? ensureLargeCorpusSampleSoa(cache, this.progressiveStore, semantic.indexId, db)
@@ -1081,6 +1096,7 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
       scores.set(id, finiteCosine(dotF32(unit, vec)));
     }
     if (ids.length === 0) return [];
+    applyProgressiveChunks(this.progressiveStore, semantic.indexId, db, unit, ids, scores);
     const rows = loadProgressiveCandidateRows(db, filter, ids);
     const { memories } = hydrateMemoriesFromRows(db, this.namespace, rows);
     return memories
@@ -1109,8 +1125,17 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
     const vecs = this.progressiveVectorsForIds(db, ids, semantic.indexId, semantic.vector.length);
     const queryUnit = normalizeF32(semantic.vector);
     const isZero = !queryUnit.some((v) => v !== 0);
+    const chunks =
+      !isZero && this.progressiveStore
+        ? this.progressiveStore.reconstructChunksForIds(semantic.indexId, ids, db)
+        : undefined;
     for (const [id, vec] of vecs) {
-      out.set(id, isZero ? 0 : finiteCosine(dotF32(queryUnit, vec)));
+      const primaryScore = isZero ? 0 : finiteCosine(dotF32(queryUnit, vec));
+      const chunkList = chunks?.get(id);
+      out.set(
+        id,
+        chunkList ? combineSoaRecordScore(queryUnit, primaryScore, chunkList) : primaryScore,
+      );
       if (primary) primary.set(id, vec);
     }
     return out;
@@ -1572,6 +1597,23 @@ function scoreWithSoaProjection(
   }
   if (trace) trace("sqliteVectorCosine", performance.now() - t0);
   return scores;
+}
+
+function applyProgressiveChunks(
+  store: SqliteProgressiveVectorStore,
+  model: string,
+  db: DatabaseSync,
+  queryUnit: Float32Array,
+  ids: readonly string[],
+  scores: Map<string, number>,
+): void {
+  if (ids.length === 0) return;
+  const chunks = store.reconstructChunksForIds(model, ids, db);
+  for (const [id, chunkList] of chunks) {
+    const primaryScore = scores.get(id);
+    if (primaryScore === undefined) continue;
+    scores.set(id, combineSoaRecordScore(queryUnit, primaryScore, chunkList));
+  }
 }
 
 function soaResidentSplit(soa: SegmentedVectorSoa | undefined): { packing: number; data: number } {
