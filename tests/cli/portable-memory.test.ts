@@ -28,6 +28,8 @@ test(
   "the daemon drains whole provider batches before starting its idle countdown",
   { timeout: 5000 },
   async (t) => {
+    const prevStorageMode = process.env.NMG_VECTOR_STORAGE_MODE;
+    process.env.NMG_VECTOR_STORAGE_MODE = "fp32";
     const directory = mkdtempSync(join(tmpdir(), "nmg-vector-backlog-"));
     const path = join(directory, "memory.sqlite");
     const requests: number[] = [];
@@ -51,6 +53,8 @@ test(
     };
     const service = new NmgService(options);
     t.after(async () => {
+      if (prevStorageMode === undefined) delete process.env.NMG_VECTOR_STORAGE_MODE;
+      else process.env.NMG_VECTOR_STORAGE_MODE = prevStorageMode;
       await service.close();
       removeTempDirectory(directory);
     });

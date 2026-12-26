@@ -14,7 +14,7 @@ export const semantic = { indexId: model, mode: "hybrid", vector: [1, 0] } as co
 export function setup(t: TestContext, requestScoped = false) {
   const directory = mkdtempSync(join(tmpdir(), "nmg-sqlite-vec-"));
   const path = join(directory, "memory.sqlite");
-  const backend = new SqliteMemoryBackend(path, namespace, requestScoped);
+  const backend = new SqliteMemoryBackend(path, namespace, requestScoped, { storageMode: "fp32" });
   const engine = new MemoryEngine(backend);
   t.after(async () => {
     await backend.close();

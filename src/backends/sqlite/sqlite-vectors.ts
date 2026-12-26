@@ -71,7 +71,7 @@ type SoaState = SoaKey &
       }
   );
 
-export type SqliteVectorStorageMode = "fp32" | "progressive" | "dual";
+export type SqliteVectorStorageMode = "auto" | "fp32" | "progressive" | "dual";
 
 export interface SqliteMemoryVectorsOptions {
   readonly storageMode?: SqliteVectorStorageMode;
@@ -130,7 +130,7 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
   private soaState?: SoaState;
   private readonly soaMaxBytes?: number;
   private readonly datafusion: SqliteDataFusionCoordinator;
-  private readonly storageMode: SqliteVectorStorageMode;
+  private readonly storageMode: Exclude<SqliteVectorStorageMode, "auto">;
   private readonly progressiveCoarseK: number;
   private readonly progressiveTotalBits: ProgressiveBitWidth;
   private readonly progressiveStore?: SqliteProgressiveVectorStore;
@@ -147,7 +147,6 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
     this.db = db;
     this.namespace = namespace;
     this.reader = reader;
-    this.storageMode = options?.storageMode ?? "fp32";
     this.progressiveCoarseK = options?.progressiveCoarseK ?? DEFAULT_PROGRESSIVE_COARSE_K;
     this.progressiveTotalBits = options?.progressiveTotalBits ?? DEFAULT_PROGRESSIVE_TOTAL_BITS;
     this.datafusion = new SqliteDataFusionCoordinator(db, namespace);
@@ -162,6 +161,7 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
       CREATE TABLE IF NOT EXISTS nmg_memory_vector_import (
         namespace TEXT PRIMARY KEY);`);
     initializeVecIndexes(db);
+    this.storageMode = resolveStorageMode(db, namespace, options?.storageMode);
     if (this.storageMode !== "fp32") {
       this.progressiveStore = new SqliteProgressiveVectorStore(db, namespace);
     }
@@ -505,6 +505,9 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
     const filter = buildMemoryQueryFilter(this.namespace, query, "m");
     const unit = normalizeF32(semantic.vector);
     if (!unit.some((value) => value !== 0)) return [];
+    if (this.isProgressiveOnly()) {
+      return this.progressiveCandidates(db, filter, semantic, unit, limit);
+    }
     const cosine = candidateScorer(semantic, unit);
     const table = filter.metadataOnly
       ? lookupVecIndex(db, semantic.indexId, unit.length)
@@ -592,7 +595,15 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
   }
 
   scoreEligibleSnapshot(view: MemoryReadView, filter: SqlFilter, semantic: MemoryVectorQuery) {
-    return this.filteredScores(this.reader(view), filter, semantic, candidateScorer(semantic));
+    const db = this.reader(view);
+    if (this.isProgressiveOnly()) {
+      const ids = db
+        .prepare(`SELECT m.id FROM nmg_memories m WHERE ${filter.sql} AND ${INDEXABLE_MEMORY}`)
+        .all(...filter.bind)
+        .map((row) => String(row.id));
+      return this.progressiveScoresForIds(db, ids, semantic);
+    }
+    return this.filteredScores(db, filter, semantic, candidateScorer(semantic));
   }
 
   scoresFor(
@@ -602,8 +613,12 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
     primary?: Map<string, Float32Array>,
     trace?: EvaluationTrace,
   ) {
+    const db = this.reader(view);
+    if (this.isProgressiveOnly()) {
+      return this.progressiveScoresForIds(db, ids, semantic, primary);
+    }
     return this.scoresForIds(
-      this.reader(view),
+      db,
       ids,
       semantic,
       candidateScorer(semantic),
@@ -789,6 +804,9 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
     const db = this.reader(view);
     const dimensions = semantic.vector.length;
     if (!ids.length || dimensions < 1) return { scores: new Map() };
+    if (this.isProgressiveOnly()) {
+      return { scores: this.progressiveScoresForIds(db, ids, semantic, primary) };
+    }
     if (dimensions < SIMD_MIN_DIMENSIONS || (db === this.db && db.isTransaction !== false)) {
       return { scores: this.scoresFor(view, ids, semantic, primary, trace) };
     }
@@ -804,6 +822,9 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
 
   meanVector(view: MemoryReadView, indexId: string, dimensions: number): Float64Array | undefined {
     const db = this.reader(view);
+    if (this.isProgressiveOnly()) {
+      return this.progressiveMeanVector(db, indexId, dimensions);
+    }
     if (dimensions < SIMD_MIN_DIMENSIONS || (db === this.db && db.isTransaction !== false)) {
       return undefined;
     }
@@ -912,6 +933,9 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
     primary?: Map<string, Float32Array>,
   ) {
     const db = this.reader(view);
+    if (this.isProgressiveOnly()) {
+      return this.progressiveScoresForIds(db, ids, semantic, primary);
+    }
     const dimensions = semantic.vector.length;
     const cosine = candidateScorer(semantic);
     const version = this.snapshotVersion(db, ids, dimensions);
@@ -984,6 +1008,136 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
     return scores;
   }
 
+  private progressiveCandidates(
+    db: DatabaseSync,
+    filter: SqlFilter,
+    semantic: MemoryVectorQuery,
+    unit: Float32Array,
+    limit: number,
+  ): MemoryVectorCandidate[] {
+    const cache = this.ensureProgressiveHot(db, semantic.indexId);
+    if (!cache || !this.progressiveStore || unit.length !== cache.snapshot.dimensions) return [];
+    const top = cache.snapshot.matrix.topK(unit, Math.max(limit * 4, this.progressiveCoarseK));
+    const slots = Array.from(top.slots);
+    const reconstructed = fetchWithReconstructedCache(
+      cache,
+      this.progressiveStore,
+      semantic.indexId,
+      slots,
+      db,
+    );
+    const scores = new Map<string, number>();
+    const ids: string[] = [];
+    for (const slot of slots) {
+      const row = cache.snapshot.slotToRow.get(slot);
+      const vec = reconstructed.get(slot);
+      if (row === undefined || !vec) continue;
+      const id = cache.snapshot.ids[row]!;
+      ids.push(id);
+      scores.set(id, finiteCosine(dotF32(unit, vec)));
+    }
+    if (ids.length === 0) return [];
+    const rows = loadProgressiveCandidateRows(db, filter, ids);
+    const { memories } = hydrateMemoriesFromRows(db, this.namespace, rows);
+    return memories
+      .map((value) => ({
+        entity: { kind: "memory" as const, value },
+        recordScore: scores.get(value.id)!,
+      }))
+      .sort(
+        (a, b) =>
+          b.recordScore - a.recordScore ||
+          (a.entity.value.id < b.entity.value.id
+            ? -1
+            : Number(a.entity.value.id > b.entity.value.id)),
+      )
+      .slice(0, limit);
+  }
+
+  private progressiveScoresForIds(
+    db: DatabaseSync,
+    ids: readonly string[],
+    semantic: MemoryVectorQuery,
+    primary?: Map<string, Float32Array>,
+  ): Map<string, number> {
+    const out = new Map<string, number>();
+    if (!ids.length || !semantic.vector.length) return out;
+    const vecs = this.progressiveVectorsForIds(db, ids, semantic.indexId, semantic.vector.length);
+    const queryUnit = normalizeF32(semantic.vector);
+    const isZero = !queryUnit.some((v) => v !== 0);
+    for (const [id, vec] of vecs) {
+      out.set(id, isZero ? 0 : finiteCosine(dotF32(queryUnit, vec)));
+      if (primary) primary.set(id, vec);
+    }
+    return out;
+  }
+
+  private progressiveVectorsForIds(
+    db: DatabaseSync,
+    ids: readonly string[],
+    indexId: string,
+    dimensions: number,
+  ): Map<string, Float32Array> {
+    const out = new Map<string, Float32Array>();
+    const cache = this.ensureProgressiveHot(db, indexId);
+    if (!cache || !this.progressiveStore || cache.snapshot.dimensions !== dimensions) return out;
+    const slots: number[] = [];
+    for (const id of ids) {
+      const slot = cache.idToSlot.get(id);
+      if (slot !== undefined) slots.push(slot);
+    }
+    if (slots.length === 0) return out;
+    const reconstructed = fetchWithReconstructedCache(
+      cache,
+      this.progressiveStore,
+      indexId,
+      slots,
+      db,
+    );
+    for (const slot of slots) {
+      const row = cache.snapshot.slotToRow.get(slot);
+      const vec = reconstructed.get(slot);
+      if (row !== undefined && vec) out.set(cache.snapshot.ids[row]!, vec);
+    }
+    return out;
+  }
+
+  private progressiveMeanVector(
+    db: DatabaseSync,
+    indexId: string,
+    dimensions: number,
+  ): Float64Array | undefined {
+    if (dimensions <= 0) return undefined;
+    const cache = this.ensureProgressiveHot(db, indexId);
+    if (!cache || !this.progressiveStore || cache.snapshot.dimensions !== dimensions) {
+      return undefined;
+    }
+    const n = cache.snapshot.slots.length;
+    if (n < MIN_REGISTER_SHIFT_DOCS) return undefined;
+    const step = n > MAX_RECONSTRUCTED_CACHE_SLOTS ? n / MAX_RECONSTRUCTED_CACHE_SLOTS : 1;
+    const sampleCount = Math.min(n, MAX_RECONSTRUCTED_CACHE_SLOTS);
+    const slots: number[] = new Array(sampleCount);
+    for (let i = 0; i < sampleCount; i++) {
+      slots[i] = cache.snapshot.slots[Math.min(n - 1, Math.floor(i * step))]!;
+    }
+    const reconstructed = fetchWithReconstructedCache(
+      cache,
+      this.progressiveStore,
+      indexId,
+      slots,
+      db,
+    );
+    const mean = new Float64Array(dimensions);
+    let count = 0;
+    for (const vec of reconstructed.values()) {
+      for (let d = 0; d < dimensions; d++) mean[d]! += vec[d]!;
+      count += 1;
+    }
+    if (count < MIN_REGISTER_SHIFT_DOCS) return undefined;
+    for (let d = 0; d < dimensions; d++) mean[d]! /= count;
+    return mean;
+  }
+
   vectorsForIds(
     view: MemoryReadView,
     ids: readonly string[],
@@ -991,8 +1145,12 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
     dimensions: number,
   ): Map<string, Float32Array> {
     if (!ids.length || dimensions <= 0) return new Map<string, Float32Array>();
+    const db = this.reader(view);
+    if (this.isProgressiveOnly()) {
+      return this.progressiveVectorsForIds(db, [...new Set(ids)], indexId, dimensions);
+    }
     const unique = [...new Set(ids)];
-    const rows = this.reader(view)
+    const rows = db
       .prepare(
         `SELECT v.id, v.vector FROM json_each(?) wanted
         CROSS JOIN nmg_memory_vectors v ON v.namespace=? AND v.model=?
@@ -1006,6 +1164,54 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
     }
     return out;
   }
+}
+
+function hasTableRows(db: DatabaseSync, table: string, whereSql = "", ...bind: string[]): boolean {
+  const exists = Boolean(
+    db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name=?").get(table),
+  );
+  if (!exists) return false;
+  return Boolean(db.prepare(`SELECT 1 FROM ${table} ${whereSql} LIMIT 1`).get(...bind));
+}
+
+function resolveStorageMode(
+  db: DatabaseSync,
+  namespace: string,
+  requested?: SqliteVectorStorageMode,
+): Exclude<SqliteVectorStorageMode, "auto"> {
+  const envRaw = process.env.NMG_VECTOR_STORAGE_MODE?.trim().toLowerCase();
+  const mode =
+    requested ??
+    (envRaw === "fp32" || envRaw === "progressive" || envRaw === "dual" || envRaw === "auto"
+      ? envRaw
+      : "auto");
+  if (mode !== "auto") return mode;
+  if (hasTableRows(db, "nmg_progressive_vectors_hot", "WHERE namespace=?", namespace)) {
+    return "progressive";
+  }
+  if (hasTableRows(db, "nmg_memory_vectors", "WHERE namespace=?", namespace)) return "fp32";
+  if (hasTableRows(db, "memory_embeddings")) return "fp32";
+  return "progressive";
+}
+
+function loadProgressiveCandidateRows(
+  db: DatabaseSync,
+  filter: SqlFilter,
+  ids: readonly string[],
+): Record<string, unknown>[] {
+  const rows: Record<string, unknown>[] = [];
+  for (let start = 0; start < ids.length; start += 500) {
+    const batch = ids.slice(start, start + 500);
+    const placeholders = batch.map(() => "?").join(",");
+    const part = db
+      .prepare(
+        `SELECT ${MEMORY_SELECT_COLUMNS} FROM nmg_memories m
+         WHERE ${filter.sql} AND ${INDEXABLE_MEMORY} AND m.id IN (${placeholders})`,
+      )
+      .all(...filter.bind, ...batch) as Record<string, unknown>[];
+    for (const row of part) rows.push(row);
+  }
+  return rows;
 }
 
 type VectorScorer = ReturnType<typeof cosineScorerWithNorm>;

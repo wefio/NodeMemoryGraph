@@ -656,6 +656,7 @@ test("interleaved HttpMemoryService ADD and Search ranks newer updates first in 
     kind: "sqlite",
     path: join(dir, "hybrid.sqlite"),
     namespace: "interleaved-hyb",
+    vectorOptions: { storageMode: "fp32" },
   });
   t.after(async () => {
     await lexicalBackend.close();
@@ -973,6 +974,7 @@ test("geometric blind-spot windows, MaxP sub-chunks, sentence-aligned preview, a
     kind: "sqlite",
     path: join(dir, "http.sqlite"),
     namespace: "maxp-test",
+    vectorOptions: { storageMode: "fp32" },
   });
   t.after(async () => {
     await backend.close();

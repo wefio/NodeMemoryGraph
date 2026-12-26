@@ -745,7 +745,7 @@ test("save, promotion and rollback keep the derived index on the same snapshot",
       scope: { group: "private" },
     })
   ).memory;
-  const other = new SqliteMemoryBackend(path, namespace, true);
+  const other = new SqliteMemoryBackend(path, namespace, true, { storageMode: "fp32" });
   t.after(() => other.close());
   const scoped = { ...query, sessionId: "long-private-session" };
   const old = await backend.openRead();
@@ -806,7 +806,9 @@ test("vec0 isolates namespaces, models and dimensions, and purges closed-out rec
     records.map((memory) => doc(memory)),
     records.map(() => [1, 0]),
   );
-  const another = new SqliteMemoryBackend(path, "another-namespace");
+  const another = new SqliteMemoryBackend(path, "another-namespace", false, {
+    storageMode: "fp32",
+  });
   try {
     const foreign = (await new MemoryEngine(another).remember({ statement: "Foreign vector" }))
       .memory;
@@ -1091,7 +1093,7 @@ test("SoA caches rejected builds by SQLite stamp, retries after deletion and rem
   const vector = Array.from({ length: 128 }, (_, i) => (i === 0 ? 1 : 0));
   const request = { ...semantic, vector };
   // One page fits. Populate the vector authority directly to avoid 512 unrelated memory commits.
-  const index = new SqliteMemoryVectors(db, namespace, () => db, 270000);
+  const index = new SqliteMemoryVectors(db, namespace, () => db, 270000, { storageMode: "fp32" });
   db.prepare(
     `WITH RECURSIVE rows(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM rows WHERE i<513)
     INSERT INTO nmg_memory_vectors SELECT ?, ?, 'row-' || i, 128, ? FROM rows`,

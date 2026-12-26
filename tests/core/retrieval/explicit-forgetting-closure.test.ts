@@ -66,7 +66,9 @@ function vecRowCount(dbPath: string, id: string): number {
 test("explicit forgetting purges shadow vectors and prevents resurrection across rebuild", async () => {
   const dir = mkdtempSync(join(tmpdir(), "nmg-forget-closure-"));
   const path = join(dir, "store.sqlite");
-  const backend = new SqliteMemoryBackend(path, LOCAL_MEMORY_NAMESPACE, false);
+  const backend = new SqliteMemoryBackend(path, LOCAL_MEMORY_NAMESPACE, false, {
+    storageMode: "fp32",
+  });
   const engine = new MemoryEngine(backend, () => "2026-06-01T00:00:00.000Z");
   try {
     const secret = await engine.remember(
@@ -123,7 +125,9 @@ test("explicit forgetting purges shadow vectors and prevents resurrection across
 test("withdraw with cascadeLineage revokes shared-evidence and supersedes descendants atomically", async () => {
   const dir = mkdtempSync(join(tmpdir(), "nmg-forget-cascade-"));
   const path = join(dir, "store.sqlite");
-  const backend = new SqliteMemoryBackend(path, LOCAL_MEMORY_NAMESPACE, false);
+  const backend = new SqliteMemoryBackend(path, LOCAL_MEMORY_NAMESPACE, false, {
+    storageMode: "fp32",
+  });
   const engine = new MemoryEngine(backend, () => "2026-06-01T00:00:00.000Z");
   try {
     const root = await engine.remember(
@@ -199,7 +203,9 @@ test("re-learning after withdrawal stores a fresh preference without resurrectin
   const dir = mkdtempSync(join(tmpdir(), "nmg-forget-relearn-"));
   const path = join(dir, "store.sqlite");
   let clock = "2026-06-01T00:00:00.000Z";
-  const backend = new SqliteMemoryBackend(path, LOCAL_MEMORY_NAMESPACE, false);
+  const backend = new SqliteMemoryBackend(path, LOCAL_MEMORY_NAMESPACE, false, {
+    storageMode: "fp32",
+  });
   const engine = new MemoryEngine(backend, () => clock);
   try {
     const oldPref = await engine.remember(
@@ -334,7 +340,9 @@ test("preprocessHttpMessage rejects negated reminders, code verbs, narrative for
 test("engine.forgetTopic revokes unlinked mentions, directive, confirmation reply, and shadow vectors", async () => {
   const dir = mkdtempSync(join(tmpdir(), "nmg-forget-topic-"));
   const path = join(dir, "store.sqlite");
-  const backend = new SqliteMemoryBackend(path, LOCAL_MEMORY_NAMESPACE, false);
+  const backend = new SqliteMemoryBackend(path, LOCAL_MEMORY_NAMESPACE, false, {
+    storageMode: "fp32",
+  });
   const engine = new MemoryEngine(backend, () => "2026-06-10T00:00:00.000Z");
   try {
     const turn0 = await engine.remember(
@@ -476,7 +484,9 @@ test("engine.forgetTopic revokes unlinked mentions, directive, confirmation repl
 test("engine.forgetTopic preserves later re-learned preferences after the directive cutoff", async () => {
   const dir = mkdtempSync(join(tmpdir(), "nmg-forget-cutoff-"));
   const path = join(dir, "store.sqlite");
-  const backend = new SqliteMemoryBackend(path, LOCAL_MEMORY_NAMESPACE, false);
+  const backend = new SqliteMemoryBackend(path, LOCAL_MEMORY_NAMESPACE, false, {
+    storageMode: "fp32",
+  });
   const engine = new MemoryEngine(backend, () => "2026-07-01T00:00:00.000Z");
   try {
     const oldPref = await engine.remember(

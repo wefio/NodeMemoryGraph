@@ -1195,6 +1195,7 @@ test("converged default MemoryEngine search preserves version priority, provenan
     kind: "sqlite",
     path: join(dir, "memory.sqlite"),
     namespace: "conv-e2e",
+    vectorOptions: { storageMode: "fp32" },
   });
   t.after(async () => {
     await backend.close();
