@@ -66,6 +66,29 @@ const EMPTY_SCOPE: MemoryScope = Object.freeze({});
 const EMPTY_MARKERS: MemoryMarker[] = Object.freeze([]) as unknown as MemoryMarker[];
 const EMPTY_IDS: string[] = Object.freeze([]) as unknown as string[];
 
+const MAX_CACHED_STATEMENTS = 128;
+const statementsByConnection = new WeakMap<
+  DatabaseSync,
+  Map<string, ReturnType<DatabaseSync["prepare"]>>
+>();
+
+function prepareCached(db: DatabaseSync, sql: string): ReturnType<DatabaseSync["prepare"]> {
+  let cache = statementsByConnection.get(db);
+  if (!cache) {
+    cache = new Map();
+    statementsByConnection.set(db, cache);
+  }
+  const existing = cache.get(sql);
+  if (existing) return existing;
+  if (cache.size >= MAX_CACHED_STATEMENTS) {
+    const oldest = cache.keys().next().value;
+    if (oldest !== undefined) cache.delete(oldest);
+  }
+  const stmt = db.prepare(sql);
+  cache.set(sql, stmt);
+  return stmt;
+}
+
 export interface SqlFilter {
   readonly sql: string;
   readonly bind: (string | number)[];
@@ -99,28 +122,26 @@ export function loadHydrateBuckets(
   if (!memoryIds.length) return { evidence, markers, related, relations };
   const idsJson = JSON.stringify(memoryIds);
 
-  for (const row of db
-    .prepare(
-      `SELECT e.memory_id, e.source_id
+  for (const row of prepareCached(
+    db,
+    `SELECT e.memory_id, e.source_id
        FROM json_each(?) wanted
        CROSS JOIN nmg_memory_evidence e ON e.namespace = ? AND e.memory_id = wanted.value
        ORDER BY e.memory_id, e.ordinal, e.source_id`,
-    )
-    .all(idsJson, namespace)) {
+  ).all(idsJson, namespace)) {
     const id = String(row.memory_id);
     const list = evidence.get(id) ?? [];
     list.push(String(row.source_id));
     evidence.set(id, list);
   }
 
-  for (const row of db
-    .prepare(
-      `SELECT mk.memory_id, mk.kind, mk.attr_json
+  for (const row of prepareCached(
+    db,
+    `SELECT mk.memory_id, mk.kind, mk.attr_json
        FROM json_each(?) wanted
        CROSS JOIN nmg_memory_markers mk ON mk.namespace = ? AND mk.memory_id = wanted.value
        ORDER BY mk.memory_id, mk.ordinal`,
-    )
-    .all(idsJson, namespace)) {
+  ).all(idsJson, namespace)) {
     const id = String(row.memory_id);
     const list = markers.get(id) ?? [];
     const attrStr = String(row.attr_json);
@@ -132,9 +153,9 @@ export function loadHydrateBuckets(
     markers.set(id, list);
   }
 
-  for (const row of db
-    .prepare(
-      `SELECT r.* FROM json_each(?) w
+  for (const row of prepareCached(
+    db,
+    `SELECT r.* FROM json_each(?) w
        CROSS JOIN nmg_memory_relations r INDEXED BY nmg_memory_relations_by_source
          ON r.namespace = ? AND r.source_id = w.value AND r.status = 'consolidated'
        UNION
@@ -142,8 +163,7 @@ export function loadHydrateBuckets(
        CROSS JOIN nmg_memory_relations r INDEXED BY nmg_memory_relations_by_target
          ON r.namespace = ? AND r.target_id = w.value AND r.status = 'consolidated'
        ORDER BY ordinal, created_at, id`,
-    )
-    .all(idsJson, namespace, idsJson, namespace)) {
+  ).all(idsJson, namespace, idsJson, namespace)) {
     const rel = mapMemoryRelationRow(row);
     relations.push(rel);
     if (rel.origin === "related") {
@@ -1311,12 +1331,11 @@ export function readRelationalReceipt(
   namespace: string,
   operationId: string,
 ): MemoryCommitReceipt | null {
-  const row = db
-    .prepare(
-      `SELECT operation_id, request_hash, revision, result_ids_json, has_result, result_json
+  const row = prepareCached(
+    db,
+    `SELECT operation_id, request_hash, revision, result_ids_json, has_result, result_json
        FROM nmg_receipts WHERE namespace=? AND operation_id=?`,
-    )
-    .get(namespace, operationId) as Record<string, unknown> | undefined;
+  ).get(namespace, operationId) as Record<string, unknown> | undefined;
   if (!row) return null;
   return {
     operationId: String(row.operation_id),
@@ -1332,12 +1351,12 @@ export function readRelationalCounts(
   db: DatabaseSync,
   namespace: string,
 ): { memories: number; nodes: number } {
-  const memRow = db
-    .prepare("SELECT count(*) AS n FROM nmg_memories WHERE namespace=?")
-    .get(namespace);
-  const nodeRow = db
-    .prepare("SELECT count(*) AS n FROM nmg_nodes WHERE namespace=?")
-    .get(namespace);
+  const memRow = prepareCached(db, "SELECT count(*) AS n FROM nmg_memories WHERE namespace=?").get(
+    namespace,
+  );
+  const nodeRow = prepareCached(db, "SELECT count(*) AS n FROM nmg_nodes WHERE namespace=?").get(
+    namespace,
+  );
   return { memories: Number(memRow?.n ?? 0), nodes: Number(nodeRow?.n ?? 0) };
 }
 
@@ -1802,7 +1821,7 @@ export function scanRelational(
   query: MemoryEntityQuery,
 ): MemoryEntity[] {
   const plan = buildSqlPlanForKind(namespace, query);
-  const rows = db.prepare(plan.sql).all(...plan.bind) as Array<Record<string, unknown>>;
+  const rows = prepareCached(db, plan.sql).all(...plan.bind) as Array<Record<string, unknown>>;
   if (!rows.length) return [];
   if (query.kind === "memory") {
     return hydrateMemoriesFromRows(db, namespace, rows).memories.map((value) => ({

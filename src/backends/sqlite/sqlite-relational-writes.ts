@@ -46,6 +46,7 @@ const UPSERT_RELATION_PROPOSAL_SQL = `INSERT OR REPLACE INTO nmg_relation_propos
 const UPSERT_CLAIM_POSTERIOR_SQL = `INSERT OR REPLACE INTO nmg_claim_posteriors VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
 const UPSERT_CLAIM_OUTCOME_SQL = `INSERT OR REPLACE INTO nmg_claim_outcomes VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
 const UPSERT_RESOLUTION_EVENT_SQL = `INSERT OR REPLACE INTO nmg_resolution_events VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+const READ_MEMORY_META_SQL = `SELECT scope, session_id FROM nmg_memories WHERE namespace=? AND id=?`;
 
 export interface RelationalWriters {
   upsertReceipt: PreparedStmt;
@@ -66,6 +67,7 @@ export interface RelationalWriters {
   upsertPosterior: PreparedStmt;
   upsertOutcome: PreparedStmt;
   upsertResolutionEvent: PreparedStmt;
+  readMemoryMeta: PreparedStmt;
 }
 
 const writersByConnection = new WeakMap<DatabaseSync, RelationalWriters>();
@@ -92,6 +94,7 @@ export function createRelationalWriters(db: DatabaseSync): RelationalWriters {
     upsertPosterior: db.prepare(UPSERT_CLAIM_POSTERIOR_SQL),
     upsertOutcome: db.prepare(UPSERT_CLAIM_OUTCOME_SQL),
     upsertResolutionEvent: db.prepare(UPSERT_RESOLUTION_EVENT_SQL),
+    readMemoryMeta: db.prepare(READ_MEMORY_META_SQL),
   };
   writersByConnection.set(db, writers);
   return writers;
@@ -563,12 +566,9 @@ export function writeRelationalCommit(
   callbacks: CommitDerivedSyncCallbacks,
 ): void {
   const w = createRelationalWriters(db);
-  const metadata = db.prepare(
-    "SELECT scope, session_id FROM nmg_memories WHERE namespace=? AND id=?",
-  );
   for (const entity of request.changes.upsert) {
     const previous =
-      entity.kind === "memory" ? metadata.get(namespace, entity.value.id) : undefined;
+      entity.kind === "memory" ? w.readMemoryMeta.get(namespace, entity.value.id) : undefined;
     writeRelationalEntity(w, namespace, entity);
     if (entity.kind === "memory") {
       callbacks.onMemoryText(entity.value);
