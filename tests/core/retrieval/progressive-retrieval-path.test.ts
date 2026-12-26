@@ -594,3 +594,181 @@ test("progressive mode stores and scores MaxP sub-chunks without FP32 tables and
     ro2.close();
   }
 });
+
+test("single-pass unfiltered progressive FTS preserves vector-shortlist BM25, NEAR bonus, and global moments", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "nmg-prog-singlepass-"));
+  const dbPath = join(dir, "mem.sqlite");
+  const backend = new SqliteMemoryBackend(dbPath, "singlepass-ns", false, {
+    storageMode: "progressive",
+    progressiveCoarseK: 10,
+    progressiveTotalBits: 8,
+  });
+  const engine = new MemoryEngine(backend);
+  t.after(async () => {
+    await backend.close();
+    removeTempDirectory(dir);
+  });
+
+  const rng = makeRng(2026);
+  const queryVec = makeUnitVector(rng, DIMS);
+  const filler = Array.from({ length: 18 }, (_, i) => `filler${i}`).join(" ");
+  const inputs: Array<{ statement: string; nodeName: string }> = [
+    { statement: `alpha omega adjacent match`, nodeName: "adj" },
+    { statement: `alpha ${filler} omega distant match`, nodeName: "dist" },
+    { statement: `alpha ${filler} ${filler} weak match`, nodeName: "vec-only" },
+  ];
+  for (let i = 0; i < 27; i++) {
+    inputs.push({ statement: `alpha omega routine entry ${i}`, nodeName: "bulk" });
+  }
+  const saved = await engine.rememberMany(inputs);
+  const vectors = saved.map((_, i) => (i === 2 ? queryVec : makeUnitVector(rng, DIMS)));
+  backend.vectorIndex.save(
+    MODEL,
+    saved.map((item) => ({
+      id: item.memory.id,
+      statement: item.memory.statement,
+      text: item.memory.statement,
+    })),
+    vectors,
+  );
+
+  const adjId = saved[0]!.memory.id;
+  const distId = saved[1]!.memory.id;
+  const vecOnlyId = saved[2]!.memory.id;
+  const view = await backend.openRead();
+  try {
+    const page = backend.allHybridCandidates(
+      view,
+      { kind: "memory", text: "alpha omega" },
+      { indexId: MODEL, vector: queryVec, mode: "hybrid" },
+      "hybrid",
+    );
+    assert.ok(page.globalLexicalMoments);
+    assert.equal(page.shortlisted, true);
+    assert.equal(page.lexicalIds.length, 10);
+    assert.equal(page.lexicalIds.includes(vecOnlyId), false);
+    assert.ok(page.vectorIds.includes(vecOnlyId));
+
+    const ro = new DatabaseSync(dbPath, { readOnly: true });
+    try {
+      const agg = ro
+        .prepare(
+          `SELECT COUNT(*) AS c, AVG(-rank) AS m, SUM(rank * rank) AS s2
+           FROM nmg_memory_fts WHERE nmg_memory_fts MATCH ? AND rank < 0`,
+        )
+        .get('"alpha" OR "omega"') as { c: number; m: number; s2: number };
+      const expectedM2 = Math.max(0, agg.s2 - agg.c * agg.m * agg.m);
+      assert.equal(page.globalLexicalMoments.count, agg.c);
+      assert.ok(Math.abs(page.globalLexicalMoments.mean - agg.m) < 1e-9);
+      assert.ok(Math.abs(page.globalLexicalMoments.m2 - expectedM2) < 1e-9);
+
+      const vecOnlyRow = ro
+        .prepare(
+          `SELECT -f.rank AS s FROM nmg_memory_fts f
+           JOIN nmg_memory_fts_rows r ON r.fts_rowid = f.rowid
+           WHERE nmg_memory_fts MATCH ? AND r.namespace = ? AND r.key = ?`,
+        )
+        .get('"alpha" OR "omega"', "singlepass-ns", `memory:${vecOnlyId}`) as { s: number };
+      const vecOnlyCand = page.candidates.find((c) => c.entity.value.id === vecOnlyId);
+      assert.ok(vecOnlyCand);
+      assert.ok(
+        Math.abs(vecOnlyCand.bm25 - vecOnlyRow.s) < 1e-9,
+        `expected vecOnly BM25 ${vecOnlyRow.s}, got ${vecOnlyCand.bm25}`,
+      );
+
+      // NEAR bonus: adjacent "alpha omega" must outscore distant "alpha ... omega".
+      const adjCand = page.candidates.find((c) => c.entity.value.id === adjId);
+      const distCand = page.candidates.find((c) => c.entity.value.id === distId);
+      const adjRaw = ro
+        .prepare(
+          `SELECT -f.rank AS s FROM nmg_memory_fts f
+           JOIN nmg_memory_fts_rows r ON r.fts_rowid = f.rowid
+           WHERE nmg_memory_fts MATCH ? AND r.namespace = ? AND r.key = ?`,
+        )
+        .get('"alpha" OR "omega"', "singlepass-ns", `memory:${adjId}`) as { s: number };
+      assert.ok(adjCand && adjCand.bm25 > adjRaw.s, "expected NEAR bonus on adjacent match");
+      if (distCand) assert.ok(adjCand.bm25 > distCand.bm25);
+    } finally {
+      ro.close();
+    }
+  } finally {
+    await backend.closeRead(view);
+  }
+});
+
+test("multi-namespace progressive DB falls back safely without cross-namespace lexical leakage", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "nmg-prog-multins-"));
+  const dbPath = join(dir, "mem.sqlite");
+  const backendA = new SqliteMemoryBackend(dbPath, "ns-a", false, {
+    storageMode: "progressive",
+    progressiveCoarseK: 5,
+    progressiveTotalBits: 8,
+  });
+  const backendB = new SqliteMemoryBackend(dbPath, "ns-b", false, {
+    storageMode: "progressive",
+    progressiveCoarseK: 5,
+    progressiveTotalBits: 8,
+  });
+  const engineA = new MemoryEngine(backendA);
+  const engineB = new MemoryEngine(backendB);
+  t.after(async () => {
+    await backendA.close();
+    await backendB.close();
+    removeTempDirectory(dir);
+  });
+
+  const rng = makeRng(4242);
+  const queryVec = makeUnitVector(rng, DIMS);
+  const savedB = await engineB.rememberMany(
+    Array.from({ length: 10 }, (_, i) => ({
+      statement: `quantum beacon quantum beacon quantum beacon foreign ${i}`,
+      nodeName: "foreign",
+    })),
+  );
+  backendB.vectorIndex.save(
+    MODEL,
+    savedB.map((item) => ({
+      id: item.memory.id,
+      statement: item.memory.statement,
+      text: item.memory.statement,
+    })),
+    savedB.map(() => makeUnitVector(rng, DIMS)),
+  );
+
+  const savedA = await engineA.rememberMany(
+    Array.from({ length: 3 }, (_, i) => ({
+      statement: `quantum beacon local note ${i}`,
+      nodeName: "local",
+    })),
+  );
+  const localIds = new Set(savedA.map((item) => item.memory.id));
+  backendA.vectorIndex.save(
+    MODEL,
+    savedA.map((item) => ({
+      id: item.memory.id,
+      statement: item.memory.statement,
+      text: item.memory.statement,
+    })),
+    savedA.map(() => makeNearVector(queryVec, rng, 0.05)),
+  );
+
+  const view = await backendA.openRead();
+  try {
+    const page = backendA.allHybridCandidates(
+      view,
+      { kind: "memory", text: "quantum beacon" },
+      { indexId: MODEL, vector: queryVec, mode: "hybrid" },
+      "hybrid",
+    );
+    assert.equal(page.candidates.length, 3);
+    for (const c of page.candidates) {
+      assert.ok(localIds.has(c.entity.value.id));
+    }
+    assert.equal(page.lexicalIds.length, 3);
+    for (const id of page.lexicalIds) {
+      assert.ok(localIds.has(id));
+    }
+  } finally {
+    await backendA.closeRead(view);
+  }
+});
