@@ -58,7 +58,8 @@ test("global fusion centers skewed positive channels on their means with populat
     mergeMoments(positiveMoments(xs.subarray(0, 2)), positiveMoments(xs.subarray(2)));
   const segmented = fitLocalLogOddsFromMoments(merged(vector), merged(lexical));
   const sigma = Math.sqrt(26 / 3);
-  const expected = Math.SQRT2 * (0.75 * (4 / sigma) - 0.25 * (2 / Math.sqrt(8)));
+  const lexSigma = Math.sqrt(8 + 1e-4);
+  const expected = Math.SQRT2 * (0.75 * (4 / sigma) - 0.25 * (2 / lexSigma));
   for (const f of [score, segmented]) {
     assert.ok(Math.abs(f(8, 2) - expected) < 1e-12);
     assert.ok(Math.abs(f(-1, 0) + 5 / sigma) < 1e-12);
@@ -69,13 +70,30 @@ test("constant positive channels subtract their means and empty vector segments 
   const constant = positiveMoments(Float64Array.of(0.3, 0.3, 0.3));
   const singleton = positiveMoments(Float64Array.of(7));
   const score = fitLocalLogOddsFromMoments(mergeMoments(constant, constant), singleton);
-  assert.equal(score(0.3, 7), 0);
+  const expectedPrior = Math.log(7 / 2);
+  assert.ok(Math.abs(score(0.3, 7) - Math.SQRT2 * 0.25 * expectedPrior) < 1e-12);
   assert.equal(score(0, 0), -0.3);
-  assert.equal(score(0.3, 8), Math.SQRT2 * 0.25);
+  assert.ok(Math.abs(score(0.3, 8) - Math.SQRT2 * 0.25 * (1 / 0.01 + expectedPrior)) < 1e-12);
   const empty = positiveMoments(new Float64Array());
   const fallback = fitLocalLogOddsFromMoments(empty, singleton);
   assert.equal(fallback(-1, 7), Math.log1p(7));
   assert.equal(fallback(0, 0), 0);
+});
+
+test("D3S preserves rare exact hits smoothly without boosting high-frequency terms", () => {
+  const vecPool = { count: 1000, mean: 0.4, m2: 10 };
+  const rareZero = fitLocalLogOddsFromMoments(vecPool, { count: 1, mean: 5, m2: 0 });
+  const rareScore = rareZero(0.4, 5);
+  assert.ok(rareScore > 1.0, `expected strong positive rare-hit score, got ${rareScore}`);
+
+  // Continuity between m2=0 and tiny non-zero variance (no cliff jump).
+  const tiedZero = fitLocalLogOddsFromMoments(vecPool, { count: 2, mean: 5, m2: 0 });
+  const tiedTiny = fitLocalLogOddsFromMoments(vecPool, { count: 2, mean: 5, m2: 1e-12 });
+  assert.ok(Math.abs(tiedZero(0.4, 5) - tiedTiny(0.4, 5)) < 1e-6);
+
+  // Full-corpus high-frequency term (n === N) receives zero selectivity prior.
+  const common = fitLocalLogOddsFromMoments(vecPool, { count: 1000, mean: 2, m2: 1000 });
+  assert.equal(common(0.4, 2), 0);
 });
 
 test("nearby large scores retain their spread even when the mean rounds to an endpoint", () => {
