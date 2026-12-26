@@ -93,6 +93,74 @@ test("applyHop1RivetBoost caps score boosts to the Top-30 candidates by p1 mass"
   }
 });
 
+test("applyHop1RivetBoost sharp MoE co-activation lifts candidates matching both bridge and uncovered query intent", () => {
+  const n = 60;
+  const base = new Float64Array(n);
+  base[0] = 3.0;
+  base[1] = 2.8;
+  base[2] = 0.5;
+  base[3] = 0.5;
+  base[4] = 0.1;
+  const statements = Array.from({ length: n }, (_, i) => {
+    if (i === 0) return "three body author cixin";
+    if (i === 1) return "runnerup unrelated note alpha";
+    if (i === 2) return "cixin relocated laboratory zurich";
+    if (i === 3) return "cixin published essay gamma";
+    if (i === 4) return "conference hosted zurich delta";
+    return `filler${i} omega${i}`;
+  });
+  const query = "three body author university zurich";
+
+  const withoutQuery = base.slice();
+  applyHop1RivetBoost(withoutQuery, (i) => statements[i]!);
+
+  const withQuery = base.slice();
+  applyHop1RivetBoost(withQuery, (i) => statements[i]!, query);
+
+  assert.ok(
+    withQuery[2]! > withoutQuery[2]!,
+    `expected co-activation to lift row 2 (${withQuery[2]} vs ${withoutQuery[2]})`,
+  );
+  assert.ok(
+    withQuery[2]! > withQuery[3]!,
+    `expected dual-match row 2 (${withQuery[2]}) to overtake bridge-only row 3 (${withQuery[3]})`,
+  );
+});
+
+test("applyHop1RivetBoost sharp MoE co-activation stays inert on covered or diffuse (>5 uncovered terms) queries", () => {
+  const n = 60;
+  const base = new Float64Array(n);
+  base[0] = 3.0;
+  base[1] = 2.8;
+  base[2] = 0.5;
+  base[3] = 0.5;
+  const statements = Array.from({ length: n }, (_, i) => {
+    if (i === 0) return "three body author cixin";
+    if (i === 1) return "runnerup unrelated note alpha";
+    if (i === 2) return "cixin rareone raretwo";
+    if (i === 3) return "cixin rarethree rarefour";
+    if (i === 4) return "rareone raretwo rarethree";
+    if (i === 5) return "rarefour rarefive raresix";
+    if (i === 6) return "rarefive raresix fillerextra";
+    return `filler${i} omega${i}`;
+  });
+
+  const baseline = base.slice();
+  applyHop1RivetBoost(baseline, (i) => statements[i]!);
+
+  const covered = base.slice();
+  applyHop1RivetBoost(covered, (i) => statements[i]!, "three body author");
+  assert.deepEqual(covered, baseline);
+
+  const diffuse = base.slice();
+  applyHop1RivetBoost(
+    diffuse,
+    (i) => statements[i]!,
+    "rareone raretwo rarethree rarefour rarefive raresix",
+  );
+  assert.deepEqual(diffuse, baseline);
+});
+
 test("MemoryEngine.search applies HOP1-R by default in progressive mode to lift bridged memories", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "nmg-hop1-e2e-"));
   const dbPath = join(dir, "mem.sqlite");

@@ -595,6 +595,7 @@ function deferredRerankRows(
   page: MemoryHybridPage,
   signals: HybridSignals,
   sortByScore = true,
+  queryText?: string,
 ) {
   const score = page.independentMatch
     ? undefined
@@ -612,6 +613,7 @@ function deferredRerankRows(
     applyHop1RivetBoost(
       combinedScores,
       (i) => page.normalizedStatements?.get(eligible[i]!.id) ?? eligible[i]!.statement,
+      queryText,
     );
   }
   // Fit once across eligible rows, then score and project in one pass.
@@ -720,6 +722,7 @@ function buildColumnarRerankCandidates(
   sortByScore: boolean,
   globalVectorMoments?: MemoryHybridPage["globalVectorMoments"],
   globalLexicalMoments?: MemoryHybridPage["globalLexicalMoments"],
+  queryText?: string,
 ): RerankCandidate[] {
   const m = eligible.length;
   const { sourceSessionId, turnOrdinal, normalizedStatements } = columns;
@@ -730,6 +733,7 @@ function buildColumnarRerankCandidates(
   applyHop1RivetBoost(
     combinedScores,
     (i) => normalizedStatements?.[eligibleIdx[i]!] ?? eligible[i]!.statement,
+    queryText,
   );
   const candidates = new Array<RerankCandidate>(m);
   for (let i = 0; i < m; i++) {
@@ -783,6 +787,7 @@ async function evaluateDeferredColumnar(
     !preservesPhysicalOrder(rerankGraph, eligible.length),
     page.globalVectorMoments,
     page.globalLexicalMoments,
+    text,
   );
   const chosen = await chooseHybrid(
     candidates,
@@ -869,6 +874,7 @@ async function evaluateDeferredNodes(
       page,
       signals,
       !preservesPhysicalOrder(rerankGraph, eligible.length),
+      text,
     );
     const chosen = await chooseHybrid(
       candidates,
