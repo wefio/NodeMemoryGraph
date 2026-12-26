@@ -226,3 +226,28 @@ test("MemoryEngine.search applies HOP1-R by default in progressive mode to lift 
     `expected bridged memory in Top-3, got ${JSON.stringify(res.results.map((r) => r.memory.statement))}`,
   );
 });
+
+test("applyHop1RivetBoost cache returns bit-identical scores and invalidates on any statement change", () => {
+  const statements = [
+    "Three Body novel author is Cixin Liu",
+    "Cixin Liu graduated from North China University",
+    "Weather forecast predicts sunny afternoon skies",
+    "Weekly grocery list includes apples and bread",
+    "Team standup meeting moved to Thursday morning",
+    "Office coffee machine needs descaling soon",
+    "Backup schedule runs every Sunday midnight",
+    "Keyboard shortcut copies selected paragraph text",
+  ];
+  const base = Float64Array.from([5.0, 0.2, 0.25, 0.22, 0.21, 0.2, 0.19, 0.18]);
+  const first = base.slice();
+  const second = base.slice();
+  applyHop1RivetBoost(first, (i) => statements[i]!, "Three Body author university");
+  applyHop1RivetBoost(second, (i) => statements[i]!, "Three Body author university");
+  assert.deepEqual(second, first);
+
+  const mutated = statements.slice();
+  mutated[2] = "Cixin Liu also wrote Ball Lightning novel";
+  const third = base.slice();
+  applyHop1RivetBoost(third, (i) => mutated[i]!, "Three Body author university");
+  assert.ok(third[2]! > first[2]!, "expected mutated bridge statement to invalidate cached graph");
+});

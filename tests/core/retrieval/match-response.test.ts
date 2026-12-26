@@ -1,6 +1,17 @@
 import assert from "node:assert/strict";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
+import { SqliteMemoryBackend } from "../../../src/backends/sqlite/sqlite-backend.ts";
+import { MemoryEngine } from "../../../src/engine/engine.ts";
+import {
+  statementSimilarity,
+  statementSimilarityFromTokens,
+  statementSimilarityTokens,
+} from "../../../src/engine/operators/search-ranking.ts";
+import { removeTempDirectory } from "../../helpers/temp-directory.ts";
 import {
   collectTermFrequencyFrame,
   readTermFrequencyFrame,
@@ -191,4 +202,49 @@ test("binary Jensen response detects mixing with known-zero neighbors", () => {
     { matcher: "indexed", jensen: true },
   ) as { projected: Float64Array };
   assert.deepEqual(identity.projected, col([0, 0, 0]));
+});
+
+test("statementSimilarityFromTokens matches statementSimilarity across edge cases", () => {
+  const pairs: Array<[string, string]> = [
+    ["", ""],
+    ["", "alpha beta"],
+    ["alpha beta", ""],
+    ["Alpha, Beta!", "alpha beta"],
+    ["alpha beta gamma delta", "beta gamma epsilon"],
+    ["one two three", "four five six"],
+    ["repeated repeated word", "repeated word extra"],
+  ];
+  for (const [left, right] of pairs) {
+    const viaTokens = statementSimilarityFromTokens(
+      statementSimilarityTokens(left),
+      statementSimilarityTokens(right),
+    );
+    assert.equal(viaTokens, statementSimilarity(left, right), `mismatch for (${left}, ${right})`);
+  }
+});
+
+test("rememberMany preserves supersedeCandidates across same-node memories in one batch", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "nmg-sup-batch-"));
+  const backend = new SqliteMemoryBackend(join(dir, "mem.sqlite"), "sup-batch");
+  const engine = new MemoryEngine(backend);
+  t.after(async () => {
+    await backend.close();
+    removeTempDirectory(dir);
+  });
+
+  await engine.rememberMany([
+    { statement: "Team deploys production releases on Friday afternoons", nodeName: "deploy" },
+    { statement: "Database backups run nightly at midnight", nodeName: "ops" },
+  ]);
+  const followUp = await engine.rememberMany([
+    { statement: "Team deploys production releases on Tuesday mornings", nodeName: "deploy" },
+    { statement: "Completely unrelated cafeteria note about soup", nodeName: "deploy" },
+  ]);
+
+  assert.equal(followUp[0]!.supersedeCandidates?.length, 1);
+  assert.equal(
+    followUp[0]!.supersedeCandidates![0]!.statement,
+    "Team deploys production releases on Friday afternoons",
+  );
+  assert.equal(followUp[1]!.supersedeCandidates, undefined);
 });

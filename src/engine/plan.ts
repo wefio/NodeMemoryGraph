@@ -8,7 +8,10 @@ import type {
 import { TESSERA_REF_MARKER } from "./types.ts";
 import { serializeScope } from "./scope.ts";
 import { normalizeStatement } from "./memory-normalization.ts";
-import { statementSimilarity } from "./operators/search-ranking.ts";
+import {
+  statementSimilarityFromTokens,
+  statementSimilarityTokens,
+} from "./operators/search-ranking.ts";
 import type {
   MemoryBackend,
   MemoryEntity,
@@ -38,6 +41,7 @@ export class MemoryPlan {
   readonly backend: MemoryBackend;
   readonly view: MemoryReadView;
   private readonly snapshotPages = new Map<string, MemoryEntity[]>();
+  private readonly statementTokens = new Map<string, ReadonlySet<string>>();
   private readonly changedKeys = new Map<string, Set<string>>();
   private readonly changeOrder = new Map<string, number>();
 
@@ -180,8 +184,19 @@ export class MemoryPlan {
     };
   }
 
+  private tokensFor(statement: string): ReadonlySet<string> {
+    let tokens = this.statementTokens.get(statement);
+    if (!tokens) {
+      tokens = statementSimilarityTokens(statement);
+      this.statementTokens.set(statement, tokens);
+    }
+    return tokens;
+  }
+
   private async possiblePredecessors(memory: MemoryRecord, now: string) {
     if (!memory.nodeId || memory.supersedesId || memory.stateKey) return [];
+    const memoryTokens = this.tokensFor(memory.statement);
+    if (memoryTokens.size === 0) return [];
     const sessionId = memory.sessionId ?? undefined;
     const scope = serializeScope(memory.scope);
     const rows = await this.readPage({
@@ -202,7 +217,10 @@ export class MemoryPlan {
           !visibleMemory(candidate, sessionId, now)
         )
           return [];
-        const similarity = statementSimilarity(memory.statement, candidate.statement);
+        const similarity = statementSimilarityFromTokens(
+          memoryTokens,
+          this.tokensFor(candidate.statement),
+        );
         return similarity >= 0.3
           ? [
               {

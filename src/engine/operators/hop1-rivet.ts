@@ -227,16 +227,69 @@ function selectPoolIndices(scores: Float64Array, limit: number): Int32Array {
   return len === limit ? hIdx : hIdx.subarray(0, len);
 }
 
-function tokenizeRivetTerms(text: string): Set<string> {
+const MAX_RIVET_TOKEN_CACHE = 16_384;
+const MAX_FULL_GRAPH_CACHE = 8;
+
+const RIVET_TOKEN_CACHE = new Map<string, readonly string[]>();
+
+interface CachedFullGraph {
+  readonly statements: readonly string[];
+  readonly graph: LocalTermGraph | null;
+}
+
+const FULL_GRAPH_CACHE: CachedFullGraph[] = [];
+
+function tokenizeRivetTerms(text: string): readonly string[] {
+  const cached = RIVET_TOKEN_CACHE.get(text);
+  if (cached) return cached;
   const unique = new Set<string>();
   const matches = text.toLowerCase().match(TOKEN_PATTERN);
-  if (!matches) return unique;
-  for (const tok of matches) {
-    if (tok.length < 3 || STOPWORDS.has(tok)) continue;
-    if (DIGITS_ONLY.test(tok) && tok.length < 4) continue;
-    unique.add(tok);
+  if (matches) {
+    for (const tok of matches) {
+      if (tok.length < 3 || STOPWORDS.has(tok)) continue;
+      if (DIGITS_ONLY.test(tok) && tok.length < 4) continue;
+      unique.add(tok);
+    }
   }
-  return unique;
+  const tokens = Array.from(unique);
+  if (RIVET_TOKEN_CACHE.size >= MAX_RIVET_TOKEN_CACHE) {
+    const oldest = RIVET_TOKEN_CACHE.keys().next().value;
+    if (oldest !== undefined) RIVET_TOKEN_CACHE.delete(oldest);
+  }
+  RIVET_TOKEN_CACHE.set(text, tokens);
+  return tokens;
+}
+
+function statementsEqual(left: readonly string[], right: readonly string[]): boolean {
+  const len = left.length;
+  if (len !== right.length) return false;
+  if (len > 0 && (left[0] !== right[0] || left[len - 1] !== right[len - 1])) return false;
+  for (let i = 1; i < len - 1; i++) {
+    if (left[i] !== right[i]) return false;
+  }
+  return true;
+}
+
+function findCachedFullGraph(
+  statements: readonly string[],
+): { hit: true; graph: LocalTermGraph | null } | { hit: false } {
+  for (let i = FULL_GRAPH_CACHE.length - 1; i >= 0; i--) {
+    const entry = FULL_GRAPH_CACHE[i]!;
+    if (!statementsEqual(entry.statements, statements)) continue;
+    if (i !== FULL_GRAPH_CACHE.length - 1) {
+      FULL_GRAPH_CACHE.splice(i, 1);
+      FULL_GRAPH_CACHE.push(entry);
+    }
+    return { hit: true, graph: entry.graph };
+  }
+  return { hit: false };
+}
+
+function rememberFullGraph(statements: readonly string[], graph: LocalTermGraph | null): void {
+  FULL_GRAPH_CACHE.push({ statements, graph });
+  if (FULL_GRAPH_CACHE.length > MAX_FULL_GRAPH_CACHE) {
+    FULL_GRAPH_CACHE.shift();
+  }
 }
 
 function buildLocalTermGraph(
@@ -245,7 +298,7 @@ function buildLocalTermGraph(
 ): LocalTermGraph | null {
   const size = pool.length;
   const maxDf = Math.max(HOP1_MAX_DF_FLOOR, Math.floor(HOP1_MAX_DF_RATIO * size));
-  const rawTerms: Set<string>[] = new Array(size);
+  const rawTerms: (readonly string[])[] = new Array(size);
   const df = new Map<string, number>();
   for (let p = 0; p < size; p++) {
     const terms = tokenizeRivetTerms(statementAt(pool[p]!));
@@ -284,6 +337,17 @@ function buildLocalTermGraph(
     docTerms,
     docIdfSum,
   };
+}
+
+function resolveFullPoolGraph(
+  pool: Int32Array,
+  statements: readonly string[],
+): LocalTermGraph | null {
+  const cached = findCachedFullGraph(statements);
+  if (cached.hit) return cached.graph;
+  const graph = buildLocalTermGraph(pool, (idx) => statements[idx]!);
+  rememberFullGraph(statements, graph);
+  return graph;
 }
 
 interface SeedSoftmaxResult {
@@ -400,7 +464,7 @@ function extractSharpResidualIntent(
   graph: LocalTermGraph,
   margin: number,
 ): SharpResidualIntent | null {
-  const anchorToks = new Set(top1Stmt.toLowerCase().match(TOKEN_PATTERN) ?? []);
+  const anchorToks = new Set(tokenizeRivetTerms(top1Stmt));
   const qToks = tokenizeRivetTerms(queryText);
   let totalQIdf = 0;
   let unmetQIdf = 0;
@@ -493,7 +557,13 @@ export function applyHop1RivetBoost(
 ): void {
   if (scores.length < HOP1_MIN_ROWS || !hasScoreVariance(scores)) return;
   const pool = selectPoolIndices(scores, HOP1_POOL_LIMIT);
-  const graph = buildLocalTermGraph(pool, statementAt);
+  const fullPool = pool.length === scores.length;
+  const statements = fullPool
+    ? Array.from({ length: pool.length }, (_, i) => statementAt(i))
+    : undefined;
+  const graph = statements
+    ? resolveFullPoolGraph(pool, statements)
+    : buildLocalTermGraph(pool, statementAt);
   if (!graph) return;
   const { seed, top1PoolPos, margin } = computeSeedSoftmax(scores, pool);
   const spread = propagateOneHop(graph, seed);
@@ -503,14 +573,7 @@ export function applyHop1RivetBoost(
   }
   applyTopKBoost(scores, pool, restarted, HOP1_WEIGHT);
   if (queryText && top1PoolPos >= 0) {
-    applyCoactivationBoost(
-      scores,
-      pool,
-      graph,
-      spread,
-      statementAt(pool[top1PoolPos]!),
-      margin,
-      queryText,
-    );
+    const top1Stmt = statements ? statements[top1PoolPos]! : statementAt(pool[top1PoolPos]!);
+    applyCoactivationBoost(scores, pool, graph, spread, top1Stmt, margin, queryText);
   }
 }

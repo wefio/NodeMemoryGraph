@@ -727,6 +727,26 @@ export function termOverlapScore(terms: readonly string[], statement: string): n
   );
 }
 
+/** Tokenize and normalize a statement into a deduplicated word set for Jaccard similarity. */
+export function statementSimilarityTokens(statement: string): ReadonlySet<string> {
+  return new Set(normalizeStatement(statement).split(" ").filter(Boolean));
+}
+
+/** Jaccard similarity in [0,1] between two pre-tokenized normalized statement word sets. */
+export function statementSimilarityFromTokens(
+  left: ReadonlySet<string>,
+  right: ReadonlySet<string>,
+): number {
+  if (left.size === 0 || right.size === 0) return 0;
+  const [small, large] = left.size <= right.size ? [left, right] : [right, left];
+  let inter = 0;
+  for (const tok of small) {
+    if (large.has(tok)) inter += 1;
+  }
+  const union = left.size + right.size - inter;
+  return union === 0 ? 0 : inter / union;
+}
+
 /**
  * Lexical similarity in [0,1] between two normalized statements (Jaccard over
  * word sets with a token-count cap for long statements). Used to flag
@@ -734,15 +754,8 @@ export function termOverlapScore(terms: readonly string[], statement: string): n
  * acts on exact normalized equality.
  */
 export function statementSimilarity(left: string, right: string): number {
-  const a = normalizeStatement(left).split(" ").filter(Boolean);
-  const b = normalizeStatement(right).split(" ").filter(Boolean);
-  if (a.length === 0 || b.length === 0) return 0;
-  const setA = new Set(a);
-  const setB = new Set(b);
-  let inter = 0;
-  for (const tok of setA) {
-    if (setB.has(tok)) inter += 1;
-  }
-  const union = setA.size + setB.size - inter;
-  return union === 0 ? 0 : inter / union;
+  return statementSimilarityFromTokens(
+    statementSimilarityTokens(left),
+    statementSimilarityTokens(right),
+  );
 }

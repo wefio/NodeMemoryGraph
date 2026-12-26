@@ -109,6 +109,10 @@ import {
 
 const LOCAL_MEMORY_TABLE = "nmg_local_memory";
 const MAX_IDLE_READERS = 4;
+const headRevisionReadByConnection = new WeakMap<
+  DatabaseSync,
+  ReturnType<DatabaseSync["prepare"]>
+>();
 const SURFACE_TRIGRAM_WEIGHT = 0.35;
 const PROXIMITY_NEAR_WEIGHT = 0.25;
 export const LOCAL_MEMORY_NAMESPACE = "local-memory-v1";
@@ -155,6 +159,7 @@ export class SqliteMemoryBackend implements MemoryBackend {
   readonly vectorIndex: SqliteMemoryVectors;
   readonly secretStore: SqliteSecretStore;
   private readonly requestScoped: boolean;
+  private headRevisionWrite?: ReturnType<DatabaseSync["prepare"]>;
   private snapshot?: {
     estimatedBytes: number;
     db: DatabaseSync;
@@ -1127,9 +1132,9 @@ export class SqliteMemoryBackend implements MemoryBackend {
       onMemoryMetadataChanged: (memoryId) => this.vectorIndex.syncMemoryMetadata(memoryId),
       onTesseraText: (tessera) => writeTesseraTextIndex(this.writer, this.namespace, tessera),
     });
-    this.writer
-      .prepare("UPDATE nmg_memory_head SET revision=? WHERE namespace=?")
-      .run(receipt.revision, this.namespace);
+    (this.headRevisionWrite ??= this.writer.prepare(
+      "UPDATE nmg_memory_head SET revision=? WHERE namespace=?",
+    )).run(receipt.revision, this.namespace);
     return { status: "committed", receipt };
   }
 
@@ -1167,10 +1172,12 @@ export class SqliteMemoryBackend implements MemoryBackend {
   }
 
   private revision(db: DatabaseSync): number {
-    return Number(
-      db.prepare("SELECT revision FROM nmg_memory_head WHERE namespace=?").get(this.namespace)!
-        .revision,
-    );
+    let stmt = headRevisionReadByConnection.get(db);
+    if (!stmt) {
+      stmt = db.prepare("SELECT revision FROM nmg_memory_head WHERE namespace=?");
+      headRevisionReadByConnection.set(db, stmt);
+    }
+    return Number(stmt.get(this.namespace)!.revision);
   }
 
   private reader(view: MemoryReadView): DatabaseSync {
