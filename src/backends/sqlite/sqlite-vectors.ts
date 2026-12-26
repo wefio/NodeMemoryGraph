@@ -89,6 +89,15 @@ export interface ProgressiveCoarseScreenResult {
   readonly shortlisted: boolean;
 }
 
+export interface ProgressiveScreenStage {
+  readonly topCandidateIds: string[];
+  readonly emptyResult?: ProgressiveCoarseScreenResult;
+  readonly queryUnit: Float32Array;
+  readonly isZero: boolean;
+  readonly eligibleCount: number;
+  readonly top: { slots: Int32Array; scores: Float32Array; moments: ProgressiveMoments };
+}
+
 const DEFAULT_PROGRESSIVE_COARSE_K = 500;
 const DEFAULT_PROGRESSIVE_TOTAL_BITS: ProgressiveBitWidth = 8;
 const MAX_RECONSTRUCTED_CACHE_SLOTS = 2048;
@@ -722,13 +731,12 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
     return cache;
   }
 
-  coarseScreenProgressive(
+  screenProgressiveTopSlots(
     view: MemoryReadView,
     semantic: MemoryVectorQuery,
-    extraIds: readonly string[],
     coarseK = this.progressiveCoarseK,
     allowedIds?: ReadonlySet<string>,
-  ): ProgressiveCoarseScreenResult | null {
+  ): ProgressiveScreenStage | null {
     const db = this.reader(view);
     const cache = this.ensureProgressiveHot(db, semantic.indexId);
     if (!cache || !this.progressiveStore) return null;
@@ -740,7 +748,18 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
     const filter = buildAllowedFilter(snapshot, idToSlot, allowedIds);
     const eligibleCount = allowedIds ? filter.count : snapshot.ids.length;
     if (eligibleCount === 0) {
-      return emptyProgressiveScreenResult(snapshot.dimensions);
+      return {
+        topCandidateIds: [],
+        emptyResult: emptyProgressiveScreenResult(snapshot.dimensions),
+        queryUnit,
+        isZero,
+        eligibleCount,
+        top: {
+          slots: new Int32Array(0),
+          scores: new Float32Array(0),
+          moments: { count: 0, mean: 0, m2: 0 },
+        },
+      };
     }
     const top = isZero
       ? {
@@ -749,6 +768,28 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
           moments: { count: 0, mean: 0, m2: 0 },
         }
       : selectProgressiveTopSlots(snapshot, queryUnit, coarseK, filter);
+    return {
+      topCandidateIds: collectSlotCandidateIds(snapshot, top.slots),
+      queryUnit,
+      isZero,
+      eligibleCount,
+      top,
+    };
+  }
+
+  finalizeProgressiveScreen(
+    view: MemoryReadView,
+    semantic: MemoryVectorQuery,
+    stage: ProgressiveScreenStage,
+    extraIds: readonly string[],
+    allowedIds?: ReadonlySet<string>,
+  ): ProgressiveCoarseScreenResult | null {
+    if (stage.emptyResult) return stage.emptyResult;
+    const db = this.reader(view);
+    const cache = this.ensureProgressiveHot(db, semantic.indexId);
+    if (!cache || !this.progressiveStore) return null;
+    const { snapshot, idToSlot } = cache;
+    const { queryUnit, isZero, eligibleCount, top } = stage;
     const unionSlots = collectUnionSlots(top.slots, extraIds, idToSlot, allowedIds);
     const reconstructed = fetchWithReconstructedCache(
       cache,
@@ -784,6 +825,18 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
         ? ensureLargeCorpusSampleSoa(cache, this.progressiveStore, semantic.indexId, db)
         : undefined;
     return { ...materialized, globalVectorMoments, whiteningSoa, shortlisted };
+  }
+
+  coarseScreenProgressive(
+    view: MemoryReadView,
+    semantic: MemoryVectorQuery,
+    extraIds: readonly string[],
+    coarseK = this.progressiveCoarseK,
+    allowedIds?: ReadonlySet<string>,
+  ): ProgressiveCoarseScreenResult | null {
+    const stage = this.screenProgressiveTopSlots(view, semantic, coarseK, allowedIds);
+    if (!stage) return null;
+    return this.finalizeProgressiveScreen(view, semantic, stage, extraIds, allowedIds);
   }
 
   canScoreWithDataFusion(
@@ -1672,6 +1725,15 @@ function buildAllowedFilter(
     slots.push(slot);
   }
   return { mask, slots: Int32Array.from(slots), count: slots.length };
+}
+
+function collectSlotCandidateIds(snapshot: ProgressiveHotSnapshot, slots: Int32Array): string[] {
+  const ids: string[] = [];
+  for (let i = 0; i < slots.length; i++) {
+    const row = snapshot.slotToRow.get(slots[i]!);
+    if (row !== undefined) ids.push(snapshot.ids[row]!);
+  }
+  return ids;
 }
 
 function selectProgressiveTopSlots(

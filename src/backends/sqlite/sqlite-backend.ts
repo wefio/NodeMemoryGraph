@@ -1,4 +1,4 @@
-import { measureEvaluation } from "../../compute/evaluation-timing.ts";
+import { measureEvaluation, type EvaluationTrace } from "../../compute/evaluation-timing.ts";
 import { currentResidentMemoryLimit } from "../../compute/runtime/scheduler.ts";
 import { existsSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
@@ -693,29 +693,31 @@ export class SqliteMemoryBackend implements MemoryBackend {
     const maxLexicalIds = this.vectorIndex.getProgressiveCoarseK();
     const unfiltered = isUnfilteredLexicalQuery(query, filter);
     const allowedIds = loadAllowedMemoryIds(db, filter, unfiltered);
-    const lexical = unfiltered
-      ? measureEvaluation(trace, "sqliteBm25Responses", () =>
-          readProgressiveLexicalUnfiltered(db, this.namespace, query.text, maxLexicalIds),
-        )
-      : measureEvaluation(trace, "sqliteBm25Responses", () =>
-          readFilteredLexicalScores(db, this.namespace, query, filter, query.text, maxLexicalIds),
-        );
-    const screen = measureEvaluation(trace, "sqliteVectorResponses", () =>
-      this.vectorIndex.coarseScreenProgressive(
-        view,
-        semantic,
-        lexical.topIds,
-        maxLexicalIds,
-        allowedIds,
-      ),
+    const screened = runProgressiveLexicalAndScreen(
+      this.vectorIndex,
+      view,
+      db,
+      this.namespace,
+      query,
+      filter,
+      semantic,
+      maxLexicalIds,
+      unfiltered,
+      allowedIds,
+      trace,
     );
-    if (!screen) return undefined;
+    if (!screened) return undefined;
+    const { lexical, screen } = screened;
     const wantedIds = unionIdLists(screen.candidateIds, lexical.topIds);
-    const bm25Scores = unfiltered
-      ? measureEvaluation(trace, "sqliteBm25Responses", () =>
-          scoreShortlistCrossBm25(db, this.namespace, query.text, wantedIds),
-        )
-      : lexical.scores!;
+    const bm25Scores = resolveProgressiveBm25Scores(
+      db,
+      this.namespace,
+      query.text,
+      wantedIds,
+      lexical,
+      unfiltered,
+      trace,
+    );
     const memories = measureEvaluation(trace, "sqliteCandidateRows", () =>
       loadFilteredMemoriesByIds(db, this.namespace, filter, wantedIds),
     );
@@ -1399,10 +1401,289 @@ function readCrossBm25Large(
 
 const PROGRESSIVE_FETCH_BATCH = 500;
 
+type FtsMemoryTable = "nmg_memory_fts" | "nmg_memory_surface_fts";
+
 interface ProgressiveLexicalResult {
   readonly scores?: Map<string, number>;
   readonly topIds: string[];
+  readonly primaryTable?: FtsMemoryTable;
   readonly globalLexicalMoments?: import("../../compute/progressive-vectors.ts").ProgressiveMoments;
+}
+
+function isSingleNamespaceMemoryFts(db: DatabaseSync, namespace: string): boolean {
+  const foreign = db
+    .prepare(
+      "SELECT 1 FROM nmg_memory_fts_rows WHERE namespace != ? AND key GLOB 'memory:*' LIMIT 1",
+    )
+    .get(namespace);
+  return foreign === undefined;
+}
+
+function resolveFtsRowidsForIds(
+  db: DatabaseSync,
+  namespace: string,
+  ids: readonly string[],
+): Map<number, string> {
+  const map = new Map<number, string>();
+  if (ids.length === 0) return map;
+  const stmt = db.prepare(
+    `SELECT r.fts_rowid, wanted.value
+     FROM json_each(?) wanted
+     CROSS JOIN nmg_memory_fts_rows r
+       ON r.namespace = ? AND r.key = 'memory:' || wanted.value`,
+  );
+  stmt.setReturnArrays(true);
+  for (const row of stmt.all(JSON.stringify(ids), namespace) as unknown as unknown[][]) {
+    map.set(Number(row[0]), String(row[1]));
+  }
+  return map;
+}
+
+function mapFtsRowidsToIds(
+  db: DatabaseSync,
+  namespace: string,
+  rowids: readonly number[],
+): Map<number, string> {
+  const map = new Map<number, string>();
+  if (rowids.length === 0) return map;
+  const stmt = db.prepare(
+    `SELECT r.fts_rowid, substr(r.key, 8)
+     FROM json_each(?) wanted
+     CROSS JOIN nmg_memory_fts_rows r
+       ON r.namespace = ? AND r.fts_rowid = CAST(wanted.value AS INTEGER) AND r.key GLOB 'memory:*'`,
+  );
+  stmt.setReturnArrays(true);
+  for (const row of stmt.all(JSON.stringify(rowids), namespace) as unknown as unknown[][]) {
+    map.set(Number(row[0]), String(row[1]));
+  }
+  return map;
+}
+
+function pushTopFtsHeap(
+  heapScore: Float64Array,
+  heapRowid: Float64Array,
+  heapLen: number,
+  cap: number,
+  score: number,
+  rowid: number,
+): number {
+  if (cap <= 0) return 0;
+  if (heapLen < cap) {
+    let i = heapLen;
+    heapScore[i] = score;
+    heapRowid[i] = rowid;
+    while (i > 0) {
+      const parent = (i - 1) >> 1;
+      if (heapScore[parent]! <= heapScore[i]!) break;
+      const ts = heapScore[parent]!;
+      heapScore[parent] = heapScore[i]!;
+      heapScore[i] = ts;
+      const tr = heapRowid[parent]!;
+      heapRowid[parent] = heapRowid[i]!;
+      heapRowid[i] = tr;
+      i = parent;
+    }
+    return heapLen + 1;
+  }
+  if (score <= heapScore[0]!) return heapLen;
+  heapScore[0] = score;
+  heapRowid[0] = rowid;
+  let i = 0;
+  while (true) {
+    const left = (i << 1) + 1;
+    const right = left + 1;
+    let smallest = i;
+    if (left < cap && heapScore[left]! < heapScore[smallest]!) smallest = left;
+    if (right < cap && heapScore[right]! < heapScore[smallest]!) smallest = right;
+    if (smallest === i) break;
+    const ts = heapScore[i]!;
+    heapScore[i] = heapScore[smallest]!;
+    heapScore[smallest] = ts;
+    const tr = heapRowid[i]!;
+    heapRowid[i] = heapRowid[smallest]!;
+    heapRowid[smallest] = tr;
+    i = smallest;
+  }
+  return heapLen;
+}
+
+function finalizeSinglePassTopIds(
+  db: DatabaseSync,
+  namespace: string,
+  heapRowid: Float64Array,
+  heapScore: Float64Array,
+  heapLen: number,
+  weight: number,
+  scores: Map<string, number>,
+): string[] {
+  if (heapLen === 0) return [];
+  const rowids = new Array<number>(heapLen);
+  for (let i = 0; i < heapLen; i++) rowids[i] = heapRowid[i]!;
+  const rowidToId = mapFtsRowidsToIds(db, namespace, rowids);
+  const items: { id: string; score: number }[] = [];
+  for (let i = 0; i < heapLen; i++) {
+    const id = rowidToId.get(heapRowid[i]!);
+    if (id === undefined) continue;
+    const weighted = heapScore[i]! * weight;
+    scores.set(id, weighted);
+    items.push({ id, score: weighted });
+  }
+  items.sort((a, b) => b.score - a.score || (a.id < b.id ? -1 : Number(a.id > b.id)));
+  const seen = new Set<string>();
+  const topIds: string[] = [];
+  for (const item of items) {
+    if (seen.has(item.id)) continue;
+    seen.add(item.id);
+    topIds.push(item.id);
+  }
+  return topIds;
+}
+
+function readProgressiveLexicalSinglePass(
+  db: DatabaseSync,
+  namespace: string,
+  queryText: string,
+  maxLexicalIds: number,
+  vectorCandidateIds: readonly string[],
+): ProgressiveLexicalResult {
+  const expression = ftsExpression(queryText);
+  const surfaceExpr = surfaceTrigramExpression(queryText);
+  const primaryTable: FtsMemoryTable = expression ? "nmg_memory_fts" : "nmg_memory_surface_fts";
+  const primaryExpr = expression || surfaceExpr;
+  const scores = new Map<string, number>();
+  if (!primaryExpr) return { topIds: [], scores, primaryTable };
+  const weight = expression ? 1 : SURFACE_TRIGRAM_WEIGHT;
+  const extraRowidToId = resolveFtsRowidsForIds(db, namespace, vectorCandidateIds);
+  const cap = Math.max(0, maxLexicalIds);
+  const heapScore = new Float64Array(cap);
+  const heapRowid = new Float64Array(cap);
+  let heapLen = 0;
+  let totalMatched = 0;
+  let positiveCount = 0;
+  let mean = 0;
+  let m2 = 0;
+  const stmt = db.prepare(`SELECT rowid, -rank FROM ${primaryTable} WHERE ${primaryTable} MATCH ?`);
+  stmt.setReturnArrays(true);
+  for (const row of stmt.iterate(primaryExpr) as IterableIterator<unknown[]>) {
+    const rowid = Number(row[0]);
+    const rawScore = Number(row[1]);
+    totalMatched += 1;
+    if (rawScore > 0) {
+      positiveCount += 1;
+      const delta = rawScore - mean;
+      mean += delta / positiveCount;
+      m2 += delta * (rawScore - mean);
+    }
+    const extraId = extraRowidToId.get(rowid);
+    if (extraId !== undefined) scores.set(extraId, rawScore * weight);
+    heapLen = pushTopFtsHeap(heapScore, heapRowid, heapLen, cap, rawScore, rowid);
+  }
+  const topIds = finalizeSinglePassTopIds(
+    db,
+    namespace,
+    heapRowid,
+    heapScore,
+    heapLen,
+    weight,
+    scores,
+  );
+  const globalLexicalMoments =
+    totalMatched > cap && positiveCount > 0
+      ? { count: positiveCount, mean: mean * weight, m2: m2 * weight * weight }
+      : undefined;
+  return { topIds, scores, primaryTable, globalLexicalMoments };
+}
+
+function scoreShortlistSupplementaryBm25(
+  db: DatabaseSync,
+  namespace: string,
+  queryText: string,
+  ids: readonly string[],
+  baseScores: Map<string, number>,
+  skipPrimaryTable: FtsMemoryTable,
+): Map<string, number> {
+  if (ids.length === 0) return baseScores;
+  const expression = skipPrimaryTable === "nmg_memory_fts" ? "" : ftsExpression(queryText);
+  const surfaceExpr =
+    skipPrimaryTable === "nmg_memory_surface_fts" ? "" : surfaceTrigramExpression(queryText);
+  const proximityExpr = ftsProximityExpression(queryText);
+  if (!expression && !surfaceExpr && !proximityExpr) return baseScores;
+  return readCrossBm25Small(db, namespace, expression, surfaceExpr, ids, baseScores, proximityExpr);
+}
+
+function runProgressiveLexicalAndScreen(
+  vectorIndex: SqliteMemoryVectors,
+  view: MemoryReadView,
+  db: DatabaseSync,
+  namespace: string,
+  query: Partial<MemoryEntityQuery> & { readonly text: string },
+  filter: ReturnType<typeof buildMemoryQueryFilter>,
+  semantic: MemoryVectorQuery,
+  maxLexicalIds: number,
+  unfiltered: boolean,
+  allowedIds: ReadonlySet<string> | undefined,
+  trace?: EvaluationTrace,
+): {
+  lexical: ProgressiveLexicalResult;
+  screen: import("./sqlite-vectors.ts").ProgressiveCoarseScreenResult;
+} | null {
+  if (unfiltered && isSingleNamespaceMemoryFts(db, namespace)) {
+    const stage = measureEvaluation(trace, "sqliteVectorResponses", () =>
+      vectorIndex.screenProgressiveTopSlots(view, semantic, maxLexicalIds, allowedIds),
+    );
+    if (!stage) return null;
+    const lexical = measureEvaluation(trace, "sqliteBm25Responses", () =>
+      readProgressiveLexicalSinglePass(
+        db,
+        namespace,
+        query.text,
+        maxLexicalIds,
+        stage.topCandidateIds,
+      ),
+    );
+    const screen = measureEvaluation(trace, "sqliteVectorResponses", () =>
+      vectorIndex.finalizeProgressiveScreen(view, semantic, stage, lexical.topIds, allowedIds),
+    );
+    return screen ? { lexical, screen } : null;
+  }
+  const lexical = unfiltered
+    ? measureEvaluation(trace, "sqliteBm25Responses", () =>
+        readProgressiveLexicalUnfiltered(db, namespace, query.text, maxLexicalIds),
+      )
+    : measureEvaluation(trace, "sqliteBm25Responses", () =>
+        readFilteredLexicalScores(db, namespace, query, filter, query.text, maxLexicalIds),
+      );
+  const screen = measureEvaluation(trace, "sqliteVectorResponses", () =>
+    vectorIndex.coarseScreenProgressive(view, semantic, lexical.topIds, maxLexicalIds, allowedIds),
+  );
+  return screen ? { lexical, screen } : null;
+}
+
+function resolveProgressiveBm25Scores(
+  db: DatabaseSync,
+  namespace: string,
+  queryText: string,
+  wantedIds: readonly string[],
+  lexical: ProgressiveLexicalResult,
+  unfiltered: boolean,
+  trace?: EvaluationTrace,
+): Map<string, number> {
+  if (lexical.primaryTable) {
+    return measureEvaluation(trace, "sqliteBm25Responses", () =>
+      scoreShortlistSupplementaryBm25(
+        db,
+        namespace,
+        queryText,
+        wantedIds,
+        lexical.scores!,
+        lexical.primaryTable!,
+      ),
+    );
+  }
+  if (!unfiltered) return lexical.scores!;
+  return measureEvaluation(trace, "sqliteBm25Responses", () =>
+    scoreShortlistCrossBm25(db, namespace, queryText, wantedIds),
+  );
 }
 
 function isUnfilteredLexicalQuery(
