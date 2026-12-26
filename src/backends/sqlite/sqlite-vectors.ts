@@ -80,6 +80,7 @@ export interface SqliteMemoryVectorsOptions {
 }
 
 export interface ProgressiveCoarseScreenResult {
+  readonly totalRows: number;
   readonly candidateIds: string[];
   readonly scores: Map<string, number>;
   readonly globalVectorMoments?: ProgressiveMoments;
@@ -791,6 +792,10 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
     const { snapshot, idToSlot } = cache;
     const { queryUnit, isZero, eligibleCount, top } = stage;
     const unionSlots = collectUnionSlots(top.slots, extraIds, idToSlot, allowedIds);
+    const isSmallCorpus = snapshot.ids.length <= MAX_RECONSTRUCTED_CACHE_SLOTS;
+    const fullSoa = isSmallCorpus
+      ? ensureSmallCorpusFullSoa(cache, this.progressiveStore, semantic.indexId, db)
+      : undefined;
     const reconstructed = fetchWithReconstructedCache(
       cache,
       this.progressiveStore,
@@ -804,6 +809,7 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
       reconstructed,
       queryUnit,
       isZero,
+      fullSoa,
     );
     const shortlisted = unionSlots.length < eligibleCount;
     const globalVectorMoments =
@@ -820,11 +826,16 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
         materialized.scores,
       );
     }
-    const whiteningSoa =
-      snapshot.ids.length > MAX_RECONSTRUCTED_CACHE_SLOTS
-        ? ensureLargeCorpusSampleSoa(cache, this.progressiveStore, semantic.indexId, db)
-        : undefined;
-    return { ...materialized, globalVectorMoments, whiteningSoa, shortlisted };
+    const whiteningSoa = isSmallCorpus
+      ? fullSoa
+      : ensureLargeCorpusSampleSoa(cache, this.progressiveStore, semantic.indexId, db);
+    return {
+      totalRows: snapshot.ids.length,
+      ...materialized,
+      globalVectorMoments,
+      whiteningSoa,
+      shortlisted,
+    };
   }
 
   coarseScreenProgressive(
@@ -1694,6 +1705,7 @@ function emptyProgressiveScreenResult(dimensions: number): ProgressiveCoarseScre
   const vectorSoa = new SegmentedVectorSoa({ dimensions });
   vectorSoa.seal();
   return {
+    totalRows: 0,
     candidateIds: [],
     scores: new Map(),
     primaryVectors: new Map(),
@@ -1806,23 +1818,33 @@ function ensureLargeCorpusSampleSoa(
   return soa;
 }
 
+function ensureSmallCorpusFullSoa(
+  cache: ProgressiveHotCache,
+  store: SqliteProgressiveVectorStore,
+  model: string,
+  db: DatabaseSync,
+): SegmentedVectorSoa {
+  if (cache.fullSoa) return cache.fullSoa;
+  const { snapshot } = cache;
+  const reconstructed = fetchWithReconstructedCache(cache, store, model, snapshot.slots, db);
+  cache.fullSoa = buildFullProgressiveSoa(snapshot, reconstructed);
+  return cache.fullSoa;
+}
+
 function materializeShortlistVectors(
   cache: ProgressiveHotCache,
   unionSlots: readonly number[],
   reconstructed: ReadonlyMap<number, Float32Array>,
   queryUnit: Float32Array,
   isZero: boolean,
+  fullSoa?: SegmentedVectorSoa,
 ) {
   const { snapshot } = cache;
   const scores = new Map<string, number>();
   const primaryVectors = new Map<string, Float32Array>();
   const candidateIds: string[] = [];
-  const reuseFullSoa =
-    unionSlots.length >= snapshot.ids.length &&
-    snapshot.ids.length <= MAX_RECONSTRUCTED_CACHE_SLOTS;
-  const vectorSoa = reuseFullSoa
-    ? (cache.fullSoa ??= buildFullProgressiveSoa(snapshot, reconstructed))
-    : new SegmentedVectorSoa({ dimensions: snapshot.dimensions });
+  const reuseFullSoa = Boolean(fullSoa);
+  const vectorSoa = fullSoa ?? new SegmentedVectorSoa({ dimensions: snapshot.dimensions });
   for (const slot of unionSlots) {
     const row = snapshot.slotToRow.get(slot);
     const vec = reconstructed.get(slot);
@@ -1854,12 +1876,13 @@ function fetchWithReconstructedCache(
   cache: ProgressiveHotCache,
   store: SqliteProgressiveVectorStore,
   model: string,
-  slots: readonly number[],
+  slots: ArrayLike<number>,
   db: DatabaseSync,
 ): Map<number, Float32Array> {
   const out = new Map<number, Float32Array>();
   const missing: number[] = [];
-  for (const slot of slots) {
+  for (let i = 0; i < slots.length; i++) {
+    const slot = slots[i]!;
     const hit = cache.reconstructedCache.get(slot);
     if (hit) out.set(slot, hit);
     else missing.push(slot);

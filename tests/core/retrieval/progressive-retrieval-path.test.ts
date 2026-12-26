@@ -772,3 +772,62 @@ test("multi-namespace progressive DB falls back safely without cross-namespace l
     await backendA.closeRead(view);
   }
 });
+
+test("medium progressive corpus (coarseK < N <= 2048) preserves shortlisting while reusing fullSoa, whiteningSoa, and projection caches", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "nmg-prog-medcache-"));
+  const dbPath = join(dir, "mem.sqlite");
+  const backend = new SqliteMemoryBackend(dbPath, "medcache-ns", false, {
+    storageMode: "progressive",
+    progressiveCoarseK: 20,
+    progressiveTotalBits: 8,
+  });
+  const engine = new MemoryEngine(backend);
+  t.after(async () => {
+    await backend.close();
+    removeTempDirectory(dir);
+  });
+
+  const rng = makeRng(9090);
+  const queryVec = makeUnitVector(rng, DIMS);
+  const saved = await engine.rememberMany(
+    Array.from({ length: 60 }, (_, i) => ({
+      statement: `unique_tok_${i} routine calibration memo ${i}`,
+      nodeName: "memo",
+    })),
+  );
+  backend.vectorIndex.save(
+    MODEL,
+    saved.map((item) => ({
+      id: item.memory.id,
+      statement: item.memory.statement,
+      text: item.memory.statement,
+    })),
+    saved.map(() => makeUnitVector(rng, DIMS)),
+  );
+
+  const view = await backend.openRead();
+  try {
+    const page1 = backend.allHybridCandidates(
+      view,
+      { kind: "memory", text: "routine calibration" },
+      { indexId: MODEL, vector: queryVec, mode: "hybrid" },
+      "hybrid",
+    );
+    const page2 = backend.allHybridCandidates(
+      view,
+      { kind: "memory", text: "memo 12" },
+      { indexId: MODEL, vector: queryVec, mode: "hybrid" },
+      "hybrid",
+    );
+    assert.equal(page1.shortlisted, true);
+    assert.ok(page1.candidates.length <= 40);
+    assert.ok(page1.vectorSoa);
+    assert.equal(page2.vectorSoa, page1.vectorSoa);
+    assert.equal(page1.whiteningSoa, page1.vectorSoa);
+    assert.equal(page2.whiteningSoa, page1.vectorSoa);
+    assert.ok(page1.normalizedStatements && page1.normalizedStatements.size === 60);
+    assert.ok(backend.residentBytes().candidates > 0);
+  } finally {
+    await backend.closeRead(view);
+  }
+});

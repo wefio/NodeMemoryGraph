@@ -718,15 +718,49 @@ export class SqliteMemoryBackend implements MemoryBackend {
       unfiltered,
       trace,
     );
-    const memories = measureEvaluation(trace, "sqliteCandidateRows", () =>
-      loadFilteredMemoriesByIds(db, this.namespace, filter, wantedIds),
-    );
-    trace?.count?.("readCandidateRows", memories.length);
-    const turns = sourceTurns(
+    const projected = this.tryProgressiveProjection(
       db,
-      this.namespace,
-      memories.map((row) => row.evidenceId),
+      view,
+      query,
+      screen.totalRows,
+      wantedIds,
+      execution,
     );
+    return this.assembleProgressiveHybridPage(
+      db,
+      filter,
+      wantedIds,
+      lexical,
+      screen,
+      bm25Scores,
+      projected,
+      trace,
+    );
+  }
+
+  private assembleProgressiveHybridPage(
+    db: DatabaseSync,
+    filter: ReturnType<typeof buildMemoryQueryFilter>,
+    wantedIds: readonly string[],
+    lexical: ProgressiveLexicalResult,
+    screen: import("./sqlite-vectors.ts").ProgressiveCoarseScreenResult,
+    bm25Scores: Map<string, number>,
+    projected: ReturnType<SqliteMemoryBackend["tryProgressiveProjection"]>,
+    trace?: EvaluationTrace,
+  ): MemoryHybridPage {
+    const memories =
+      projected?.memories ??
+      measureEvaluation(trace, "sqliteCandidateRows", () =>
+        loadFilteredMemoriesByIds(db, this.namespace, filter, wantedIds),
+      );
+    trace?.count?.("readCandidateRows", memories.length);
+    const turns =
+      projected?.turns ??
+      sourceTurns(
+        db,
+        this.namespace,
+        memories.map((row) => row.evidenceId),
+      );
     const shortlisted = screen.shortlisted || Boolean(lexical.globalLexicalMoments);
     const page: MemoryHybridPage = {
       exhaustive: true,
@@ -750,7 +784,37 @@ export class SqliteMemoryBackend implements MemoryBackend {
     };
     attachHiddenHandle(page, "vectorSoa", screen.vectorSoa);
     attachHiddenHandle(page, "whiteningSoa", screen.whiteningSoa);
+    if (projected) {
+      attachHiddenHandle(page, "normalizedStatements", projected.normalizedStatements);
+      attachHiddenHandle(page, "cjkPostings", projected.cjkPostings);
+    }
     return page;
+  }
+
+  private tryProgressiveProjection(
+    db: DatabaseSync,
+    view: MemoryReadView,
+    query: MemoryEntityQuery,
+    totalRows: number,
+    wantedIds: readonly string[],
+    { trace, borrowFrozenRecords }: SnapshotResponseExecution,
+  ) {
+    if (
+      totalRows > PROGRESSIVE_PROJECTION_MAX_ROWS ||
+      !canProjectCandidateQuery(query) ||
+      (db === this.writer && db.isTransaction !== false)
+    ) {
+      return undefined;
+    }
+    const proj = this.ensureLiveCandidates(db, view, trace);
+    if (!proj || (proj.lite && !borrowFrozenRecords)) return undefined;
+    const memories = pickProjectedMemories(proj, query, wantedIds, Boolean(borrowFrozenRecords));
+    return {
+      memories,
+      turns: proj.turns,
+      normalizedStatements: proj.normalizedStatements,
+      cjkPostings: proj.cjkPostings,
+    };
   }
 
   async allHybridCandidatesAsync(
@@ -1400,6 +1464,24 @@ function readCrossBm25Large(
 }
 
 const PROGRESSIVE_FETCH_BATCH = 500;
+const PROGRESSIVE_PROJECTION_MAX_ROWS = 10_000;
+
+function pickProjectedMemories(
+  proj: LiveCandidateProjection,
+  query: Partial<MemoryEntityQuery>,
+  wantedIds: readonly string[],
+  borrowFrozen: boolean,
+): MemoryRecord[] {
+  if (wantedIds.length === 0) return [];
+  const wanted = new Set(wantedIds);
+  const filtered = filterLiveCandidateProjection(proj, query);
+  const picked: MemoryRecord[] = [];
+  for (const record of filtered) {
+    if (!wanted.has(record.id)) continue;
+    picked.push(borrowFrozen ? record : structuredClone(record));
+  }
+  return picked;
+}
 
 type FtsMemoryTable = "nmg_memory_fts" | "nmg_memory_surface_fts";
 
