@@ -64,6 +64,35 @@ test("applyHop1RivetBoost handles >1000 rows safely within the local Top-1000 po
   assert.deepEqual(scores.slice(1000), beforeTail);
 });
 
+test("applyHop1RivetBoost caps score boosts to the Top-30 candidates by p1 mass", () => {
+  const n = 500;
+  const base = new Float64Array(n);
+  base[0] = 10;
+  base[4] = 1;
+  const statements = Array.from({ length: n }, (_, i) => {
+    if (i === 0) return "bridgea bridgeb bridgec bridged";
+    if (i === 4) return "bridgea bridgeb bridgec weaklink";
+    if (i >= 1 && i <= 29) return "bridgea bridgeb bridgec";
+    if (i >= 30 && i <= 44) return "bridged";
+    if (i >= 45 && i <= 84) return "weaklink";
+    return `filler${i} alpha${i} beta${i}`;
+  });
+  const scores = base.slice();
+  applyHop1RivetBoost(scores, (i) => statements[i]!);
+
+  let boostedCount = 0;
+  for (let i = 0; i < n; i++) {
+    if (scores[i]! > base[i]!) boostedCount += 1;
+  }
+  assert.equal(boostedCount, 30, `expected exactly 30 boosted rows, got ${boostedCount}`);
+  assert.ok(scores[0]! > base[0]!, "expected seed row 0 to be boosted");
+  assert.ok(scores[1]! > base[1]!, "expected top bridge row 1 to be boosted");
+  assert.ok(scores[29]! > base[29]!, "expected 30th-ranked bridge row 29 to be boosted");
+  for (let i = 30; i <= 44; i++) {
+    assert.equal(scores[i], base[i], `expected tail row ${i} beyond Top-30 to stay unboosted`);
+  }
+});
+
 test("MemoryEngine.search applies HOP1-R by default in progressive mode to lift bridged memories", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "nmg-hop1-e2e-"));
   const dbPath = join(dir, "mem.sqlite");

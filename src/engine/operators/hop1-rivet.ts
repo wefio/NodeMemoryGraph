@@ -1,5 +1,6 @@
 const HOP1_MIN_ROWS = 6;
 const HOP1_POOL_LIMIT = 1000;
+const HOP1_BOOST_TOP_K = 30;
 const HOP1_SEED_K = 5;
 const HOP1_RESTART = 0.5;
 const HOP1_WEIGHT = 0.25;
@@ -370,6 +371,8 @@ function normalizePositiveLogZ(raw: Float64Array, poolSize: number): Float64Arra
  * In-place 1-hop restart propagation (HOP1-R):
  *   p1 = 0.5 * s + 0.5 * sT,  score[i] += 0.25 * clip(z(log1p(P * p1[i])), 0, 4)
  * Runs strictly on the Stage-1 Top-1,000 local pool with zero extra embeddings or tables.
+ * Score boosts are applied only to the Top-30 pool positions ranked by `p1` (while z-score
+ * normalization stays over all positive pool entries) to avoid lifting mid-tail distractors.
  */
 export function applyHop1RivetBoost(
   scores: Float64Array,
@@ -386,7 +389,9 @@ export function applyHop1RivetBoost(
     restarted[p] = HOP1_RESTART * seed[p]! + (1 - HOP1_RESTART) * spread[p]!;
   }
   const boostZ = normalizePositiveLogZ(restarted, pool.length);
-  for (let p = 0; p < pool.length; p++) {
+  const topBoosted = selectPoolIndices(restarted, HOP1_BOOST_TOP_K);
+  for (let i = 0; i < topBoosted.length; i++) {
+    const p = topBoosted[i]!;
     const z = boostZ[p]!;
     if (z > 0) scores[pool[p]!] = scores[pool[p]!]! + HOP1_WEIGHT * z;
   }
