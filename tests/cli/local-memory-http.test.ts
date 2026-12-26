@@ -872,9 +872,13 @@ test("local HTTP search defaults to session-chronological order and validates pr
 });
 
 test("HTTP pool pins evicted active projections and shares the scheduler budget", async (t) => {
+  const prevStorageMode = process.env.NMG_VECTOR_STORAGE_MODE;
+  process.env.NMG_VECTOR_STORAGE_MODE = "fp32";
   const dir = await mkdtemp(join(tmpdir(), "nmg-pool-budget-"));
   const pool = new LocalBackendPool(join(dir, "memory.sqlite"), 1);
   t.after(async () => {
+    if (prevStorageMode === undefined) delete process.env.NMG_VECTOR_STORAGE_MODE;
+    else process.env.NMG_VECTOR_STORAGE_MODE = prevStorageMode;
     await pool.closeAll();
     removeTempDirectory(dir);
   });

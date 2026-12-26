@@ -474,7 +474,7 @@ test("SQLite batches write lookups and keeps earlier items visible inside the ba
 test("SQLite hybrid search restricts vector scoring to the named node and reads selected evidence", async (t) => {
   const directory = mkdtempSync(join(tmpdir(), "nmg-sqlite-rank-before-evidence-"));
   const path = join(directory, "memory.sqlite");
-  const backend = new SqliteMemoryBackend(path, "tenant");
+  const backend = new SqliteMemoryBackend(path, "tenant", false, { storageMode: "fp32" });
   t.after(async () => {
     await backend.close();
     removeTempDirectory(directory);

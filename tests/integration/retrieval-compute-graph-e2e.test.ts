@@ -316,7 +316,9 @@ async function checkDeferredSelection(
 
 test("unified SQLite hybrid evaluation scores eligible memories outside the channel shortlist", async (t) => {
   const directory = mkdtempSync(join(tmpdir(), "nmg-unified-hybrid-"));
-  const backend = new SqliteMemoryBackend(join(directory, "memory.sqlite"), "unified:user");
+  const backend = new SqliteMemoryBackend(join(directory, "memory.sqlite"), "unified:user", false, {
+    storageMode: "fp32",
+  });
   t.after(async () => {
     await backend.close();
     removeTempDirectory(directory);

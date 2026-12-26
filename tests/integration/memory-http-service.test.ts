@@ -299,7 +299,12 @@ test("HttpMemoryService respects default, explicit, and env-configured backfill 
 test("HTTP backfill splits expanded windows at the BGE server cap and retains the learned cap", async (t) => {
   const directory = mkdtempSync(join(tmpdir(), "nmg-http-embedding-cap-"));
   const path = join(directory, "memory.sqlite");
-  const backend = await openMemoryBackend({ kind: "sqlite", path, namespace: "http:cap" });
+  const backend = await openMemoryBackend({
+    kind: "sqlite",
+    path,
+    namespace: "http:cap",
+    vectorOptions: { storageMode: "fp32" },
+  });
   const previous = process.env.NMG_EMBED_CHUNK_CHARS;
   process.env.NMG_EMBED_CHUNK_CHARS = "256";
   t.after(async () => {

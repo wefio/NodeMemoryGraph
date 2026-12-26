@@ -605,7 +605,9 @@ describe(
     it("wires SqliteMemoryBackend hybrid search (off/primary/shadow), write-after-read, and forget purge", async () => {
       const dir = mkdtempSync(join(tmpdir(), "nmg-df-e2e-"));
       const dbPath = join(dir, "store.sqlite");
-      const backend = new SqliteMemoryBackend(dbPath, LOCAL_MEMORY_NAMESPACE, false);
+      const backend = new SqliteMemoryBackend(dbPath, LOCAL_MEMORY_NAMESPACE, false, {
+        storageMode: "fp32",
+      });
       const engine = new MemoryEngine(backend, () => "2026-06-01T00:00:00.000Z");
       const prevMode = process.env.NMG_DATAFUSION_MODE;
       const prevMin = process.env.NMG_DATAFUSION_MIN_ROWS;
@@ -878,7 +880,9 @@ describe(
     it("matches off vs primary end-to-end scores when zWhite5, zRocchio, and bidir_cross are all active (N=20)", async () => {
       const dir = mkdtempSync(join(tmpdir(), "nmg-df-v3-"));
       const dbPath = join(dir, "store.sqlite");
-      const backend = new SqliteMemoryBackend(dbPath, LOCAL_MEMORY_NAMESPACE, false);
+      const backend = new SqliteMemoryBackend(dbPath, LOCAL_MEMORY_NAMESPACE, false, {
+        storageMode: "fp32",
+      });
       const engine = new MemoryEngine(backend, () => "2026-06-01T00:00:00.000Z");
       const prevMode = process.env.NMG_DATAFUSION_MODE;
       const prevMin = process.env.NMG_DATAFUSION_MIN_ROWS;
@@ -1204,7 +1208,9 @@ describe("columnar hybrid candidate contract (integration)", { skip: !native }, 
   it("exposes parallel columns and lazy candidates getter with identical hybrid search output", async () => {
     const dir = mkdtempSync(join(tmpdir(), "nmg-col-"));
     const dbPath = join(dir, "store.sqlite");
-    const backend = new SqliteMemoryBackend(dbPath, LOCAL_MEMORY_NAMESPACE, false);
+    const backend = new SqliteMemoryBackend(dbPath, LOCAL_MEMORY_NAMESPACE, false, {
+      storageMode: "fp32",
+    });
     const engine = new MemoryEngine(backend, () => "2026-06-01T00:00:00.000Z");
     const prevMode = process.env.NMG_DATAFUSION_MODE;
     const prevMin = process.env.NMG_DATAFUSION_MIN_ROWS;

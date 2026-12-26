@@ -357,3 +357,98 @@ test("progressive retrieval omits noisy 1-bit global moments when no truncation 
     await backend.closeRead(view);
   }
 });
+
+test("default storageMode='auto' uses zero-FP32 progressive on new DBs and full vector API parity", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "nmg-prog-auto-new-"));
+  const dbPath = join(dir, "mem.sqlite");
+  const backend = new SqliteMemoryBackend(dbPath, "auto-new");
+  const engine = new MemoryEngine(backend);
+  t.after(async () => {
+    await backend.close();
+    removeTempDirectory(dir);
+  });
+
+  const seeded = await seedCorpus(engine, backend);
+  const ro = new DatabaseSync(dbPath, { readOnly: true });
+  try {
+    assert.equal(Number(ro.prepare("SELECT COUNT(*) AS n FROM nmg_memory_vectors").get()!.n), 0);
+    assert.equal(
+      Number(ro.prepare("SELECT COUNT(*) AS n FROM nmg_progressive_vectors_hot").get()!.n),
+      seeded.saved.length,
+    );
+  } finally {
+    ro.close();
+  }
+
+  const view = await backend.openRead();
+  try {
+    const vecCandidates = backend.vectorIndex.candidates(
+      view,
+      { kind: "memory", limit: 5 },
+      { indexId: MODEL, vector: seeded.queryVec, mode: "vector" },
+    );
+    assert.equal(vecCandidates.length, 5);
+    const idSet = new Set(vecCandidates.map((c) => c.entity.value.id));
+    assert.ok(seeded.targetIds.some((id) => idSet.has(id)));
+
+    const vecs = backend.vectorIndex.vectorsForIds(view, seeded.targetIds, MODEL, DIMS);
+    assert.equal(vecs.size, seeded.targetIds.length);
+    for (const id of seeded.targetIds) assert.equal(vecs.get(id)?.length, DIMS);
+
+    const mean = backend.vectorIndex.meanVector(view, MODEL, DIMS);
+    assert.ok(mean && mean.length === DIMS);
+
+    const hybridPage = backend.hybridCandidates(
+      view,
+      { kind: "memory", text: "obsidian sundial", limit: 10 },
+      { indexId: MODEL, vector: seeded.queryVec, mode: "hybrid" },
+    );
+    assert.ok(hybridPage.candidates.length > 0);
+  } finally {
+    await backend.closeRead(view);
+  }
+});
+
+test("default storageMode='auto' preserves FP32 mode when legacy nmg_memory_vectors rows exist", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "nmg-prog-auto-legacy-"));
+  const dbPath = join(dir, "mem.sqlite");
+  const writer = new SqliteMemoryBackend(dbPath, "auto-legacy", false, { storageMode: "fp32" });
+  const writerEngine = new MemoryEngine(writer);
+  const saved = await writerEngine.rememberMany([
+    { statement: "legacy amber compass bearing", nodeName: "nav" },
+    { statement: "legacy slate sextant reading", nodeName: "nav" },
+  ]);
+  const v0 = Array<number>(16).fill(0);
+  v0[0] = 1;
+  const v1 = Array<number>(16).fill(0);
+  v1[1] = 1;
+  writer.vectorIndex.save(
+    "legacy-model",
+    saved.map(({ memory }) => ({
+      id: memory.id,
+      statement: memory.statement,
+      text: memory.statement,
+    })),
+    [v0, v1],
+  );
+  await writer.close();
+
+  const reopened = new SqliteMemoryBackend(dbPath, "auto-legacy");
+  t.after(async () => {
+    await reopened.close();
+    removeTempDirectory(dir);
+  });
+  assert.equal(reopened.vectorIndex.has("legacy-model", 16), true);
+  const view = await reopened.openRead();
+  try {
+    const vecs = reopened.vectorIndex.vectorsForIds(
+      view,
+      [saved[0]!.memory.id],
+      "legacy-model",
+      16,
+    );
+    assert.equal(vecs.get(saved[0]!.memory.id)?.[0], 1);
+  } finally {
+    await reopened.closeRead(view);
+  }
+});
