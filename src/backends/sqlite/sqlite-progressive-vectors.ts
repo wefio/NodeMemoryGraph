@@ -12,6 +12,7 @@ import type {
   ProgressiveVectorEntry,
   ProgressiveVectorStore,
 } from "../backend.ts";
+import { INDEXABLE_MEMORY } from "./sqlite-vec-index.ts";
 
 const FETCH_BATCH_SIZE = 500;
 
@@ -155,8 +156,8 @@ export class SqliteProgressiveVectorStore implements ProgressiveVectorStore {
     return removed;
   }
 
-  count(model: string): number {
-    const row = this.#db
+  count(model: string, db: DatabaseSync = this.#db): number {
+    const row = db
       .prepare(
         "SELECT COUNT(*) AS n FROM nmg_progressive_vectors_hot WHERE namespace=? AND model=?",
       )
@@ -164,8 +165,80 @@ export class SqliteProgressiveVectorStore implements ProgressiveVectorStore {
     return Number(row.n);
   }
 
-  loadHotMatrix(model: string, maxBytes = Infinity): ProgressiveHotSnapshot | null {
-    const rows = this.#db
+  dimensionsForModel(model: string): number | undefined {
+    const row = this.#db
+      .prepare(
+        "SELECT dimensions FROM nmg_progressive_vectors_hot WHERE namespace=? AND model=? LIMIT 1",
+      )
+      .get(this.#namespace, model) as { dimensions: number } | undefined;
+    return row ? Number(row.dimensions) : undefined;
+  }
+
+  deleteMemoryAllModels(memoryId: string): number {
+    const db = this.#db;
+    const rows = db
+      .prepare("SELECT model, slot FROM nmg_progressive_vectors_hot WHERE namespace=? AND id=?")
+      .all(this.#namespace, memoryId) as Array<{ model: string; slot: number }>;
+    if (rows.length === 0) return 0;
+    const delCold = db.prepare(
+      "DELETE FROM nmg_progressive_vectors_cold WHERE namespace=? AND model=? AND slot=?",
+    );
+    const delHot = db.prepare(
+      "DELETE FROM nmg_progressive_vectors_hot WHERE namespace=? AND model=? AND slot=?",
+    );
+    const ownsTx = !db.isTransaction;
+    if (ownsTx) db.exec("BEGIN");
+    try {
+      for (const row of rows) {
+        const slot = Number(row.slot);
+        delCold.run(this.#namespace, row.model, slot);
+        delHot.run(this.#namespace, row.model, slot);
+      }
+      if (ownsTx) db.exec("COMMIT");
+    } catch (error) {
+      if (ownsTx && db.isTransaction) db.exec("ROLLBACK");
+      throw error;
+    }
+    return rows.length;
+  }
+
+  pruneOrphans(): number {
+    const db = this.#db;
+    const ownsTx = !db.isTransaction;
+    if (ownsTx) db.exec("BEGIN");
+    try {
+      const removedHot = Number(
+        db
+          .prepare(
+            `DELETE FROM nmg_progressive_vectors_hot AS v
+             WHERE v.namespace=? AND NOT EXISTS (
+               SELECT 1 FROM nmg_memories m
+               WHERE m.namespace=v.namespace AND m.id=v.id AND ${INDEXABLE_MEMORY}
+             )`,
+          )
+          .run(this.#namespace).changes,
+      );
+      db.prepare(
+        `DELETE FROM nmg_progressive_vectors_cold AS c
+         WHERE c.namespace=? AND NOT EXISTS (
+           SELECT 1 FROM nmg_progressive_vectors_hot h
+           WHERE h.namespace=c.namespace AND h.model=c.model AND h.slot=c.slot
+         )`,
+      ).run(this.#namespace);
+      if (ownsTx) db.exec("COMMIT");
+      return removedHot;
+    } catch (error) {
+      if (ownsTx && db.isTransaction) db.exec("ROLLBACK");
+      throw error;
+    }
+  }
+
+  loadHotMatrix(
+    model: string,
+    maxBytes = Infinity,
+    db: DatabaseSync = this.#db,
+  ): ProgressiveHotSnapshot | null {
+    const rows = db
       .prepare(
         `SELECT slot, id, format_version, dimensions, padded_dims, total_bits, hot_blob
          FROM nmg_progressive_vectors_hot
@@ -211,7 +284,11 @@ export class SqliteProgressiveVectorStore implements ProgressiveVectorStore {
     return { model, matrix, ids, slots, slotToRow, dimensions, paddedDims, totalBits };
   }
 
-  fetchColdPatches(model: string, slots: ArrayLike<number>): Map<number, Uint8Array> {
+  fetchColdPatches(
+    model: string,
+    slots: ArrayLike<number>,
+    db: DatabaseSync = this.#db,
+  ): Map<number, Uint8Array> {
     const out = new Map<number, Uint8Array>();
     const unique: number[] = [];
     const seen = new Set<number>();
@@ -225,7 +302,7 @@ export class SqliteProgressiveVectorStore implements ProgressiveVectorStore {
     for (let start = 0; start < unique.length; start += FETCH_BATCH_SIZE) {
       const batch = unique.slice(start, start + FETCH_BATCH_SIZE);
       const placeholders = batch.map(() => "?").join(",");
-      const rows = this.#db
+      const rows = db
         .prepare(
           `SELECT slot, cold_blob FROM nmg_progressive_vectors_cold
            WHERE namespace=? AND model=? AND slot IN (${placeholders})`,
@@ -240,8 +317,9 @@ export class SqliteProgressiveVectorStore implements ProgressiveVectorStore {
     model: string,
     snapshot: ProgressiveHotSnapshot,
     slots: ArrayLike<number>,
+    db: DatabaseSync = this.#db,
   ): Map<number, Float32Array> {
-    const patches = this.fetchColdPatches(model, slots);
+    const patches = this.fetchColdPatches(model, slots, db);
     const out = new Map<number, Float32Array>();
     for (const [slot, planes] of patches) {
       const row = snapshot.slotToRow.get(slot);

@@ -1,0 +1,286 @@
+import assert from "node:assert/strict";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import test from "node:test";
+import { SqliteMemoryBackend } from "../../../src/backends/sqlite/sqlite-backend.ts";
+import type { EvaluationTrace } from "../../../src/compute/evaluation-timing.ts";
+import { MemoryEngine } from "../../../src/engine/engine.ts";
+import { fitLocalLogOdds } from "../../../src/engine/operators/local-log-odds.ts";
+import { removeTempDirectory } from "../../helpers/temp-directory.ts";
+
+const DIMS = 384;
+const MODEL = "prog-test-384";
+
+function makeRng(seed: number): () => number {
+  let s = seed >>> 0;
+  return () => {
+    s ^= s << 13;
+    s ^= s >>> 17;
+    s ^= s << 5;
+    return (s >>> 0) / 0xffffffff;
+  };
+}
+
+function makeUnitVector(rng: () => number, dims = DIMS): number[] {
+  const vec = new Array<number>(dims);
+  let normSq = 0;
+  for (let i = 0; i < dims; i++) {
+    const v = rng() * 2 - 1;
+    vec[i] = v;
+    normSq += v * v;
+  }
+  const inv = 1 / Math.sqrt(normSq);
+  for (let i = 0; i < dims; i++) vec[i] = vec[i]! * inv;
+  return vec;
+}
+
+function makeNearVector(base: readonly number[], rng: () => number, noise = 0.08): number[] {
+  const vec = new Array<number>(base.length);
+  let normSq = 0;
+  for (let i = 0; i < base.length; i++) {
+    const v = base[i]! + (rng() * 2 - 1) * noise;
+    vec[i] = v;
+    normSq += v * v;
+  }
+  const inv = 1 / Math.sqrt(normSq);
+  for (let i = 0; i < base.length; i++) vec[i] = vec[i]! * inv;
+  return vec;
+}
+
+function positiveMeanVector(
+  anchor: readonly number[],
+  base: readonly number[],
+  alpha: number,
+): number[] {
+  const vec = new Array<number>(anchor.length);
+  let normSq = 0;
+  for (let i = 0; i < anchor.length; i++) {
+    const v = alpha * anchor[i]! + (1 - alpha) * base[i]!;
+    vec[i] = v;
+    normSq += v * v;
+  }
+  const inv = 1 / Math.sqrt(normSq);
+  for (let i = 0; i < anchor.length; i++) vec[i] = vec[i]! * inv;
+  return vec;
+}
+
+async function seedCorpus(engine: MemoryEngine, backend: SqliteMemoryBackend) {
+  const rng = makeRng(42);
+  const queryVec = makeUnitVector(rng, DIMS);
+  const count = 120;
+  const items = [];
+  const vectors: number[][] = [];
+  for (let i = 0; i < count; i++) {
+    const isTarget = i === 17 || i === 53 || i === 91;
+    const isLexicalOnly = i === 77;
+    const isPrivate = i === 18;
+    const statement = isTarget
+      ? `obsidian sundial calibration target ${i}`
+      : isLexicalOnly
+        ? `rare obsidian artifact note ${i}`
+        : isPrivate
+          ? `obsidian sundial calibration secret private ${i}`
+          : `routine hallway log entry number ${i} about ordinary furniture`;
+    items.push({
+      statement,
+      nodeName: isTarget ? "optics" : "log",
+      ...(isPrivate ? { scope: { namespace: "private" } } : {}),
+    });
+    if (isTarget) vectors.push(makeNearVector(queryVec, rng, 0.04));
+    else if (isPrivate) vectors.push(makeNearVector(queryVec, rng, 0.01));
+    else if (isLexicalOnly) {
+      const opp = queryVec.map((v) => -v);
+      vectors.push(opp);
+    } else
+      vectors.push(positiveMeanVector(queryVec, makeUnitVector(rng, DIMS), 0.12 + (i % 7) * 0.04));
+  }
+  const saved = await engine.rememberMany(items);
+  backend.vectorIndex.save(
+    MODEL,
+    saved.map(({ memory }) => ({
+      id: memory.id,
+      statement: memory.statement,
+      text: memory.statement,
+    })),
+    vectors,
+  );
+  return {
+    saved,
+    queryVec,
+    targetIds: [17, 53, 91].map((idx) => saved[idx]!.memory.id),
+    privateId: saved[18]!.memory.id,
+    lexicalId: saved[77]!.memory.id,
+  };
+}
+
+test("progressive mode stores zero FP32 vectors and keeps indexer lifecycle consistent", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "nmg-prog-zero-"));
+  const dbPath = join(dir, "mem.sqlite");
+  const backend = new SqliteMemoryBackend(dbPath, "prog-zero", false, {
+    storageMode: "progressive",
+    progressiveCoarseK: 20,
+    progressiveTotalBits: 8,
+  });
+  const engine = new MemoryEngine(backend);
+  t.after(async () => {
+    await backend.close();
+    removeTempDirectory(dir);
+  });
+
+  const { saved } = await seedCorpus(engine, backend);
+  assert.equal(backend.vectorIndex.has(MODEL), true);
+  assert.equal(backend.vectorIndex.has(MODEL, DIMS), true);
+  assert.equal(backend.vectorIndex.has(MODEL, 128), false);
+  assert.deepEqual(backend.vectorIndex.stats(MODEL), { indexed: saved.length, pending: 0 });
+  assert.equal(backend.vectorIndex.pending(MODEL, 10).length, 0);
+
+  const ro = new DatabaseSync(dbPath, { readOnly: true });
+  try {
+    const fp32Count = Number(ro.prepare("SELECT COUNT(*) AS n FROM nmg_memory_vectors").get()!.n);
+    const hotCount = Number(
+      ro.prepare("SELECT COUNT(*) AS n FROM nmg_progressive_vectors_hot").get()!.n,
+    );
+    const coldCount = Number(
+      ro.prepare("SELECT COUNT(*) AS n FROM nmg_progressive_vectors_cold").get()!.n,
+    );
+    assert.equal(fp32Count, 0);
+    assert.equal(hotCount, saved.length);
+    assert.equal(coldCount, saved.length);
+  } finally {
+    ro.close();
+  }
+
+  const dropId = saved[0]!.memory.id;
+  backend.vectorIndex.deleteForMemory(dropId);
+  assert.deepEqual(backend.vectorIndex.stats(MODEL), { indexed: saved.length - 1, pending: 1 });
+  const ro2 = new DatabaseSync(dbPath, { readOnly: true });
+  try {
+    const coldCount = Number(
+      ro2.prepare("SELECT COUNT(*) AS n FROM nmg_progressive_vectors_cold").get()!.n,
+    );
+    assert.equal(coldCount, saved.length - 1);
+  } finally {
+    ro2.close();
+  }
+
+  // Insert an orphan directly in hot/cold and ensure pruneOrphans clears it.
+  const writer = new DatabaseSync(dbPath);
+  try {
+    writer
+      .prepare(
+        `INSERT INTO nmg_progressive_vectors_hot
+          (namespace, model, slot, id, format_version, dimensions, padded_dims, total_bits, hot_blob)
+         SELECT namespace, model, 99999, 'ghost-id', format_version, dimensions, padded_dims, total_bits, hot_blob
+         FROM nmg_progressive_vectors_hot LIMIT 1`,
+      )
+      .run();
+    writer
+      .prepare(
+        `INSERT INTO nmg_progressive_vectors_cold (namespace, model, slot, cold_blob)
+         SELECT namespace, model, 99999, cold_blob
+         FROM nmg_progressive_vectors_cold LIMIT 1`,
+      )
+      .run();
+  } finally {
+    writer.close();
+  }
+  backend.vectorIndex.pruneOrphans();
+  const ro3 = new DatabaseSync(dbPath, { readOnly: true });
+  try {
+    const hotCount = Number(
+      ro3.prepare("SELECT COUNT(*) AS n FROM nmg_progressive_vectors_hot").get()!.n,
+    );
+    const coldCount = Number(
+      ro3.prepare("SELECT COUNT(*) AS n FROM nmg_progressive_vectors_cold").get()!.n,
+    );
+    assert.equal(hotCount, saved.length - 1);
+    assert.equal(coldCount, saved.length - 1);
+  } finally {
+    ro3.close();
+  }
+});
+
+test("progressive retrieval matches FP32 top targets, materializes shortlist only, preserves global moments, and enforces scope", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "nmg-prog-search-"));
+  const fp32Path = join(dir, "fp32.sqlite");
+  const progPath = join(dir, "prog.sqlite");
+  const fp32Backend = new SqliteMemoryBackend(fp32Path, "cmp-ns");
+  const progBackend = new SqliteMemoryBackend(progPath, "cmp-ns", false, {
+    storageMode: "progressive",
+    progressiveCoarseK: 20,
+    progressiveTotalBits: 8,
+  });
+  const fp32Engine = new MemoryEngine(fp32Backend);
+  const progEngine = new MemoryEngine(progBackend);
+  t.after(async () => {
+    await fp32Backend.close();
+    await progBackend.close();
+    removeTempDirectory(dir);
+  });
+
+  const seededFp32 = await seedCorpus(fp32Engine, fp32Backend);
+  const seededProg = await seedCorpus(progEngine, progBackend);
+  const query = "obsidian sundial calibration";
+  const semantic = { indexId: MODEL, vector: seededProg.queryVec, mode: "hybrid" as const };
+
+  const fp32Res = (await fp32Engine.search(query, { limit: 10 }, semantic)).results;
+  const progRes = (await progEngine.search(query, { limit: 10 }, semantic)).results;
+  const fp32TopStatements = fp32Res.slice(0, 5).map((r) => r.memory.statement);
+  const progTopStatements = progRes.slice(0, 5).map((r) => r.memory.statement);
+  assert.deepEqual(new Set(progTopStatements.slice(0, 4)), new Set(fp32TopStatements.slice(0, 4)));
+  assert.equal(progTopStatements[0], fp32TopStatements[0]);
+  assert.ok(seededFp32.targetIds.every((id) => fp32Res.some((r) => r.memory.id === id)));
+  assert.ok(seededProg.targetIds.every((id) => progRes.some((r) => r.memory.id === id)));
+
+  // On-demand materialization + global Moments propagation.
+  const view = await progBackend.openRead();
+  try {
+    const counters: Record<string, number> = {};
+    const trace: EvaluationTrace = Object.assign(() => {}, {
+      count(name: string, value: number) {
+        counters[name] = value;
+      },
+    });
+    const page = progBackend.allHybridCandidates(
+      view,
+      { kind: "memory", text: query },
+      semantic,
+      "hybrid",
+      { trace },
+    );
+    assert.ok(page.globalVectorMoments);
+    assert.ok(
+      page.globalVectorMoments.count > page.candidates.length,
+      `expected globalVectorMoments.count (${page.globalVectorMoments.count}) > materialized candidates (${page.candidates.length})`,
+    );
+    assert.ok(
+      page.candidates.length < 40,
+      `expected shortlisted materialization (< 40), got ${page.candidates.length}`,
+    );
+    assert.equal(counters.readCandidateRows, page.candidates.length);
+    assert.ok(page.candidates.some((c) => c.entity.value.id === seededProg.lexicalId));
+
+    // Verify fitLocalLogOdds actually uses globalVectorMoments.
+    const vecArr = Float64Array.from([0.8, 0.7]);
+    const lexArr = Float64Array.from([0, 0]);
+    const localFn = fitLocalLogOdds(vecArr, lexArr);
+    const globalFn = fitLocalLogOdds(vecArr, lexArr, { count: 100, mean: 0.1, m2: 1.0 });
+    assert.notEqual(globalFn(0.8, 0), localFn(0.8, 0));
+
+    // Verify excludeScope never leaks filtered rows from the progressive top-K.
+    const scopedPage = progBackend.allHybridCandidates(
+      view,
+      { kind: "memory", text: query, excludeScope: { namespace: "private" } },
+      semantic,
+      "hybrid",
+    );
+    assert.equal(
+      scopedPage.candidates.some((c) => c.entity.value.id === seededProg.privateId),
+      false,
+    );
+  } finally {
+    await progBackend.closeRead(view);
+  }
+});

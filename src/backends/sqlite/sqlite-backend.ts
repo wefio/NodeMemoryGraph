@@ -62,7 +62,7 @@ import {
   resolveCandidateProjectionLimits,
   type LiveCandidateProjection,
 } from "./sqlite-candidate-projection.ts";
-import { SqliteMemoryVectors } from "./sqlite-vectors.ts";
+import { SqliteMemoryVectors, type SqliteMemoryVectorsOptions } from "./sqlite-vectors.ts";
 import { INDEXABLE_MEMORY, openVectorDatabase } from "./sqlite-vec-index.ts";
 import { SqliteSecretStore } from "./sqlite-secrets.ts";
 import type { ImplicitCfRecordInput } from "../../engine/operators/implicit-cf-graph.ts";
@@ -165,7 +165,12 @@ export class SqliteMemoryBackend implements MemoryBackend {
   };
   private liveCandidates?: LiveCandidateProjection;
 
-  constructor(path: string, namespace: string, requestScoped = false) {
+  constructor(
+    path: string,
+    namespace: string,
+    requestScoped = false,
+    vectorOptions?: SqliteMemoryVectorsOptions,
+  ) {
     this.path = path;
     this.requestScoped = requestScoped;
     this.namespace = namespace;
@@ -176,8 +181,12 @@ export class SqliteMemoryBackend implements MemoryBackend {
     this.writer = openVectorDatabase(path);
     try {
       this.initializeSchema();
-      this.vectorIndex = new SqliteMemoryVectors(this.writer, namespace, (view) =>
-        this.reader(view),
+      this.vectorIndex = new SqliteMemoryVectors(
+        this.writer,
+        namespace,
+        (view) => this.reader(view),
+        undefined,
+        vectorOptions,
       );
       this.secretStore = new SqliteSecretStore(this.writer, namespace);
     } catch (error) {
@@ -660,6 +669,67 @@ export class SqliteMemoryBackend implements MemoryBackend {
     return this.buildAllHybridCandidatesSync(view, query, semantic, channels, execution);
   }
 
+  private tryProgressiveHybridPage(
+    view: MemoryReadView,
+    query: MemoryEntityQuery & { text: string },
+    semantic: MemoryVectorQuery | undefined,
+    channels: MemoryResponseChannels,
+    execution: SnapshotResponseExecution,
+  ): MemoryHybridPage | undefined {
+    const { vectorRead, trace } = execution;
+    if (
+      !semantic ||
+      channels === "bm25" ||
+      channels === "match" ||
+      channels === "match-dense" ||
+      vectorRead === "eligible-scan" ||
+      vectorRead === "cached-exact" ||
+      !this.vectorIndex.canScoreProgressive(view, semantic.indexId)
+    ) {
+      return undefined;
+    }
+    const db = this.reader(view);
+    const filter = buildMemoryQueryFilter(this.namespace, query, "m");
+    const lexicalScores = measureEvaluation(trace, "sqliteBm25Responses", () =>
+      readFilteredLexicalScores(db, this.namespace, filter, query.text),
+    );
+    const lexicalIds = [...lexicalScores.keys()];
+    const screen = measureEvaluation(trace, "sqliteVectorResponses", () =>
+      this.vectorIndex.coarseScreenProgressive(view, semantic, lexicalIds),
+    );
+    if (!screen) return undefined;
+    const wantedIds = unionIdLists(screen.candidateIds, lexicalIds);
+    const memories = measureEvaluation(trace, "sqliteCandidateRows", () =>
+      loadFilteredMemoriesByIds(db, this.namespace, filter, wantedIds),
+    );
+    trace?.count?.("readCandidateRows", memories.length);
+    const turns = sourceTurns(
+      db,
+      this.namespace,
+      memories.map((row) => row.evidenceId),
+    );
+    const page: MemoryHybridPage = {
+      exhaustive: true,
+      globalVectorMoments: screen.globalVectorMoments,
+      primaryVectors: screen.primaryVectors,
+      vectorIds: screen.candidateIds,
+      lexicalIds,
+      candidates: measureEvaluation(trace, "sqliteTurnMetadata", () =>
+        this.buildHybridCandidates(
+          db,
+          memories,
+          lexicalScores,
+          screen.scores,
+          undefined,
+          false,
+          turns,
+        ),
+      ),
+    };
+    attachHiddenHandle(page, "vectorSoa", screen.vectorSoa);
+    return page;
+  }
+
   async allHybridCandidatesAsync(
     view: MemoryReadView,
     query: MemoryEntityQuery & { text: string },
@@ -667,6 +737,8 @@ export class SqliteMemoryBackend implements MemoryBackend {
     channels: MemoryResponseChannels = "hybrid",
     execution: SnapshotResponseExecution = {},
   ): Promise<MemoryHybridPage> {
+    const progressive = this.tryProgressiveHybridPage(view, query, semantic, channels, execution);
+    if (progressive) return progressive;
     const { vectorRead, termPostings, trace, retainPrimaryVectors } = execution;
     const useDataFusion =
       semantic &&
@@ -744,6 +816,8 @@ export class SqliteMemoryBackend implements MemoryBackend {
     channels: MemoryResponseChannels = "hybrid",
     execution: SnapshotResponseExecution = {},
   ): MemoryHybridPage {
+    const progressive = this.tryProgressiveHybridPage(view, query, semantic, channels, execution);
+    if (progressive) return progressive;
     const { vectorRead, termPostings, trace, retainPrimaryVectors } = execution;
     const db = this.reader(view);
     const filter = buildMemoryQueryFilter(this.namespace, query, "m");
@@ -1300,6 +1374,87 @@ function readCrossBm25Large(
   accumulate("nmg_memory_surface_fts", surfaceExpr, SURFACE_TRIGRAM_WEIGHT);
   accumulate("nmg_memory_fts", proximityExpr, PROXIMITY_NEAR_WEIGHT);
   return scores;
+}
+
+const PROGRESSIVE_FETCH_BATCH = 500;
+
+function readFilteredLexicalScores(
+  db: DatabaseSync,
+  namespace: string,
+  filter: ReturnType<typeof buildMemoryQueryFilter>,
+  queryText: string,
+): Map<string, number> {
+  const scores = new Map<string, number>();
+  const expression = ftsExpression(queryText);
+  const surfaceExpr = surfaceTrigramExpression(queryText);
+  const proximityExpr = ftsProximityExpression(queryText);
+  if (!expression && !surfaceExpr && !proximityExpr) return scores;
+  const accumulate = (table: string, expr: string, weight: number): void => {
+    if (!expr) return;
+    const stmt = db.prepare(
+      `SELECT m.id, -f.rank
+       FROM ${table} f
+       CROSS JOIN nmg_memory_fts_rows r
+         ON r.namespace = ? AND r.fts_rowid = f.rowid AND r.key GLOB 'memory:*'
+       CROSS JOIN nmg_memories m
+         ON m.namespace = ? AND m.id = substr(r.key, 8)
+       WHERE ${table} MATCH ? AND ${filter.sql} AND ${INDEXABLE_MEMORY}`,
+    );
+    stmt.setReturnArrays(true);
+    for (const row of stmt.iterate(namespace, namespace, expr, ...filter.bind)) {
+      const id = String(row[0]);
+      scores.set(id, (scores.get(id) ?? 0) + Number(row[1]) * weight);
+    }
+  };
+  accumulate("nmg_memory_fts", expression, 1);
+  accumulate("nmg_memory_surface_fts", surfaceExpr, SURFACE_TRIGRAM_WEIGHT);
+  accumulate("nmg_memory_fts", proximityExpr, PROXIMITY_NEAR_WEIGHT);
+  return scores;
+}
+
+function unionIdLists(first: readonly string[], second: readonly string[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const id of first) {
+    if (!seen.has(id)) {
+      seen.add(id);
+      out.push(id);
+    }
+  }
+  for (const id of second) {
+    if (!seen.has(id)) {
+      seen.add(id);
+      out.push(id);
+    }
+  }
+  return out;
+}
+
+function loadFilteredMemoriesByIds(
+  db: DatabaseSync,
+  namespace: string,
+  filter: ReturnType<typeof buildMemoryQueryFilter>,
+  ids: readonly string[],
+): MemoryRecord[] {
+  if (ids.length === 0) return [];
+  const rows: Record<string, unknown>[] = [];
+  for (let start = 0; start < ids.length; start += PROGRESSIVE_FETCH_BATCH) {
+    const batch = ids.slice(start, start + PROGRESSIVE_FETCH_BATCH);
+    const placeholders = batch.map(() => "?").join(",");
+    const part = db
+      .prepare(
+        `SELECT ${MEMORY_SELECT_COLUMNS} FROM nmg_memories m
+         WHERE ${filter.sql} AND ${INDEXABLE_MEMORY} AND m.id IN (${placeholders})`,
+      )
+      .all(...filter.bind, ...batch) as Record<string, unknown>[];
+    for (const row of part) rows.push(row);
+  }
+  rows.sort((a, b) => {
+    const left = String(a.id);
+    const right = String(b.id);
+    return left < right ? -1 : Number(left > right);
+  });
+  return hydrateMemoriesFromRows(db, namespace, rows).memories;
 }
 
 function readCrossBm25(
