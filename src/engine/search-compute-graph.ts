@@ -53,6 +53,7 @@ import { matchQueryNeeds, type QueryNeeds } from "./operators/query-coverage.ts"
 import { selectExpectedCoverage, selectMmr } from "./operators/expected-coverage.ts";
 import { lengthAwareSelection } from "./operators/response-readout.ts";
 import { fitLocalLogOdds, rankLocalLogOdds } from "./operators/local-log-odds.ts";
+import { applyHop1RivetBoost } from "./operators/hop1-rivet.ts";
 import { searchableMemory } from "./model.ts";
 import {
   capSupplementalTailScores,
@@ -605,6 +606,14 @@ function deferredRerankRows(
         page.globalLexicalMoments,
       );
   const candidates = new Array<RerankCandidate>(eligible.length);
+  const combinedScores = score ? new Float64Array(eligible.length) : undefined;
+  if (score && combinedScores) {
+    for (let i = 0; i < eligible.length; i++) combinedScores[i] = score(i);
+    applyHop1RivetBoost(
+      combinedScores,
+      (i) => page.normalizedStatements?.get(eligible[i]!.id) ?? eligible[i]!.statement,
+    );
+  }
   // Fit once across eligible rows, then score and project in one pass.
   for (let start = 0; start < eligible.length; start += DEFAULT_SEGMENT_CAPACITY) {
     const end = Math.min(start + DEFAULT_SEGMENT_CAPACITY, eligible.length);
@@ -612,7 +621,7 @@ function deferredRerankRows(
       const memory = eligible[i]!;
       candidates[i] = projectRerankRow(
         memory,
-        score?.(i) ?? 0,
+        combinedScores ? combinedScores[i]! : 0,
         signals.get(memory.id),
         page.normalizedStatements?.get(memory.id),
       );
@@ -716,13 +725,19 @@ function buildColumnarRerankCandidates(
   const { sourceSessionId, turnOrdinal, normalizedStatements } = columns;
   const { vector, lexical } = readColumnarChannels(columns, eligibleIdx);
   const score = fitLocalLogOdds(vector, lexical, globalVectorMoments, globalLexicalMoments);
+  const combinedScores = new Float64Array(m);
+  for (let i = 0; i < m; i++) combinedScores[i] = score(vector[i]!, lexical[i]!);
+  applyHop1RivetBoost(
+    combinedScores,
+    (i) => normalizedStatements?.[eligibleIdx[i]!] ?? eligible[i]!.statement,
+  );
   const candidates = new Array<RerankCandidate>(m);
   for (let i = 0; i < m; i++) {
     const idx = eligibleIdx[i]!;
     const memory = eligible[i]!;
     const ord = turnOrdinal ? turnOrdinal[idx]! : -1;
     const sessionId = memory.sourceSessionId ?? memory.sessionId ?? sourceSessionId?.[idx] ?? null;
-    candidates[i] = toRerankCandidateFromRecord(memory, score(vector[i]!, lexical[i]!), {
+    candidates[i] = toRerankCandidateFromRecord(memory, combinedScores[i]!, {
       normalizedStatement: normalizedStatements?.[idx],
       sessionId,
       turnOrdinal: ord >= 0 ? ord : null,
