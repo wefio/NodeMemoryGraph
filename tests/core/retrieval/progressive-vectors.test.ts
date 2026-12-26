@@ -232,3 +232,60 @@ test("SqliteProgressiveVectorStore: two-table round-trip, slot reuse on update, 
 
   db.close();
 });
+
+test("ProgressiveBinaryMatrix.topK min-heap matches full sort across ties, masks, and bounds", () => {
+  const rng = makeRng(20261226);
+  const dims = 64;
+  const rows = 512;
+  const sharedVec = randomUnitVector(rng, dims);
+  const codes = Array.from(
+    { length: rows },
+    (_, i) =>
+      // Inject frequent identical vectors to force exact score ties.
+      encodeProgressiveVector(i % 7 === 0 ? sharedVec : randomUnitVector(rng, dims), 8).hot,
+  );
+  // Permute slot IDs in non-monotonic order to exercise tie-breaking by ascending slot.
+  const slots = Int32Array.from({ length: rows }, (_, i) => (i * 97 + 13) % 10000);
+  const matrix = ProgressiveBinaryMatrix.fromHotCodes(codes, slots);
+  const query = randomUnitVector(rng, dims);
+  const allScores = new Float32Array(rows);
+  matrix.scoreAll(query, allScores);
+
+  const expectedTop = (k: number, allowedMask?: Uint8Array) => {
+    const idxs: number[] = [];
+    for (let i = 0; i < rows; i++) {
+      if (!allowedMask || allowedMask[i] === 1) idxs.push(i);
+    }
+    idxs.sort((a, b) => allScores[b]! - allScores[a]! || slots[a]! - slots[b]!);
+    const take = Math.max(0, Math.min(k, idxs.length));
+    return {
+      slots: idxs.slice(0, take).map((i) => slots[i]!),
+      scores: idxs.slice(0, take).map((i) => allScores[i]!),
+    };
+  };
+
+  // k === 0
+  const zero = matrix.topK(query, 0);
+  assert.equal(zero.slots.length, 0);
+  assert.equal(zero.scores.length, 0);
+
+  // Regular k with exact ties
+  const top37 = matrix.topK(query, 37);
+  const exp37 = expectedTop(37);
+  assert.deepEqual(Array.from(top37.slots), exp37.slots);
+  assert.deepEqual(Array.from(top37.scores), exp37.scores);
+
+  // k >= rows
+  const topAll = matrix.topK(query, rows + 50);
+  const expAll = expectedTop(rows + 50);
+  assert.deepEqual(Array.from(topAll.slots), expAll.slots);
+  assert.deepEqual(Array.from(topAll.scores), expAll.scores);
+
+  // allowedMask filtering
+  const mask = new Uint8Array(rows);
+  for (let i = 0; i < rows; i++) if (i % 5 === 0) mask[i] = 1;
+  const masked = matrix.topK(query, 25, { allowedMask: mask });
+  const expMasked = expectedTop(25, mask);
+  assert.deepEqual(Array.from(masked.slots), expMasked.slots);
+  assert.deepEqual(Array.from(masked.scores), expMasked.scores);
+});

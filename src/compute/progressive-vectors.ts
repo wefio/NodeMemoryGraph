@@ -385,29 +385,90 @@ function combinePlaneScores(
   return { count, mean, m2 };
 }
 
+function isWorseTopK(scoreA: number, slotA: number, scoreB: number, slotB: number): boolean {
+  return scoreA < scoreB || (scoreA === scoreB && slotA > slotB);
+}
+
+function siftUpTopK(hScores: Float64Array, hSlots: Int32Array, index: number): void {
+  let i = index;
+  while (i > 0) {
+    const parent = (i - 1) >> 1;
+    if (!isWorseTopK(hScores[i]!, hSlots[i]!, hScores[parent]!, hSlots[parent]!)) break;
+    const ts = hScores[parent]!;
+    hScores[parent] = hScores[i]!;
+    hScores[i] = ts;
+    const tl = hSlots[parent]!;
+    hSlots[parent] = hSlots[i]!;
+    hSlots[i] = tl;
+    i = parent;
+  }
+}
+
+function siftDownTopK(hScores: Float64Array, hSlots: Int32Array, size: number): void {
+  let i = 0;
+  while (true) {
+    const left = (i << 1) + 1;
+    const right = left + 1;
+    let worst = i;
+    if (
+      left < size &&
+      isWorseTopK(hScores[left]!, hSlots[left]!, hScores[worst]!, hSlots[worst]!)
+    ) {
+      worst = left;
+    }
+    if (
+      right < size &&
+      isWorseTopK(hScores[right]!, hSlots[right]!, hScores[worst]!, hSlots[worst]!)
+    ) {
+      worst = right;
+    }
+    if (worst === i) break;
+    const ts = hScores[i]!;
+    hScores[i] = hScores[worst]!;
+    hScores[worst] = ts;
+    const tl = hSlots[i]!;
+    hSlots[i] = hSlots[worst]!;
+    hSlots[worst] = tl;
+    i = worst;
+  }
+}
+
 function extractTopK(
   scores: Float32Array | Float64Array,
   slots: Int32Array,
   k: number,
   allowedMask?: Uint8Array,
 ): { slots: Int32Array; scores: Float32Array } {
-  const order: number[] = [];
-  if (allowedMask) {
-    for (let i = 0; i < scores.length; i++) {
-      if (allowedMask[i] === 1) order.push(i);
+  const cap = Math.max(0, Math.min(k, scores.length));
+  if (cap === 0) return { slots: new Int32Array(0), scores: new Float32Array(0) };
+  const hScores = new Float64Array(cap);
+  const hSlots = new Int32Array(cap);
+  let len = 0;
+  for (let i = 0; i < scores.length; i++) {
+    if (allowedMask && allowedMask[i] !== 1) continue;
+    const score = scores[i]!;
+    const slot = slots[i]!;
+    if (len < cap) {
+      hScores[len] = score;
+      hSlots[len] = slot;
+      siftUpTopK(hScores, hSlots, len);
+      len += 1;
+    } else if (isWorseTopK(hScores[0]!, hSlots[0]!, score, slot)) {
+      hScores[0] = score;
+      hSlots[0] = slot;
+      siftDownTopK(hScores, hSlots, len);
     }
-  } else {
-    for (let i = 0; i < scores.length; i++) order.push(i);
   }
-  const limit = Math.max(0, Math.min(k, order.length));
-  if (limit === 0) return { slots: new Int32Array(0), scores: new Float32Array(0) };
-  order.sort((a, b) => scores[b]! - scores[a]! || slots[a]! - slots[b]!);
-  const outSlots = new Int32Array(limit);
-  const outScores = new Float32Array(limit);
-  for (let i = 0; i < limit; i++) {
-    const idx = order[i]!;
-    outSlots[i] = slots[idx]!;
-    outScores[i] = scores[idx]!;
+  const outSlots = new Int32Array(len);
+  const outScores = new Float32Array(len);
+  for (let i = len - 1; i >= 0; i--) {
+    outSlots[i] = hSlots[0]!;
+    outScores[i] = hScores[0]!;
+    if (i > 0) {
+      hScores[0] = hScores[i]!;
+      hSlots[0] = hSlots[i]!;
+      siftDownTopK(hScores, hSlots, i);
+    }
   }
   return { slots: outSlots, scores: outScores };
 }
