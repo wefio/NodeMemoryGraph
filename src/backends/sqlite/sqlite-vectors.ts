@@ -100,6 +100,7 @@ interface ProgressiveHotCache {
   readonly idToSlot: Map<string, number>;
   readonly reconstructedCache: Map<number, Float32Array>;
   reconstructedBytes: number;
+  fullSoa?: SegmentedVectorSoa;
 }
 
 function soaKey(db: DatabaseSync, model: string, dimensions: number): SoaKey {
@@ -614,28 +615,20 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
 
   residentBytes() {
     const cached = (this.snapshot?.copy.allocatedBytes() ?? 0) + this.datafusion.residentBytes();
-    const prog = this.progressiveHotCache?.snapshot.matrix;
-    const progTotal = prog?.byteLength ?? 0;
-    const progPacking = prog?.packingBytes ?? 0;
-    const progReconstructed = this.progressiveHotCache?.reconstructedBytes ?? 0;
+    const prog = progressiveResidentBytes(this.progressiveHotCache);
     const state = this.soaState;
-    if (!state?.ok) {
-      return {
-        packing: progPacking,
-        vectors: cached + progTotal - progPacking + progReconstructed,
-      };
-    }
+    if (!state?.ok) return { packing: prog.packing, vectors: cached + prog.vectors };
     const { total, packing } = state.soa.residentBytes();
     return {
-      packing: packing + progPacking,
-      vectors:
-        cached + total - packing + state.chunkBytes + progTotal - progPacking + progReconstructed,
+      packing: packing + prog.packing,
+      vectors: cached + total - packing + state.chunkBytes + prog.vectors,
     };
   }
 
   releasePacking() {
     if (this.soaState?.ok) this.soaState.soa.releasePacking();
     this.progressiveHotCache?.snapshot.matrix.releasePacking();
+    this.progressiveHotCache?.fullSoa?.releasePacking();
   }
 
   finishRead(db: DatabaseSync) {
@@ -723,24 +716,16 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
       unionSlots,
       db,
     );
-    const scores = new Map<string, number>();
-    const primaryVectors = new Map<string, Float32Array>();
-    const vectorSoa = new SegmentedVectorSoa({ dimensions: snapshot.dimensions });
-    const candidateIds: string[] = [];
-    for (const slot of unionSlots) {
-      const row = snapshot.slotToRow.get(slot);
-      const vec = reconstructed.get(slot);
-      if (row === undefined || !vec) continue;
-      const id = snapshot.ids[row]!;
-      candidateIds.push(id);
-      scores.set(id, isZero ? 0 : finiteCosine(dotF32(queryUnit, vec)));
-      primaryVectors.set(id, vec);
-      vectorSoa.upsert(id, vec);
-    }
-    vectorSoa.seal();
+    const materialized = materializeShortlistVectors(
+      cache,
+      unionSlots,
+      reconstructed,
+      queryUnit,
+      isZero,
+    );
     const globalVectorMoments =
       !isZero && unionSlots.length < snapshot.ids.length ? top.moments : undefined;
-    return { candidateIds, scores, globalVectorMoments, primaryVectors, vectorSoa };
+    return { ...materialized, globalVectorMoments };
   }
 
   canScoreWithDataFusion(
@@ -1337,6 +1322,66 @@ function scoreWithSoaProjection(
   }
   if (trace) trace("sqliteVectorCosine", performance.now() - t0);
   return scores;
+}
+
+function progressiveResidentBytes(cache: ProgressiveHotCache | undefined): {
+  packing: number;
+  vectors: number;
+} {
+  if (!cache) return { packing: 0, vectors: 0 };
+  const matTotal = cache.snapshot.matrix.byteLength;
+  const matPacking = cache.snapshot.matrix.packingBytes;
+  const soa = cache.fullSoa?.residentBytes();
+  const soaPacking = soa?.packing ?? 0;
+  const soaData = soa ? soa.total - soaPacking : 0;
+  return {
+    packing: matPacking + soaPacking,
+    vectors: matTotal - matPacking + cache.reconstructedBytes + soaData,
+  };
+}
+
+function materializeShortlistVectors(
+  cache: ProgressiveHotCache,
+  unionSlots: readonly number[],
+  reconstructed: ReadonlyMap<number, Float32Array>,
+  queryUnit: Float32Array,
+  isZero: boolean,
+) {
+  const { snapshot } = cache;
+  const scores = new Map<string, number>();
+  const primaryVectors = new Map<string, Float32Array>();
+  const candidateIds: string[] = [];
+  const reuseFullSoa =
+    unionSlots.length >= snapshot.ids.length &&
+    snapshot.ids.length <= MAX_RECONSTRUCTED_CACHE_SLOTS;
+  const vectorSoa = reuseFullSoa
+    ? (cache.fullSoa ??= buildFullProgressiveSoa(snapshot, reconstructed))
+    : new SegmentedVectorSoa({ dimensions: snapshot.dimensions });
+  for (const slot of unionSlots) {
+    const row = snapshot.slotToRow.get(slot);
+    const vec = reconstructed.get(slot);
+    if (row === undefined || !vec) continue;
+    const id = snapshot.ids[row]!;
+    candidateIds.push(id);
+    scores.set(id, isZero ? 0 : finiteCosine(dotF32(queryUnit, vec)));
+    primaryVectors.set(id, vec);
+    if (!reuseFullSoa) vectorSoa.upsert(id, vec);
+  }
+  if (!reuseFullSoa) vectorSoa.seal();
+  return { candidateIds, scores, primaryVectors, vectorSoa };
+}
+
+function buildFullProgressiveSoa(
+  snapshot: ProgressiveHotSnapshot,
+  reconstructed: ReadonlyMap<number, Float32Array>,
+): SegmentedVectorSoa {
+  const soa = new SegmentedVectorSoa({ dimensions: snapshot.dimensions });
+  for (let r = 0; r < snapshot.ids.length; r++) {
+    const vec = reconstructed.get(snapshot.slots[r]!);
+    if (vec) soa.upsert(snapshot.ids[r]!, vec);
+  }
+  soa.seal();
+  return soa;
 }
 
 function fetchWithReconstructedCache(

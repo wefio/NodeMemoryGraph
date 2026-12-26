@@ -343,6 +343,16 @@ test("progressive retrieval omits noisy 1-bit global moments when no truncation 
     assert.equal(page.candidates.length, seeded.saved.length);
     assert.equal(page.globalVectorMoments, undefined);
     assert.equal(page.globalLexicalMoments, undefined);
+
+    // Repeated queries over small corpora reuse the cached full SegmentedVectorSoa.
+    const page2 = backend.allHybridCandidates(
+      view,
+      { kind: "memory", text: "obsidian sundial" },
+      semantic,
+      "hybrid",
+    );
+    assert.ok(page.vectorSoa);
+    assert.equal(page2.vectorSoa, page.vectorSoa);
   } finally {
     await backend.closeRead(view);
   }
