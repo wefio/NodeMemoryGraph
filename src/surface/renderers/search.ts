@@ -236,7 +236,7 @@ function compactSearchRows(
         ...candidateRow(candidate, context.activeGraphId, options.memoryReferences, {
           timeLabel: timeline?.labels.get(candidate.id),
           inlineEvent,
-          omitRelativeScore: options.includeRelativeScore === false,
+          includeRelativeScore: options.includeRelativeScore === true,
         }),
         ...(section ? { section } : {}),
         selectionRank: selectionRanks?.get(candidate.id),
@@ -297,8 +297,8 @@ function candidateRow(
   {
     timeLabel,
     inlineEvent,
-    omitRelativeScore,
-  }: { timeLabel?: string; inlineEvent?: boolean; omitRelativeScore?: boolean } = {},
+    includeRelativeScore,
+  }: { timeLabel?: string; inlineEvent?: boolean; includeRelativeScore?: boolean } = {},
 ): SearchCandidateRow {
   return {
     kind: "search_candidate",
@@ -308,7 +308,7 @@ function candidateRow(
     dedupKey: candidate.id,
     preview: true,
     inlineEvent,
-    ...(omitRelativeScore ? { omitRelativeScore: true } : {}),
+    ...(includeRelativeScore ? { includeRelativeScore: true } : {}),
     payload: {
       ...candidate,
       timeLabel,

@@ -93,7 +93,8 @@ Active Graph 按这种可组合视图估算 token。
 默认采用 `presentationOrder: "session-chronological"`：多会话结果按会话内最高相关性排序会话、同一会话内按时间正序排列消息，并输出 `Session <id>:` 分组标题；单会话结果直接沿用相关性顺序，不额外分组。
 调用方可在 HTTP 配置中设置 `presentationOrder`，或在 `/search` 请求体传入 `presentation_order`（`"session-chronological"`、`"relevance"` 或 `"chronological"`）；未显式指定时，`sortResultsByTime: true` 对应 `"chronological"`。
 单子句 HTTP 搜索默认在 `rendered` 中渲染短 `ref:` 引用键（设置 `shortMemoryReferences: false` 可恢复完整 UUID，JSON 行始终保留规范 `id`）。
-设置 `stablePromptPrefix: true` 时，`rendered` 会省略随查询变化的 `rel=`、默认按时间正序排列（新写入回合追加到末尾），并在未显式设置 `focusSearchPreview: true` 时关闭按查询词居中偏移的预览截取。
+文本搜索展示默认省略行内 `rel=` 相对分（JSON 行保留 `relativeScore`，需要时可通过 `includeRelativeScore: true` 显式开启）。
+设置 `stablePromptPrefix: true` 时，默认按时间正序排列（新写入回合追加到末尾），并在未显式设置 `focusSearchPreview: true` 时关闭按查询词居中偏移的预览截取。
 非用户发言的候选条目会在展示中附带 `[<actor>]` 标签（例如 `[assistant]`）。
 JSON 行携带 `kind`、`density` 和公开载荷。`search_candidate` 行通过 `preview` 提供预览，`associative_cue` 行通过 `cue` 提供提示。
 用户画像检查使用同一布局，分组标题随该组中放得下的条目一起展示。

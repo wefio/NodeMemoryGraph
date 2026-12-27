@@ -6,7 +6,7 @@ export function searchCandidateText({
   payload,
   economy,
   inlineEvent,
-  omitRelativeScore,
+  includeRelativeScore,
 }: SearchCandidateRow): string {
   const { timeLabel, external, open, type } = payload;
   const flags = [
@@ -18,7 +18,7 @@ export function searchCandidateText({
     open ? "[open]" : "",
     !economy && !isDefaultMemoryType(type) ? `[${type}]` : "",
   ].filter(Boolean);
-  const meta = candidateMetadata(payload, inlineEvent, economy !== undefined, omitRelativeScore);
+  const meta = candidateMetadata(payload, inlineEvent, economy !== undefined, includeRelativeScore);
   const key = `\`${payload.refKey ?? payload.id}\``;
   const prefix = [...flags, key, ...(meta.length ? [`(${meta.join("; ")})`] : [])].join(" ");
   return `- ${prefix} ${payload.preview}`;
@@ -33,7 +33,7 @@ function candidateMetadata(
   payload: SearchCandidateRow["payload"],
   inlineEvent: boolean | undefined,
   automatic: boolean,
-  omitRelativeScore?: boolean,
+  includeRelativeScore?: boolean,
 ): string[] {
   const { eventTime, expiresAt, relativeScore, chains } = payload;
   const time =
@@ -43,7 +43,7 @@ function candidateMetadata(
         : eventTimeLabel(eventTime).time
       : "";
   return [
-    omitRelativeScore || relativeScore === undefined ? "" : `rel=${relativeScore.toFixed(2)}`,
+    includeRelativeScore && relativeScore !== undefined ? `rel=${relativeScore.toFixed(2)}` : "",
     time ? `time=${time}` : "",
     expiresAt ? `expires=${expiresAt.slice(0, 10)}` : "",
     chains.length ? `chains=${chains.join(",")}` : "",

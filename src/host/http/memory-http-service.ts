@@ -401,7 +401,6 @@ export class HttpMemoryService {
       {
         emptyText: "No NMG match.",
         includeGetHint: false,
-        includeRelativeScore: options.stablePromptPrefix ? false : undefined,
         groupBySession: order === "session-chronological",
         memoryReferences,
         postamble: profile ? `\n${profile}` : "",
