@@ -315,6 +315,8 @@ async function searchMemory(
       sortResultsByTime: config.sortResultsByTime,
       presentationOrder,
       focusPreview: config.focusSearchPreview,
+      shortReferences: config.shortMemoryReferences,
+      stablePromptPrefix: config.stablePromptPrefix,
       lengthExponent: config.searchLengthExponent,
       budgetAdmission: config.searchBudgetAdmission,
       budget: {

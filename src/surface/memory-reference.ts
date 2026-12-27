@@ -102,6 +102,19 @@ function referenceFor(
   return undefined;
 }
 
+/** Derived presentation only; builds display references without requiring an active graph. */
+export function createDisplayMemoryReferences(
+  results: readonly MemorySearchResult[],
+  targets: readonly MemoryReferenceTarget[] = results,
+): Readonly<Record<string, string>> {
+  return Object.fromEntries(
+    results.flatMap((result) => {
+      const reference = referenceFor(result, targets);
+      return reference ? [[result.memory.id, reference]] : [];
+    }),
+  );
+}
+
 /** Derived presentation only; targets are the original graph's readable records.
  * Canonical IDs, candidate order, previews and disclosure entries stay intact. */
 export function createMemoryReferences(
@@ -109,12 +122,7 @@ export function createMemoryReferences(
   targets: readonly MemoryReferenceTarget[] = context.results,
 ): Readonly<Record<string, string>> {
   if (!context.activeGraph) return {};
-  return Object.fromEntries(
-    context.results.flatMap((result) => {
-      const reference = referenceFor(result, targets);
-      return reference ? [[result.memory.id, reference]] : [];
-    }),
-  );
+  return createDisplayMemoryReferences(context.results, targets);
 }
 
 /** The caller supplies an owned graph's original candidate set, filtered by the

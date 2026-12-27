@@ -37,6 +37,7 @@ export interface SearchSurfaceOptions {
   postamble?: string;
   emptyText?: string;
   includeGetHint?: boolean;
+  includeRelativeScore?: boolean;
   memoryReferences?: Readonly<Record<string, string>>;
   groupBySession?: boolean;
 }
@@ -235,6 +236,7 @@ function compactSearchRows(
         ...candidateRow(candidate, context.activeGraphId, options.memoryReferences, {
           timeLabel: timeline?.labels.get(candidate.id),
           inlineEvent,
+          omitRelativeScore: options.includeRelativeScore === false,
         }),
         ...(section ? { section } : {}),
         selectionRank: selectionRanks?.get(candidate.id),
@@ -283,17 +285,20 @@ function searchChainHint(count: number, includeGetHint = true): string {
 
 function referenceKey(
   id: string,
-  graph: string | null,
   references: SearchSurfaceOptions["memoryReferences"],
 ): string | undefined {
-  return graph && references && Object.hasOwn(references, id) ? references[id] : undefined;
+  return references && Object.hasOwn(references, id) ? references[id] : undefined;
 }
 
 function candidateRow(
   candidate: CompactSearchCandidate,
   activeGraphId: string | null,
   references: SearchSurfaceOptions["memoryReferences"],
-  { timeLabel, inlineEvent }: { timeLabel?: string; inlineEvent?: boolean } = {},
+  {
+    timeLabel,
+    inlineEvent,
+    omitRelativeScore,
+  }: { timeLabel?: string; inlineEvent?: boolean; omitRelativeScore?: boolean } = {},
 ): SearchCandidateRow {
   return {
     kind: "search_candidate",
@@ -303,14 +308,11 @@ function candidateRow(
     dedupKey: candidate.id,
     preview: true,
     inlineEvent,
+    ...(omitRelativeScore ? { omitRelativeScore: true } : {}),
     payload: {
       ...candidate,
       timeLabel,
-      refKey: referenceKey(
-        candidate.id,
-        activeGraphId,
-        candidate.forgotten ? undefined : references,
-      ),
+      refKey: referenceKey(candidate.id, candidate.forgotten ? undefined : references),
     },
   };
 }
@@ -327,7 +329,7 @@ function cueRow(
     source: { kind: "memory", memoryId: cue.id, activeGraphId: activeGraphId ?? undefined },
     dedupKey: cue.id,
     preview: true,
-    payload: { ...cue, refKey: referenceKey(cue.id, activeGraphId, references) },
+    payload: { ...cue, refKey: referenceKey(cue.id, references) },
   };
 }
 

@@ -38,6 +38,7 @@ export type SearchCandidateRow = SurfaceRowBase<
   readonly selectionRank?: number;
   readonly economy?: boolean;
   readonly inlineEvent?: boolean;
+  readonly omitRelativeScore?: boolean;
 };
 
 export interface BoardEntryPayload {

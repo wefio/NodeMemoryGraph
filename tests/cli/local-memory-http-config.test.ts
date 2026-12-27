@@ -89,6 +89,38 @@ test("explicit search accepts body budgets with independent preview rollback", (
   );
 });
 
+test("HTTP config validates shortMemoryReferences boolean toggle", () => {
+  assert.equal(
+    parseLocalMemoryHttpConfig({ ...base, shortMemoryReferences: true }, path, {})
+      .shortMemoryReferences,
+    true,
+  );
+  assert.equal(
+    parseLocalMemoryHttpConfig({ ...base, shortMemoryReferences: false }, path, {})
+      .shortMemoryReferences,
+    false,
+  );
+  assert.throws(
+    () => parseLocalMemoryHttpConfig({ ...base, shortMemoryReferences: "yes" }, path, {}),
+    /shortMemoryReferences/u,
+  );
+});
+
+test("HTTP config validates stablePromptPrefix boolean toggle", () => {
+  assert.equal(
+    parseLocalMemoryHttpConfig({ ...base, stablePromptPrefix: true }, path, {}).stablePromptPrefix,
+    true,
+  );
+  assert.equal(
+    parseLocalMemoryHttpConfig({ ...base, stablePromptPrefix: false }, path, {}).stablePromptPrefix,
+    false,
+  );
+  assert.throws(
+    () => parseLocalMemoryHttpConfig({ ...base, stablePromptPrefix: 1 }, path, {}),
+    /stablePromptPrefix/u,
+  );
+});
+
 test("HTTP config validates presentationOrder modes", () => {
   for (const mode of ["session-chronological", "relevance", "chronological"] as const) {
     const config = parseLocalMemoryHttpConfig({ ...base, presentationOrder: mode }, path, {});

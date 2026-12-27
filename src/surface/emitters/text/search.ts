@@ -2,7 +2,12 @@ import { isDefaultMemoryType } from "./evidence.ts";
 import { eventTimeLabel } from "../../chain-projection.ts";
 import type { SearchCandidateRow, SurfaceRow } from "../../surface-frame.ts";
 
-export function searchCandidateText({ payload, economy, inlineEvent }: SearchCandidateRow): string {
+export function searchCandidateText({
+  payload,
+  economy,
+  inlineEvent,
+  omitRelativeScore,
+}: SearchCandidateRow): string {
   const { timeLabel, external, open, type } = payload;
   const flags = [
     payload.userProfile ? "[profile]" : "",
@@ -13,7 +18,7 @@ export function searchCandidateText({ payload, economy, inlineEvent }: SearchCan
     open ? "[open]" : "",
     !economy && !isDefaultMemoryType(type) ? `[${type}]` : "",
   ].filter(Boolean);
-  const meta = candidateMetadata(payload, inlineEvent, economy !== undefined);
+  const meta = candidateMetadata(payload, inlineEvent, economy !== undefined, omitRelativeScore);
   const key = `\`${payload.refKey ?? payload.id}\``;
   const prefix = [...flags, key, ...(meta.length ? [`(${meta.join("; ")})`] : [])].join(" ");
   return `- ${prefix} ${payload.preview}`;
@@ -28,6 +33,7 @@ function candidateMetadata(
   payload: SearchCandidateRow["payload"],
   inlineEvent: boolean | undefined,
   automatic: boolean,
+  omitRelativeScore?: boolean,
 ): string[] {
   const { eventTime, expiresAt, relativeScore, chains } = payload;
   const time =
@@ -37,7 +43,7 @@ function candidateMetadata(
         : eventTimeLabel(eventTime).time
       : "";
   return [
-    relativeScore === undefined ? "" : `rel=${relativeScore.toFixed(2)}`,
+    omitRelativeScore || relativeScore === undefined ? "" : `rel=${relativeScore.toFixed(2)}`,
     time ? `time=${time}` : "",
     expiresAt ? `expires=${expiresAt.slice(0, 10)}` : "",
     chains.length ? `chains=${chains.join(",")}` : "",

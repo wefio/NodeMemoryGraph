@@ -10,6 +10,7 @@ import { openMemoryBackend } from "../../src/backends/open.ts";
 import { OpenAIEmbeddingClient } from "../../src/providers/openai-embedding.ts";
 import { sourceHttpMessageId } from "../../src/host/http/memory-http-protocol.ts";
 import { HttpMemoryService } from "../../src/host/http/memory-http-service.ts";
+import { emitJson } from "../../src/surface/emitters/json.ts";
 import { emitText } from "../../src/surface/emitters/text/index.ts";
 import { removeTempDirectory } from "../helpers/temp-directory.ts";
 
@@ -371,4 +372,119 @@ test("HTTP backfill splits expanded windows at the BGE server cap and retains th
   } finally {
     db.close();
   }
+});
+
+test("HTTP single-clause search renders short ref keys by default without activeGraphId", async (t) => {
+  const directory = mkdtempSync(join(tmpdir(), "nmg-http-short-refs-"));
+  const backend = await openMemoryBackend({
+    kind: "sqlite",
+    path: join(directory, "memory.sqlite"),
+    namespace: "http:short-refs",
+  });
+  t.after(async () => {
+    await backend.close();
+    removeTempDirectory(directory);
+  });
+  const service = new HttpMemoryService(new MemoryEngine(backend));
+  await service.rememberBatch("u1", "s1", "req-short-refs", [
+    {
+      role: "user",
+      content: "Cobalt storage keeps snapshot indexes compact.",
+      source_message_id: sourceHttpMessageId("short-ref", 0),
+    },
+  ]);
+
+  const enabled = await service.searchSingleClause("Cobalt storage", 5);
+  const enabledRows = emitJson(enabled.frame).filter((row) => row.kind === "search_candidate");
+  const enabledText = emitText(enabled.frame);
+  assert.equal(enabledRows.length, 1);
+  assert.ok(enabledRows[0]!.refKey?.startsWith("ref:"));
+  assert.ok(enabledText.includes(`\`${enabledRows[0]!.refKey}\``));
+  assert.ok(!enabledText.includes(enabledRows[0]!.id));
+  assert.ok(!enabledText.includes("activeGraphId="));
+
+  const disabled = await service.searchSingleClause("Cobalt storage", 5, {
+    shortReferences: false,
+  });
+  const disabledRows = emitJson(disabled.frame).filter((row) => row.kind === "search_candidate");
+  const disabledText = emitText(disabled.frame);
+  assert.equal(disabledRows.length, 1);
+  assert.equal(disabledRows[0]!.id, enabledRows[0]!.id);
+  assert.equal(disabledRows[0]!.refKey, undefined);
+  assert.ok(disabledText.includes(`\`${disabledRows[0]!.id}\``));
+  assert.ok(!disabledText.includes("activeGraphId="));
+});
+
+test("HTTP stablePromptPrefix keeps earlier rendered lines identical across Dynamic Update turns", async (t) => {
+  const directory = mkdtempSync(join(tmpdir(), "nmg-http-stable-prefix-"));
+  const backend = await openMemoryBackend({
+    kind: "sqlite",
+    path: join(directory, "memory.sqlite"),
+    namespace: "http:stable-prefix",
+  });
+  t.after(async () => {
+    await backend.close();
+    removeTempDirectory(directory);
+  });
+  const service = new HttpMemoryService(new MemoryEngine(backend));
+  const statementA =
+    "Cobalt office record alpha " +
+    "baseline background notes ".repeat(12) +
+    "relocated to Building North with badge 104.";
+  await service.rememberBatch("u1", "s1", "req-a", [
+    {
+      role: "user",
+      content: statementA,
+      chat_time: "2026-11-01T10:00:00.000Z",
+      source_message_id: sourceHttpMessageId("dynamic-a", 0),
+    },
+  ]);
+
+  const first = await service.searchSingleClause("Cobalt office badge", 5, {
+    stablePromptPrefix: true,
+    budget: { maxCharacters: 4000, previewCodePoints: 160 },
+  });
+  const firstText = emitText(first.frame);
+  const firstRows = emitJson(first.frame).filter((row) => row.kind === "search_candidate");
+  assert.equal(firstRows.length, 1);
+  assert.ok(firstRows[0]!.relativeScore !== undefined);
+  assert.doesNotMatch(firstText, /\brel=/u);
+
+  const statementAPrime =
+    "Cobalt office update: moved from Building North to Building West with badge 209.";
+  await service.rememberBatch("u1", "s2", "req-a-prime", [
+    {
+      role: "user",
+      content: statementAPrime,
+      chat_time: "2026-11-02T10:00:00.000Z",
+      source_message_id: sourceHttpMessageId("dynamic-a-prime", 0),
+    },
+  ]);
+
+  const second = await service.searchSingleClause("Cobalt Building West relocated 104", 5, {
+    stablePromptPrefix: true,
+    budget: { maxCharacters: 4000, previewCodePoints: 160 },
+  });
+  const secondText = emitText(second.frame);
+  const secondRows = emitJson(second.frame).filter((row) => row.kind === "search_candidate");
+  assert.equal(secondRows.length, 2);
+  assert.equal(secondRows[0]!.id, firstRows[0]!.id);
+  assert.ok(secondRows[0]!.relativeScore !== undefined);
+  assert.doesNotMatch(secondText, /\brel=/u);
+
+  const firstLineA = firstText.split("\n").find((line) => line.startsWith("- "));
+  const secondLines = secondText.split("\n").filter((line) => line.startsWith("- "));
+  assert.ok(firstLineA);
+  assert.equal(secondLines[0], firstLineA);
+  assert.ok(secondLines[1]?.includes("Building West"));
+
+  assert.ok(firstText.startsWith("query=Cobalt office badge\n"));
+  assert.ok(secondText.startsWith("query=Cobalt Building West relocated 104\n"));
+
+  const sameQueryAfter = await service.searchSingleClause("Cobalt office badge", 5, {
+    stablePromptPrefix: true,
+    budget: { maxCharacters: 4000, previewCodePoints: 160 },
+  });
+  const sameQueryAfterText = emitText(sameQueryAfter.frame);
+  assert.ok(sameQueryAfterText.startsWith(firstText + "\n"));
 });
