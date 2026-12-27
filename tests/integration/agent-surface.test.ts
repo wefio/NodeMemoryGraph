@@ -246,7 +246,7 @@ test("exact evidence compacts optional metadata and keeps distinct scopes with t
   const context = { results: [first, second], relations: [] };
   const search = renderSearchSurface(context);
   assert.doesNotMatch(search, /node=|type=fact|memory=|preview=/u);
-  assert.match(search, /- \[constraint\] `second` \(rel=1\.00\) An inferred constraint/u);
+  assert.match(search, /- \[constraint\] `second` An inferred constraint/u);
 
   const text = renderEvidenceSurface(context);
   assert.match(text, /memory=first; node=Atlas first; scope=\{"project":"atlas"\}/u);
@@ -284,8 +284,8 @@ test("explicit search puts dates in a time chain without reordering candidates",
     activeGraph: { id: "12345678-1234-4123-8123-123456789abc" } as MemoryContext["activeGraph"],
   };
   const search = renderSearchSurface(context);
-  assert.match(search, /- \[A\] `new` \(rel=1\.00\) The decision was changed\./u);
-  assert.match(search, /- \[B\] `old` \(rel=1\.00\) The original decision\./u);
+  assert.match(search, /- \[A\] `new` The decision was changed\./u);
+  assert.match(search, /- \[B\] `old` The original decision\./u);
   assert.match(search, /\nactiveGraphId=12345678$/u);
   assert.ok(search.indexOf("`new`") < search.indexOf("`old`"));
   assert.match(search, /Event time:\n2026-08-20 B\n2026-08-21T19:30Z A/u);
@@ -741,7 +741,7 @@ test("task-board readInbox labels the actionable-for-me view", () => {
   assert.match(rendered, /Review the staged handoff/u);
 });
 
-test("search surface exposes batch-normalized rel=0..1 score when scores are positive", () => {
+test("search surface hides batch-normalized rel=0..1 score by default and exposes it when opted in", () => {
   const withScores: MemoryContext = {
     results: [
       { ...searchResultFixture("mem-top", "Atlas primary result."), combinedScore: 0.8 },
@@ -753,7 +753,9 @@ test("search surface exposes batch-normalized rel=0..1 score when scores are pos
       id: "11111111-2222-4333-8444-555555555555",
     } as MemoryContext["activeGraph"],
   };
-  const rendered = renderSearchSurface(withScores);
+  assert.doesNotMatch(renderSearchSurface(withScores), /rel=/u);
+
+  const rendered = renderSearchSurface(withScores, { includeRelativeScore: true });
   assert.match(rendered, /`mem-top` \(rel=1\.00\)/u);
   assert.match(rendered, /`mem-half` \(rel=0\.50\)/u);
 
@@ -761,5 +763,5 @@ test("search surface exposes batch-normalized rel=0..1 score when scores are pos
     ...withScores,
     results: withScores.results.map((r) => ({ ...r, combinedScore: 0 })),
   };
-  assert.doesNotMatch(renderSearchSurface(withoutScores), /rel=/u);
+  assert.doesNotMatch(renderSearchSurface(withoutScores, { includeRelativeScore: true }), /rel=/u);
 });

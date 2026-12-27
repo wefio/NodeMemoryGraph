@@ -232,7 +232,7 @@ test("explicit daemon search preserves focused code-point windows and redactions
   const redactedJson = emitJson(redactedFrame).find((r) => r.kind === "search_candidate");
   assert.ok(redactedJson);
   assert.doesNotMatch(redactedJson.preview, /tsserver/);
-  assert.match(emitText(redactedFrame), /^query=tsserver\n- `entry` \(rel=1\.00\) \[forget\]/u);
+  assert.match(emitText(redactedFrame), /^query=tsserver\n- `entry` \[forget\]/u);
 });
 
 test("profile search focuses before applying the tighter 120 code point cap", () => {

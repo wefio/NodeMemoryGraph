@@ -357,7 +357,7 @@ shadow_claim_outcome_nudge: >-
 # ---- 渐进披露（检索结果返回时附带） ---------------------------------------
 
 search_disclosure: |
-  NMG candidates (previews only, not evidence; rel=0..1 is batch-normalized retrieval strength, not confidence or truth probability; ordering reflects reranking/expansion and low-rel items may still be useful — verify exact facts via nmg_get with key + activeGraphId):
+  NMG candidates (previews only, not evidence; ordering reflects reranking/expansion rather than confidence or truth probability, and lower-ranked items may still be useful — verify exact facts via nmg_get with key + activeGraphId):
 
 search_disclosure_metadata: |
   {next_step}

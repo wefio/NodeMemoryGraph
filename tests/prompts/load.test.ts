@@ -86,9 +86,9 @@ test("search disclosure explains previews and safeguards without repeating the r
   assert.match(text, /previews only, not evidence/u);
   assert.match(
     text,
-    /rel=0\.\.1 is batch-normalized retrieval strength, not confidence or truth probability/u,
+    /ordering reflects reranking\/expansion rather than confidence or truth probability/u,
   );
-  assert.match(text, /low-rel items may still be useful/u);
+  assert.match(text, /lower-ranked items may still be useful/u);
   assert.match(text, /nmg_get with key \+ activeGraphId/u);
   assert.doesNotMatch(text, /node=|\[external\]|SOURCE=/u);
   assert.doesNotMatch(text, /^format:|^fields:/mu);
