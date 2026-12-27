@@ -270,9 +270,7 @@ export class AntigravityHook {
     try {
       await this.collectStateAndRecall(binding, prompt, budget, views);
     } catch {
-      views.push(
-        ...contextNoticeRows("NMG optional context preparation is unavailable.", "diagnostic"),
-      );
+      // Optional context preparation failed or timed out; omit noisy diagnostic banner.
     } finally {
       budget.close();
     }
