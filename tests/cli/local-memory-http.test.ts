@@ -231,6 +231,7 @@ test(
       const result = (await searched.json()) as {
         data: Array<{
           id: string;
+          refKey?: string;
           kind: string;
           density: string;
           eventTime: string;
@@ -245,6 +246,9 @@ test(
           ({ kind, preview }) => kind === "search_candidate" && result.rendered.includes(preview),
         ),
       );
+      assert.ok(
+        result.data.every(({ refKey }) => refKey === undefined || refKey.startsWith("ref:")),
+      );
       assert.doesNotMatch(
         JSON.stringify(result.data),
         /"(?:content|raw_content|score|stored_at|event_time|created_at)":/u,
@@ -253,7 +257,7 @@ test(
       assert.match(result.rendered, /omitted=\d+$/u);
       assert.deepEqual(
         [...result.rendered.matchAll(/`([^`]+)`/gu)].map((match) => match[1]),
-        result.data.map(({ id }) => id),
+        result.data.map(({ refKey, id }) => refKey ?? id),
       );
       const times = result.data.map(({ eventTime }) => Date.parse(eventTime));
       assert.deepEqual(

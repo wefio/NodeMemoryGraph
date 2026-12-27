@@ -143,7 +143,13 @@ render `Session <id>:` headings; single-session results keep relevance order
 without extra headings. Callers can configure `presentationOrder` or pass
 `presentation_order` (`"session-chronological"`, `"relevance"`, or
 `"chronological"`) per `/search` request, and `sortResultsByTime: true` falls
-back to `"chronological"` when `presentationOrder` is unset. Non-user candidate
+back to `"chronological"` when `presentationOrder` is unset. Single-clause HTTP
+search renders short `ref:` keys by default (`shortMemoryReferences: false`
+restores full UUIDs in `rendered`, while JSON rows always retain canonical
+`id`). Setting `stablePromptPrefix: true` omits query-dependent `rel=` from
+`rendered`, defaults to chronological order so newly added turns append at the
+tail, and disables query-centered preview shifting unless
+`focusSearchPreview: true` is explicitly set. Non-user candidate
 turns include their `[<actor>]` label (for example `[assistant]`). The JSON rows
 carry `kind`, `density` and the public payload. `search_candidate` rows expose
 `preview`, and `associative_cue` rows expose `cue`. User profile inspection

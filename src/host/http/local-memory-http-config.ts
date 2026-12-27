@@ -19,6 +19,8 @@ export interface LocalMemoryHttpConfig {
   maxRequestBytes: number;
   searchPreviewCodePoints?: number;
   focusSearchPreview?: boolean;
+  shortMemoryReferences?: boolean;
+  stablePromptPrefix?: boolean;
   searchMaxCharacters?: number;
   searchLengthExponent?: number;
   searchBudgetAdmission?: "statement" | "rendered" | "body";
@@ -90,6 +92,12 @@ function optionalPresentationOrder(config: JsonObject): SearchPresentationOrder 
   throw new Error("presentationOrder must be relevance, chronological or session-chronological");
 }
 
+function omitUndefined<T extends Record<string, unknown>>(entries: T): Partial<T> {
+  return Object.fromEntries(
+    Object.entries(entries).filter(([, value]) => value !== undefined),
+  ) as Partial<T>;
+}
+
 function parseHttpOptionalOptions(config: JsonObject): Partial<LocalMemoryHttpConfig> {
   const searchPreviewCodePoints = optionalIntegerOption(
     config,
@@ -105,22 +113,19 @@ function parseHttpOptionalOptions(config: JsonObject): Partial<LocalMemoryHttpCo
     (typeof exponent !== "number" || !Number.isFinite(exponent) || exponent < 0 || exponent > 2)
   )
     throw new Error("searchLengthExponent must be a finite number between 0 and 2");
-  const focusSearchPreview = optionalBooleanOption(config, "focusSearchPreview");
-  const preprocessMessages = optionalBooleanOption(config, "preprocessMessages");
-  const sortResultsByTime = optionalBooleanOption(config, "sortResultsByTime");
-  const presentationOrder = optionalPresentationOrder(config);
-  const associativeTail = optionalBooleanOption(config, "associativeTail");
-  return {
-    ...(searchPreviewCodePoints !== undefined ? { searchPreviewCodePoints } : {}),
-    ...(searchMaxCharacters !== undefined ? { searchMaxCharacters } : {}),
-    ...(exponent !== undefined ? { searchLengthExponent: exponent } : {}),
-    ...(admission !== undefined ? { searchBudgetAdmission: admission } : {}),
-    ...(focusSearchPreview !== undefined ? { focusSearchPreview } : {}),
-    ...(preprocessMessages !== undefined ? { preprocessMessages } : {}),
-    ...(sortResultsByTime !== undefined ? { sortResultsByTime } : {}),
-    ...(presentationOrder !== undefined ? { presentationOrder } : {}),
-    ...(associativeTail !== undefined ? { associativeTail } : {}),
-  };
+  return omitUndefined({
+    searchPreviewCodePoints,
+    searchMaxCharacters,
+    searchLengthExponent: exponent,
+    searchBudgetAdmission: admission,
+    focusSearchPreview: optionalBooleanOption(config, "focusSearchPreview"),
+    shortMemoryReferences: optionalBooleanOption(config, "shortMemoryReferences"),
+    stablePromptPrefix: optionalBooleanOption(config, "stablePromptPrefix"),
+    preprocessMessages: optionalBooleanOption(config, "preprocessMessages"),
+    sortResultsByTime: optionalBooleanOption(config, "sortResultsByTime"),
+    presentationOrder: optionalPresentationOrder(config),
+    associativeTail: optionalBooleanOption(config, "associativeTail"),
+  });
 }
 
 export function isLoopbackHost(host: string) {
@@ -159,6 +164,8 @@ export function parseLocalMemoryHttpConfig(
     "defaultTopK",
     "maxRequestBytes",
     "focusSearchPreview",
+    "shortMemoryReferences",
+    "stablePromptPrefix",
     "searchPreviewCodePoints",
     "searchMaxCharacters",
     "searchLengthExponent",

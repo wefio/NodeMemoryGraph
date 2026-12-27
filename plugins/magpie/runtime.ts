@@ -422,7 +422,7 @@ export class MagpieRuntime {
       views.push(...this.recall.evidenceRows(context));
       return context;
     } catch {
-      views.push(...contextNoticeRows("NMG optional recall is unavailable.", "diagnostic"));
+      // Optional recall failed or timed out; omit noisy diagnostic banner.
     }
   }
 

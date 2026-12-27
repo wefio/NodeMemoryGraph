@@ -208,3 +208,35 @@ test("Antigravity PostToolUse observes tools and Stop handles attribution, board
     removeTempDirectory(directory);
   }
 });
+
+test("Antigravity PreInvocation omits noisy diagnostic banner when optional recall fails", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "nmg-ag-silent-"));
+  const output: string[] = [];
+  try {
+    const hook = new AntigravityHook(
+      {
+        dataDirectory: directory,
+        environment: { NMG_ENABLE_COORDINATION: "0" },
+        invoke: async () => {
+          throw new Error("daemon offline");
+        },
+        writeOutput: async (text) => {
+          output.push(text);
+        },
+      },
+      capabilities,
+    );
+
+    await hook.run({
+      hookEventName: "PreInvocation",
+      conversationId: convId,
+      invocationNum: 0,
+      cwd: directory,
+      lastUserInput: "What did we decide earlier?",
+    });
+    assert.deepEqual(JSON.parse(output[0]!), {});
+    assert.doesNotMatch(output.join("\n"), /nmg_diagnostics|optional context preparation/u);
+  } finally {
+    removeTempDirectory(directory);
+  }
+});

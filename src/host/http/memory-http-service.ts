@@ -21,6 +21,7 @@ import {
   explicitSearchLayout,
   type ExplicitSearchPageBudget,
 } from "../../surface/explicit-search-page.ts";
+import { createDisplayMemoryReferences } from "../../surface/memory-reference.ts";
 import { composeSearchSurface } from "../../surface/renderers/search.ts";
 import type { ComposedFrame } from "../../surface/surface-frame.ts";
 import { renderHttpProfileSupplement } from "./http-profile-view.ts";
@@ -103,6 +104,37 @@ function resolveBackfillLimit(explicit?: number): number {
   return Math.min(MAX_BACKFILL_LIMIT, candidate);
 }
 
+function singleClauseOrder(options: {
+  readonly presentationOrder?: SearchPresentationOrder;
+  readonly sortResultsByTime?: boolean;
+  readonly stablePromptPrefix?: boolean;
+}): SearchPresentationOrder {
+  if (options.presentationOrder) return options.presentationOrder;
+  return options.sortResultsByTime || options.stablePromptPrefix
+    ? "chronological"
+    : "session-chronological";
+}
+
+function singleClauseFocusQuery(
+  query: string,
+  options: { readonly focusPreview?: boolean; readonly stablePromptPrefix?: boolean },
+): string | undefined {
+  if (
+    options.focusPreview === false ||
+    (options.focusPreview === undefined && options.stablePromptPrefix === true)
+  ) {
+    return undefined;
+  }
+  return query;
+}
+
+function singleClauseMemoryReferences(
+  results: readonly MemorySearchResult[],
+  shortReferences: boolean | undefined,
+): Readonly<Record<string, string>> | undefined {
+  return shortReferences === false ? undefined : createDisplayMemoryReferences(results);
+}
+
 function singleClauseAdmission(
   exponent: number,
   admission: "statement" | "rendered" | "body" | undefined,
@@ -122,9 +154,11 @@ function singleClauseLayoutBudget(
   exponent: number,
   protectedPrefix: boolean,
   candidates: readonly MemorySearchResult[],
+  focusQuery: string | undefined,
 ) {
   return {
     ...layout,
+    query: focusQuery,
     maxCharacters,
     maxMemoryRows: limit,
     searchBodyOnly: budgetAdmission !== "rendered",
@@ -326,6 +360,8 @@ export class HttpMemoryService {
       readonly sortResultsByTime?: boolean;
       readonly presentationOrder?: SearchPresentationOrder;
       readonly focusPreview?: boolean;
+      readonly shortReferences?: boolean;
+      readonly stablePromptPrefix?: boolean;
       readonly lengthExponent?: number;
       readonly budgetAdmission?: "statement" | "rendered" | "body";
       readonly budget?: ExplicitSearchPageBudget;
@@ -352,20 +388,22 @@ export class HttpMemoryService {
       ? await this.appendCrossSessionTail(query, limit, baseRaw, options.now)
       : baseRaw;
     const candidates = deferResultLimit ? raw.results : raw.results.slice(0, limit);
-    const order: SearchPresentationOrder =
-      options.presentationOrder ??
-      (options.sortResultsByTime ? "chronological" : "session-chronological");
+    const order = singleClauseOrder(options);
     const results = orderClauseResults(candidates, order);
     const profile = this.options.preprocessMessages
       ? await this.profileSummary(query, options.now)
       : "";
     const selectionRanks = new Map(candidates.map(({ memory }, index) => [memory.id, index]));
+    const memoryReferences = singleClauseMemoryReferences(results, options.shortReferences);
+    const focusQuery = singleClauseFocusQuery(query, options);
     const frame = composeSearchSurface(
-      { ...raw, results: [...results], ...(options.focusPreview === false ? {} : { query }) },
+      { ...raw, results: [...results], query },
       {
         emptyText: "No NMG match.",
         includeGetHint: false,
+        includeRelativeScore: options.stablePromptPrefix ? false : undefined,
         groupBySession: order === "session-chronological",
+        memoryReferences,
         postamble: profile ? `\n${profile}` : "",
       },
       singleClauseLayoutBudget(
@@ -377,6 +415,7 @@ export class HttpMemoryService {
         exponent,
         raw !== baseRaw,
         candidates,
+        focusQuery,
       ),
       selectionRanks,
     );
