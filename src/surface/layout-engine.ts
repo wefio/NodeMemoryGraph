@@ -100,6 +100,7 @@ export function composeFrame(
     size,
     budget.searchBodyOnly ? Infinity : maximum,
   );
+  completeShortestPreviewGaps(rows, size, maximum, budget);
   orderForEmission(rows, order, format);
   const selected = Object.freeze(
     rows.map(({ row, density, renderedText }) => Object.freeze({ row, density, renderedText })),
@@ -178,6 +179,56 @@ function orderForEmission(
 
 export function snapshotSurfaceRow(row: SurfaceRow): SurfaceRow {
   return freezeSnapshot(structuredClone(row));
+}
+
+function shouldCompleteShortestGaps(maximum: number, budget: LayoutBudget): boolean {
+  if (!Number.isFinite(maximum) || budget.completeShortestGaps === false) return false;
+  return (
+    budget.completeShortestGaps === true ||
+    (budget.adaptiveDowngrade === true && budget.previewCodePoints === undefined)
+  );
+}
+
+function previewGapLength(current: MeasuredRow, expanded: MeasuredRow, bodyOnly: boolean): number {
+  return bodyOnly
+    ? expanded.bodyLength - current.bodyLength
+    : expanded.renderedText.length - current.renderedText.length;
+}
+
+function completeShortestPreviewGaps(
+  rows: MeasuredRow[],
+  size: OutputSize,
+  maximum: number,
+  budget: LayoutBudget,
+): void {
+  if (!shouldCompleteShortestGaps(maximum, budget)) return;
+  let remaining = maximum - size.length;
+  if (remaining <= 0) return;
+  const bodyOnly = Boolean(budget.searchBodyOnly);
+  const expandBudget: LayoutBudget = { ...budget, previewCodePoints: 0 };
+  const upgrades: Array<{ index: number; expanded: MeasuredRow; gap: number }> = [];
+  for (let index = 0; index < rows.length; index++) {
+    const current = rows[index]!;
+    if (
+      current.row.kind !== "search_candidate" ||
+      current.original.kind !== "search_candidate" ||
+      current.row.payload.preview === current.original.payload.preview
+    ) {
+      continue;
+    }
+    const expanded = measureRow(current.original, "full", expandBudget);
+    const gap = previewGapLength(current, expanded, bodyOnly);
+    if (gap > 0 && gap <= remaining) upgrades.push({ index, expanded, gap });
+  }
+  upgrades.sort((a, b) => a.gap - b.gap || a.index - b.index);
+  for (const { index, expanded, gap } of upgrades) {
+    if (gap > remaining) continue;
+    const current = rows[index]!;
+    size.update(current, -1);
+    size.update(expanded, 1);
+    rows[index] = expanded;
+    remaining -= gap;
+  }
 }
 
 function appendCompletePageRows(

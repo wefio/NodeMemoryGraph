@@ -101,6 +101,7 @@ export interface LayoutBudget {
   /** Charge displayed bodies only, ignoring IDs, labels, envelopes, chrome, and notices. */
   readonly searchBodyOnly?: boolean;
   readonly adaptiveDowngrade?: boolean;
+  readonly completeShortestGaps?: boolean;
   readonly cueReserve?: { minPageChars: number; maxChars: number; share: number };
 }
 

@@ -480,3 +480,40 @@ test("groupBySession with selectionRanks admits by relevance, groups by session,
     /Session sess-b:\n- `b1`[^\n]*\n- \[assistant\] `b2`[^\n]*\nSession sess-a:\n- `a1`/u,
   );
 });
+
+test("completeShortestGaps spends leftover budget on the smallest truncated preview gaps first", () => {
+  const longA = searchResultFixture("long-a", "Alpha " + "x".repeat(90));
+  const shortB = searchResultFixture("short-b", "Beta " + "y".repeat(25));
+  const midC = searchResultFixture("mid-c", "Gamma " + "z".repeat(45));
+  // With previewCodePoints=20 under searchBodyOnly, all three are truncated to 20 code points (60 chars total).
+  const baseFrame = composeSearchSurface(
+    { results: [longA, shortB, midC], relations: [] },
+    {},
+    { maxCharacters: 95, previewCodePoints: 20, searchBodyOnly: true },
+  );
+  const baseBodies = emitJson(baseFrame)
+    .filter((r) => r.kind === "search_candidate")
+    .map((r) => ({ id: r.id, preview: r.preview }));
+  assert.equal(baseBodies.length, 3);
+  assert.ok(
+    baseBodies.every(
+      (r) => r.preview !== longA.memory.statement && r.preview !== shortB.memory.statement,
+    ),
+  );
+
+  // Enabling completeShortestGaps upgrades short-b (gap ~10) first within remaining=35, leaving long-a truncated.
+  const completedFrame = composeSearchSurface(
+    { results: [longA, shortB, midC], relations: [] },
+    {},
+    { maxCharacters: 95, previewCodePoints: 20, searchBodyOnly: true, completeShortestGaps: true },
+  );
+  const completed = emitJson(completedFrame).filter((r) => r.kind === "search_candidate");
+  assert.deepEqual(
+    completed.map((r) => r.id),
+    ["long-a", "short-b", "mid-c"],
+  );
+  assert.equal(completed[1]!.preview, shortB.memory.statement);
+  assert.notEqual(completed[0]!.preview, longA.memory.statement);
+  const totalBodyLen = completed.reduce((sum, r) => sum + Array.from(r.preview).length, 0);
+  assert.ok(totalBodyLen <= 95, `expected body length <= 95, got ${totalBodyLen}`);
+});
