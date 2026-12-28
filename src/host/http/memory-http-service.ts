@@ -162,6 +162,7 @@ function singleClauseLayoutBudget(
     maxCharacters,
     maxMemoryRows: limit,
     searchBodyOnly: budgetAdmission !== "rendered",
+    completeShortestGaps: true,
     ...(deferResultLimit
       ? {
           searchDensity: {

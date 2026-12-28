@@ -54,6 +54,7 @@ import { selectExpectedCoverage, selectMmr } from "./operators/expected-coverage
 import { lengthAwareSelection } from "./operators/response-readout.ts";
 import { fitLocalLogOdds, rankLocalLogOdds } from "./operators/local-log-odds.ts";
 import { applyHop1RivetBoost } from "./operators/hop1-rivet.ts";
+import { applyCalendarWindowBoost } from "./operators/calendar-window-boost.ts";
 import { searchableMemory } from "./model.ts";
 import {
   capSupplementalTailScores,
@@ -615,6 +616,7 @@ function deferredRerankRows(
       (i) => page.normalizedStatements?.get(eligible[i]!.id) ?? eligible[i]!.statement,
       queryText,
     );
+    applyCalendarWindowBoost(combinedScores, queryText, (i) => eligible[i]!);
   }
   // Fit once across eligible rows, then score and project in one pass.
   for (let start = 0; start < eligible.length; start += DEFAULT_SEGMENT_CAPACITY) {
@@ -735,6 +737,7 @@ function buildColumnarRerankCandidates(
     (i) => normalizedStatements?.[eligibleIdx[i]!] ?? eligible[i]!.statement,
     queryText,
   );
+  applyCalendarWindowBoost(combinedScores, queryText, (i) => eligible[i]!);
   const candidates = new Array<RerankCandidate>(m);
   for (let i = 0; i < m; i++) {
     const idx = eligibleIdx[i]!;
