@@ -36,6 +36,8 @@ interface SpanScore {
 }
 
 const DEFAULT_MATCH_WINDOW_CODE_POINTS = 240;
+const MIN_MULTI_SNIPPET_WIDTH = 48;
+const MERGE_GAP_CODE_POINTS = 6;
 const MAX_TERMS = 32;
 const MAX_HITS_PER_TERM = 8;
 const MAX_BOUNDARY_SHIFT = 24;
@@ -159,22 +161,24 @@ function longestHitSpan(hits: readonly CodePointHit[]): readonly [number, number
   return [longest.start, longest.end];
 }
 
-export function findBestMatchSpan(
-  text: string,
-  query: string,
-  windowCodePoints = DEFAULT_MATCH_WINDOW_CODE_POINTS,
-): readonly [number, number] | undefined {
+function collectQueryHits(text: string, query: string): readonly CodePointHit[] {
   const terms = searchTerms(query.toLowerCase())
     .sort((a, b) => b.length - a.length)
     .slice(0, MAX_TERMS);
-  if (!terms.length) return undefined;
+  if (!terms.length) return [];
   const lower = text.toLowerCase();
   // Case expansion can invalidate offsets. Preserve the safe prefix in that case.
-  if (lower.length !== text.length) return undefined;
+  if (lower.length !== text.length) return [];
   const rawHits = collectRawHits(lower, terms);
-  if (!rawHits.length) return undefined;
+  if (!rawHits.length) return [];
+  return toCodePointHits(text, rawHits);
+}
 
-  const hits = toCodePointHits(text, rawHits);
+function bestSpanFromHits(
+  hits: readonly CodePointHit[],
+  windowCodePoints: number,
+): readonly [number, number] | undefined {
+  if (!hits.length) return undefined;
   const maxSpan = Math.max(1, windowCodePoints - 2);
   let best: SpanScore | null = null;
   for (let i = 0; i < hits.length; i++) {
@@ -182,6 +186,14 @@ export function findBestMatchSpan(
     if (candidate && isBetterSpan(candidate, best)) best = candidate;
   }
   return best ? [best.start, best.end] : longestHitSpan(hits);
+}
+
+export function findBestMatchSpan(
+  text: string,
+  query: string,
+  windowCodePoints = DEFAULT_MATCH_WINDOW_CODE_POINTS,
+): readonly [number, number] | undefined {
+  return bestSpanFromHits(collectQueryHits(text, query), windowCodePoints);
 }
 
 function makePrefixSlice(
@@ -241,6 +253,164 @@ function fitUtf16Budget(
   return [left, right];
 }
 
+function singleWindowSlice(
+  points: readonly string[],
+  width: number,
+  maxUtf16: number,
+  match: readonly [number, number],
+): FocusedPreviewSlice | null {
+  const [from, to] = match;
+  if (to - from > width - 2) return null;
+  const start = Math.min(
+    points.length - width + 1,
+    Math.max(0, Math.floor((from + to - width + 2) / 2)),
+  );
+  const rawRight = start + width - 2 >= points.length - 1 ? points.length : start + width - 2;
+  const alignedLeft = alignEdge(points, start, from, 1);
+  const alignedRight = alignEdge(points, rawRight, to, -1);
+  const fitted = fitUtf16Budget(points, alignedLeft, alignedRight, from, to, maxUtf16);
+  if (!fitted) return null;
+  const [left, right] = fitted;
+  const body = points.slice(left, right).join("").trim();
+  const rendered = (left > 0 ? "…" : "") + body + (right < points.length ? "…" : "");
+  return {
+    text: rendered,
+    bodyLength: rendered.length,
+    startOffset: left,
+    endOffset: right,
+    totalCodePoints: points.length,
+    truncatedStart: left > 0,
+    truncatedEnd: right < points.length,
+  };
+}
+
+function centerCoreSpan(
+  core: readonly [number, number],
+  budget: number,
+  totalLength: number,
+): readonly [number, number] {
+  const coreLen = core[1] - core[0];
+  const extra = Math.max(0, budget - coreLen);
+  const left = Math.max(0, core[0] - Math.floor(extra / 2));
+  const right = Math.min(totalLength, left + Math.max(coreLen, budget));
+  return [Math.max(0, right - Math.max(coreLen, budget)), right];
+}
+
+function twoSpanCost(
+  points: readonly string[],
+  l1: number,
+  r1: number,
+  l2: number,
+  r2: number,
+): { cp: number; utf16: number } {
+  const lead = Number(l1 > 0);
+  const tail = Number(r2 < points.length);
+  const cp = lead + (r1 - l1) + 1 + (r2 - l2) + tail;
+  const s1 = points.slice(l1, r1).join("").length;
+  const s2 = points.slice(l2, r2).join("").length;
+  return { cp, utf16: lead + s1 + 1 + s2 + tail };
+}
+
+function shrinkLongestMargin(
+  bounds: [number, number, number, number],
+  core1: readonly [number, number],
+  core2: readonly [number, number],
+): boolean {
+  const margins: readonly [number, number][] = [
+    [bounds[0] < core1[0] ? core1[0] - bounds[0] : 0, 0],
+    [bounds[1] > core1[1] ? bounds[1] - core1[1] : 0, 1],
+    [bounds[2] < core2[0] ? core2[0] - bounds[2] : 0, 2],
+    [bounds[3] > core2[1] ? bounds[3] - core2[1] : 0, 3],
+  ];
+  let bestSlot = -1;
+  let bestLen = 0;
+  for (const [len, slot] of margins) {
+    if (len > bestLen) {
+      bestLen = len;
+      bestSlot = slot;
+    }
+  }
+  if (bestSlot < 0) return false;
+  bounds[bestSlot] = bounds[bestSlot]! + (bestSlot === 0 || bestSlot === 2 ? 1 : -1);
+  return true;
+}
+
+function fitTwoSpanBudget(
+  points: readonly string[],
+  initial: readonly [number, number, number, number],
+  core1: readonly [number, number],
+  core2: readonly [number, number],
+  maxCp: number,
+  maxUtf16: number,
+): readonly [number, number, number, number] | null {
+  const bounds: [number, number, number, number] = [...initial];
+  for (;;) {
+    const cost = twoSpanCost(points, bounds[0], bounds[1], bounds[2], bounds[3]);
+    if (cost.cp <= maxCp && cost.utf16 <= maxUtf16) return bounds;
+    if (!shrinkLongestMargin(bounds, core1, core2)) return null;
+  }
+}
+
+function uncoveredHits(
+  hits: readonly CodePointHit[],
+  windowStart: number,
+  windowEnd: number,
+): CodePointHit[] {
+  const covered = new Set<number>();
+  for (const hit of hits) {
+    if (hit.start >= windowStart && hit.end <= windowEnd) covered.add(hit.termIndex);
+  }
+  return hits.filter((hit) => !covered.has(hit.termIndex));
+}
+
+function tryMultiSnippetSlice(
+  points: readonly string[],
+  maxUtf16: number,
+  width: number,
+  hits: readonly CodePointHit[],
+  primary: readonly [number, number],
+): FocusedPreviewSlice | null {
+  if (width < MIN_MULTI_SNIPPET_WIDTH || hits.length < 2) return null;
+  const coverStart = primary[1] < width ? 0 : primary[0];
+  const coverEnd = primary[1] < width ? width : primary[1];
+  const remaining = uncoveredHits(hits, coverStart, coverEnd);
+  if (!remaining.length) return null;
+  const secondary = bestSpanFromHits(remaining, Math.max(12, Math.floor(width / 2)));
+  if (!secondary) return null;
+
+  const [core1, core2] = primary[0] <= secondary[0] ? [primary, secondary] : [secondary, primary];
+  const half = Math.floor((width - 3) / 2);
+  const [rawL1, rawR1] = centerCoreSpan(core1, half, points.length);
+  const [rawL2, rawR2] = centerCoreSpan(core2, width - 3 - half, points.length);
+  if (rawR1 + MERGE_GAP_CODE_POINTS >= rawL2) {
+    return singleWindowSlice(points, width, maxUtf16, [core1[0], Math.max(core1[1], core2[1])]);
+  }
+
+  const l1 = alignEdge(points, rawL1, core1[0], 1);
+  const r1 = alignEdge(points, Math.min(rawR1, core2[0] - 1), core1[1], -1);
+  const l2 = alignEdge(points, Math.max(rawL2, r1 + 1), core2[0], 1);
+  const r2 = alignEdge(points, rawR2, core2[1], -1);
+  if (r1 >= l2) {
+    return singleWindowSlice(points, width, maxUtf16, [core1[0], Math.max(core1[1], core2[1])]);
+  }
+
+  const fitted = fitTwoSpanBudget(points, [l1, r1, l2, r2], core1, core2, width, maxUtf16);
+  if (!fitted) return null;
+  const [fl1, fr1, fl2, fr2] = fitted;
+  const seg1 = points.slice(fl1, fr1).join("").trim();
+  const seg2 = points.slice(fl2, fr2).join("").trim();
+  const rendered = (fl1 > 0 ? "…" : "") + seg1 + "…" + seg2 + (fr2 < points.length ? "…" : "");
+  return {
+    text: rendered,
+    bodyLength: rendered.length,
+    startOffset: fl1,
+    endOffset: fr2,
+    totalCodePoints: points.length,
+    truncatedStart: fl1 > 0,
+    truncatedEnd: fr2 < points.length,
+  };
+}
+
 export function sliceFocusedPreview(
   text: string,
   limit: number,
@@ -263,37 +433,17 @@ export function sliceFocusedPreview(
   if (prefix === text || limit < 3 || !matchOrQuery) return prefixSlice;
 
   const width = Array.from(prefix).length;
-  const match =
-    typeof matchOrQuery === "string" ? findBestMatchSpan(text, matchOrQuery, width) : matchOrQuery;
+  const hits = typeof matchOrQuery === "string" ? collectQueryHits(text, matchOrQuery) : [];
+  const match = typeof matchOrQuery === "string" ? bestSpanFromHits(hits, width) : matchOrQuery;
   if (!match) return prefixSlice;
 
-  const [from, to] = match;
-  if (to < width || to - from > width - 2) return prefixSlice;
+  if (typeof matchOrQuery === "string") {
+    const multi = tryMultiSnippetSlice(points, prefix.length, width, hits, match);
+    if (multi) return multi;
+  }
 
-  // Moving the window must not displace a different row. Keep both the original
-  // code-point cap and the UTF-16 cost of the sentence-aligned prefix.
-  const start = Math.min(
-    points.length - width + 1,
-    Math.max(0, Math.floor((from + to - width + 2) / 2)),
-  );
-  const rawRight = start + width - 2 >= points.length - 1 ? points.length : start + width - 2;
-  const alignedLeft = alignEdge(points, start, from, 1);
-  const alignedRight = alignEdge(points, rawRight, to, -1);
-  const fitted = fitUtf16Budget(points, alignedLeft, alignedRight, from, to, prefix.length);
-  if (!fitted) return prefixSlice;
-
-  const [left, right] = fitted;
-  const body = points.slice(left, right).join("").trim();
-  const rendered = (left > 0 ? "…" : "") + body + (right < points.length ? "…" : "");
-  return {
-    text: rendered,
-    bodyLength: rendered.length,
-    startOffset: left,
-    endOffset: right,
-    totalCodePoints: points.length,
-    truncatedStart: left > 0,
-    truncatedEnd: right < points.length,
-  };
+  if (match[1] < width) return prefixSlice;
+  return singleWindowSlice(points, width, prefix.length, match) ?? prefixSlice;
 }
 
 export function focusedPreview(

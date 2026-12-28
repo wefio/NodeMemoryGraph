@@ -517,3 +517,38 @@ test("completeShortestGaps spends leftover budget on the smallest truncated prev
   const totalBodyLen = completed.reduce((sum, r) => sum + Array.from(r.preview).length, 0);
   assert.ok(totalBodyLen <= 95, `expected body length <= 95, got ${totalBodyLen}`);
 });
+
+test("sliceFocusedPreview shows distant multi-term hits within the automatic-recall budget", () => {
+  const text =
+    "Module layoutEngine handles frame packing and admission priorities cleanly. " +
+    "Filler context describing unrelated setup steps and cache configuration. ".repeat(6) +
+    "Final note: shortestGap fills leftover character budget without dropping rows.";
+  const prefix = focusedPreview(text, 160);
+  const slice = sliceFocusedPreview(text, 160, "layoutEngine shortestGap");
+  assert.ok(slice.text.includes("layoutEngine"), `missing start hit: ${slice.text}`);
+  assert.ok(slice.text.includes("shortestGap"), `missing end hit: ${slice.text}`);
+  assert.ok(slice.text.includes("…"), `expected ellipsis separator: ${slice.text}`);
+  assert.ok(Array.from(slice.text).length <= 160);
+  assert.ok(slice.text.length <= prefix.length);
+});
+
+test("sliceFocusedPreview merges overlapping or near-adjacent multi-term windows into one span", () => {
+  const text =
+    "Intro filler segment without matching tokens. ".repeat(4) +
+    "Alpha token appears here and beta token sits right nearby in the same paragraph. " +
+    "Trailing filler segment without matching tokens. ".repeat(4);
+  const slice = sliceFocusedPreview(text, 120, "alpha beta");
+  assert.ok(slice.text.includes("Alpha") && slice.text.includes("beta"));
+  const inner = slice.text.replace(/^…|…$/gu, "");
+  assert.ok(!inner.includes("…"), `expected merged continuous span, got: ${slice.text}`);
+  assert.ok(Array.from(slice.text).length <= 120);
+});
+
+test("sliceFocusedPreview leaves single-region prefix matches unchanged", () => {
+  const text =
+    "Both layoutEngine and shortestGap appear right at the beginning of this long record. " +
+    "Filler padding segment without relevant details. ".repeat(6);
+  const prefix = focusedPreview(text, 160);
+  const slice = sliceFocusedPreview(text, 160, "layoutEngine shortestGap");
+  assert.equal(slice.text, prefix);
+});
