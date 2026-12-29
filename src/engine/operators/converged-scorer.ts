@@ -14,7 +14,11 @@ import { SelectionState } from "./marginal-selection.ts";
 import { computeSessionScatter } from "./session-scatter.ts";
 import { computeSpeakerPrior } from "./speaker-prior.ts";
 import type { ScoredCandidateId, ScoredRanking } from "./rerank-types.ts";
-import { smoothSlotWeight, type SmoothHypergraphOptions } from "./hypergraph-joint.ts";
+import {
+  smoothSlotWeight,
+  type SmoothHypergraphOptions,
+  type SmoothTailOptions,
+} from "./hypergraph-joint.ts";
 import {
   CONVERGED_FEATURE_DIM,
   CONVERGED_FEATURE_NAMES,
@@ -597,6 +601,21 @@ export function scoreConvergedPrefix(
   if (local) return positiveReadout(local, matrix.numCandidates, k, preserveMinimum);
 }
 
+function tailLengthPenalty(statementLength: number, tail: SmoothTailOptions): number {
+  if (tail.lengthWeight <= 0 || statementLength <= tail.lengthFloor) return 0;
+  return -tail.lengthWeight * Math.log(statementLength / tail.lengthFloor);
+}
+
+function activeTailOptions(
+  opt: SmoothHypergraphOptions,
+  picks: number,
+  hasCandidates: boolean,
+): SmoothTailOptions | undefined {
+  const tail = opt.tail;
+  if (!hasCandidates || !tail || picks <= tail.freezeTop) return undefined;
+  return tail.turnWeight > 0 || tail.lengthWeight > 0 ? tail : undefined;
+}
+
 function canPrepareOrdinaryPrefix(
   n: number,
   opt: SmoothHypergraphOptions,
@@ -611,6 +630,7 @@ function collectOrdinaryBase(
   context: SelectionContext,
   speaker: Float64Array | undefined,
   scatter: Float64Array,
+  tail?: SmoothTailOptions,
 ) {
   const n = matrix.numCandidates;
   const base = new Float64Array(n);
@@ -620,8 +640,9 @@ function collectOrdinaryBase(
     const b = prefixAnchor(matrix, i) + (speaker?.[i] ?? 0) + scatter[i]!;
     base[i] = b;
     if (b < minimum) minimum = b;
+    const witness = tail ? b + tailLengthPenalty(context.candidates[i]!.statement.length, tail) : b;
     const session = context.candidates[i]!.sessionId;
-    if (session && b > (best.get(session) ?? -Infinity)) best.set(session, b);
+    if (session && witness > (best.get(session) ?? -Infinity)) best.set(session, witness);
   }
   return { base, minimum, best };
 }
@@ -643,9 +664,15 @@ function filterOrdinaryPrefix(
   return order.subarray(0, kept);
 }
 
-// Before feedback, k different sessions supply k lower-bound witnesses.
-// After any k-1 picks one witness is still unused and has no session decay.
-// Only ordinary competition can use this bound. Supplements retain every row.
+/**
+ * Bounded Top-K global prefix pruning contract:
+ * Before feedback or lazy residual evaluation, k distinct sessions supply k lower-bound
+ * witnesses (reduced by any non-positive tail length penalty when `opt.tail` is active).
+ * Any ranking signal integrated into `v3` must preserve upper-bound admissibility here
+ * and inside `pickSmoothSlot` rather than wrapping `v3` in an external full-pool rerank.
+ * Only ordinary competition uses this bound; supplements retain every row, and
+ * `buildTailPhaseState` rescues any pruned neighbor within `±turnRadius` of the frozen head.
+ */
 export function prepareOrdinaryPrefix(
   matrix: ConvergedInput,
   context: SelectionContext,
@@ -657,7 +684,8 @@ export function prepareOrdinaryPrefix(
   const speaker = resolveSpeakerPrior(opt, context);
   const scatter = resolveSessionScatter(matrix, opt, context);
   if (!scatter) return;
-  const { base, minimum, best } = collectOrdinaryBase(matrix, context, speaker, scatter);
+  const tail = activeTailOptions(opt, limit, true);
+  const { base, minimum, best } = collectOrdinaryBase(matrix, context, speaker, scatter, tail);
   if (best.size < limit) return;
   const floor =
     Float64Array.from(best.values()).sort()[best.size - limit]! - CONVERGED_RESIDUAL_ALPHA;
@@ -734,26 +762,146 @@ function smoothOrder(
   return order.filter((i) => upper[i]! >= cutoff);
 }
 
-function pickSmoothSlot(
+interface TailPhaseState {
+  readonly order: Uint32Array;
+  readonly upper: Float64Array;
+  readonly delta: Float64Array;
+  readonly seen: Uint8Array;
+  readonly shift: number;
+  readonly rescuedCount: number;
+  readonly deltaFor: (i: number) => number;
+}
+
+type TailCandidateMeta = SelectionContext["candidates"][number];
+
+function collectHeadAnchorTurns(
+  pickedHead: readonly number[],
+  rows: readonly TailCandidateMeta[],
+): Map<string, number[]> {
+  const anchors = new Map<string, number[]>();
+  for (const idx of pickedHead) {
+    const row = rows[idx];
+    if (
+      !row?.sessionId ||
+      typeof row.turnOrdinal !== "number" ||
+      !Number.isFinite(row.turnOrdinal)
+    ) {
+      continue;
+    }
+    const list = anchors.get(row.sessionId);
+    if (list) list.push(row.turnOrdinal);
+    else anchors.set(row.sessionId, [row.turnOrdinal]);
+  }
+  return anchors;
+}
+
+function minAnchorDistance(turn: number, anchorTurns: readonly number[], radius: number): number {
+  let minDist = Infinity;
+  for (const anchorTurn of anchorTurns) {
+    const dist = Math.abs(turn - anchorTurn);
+    if (dist <= radius && dist < minDist) minDist = dist;
+  }
+  return minDist;
+}
+
+function collectTailNeighborBonuses(
+  pickedHead: readonly number[],
+  used: Uint8Array,
+  rows: readonly TailCandidateMeta[],
+  tail: SmoothTailOptions,
+): Map<number, number> {
+  const bonuses = new Map<number, number>();
+  if (tail.turnWeight <= 0 || tail.turnRadius <= 0) return bonuses;
+  const anchors = collectHeadAnchorTurns(pickedHead, rows);
+  if (anchors.size === 0) return bonuses;
+  for (let i = 0; i < rows.length; i++) {
+    if (used[i]) continue;
+    const row = rows[i]!;
+    if (
+      !row.sessionId ||
+      typeof row.turnOrdinal !== "number" ||
+      !Number.isFinite(row.turnOrdinal)
+    ) {
+      continue;
+    }
+    const anchorTurns = anchors.get(row.sessionId);
+    if (!anchorTurns) continue;
+    const dist = minAnchorDistance(row.turnOrdinal, anchorTurns, tail.turnRadius);
+    if (dist <= tail.turnRadius) bonuses.set(i, tail.turnWeight / (1 + dist));
+  }
+  return bonuses;
+}
+
+function buildTailPhaseState(
+  pool: SmoothPool,
+  order: Uint32Array,
+  used: Uint8Array,
+  pickedHead: readonly number[],
+  rows: readonly TailCandidateMeta[],
+  tail: SmoothTailOptions,
+): TailPhaseState {
+  const n = pool.base.length;
+  const neighborBonuses = collectTailNeighborBonuses(pickedHead, used, rows, tail);
+  const seen = new Uint8Array(n);
+  const indices: number[] = [];
+  for (let j = 0; j < order.length; j++) {
+    const i = order[j]!;
+    if (used[i] || seen[i]) continue;
+    seen[i] = 1;
+    indices.push(i);
+  }
+  let rescuedCount = 0;
+  for (const i of neighborBonuses.keys()) {
+    if (used[i] || seen[i]) continue;
+    seen[i] = 1;
+    indices.push(i);
+    rescuedCount++;
+  }
+  const delta = new Float64Array(n);
+  const upper = new Float64Array(n);
+  let maxNegPenalty = 0;
+  for (const i of indices) {
+    const lenPen = tailLengthPenalty(rows[i]!.statement.length, tail);
+    const d = (neighborBonuses.get(i) ?? 0) + lenPen;
+    delta[i] = d;
+    upper[i] = pool.upper[i]! + d;
+    if (-lenPen > maxNegPenalty) maxNegPenalty = -lenPen;
+  }
+  const tailOrder = Uint32Array.from(indices);
+  tailOrder.sort((a, b) => (upper[a]! < upper[b]! ? 1 : upper[a]! > upper[b]! ? -1 : a - b));
+  const deltaFor = (i: number) =>
+    seen[i] ? delta[i]! : tailLengthPenalty(rows[i]!.statement.length, tail);
+  return {
+    order: tailOrder,
+    upper,
+    delta,
+    seen,
+    shift: pool.shift + maxNegPenalty,
+    rescuedCount,
+    deltaFor,
+  };
+}
+
+function scanBestSmoothCandidate(
   pool: SmoothPool,
   order: Uint32Array,
   used: Uint8Array,
   w: number,
-  slot: number,
+  upper: Float64Array,
+  shift: number,
+  delta: Float64Array | undefined,
   state?: SelectionState,
-) {
-  const { base, bonus, upper, shift, exact } = pool;
-  const extra = state?.supplement(slot, used, (i) => exact(i) + w * bonus(i) + shift);
-  if (extra !== undefined) return extra;
-  // Compare unshifted scores on the first slot to preserve rounding ties.
-  const decay = slot > 1 && state?.options.sessionDecay ? state : undefined;
+  decay?: SelectionState,
+): number {
+  const { base, bonus, exact } = pool;
+  const boundShift = decay ? shift : 0;
   let best = -1,
     bestScore = -Infinity;
   for (let j = 0; j < order.length; j++) {
     const i = order[j]!;
-    if (state && upper[i]! + (decay ? shift : 0) < bestScore) break;
+    if (state && upper[i]! + boundShift < bestScore) break;
     if (used[i]) continue;
-    const value = exact(i) + w * bonus(i);
+    const value = exact(i) + w * bonus(i) + (delta ? delta[i]! : 0);
     const score = decay ? decay.score(i, value + shift) : value;
     if (score > bestScore || (score === bestScore && preferBase(base, i, best))) {
       bestScore = score;
@@ -761,6 +909,38 @@ function pickSmoothSlot(
     }
   }
   return best;
+}
+
+function pickSmoothSlot(
+  pool: SmoothPool,
+  order: Uint32Array,
+  used: Uint8Array,
+  w: number,
+  slot: number,
+  state?: SelectionState,
+  tailPhase?: TailPhaseState,
+) {
+  const upper = tailPhase?.upper ?? pool.upper;
+  const shift = tailPhase?.shift ?? pool.shift;
+  const extra = state?.supplement(
+    slot,
+    used,
+    (i) => pool.exact(i) + w * pool.bonus(i) + (tailPhase ? tailPhase.deltaFor(i) : 0) + shift,
+  );
+  if (extra !== undefined) return extra;
+  // Compare unshifted scores on the first slot to preserve rounding ties.
+  const decay = slot > 1 && state?.options.sessionDecay ? state : undefined;
+  return scanBestSmoothCandidate(
+    pool,
+    order,
+    used,
+    w,
+    upper,
+    shift,
+    tailPhase?.delta,
+    state,
+    decay,
+  );
 }
 
 function preferBase(base: Float64Array, i: number, best: number) {
@@ -818,6 +998,42 @@ function matchOrdinaryPrefix(
   return maxW >= 0 && maxW <= prepared.maxWeight ? prepared : undefined;
 }
 
+function maybeEnterTailPhase(
+  pool: SmoothPool,
+  order: Uint32Array,
+  used: Uint8Array,
+  pickedHead: readonly number[],
+  slot: number,
+  tail?: SmoothTailOptions,
+  tailRows?: readonly TailCandidateMeta[],
+  count?: (key: string, n: number) => void,
+): TailPhaseState | undefined {
+  if (!tail || !tailRows || slot !== tail.freezeTop + 1) return undefined;
+  const phase = buildTailPhaseState(pool, order, used, pickedHead, tailRows, tail);
+  if (phase.rescuedCount > 0) count?.("tailNeighborRescued", phase.rescuedCount);
+  return phase;
+}
+
+function recordSmoothSlotScore(
+  pool: SmoothPool,
+  i: number,
+  w: number,
+  slot: number,
+  prevScore: number,
+  id: string,
+  state?: SelectionState,
+  tailPhase?: TailPhaseState,
+): { score: number; entry: ScoredCandidateId } {
+  const shift = tailPhase?.shift ?? pool.shift;
+  const delta = tailPhase ? tailPhase.deltaFor(i) : 0;
+  const raw = pool.exact(i) + w * pool.bonus(i) + delta + shift;
+  const score = Math.min(prevScore, state ? state.score(i, raw) : raw);
+  state?.accept(i, slot);
+  const entry: ScoredCandidateId =
+    state?.lastTailPick === i ? { id, score, tailPick: true } : { id, score };
+  return { score, entry };
+}
+
 function selectSmoothPrefixSlots(
   pool: SmoothPool,
   order: Uint32Array,
@@ -826,22 +1042,33 @@ function selectSmoothPrefixSlots(
   picks: number,
   opt: SmoothHypergraphOptions,
   state?: SelectionState,
+  tail?: SmoothTailOptions,
+  tailRows?: readonly TailCandidateMeta[],
+  count?: (key: string, n: number) => void,
 ) {
   const scores: ScoredCandidateId[] = [];
+  const pickedHead: number[] = [];
+  let tailPhase: TailPhaseState | undefined;
   let prevScore = Infinity;
   for (let s = 1; s <= picks; s++) {
+    tailPhase ??= maybeEnterTailPhase(pool, order, used, pickedHead, s, tail, tailRows, count);
     const w = smoothSlotWeight(s, opt);
-    const i = pickSmoothSlot(pool, order, used, w, s, state);
+    const i = pickSmoothSlot(pool, tailPhase?.order ?? order, used, w, s, state, tailPhase);
     if (i === -1) break;
     used[i] = 1;
-    const raw = pool.exact(i) + w * pool.bonus(i) + pool.shift;
-    prevScore = Math.min(prevScore, state ? state.score(i, raw) : raw);
-    state?.accept(i, s);
-    scores.push({
-      id: candidates[i]!.id,
-      score: prevScore,
-      ...(state?.lastTailPick === i ? { tailPick: true } : {}),
-    });
+    if (tail && s <= tail.freezeTop) pickedHead.push(i);
+    const recorded = recordSmoothSlotScore(
+      pool,
+      i,
+      w,
+      s,
+      prevScore,
+      candidates[i]!.id,
+      state,
+      tailPhase,
+    );
+    prevScore = recorded.score;
+    scores.push(recorded.entry);
   }
   return { scores, prevScore };
 }
@@ -863,7 +1090,13 @@ function appendUnpickedSmoothRows(
   }
 }
 
-/** Full eligible pool, with residuals evaluated once on first competitive use. */
+/**
+ * Full eligible pool, with residuals evaluated lazily on first competitive use.
+ * Preserves bounded Top-K upper-bound pruning and early stopping: when `opt.tail`
+ * is active (`picks > opt.tail.freezeTop`), slots `1..freezeTop` stay unchanged
+ * and phase 2 updates upper bounds in place with `±turnRadius` neighbor boosts
+ * (rescuing pruned neighbors only) plus non-positive excess-length penalties.
+ */
 export function scoreSmoothHypergraphPrefix(
   matrix: ConvergedInput,
   h2: Float64Array | 0,
@@ -877,6 +1110,7 @@ export function scoreSmoothHypergraphPrefix(
   const n = matrix.numCandidates;
   const k = limit !== undefined ? Math.min(n, Math.max(1, limit)) : undefined;
   const picks = k ?? Math.min(n, 40);
+  const tail = activeTailOptions(opt, picks, Boolean(context?.candidates));
   const maxW = smoothSlotWeight(picks, opt);
   const state = SelectionState.create(
     opt.selection,
@@ -906,6 +1140,9 @@ export function scoreSmoothHypergraphPrefix(
     picks,
     opt,
     state,
+    tail,
+    context?.candidates,
+    count,
   );
   if (k === undefined && picks < n) {
     appendUnpickedSmoothRows(pool, order, used, candidates, prevScore, scores);
