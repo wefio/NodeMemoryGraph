@@ -13,9 +13,16 @@ import type {
   MemoryStorageState,
   MemoryWriteEvent,
   NodeRelation,
+  RecordFollowUpInput,
   RememberResult,
   RecordClaimOutcomesInput,
+  SuppressFollowUpInput,
 } from "./types.ts";
+import {
+  applyFollowUpObservation,
+  applyFollowUpSuppression,
+  followUpEdgeId,
+} from "./follow-up-edges.ts";
 import { recordClaimOutcomes } from "./claim-outcomes.ts";
 import {
   changeResolution,
@@ -98,6 +105,18 @@ export type LifecyclePlanPayload =
       readonly action: "linkMemories";
       readonly namespace: string;
       readonly input: LinkMemoriesInput;
+      readonly now: string;
+    }
+  | {
+      readonly action: "recordFollowUp";
+      readonly namespace: string;
+      readonly input: RecordFollowUpInput;
+      readonly now: string;
+    }
+  | {
+      readonly action: "suppressFollowUp";
+      readonly namespace: string;
+      readonly input: SuppressFollowUpInput;
       readonly now: string;
     }
   | {
@@ -236,6 +255,62 @@ async function planLinkMemories(
     origin: "explicit",
     createdAt: now,
   };
+  plan.put({ kind: "memoryRelation", value: result });
+  return { result, ids: [result.id] };
+}
+
+async function requireFollowUpEndpoints(
+  plan: MemoryPlan,
+  sourceMemoryId: string,
+  targetMemoryId: string,
+): Promise<void> {
+  const rows = await plan.find({
+    kind: "memory",
+    ids: [sourceMemoryId, targetMemoryId],
+  });
+  const memories = rows.flatMap((row) => (row.kind === "memory" ? [row.value] : []));
+  if (memories.length !== 2 || memories.some((m) => m.status === "deleted")) {
+    throw new Error("Follow-up edges require two accessible memories");
+  }
+}
+
+async function loadFollowUpEdge(
+  plan: MemoryPlan,
+  id: string,
+): Promise<MemoryRelationRecord | undefined> {
+  const existing = await plan.find({ kind: "memoryRelation", ids: [id] });
+  const match = existing.find(
+    (entity) => entity.kind === "memoryRelation" && entity.value.id === id,
+  );
+  return match?.kind === "memoryRelation" ? match.value : undefined;
+}
+
+async function planRecordFollowUp(
+  plan: MemoryPlan,
+  payload: Extract<LifecyclePlanPayload, { action: "recordFollowUp" }>,
+): Promise<PlannedGraphOutput<MemoryRelationRecord>> {
+  const { input, now, namespace } = payload;
+  await requireFollowUpEndpoints(plan, input.sourceMemoryId, input.targetMemoryId);
+  const id = followUpEdgeId(namespace, input.sourceMemoryId, input.targetMemoryId);
+  const existing = await loadFollowUpEdge(plan, id);
+  const result = applyFollowUpObservation(existing, input, id, now);
+  if (result !== existing) {
+    plan.put({ kind: "memoryRelation", value: result });
+  }
+  return { result, ids: [result.id] };
+}
+
+async function planSuppressFollowUp(
+  plan: MemoryPlan,
+  payload: Extract<LifecyclePlanPayload, { action: "suppressFollowUp" }>,
+): Promise<PlannedGraphOutput<MemoryRelationRecord>> {
+  const { input, now, namespace } = payload;
+  const id = followUpEdgeId(namespace, input.sourceMemoryId, input.targetMemoryId);
+  const existing = await loadFollowUpEdge(plan, id);
+  if (!existing) {
+    await requireFollowUpEndpoints(plan, input.sourceMemoryId, input.targetMemoryId);
+  }
+  const result = applyFollowUpSuppression(existing, input, id, now);
   plan.put({ kind: "memoryRelation", value: result });
   return { result, ids: [result.id] };
 }
@@ -465,6 +540,10 @@ const LIFECYCLE_HANDLERS: Record<LifecyclePlanPayload["action"], LifecycleAction
     planLinkNodes(plan, p as Extract<LifecyclePlanPayload, { action: "linkNodes" }>),
   linkMemories: (plan, p) =>
     planLinkMemories(plan, p as Extract<LifecyclePlanPayload, { action: "linkMemories" }>),
+  recordFollowUp: (plan, p) =>
+    planRecordFollowUp(plan, p as Extract<LifecyclePlanPayload, { action: "recordFollowUp" }>),
+  suppressFollowUp: (plan, p) =>
+    planSuppressFollowUp(plan, p as Extract<LifecyclePlanPayload, { action: "suppressFollowUp" }>),
   withdraw: (plan, p) => {
     const payload = p as Extract<LifecyclePlanPayload, { action: "withdraw" }>;
     return planWithdraw(plan, payload.memoryId, payload.sessionId, payload.cascadeLineage);

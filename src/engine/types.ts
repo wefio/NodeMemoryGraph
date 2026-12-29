@@ -223,6 +223,7 @@ export type NodeRelationType =
   | "depends_on"
   | "derived_from"
   | "exception_to"
+  | "followed_by"
   | "is_a"
   | "part_of"
   | "related_to"
@@ -231,6 +232,35 @@ export type NodeRelationType =
   | "distinct_from"
   | "supports"
   | "supersedes";
+
+export interface FollowUpStats {
+  hits: number;
+  trials: number;
+  lastSeenAt: string;
+  lastHitSessionId?: string;
+  lastTrialSessionId?: string;
+  suppressed?: boolean;
+}
+
+export interface SearchFollowUpSignal {
+  hits: number;
+  trials: number;
+  sourceMemoryId: string;
+}
+
+export interface RecordFollowUpInput {
+  sourceMemoryId: string;
+  targetMemoryId: string;
+  sessionId: string;
+  outcome?: "hit" | "miss";
+  userInitiated?: boolean;
+}
+
+export interface SuppressFollowUpInput {
+  sourceMemoryId: string;
+  targetMemoryId: string;
+  suppressed?: boolean;
+}
 
 export interface MemoryRelationRecord {
   id: string;
@@ -242,8 +272,9 @@ export interface MemoryRelationRecord {
   weight: number;
   status: "consolidated" | "demoted";
   direction: "both" | "source->target" | "target->source";
-  origin: "explicit" | "supersedes" | "related" | "node_edge";
+  origin: "explicit" | "supersedes" | "related" | "node_edge" | "follow_up";
   createdAt: string;
+  followUp?: FollowUpStats;
 }
 
 export interface LinkMemoriesInput {
@@ -923,6 +954,8 @@ export interface MemorySearchResult {
     | "same_event_day";
   /** True when adjacency was annotated on a result already selected by ranking. */
   rankedNeighborhood?: true;
+  /** Recurring cross-session follow-up signal surfaced from `followed_by` edges or online consensus. */
+  followUp?: SearchFollowUpSignal;
   /** Query terms that literally appear in the candidate (lexical matches).
    *  Empty for pure-semantic/route recalls. */
   hitTerms?: string[];
