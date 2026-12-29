@@ -3,6 +3,7 @@ import { CANONICAL_EVENT_TIME_GLOB } from "../../engine/event-time.ts";
 import { normalizeStatement } from "../../engine/memory-normalization.ts";
 import { serializeScope } from "../../engine/scope.ts";
 import { ftsExpression, surfaceTrigramExpression } from "../../engine/operators/search-ranking.ts";
+import { fallbackLexicalMemoryScores } from "./sqlite-lexical-fallback.ts";
 import { USER_PROFILE_SCOPE, userProfileMatch } from "../../engine/user-profile.ts";
 import type {
   ClaimOutcomeEvent,
@@ -1109,6 +1110,38 @@ export function readRelationalProfileEvidenceLinks(
   return result;
 }
 
+function readFallbackLexicalSearchRows(
+  db: DatabaseSync,
+  namespace: string,
+  query: MemoryLexicalSearchQuery,
+  filter: ReturnType<typeof buildMemoryQueryFilter>,
+  visClauses: readonly string[],
+  visBind: readonly (string | number)[],
+  limit: number,
+  offset: number,
+): Array<Record<string, unknown>> {
+  if (!query.text) return [];
+  const rescued = fallbackLexicalMemoryScores(
+    db,
+    namespace,
+    query.text,
+    undefined,
+    Math.max(limit, 64),
+  );
+  if (!rescued.size) return [];
+  const ids = [...rescued.keys()];
+  const placeholders = ids.map(() => "?").join(",");
+  const rows = db
+    .prepare(
+      `SELECT ${MEMORY_SELECT_COLUMNS}
+       FROM nmg_memories m
+       WHERE ${filter.sql} AND m.id IN (${placeholders}) AND ${visClauses.join(" AND ")}`,
+    )
+    .all(...filter.bind, ...ids, ...visBind) as Array<Record<string, unknown>>;
+  rows.sort((a, b) => (rescued.get(String(b.id)) ?? 0) - (rescued.get(String(a.id)) ?? 0));
+  return rows.slice(offset, offset + limit);
+}
+
 /** Indexed FTS5 + visibility + limit pushdown for lexical recall (hydrates only surviving limit rows). */
 export function readRelationalLexicalSearchPage(
   db: DatabaseSync,
@@ -1117,7 +1150,6 @@ export function readRelationalLexicalSearchPage(
 ): MemorySearchResult[] {
   const { limit, offset } = queryBounds(query.baseQuery);
   const fts = resolveTextFtsJoin(namespace, "memory", query.text);
-  if (fts.emptyFts) return [];
   const filter = buildMemoryQueryFilter(namespace, query.baseQuery, "m");
   const visClauses: string[] = [];
   const visBind: (string | number)[] = [];
@@ -1140,6 +1172,21 @@ export function readRelationalLexicalSearchPage(
     now: query.now,
   });
 
+  const pageLimit = Math.min(limit, query.limit);
+  if (fts.emptyFts) {
+    const rescued = readFallbackLexicalSearchRows(
+      db,
+      namespace,
+      query,
+      filter,
+      visClauses,
+      visBind,
+      pageLimit,
+      offset,
+    );
+    return hydrateSearchResultsFromRows(db, namespace, rescued, {});
+  }
+
   const from = fts.fromSql
     ? `${fts.fromSql} CROSS JOIN nmg_memories m ON m.namespace = ? AND m.id = fts_id`
     : "nmg_memories m";
@@ -1147,7 +1194,7 @@ export function readRelationalLexicalSearchPage(
     ...(fts.fromSql ? [...fts.bind, namespace] : []),
     ...filter.bind,
     ...visBind,
-    Math.min(limit, query.limit),
+    pageLimit,
     offset,
   ];
   const order = fts.fromSql ? "fts_rank, m.rowid DESC, m.id" : "m.id";
@@ -1160,6 +1207,19 @@ export function readRelationalLexicalSearchPage(
        LIMIT ? OFFSET ?`,
     )
     .all(...allBind) as Array<Record<string, unknown>>;
+  if (!rows.length && query.text) {
+    const rescued = readFallbackLexicalSearchRows(
+      db,
+      namespace,
+      query,
+      filter,
+      visClauses,
+      visBind,
+      pageLimit,
+      offset,
+    );
+    return hydrateSearchResultsFromRows(db, namespace, rescued, {});
+  }
   return hydrateSearchResultsFromRows(db, namespace, rows, {});
 }
 
