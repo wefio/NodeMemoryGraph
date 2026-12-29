@@ -604,9 +604,9 @@ test("NMG prompt keeps a stable policy prefix; dynamic recall goes to the traili
   assert.equal(second, stablePrefix);
   assert.equal(SKILLOPT_POLICY_CHANNELS.agent.text, canonical);
   assert.equal(MEMORY_POLICY, `<nmg_policy>\n${canonical}\n</nmg_policy>`);
-  assert.match(MEMORY_POLICY, /stay responsible for what is actually true and complete/);
+  assert.match(MEMORY_POLICY, /stay responsible for what is actually true and fitting/);
   assert.match(MEMORY_POLICY, /Finding no useful memory is a valid result/);
-  assert.match(MEMORY_POLICY, /don't treat candidate count or topic match as completeness/);
+  assert.match(MEMORY_POLICY, /let unrelated cues pass quietly/);
   assert.match(MEMORY_POLICY, /unconfirmed assistant proposals/);
 
   const dynamic = composeNmgContextMessage([{ purpose: "material", body: "first candidate" }]);
