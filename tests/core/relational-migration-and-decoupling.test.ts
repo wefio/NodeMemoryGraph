@@ -241,8 +241,14 @@ test("authoritative SQLite round-trips all fields losslessly without creating or
       ...(await backend.scan(view, { kind: "history", ids: ["hist-raw"] })),
       ...(await backend.scan(view, { kind: "history", ids: ["hist-explicit"] })),
     ];
-    assert.deepEqual(gotHistA, evA);
-    assert.deepEqual(gotHistB, evB);
+    assert.equal(gotHistA?.kind, "history");
+    assert.equal(gotHistB?.kind, "history");
+    const { writeSequence: seqA, ...histAWithoutSeq } = gotHistA.value;
+    const { writeSequence: seqB, ...histBWithoutSeq } = gotHistB.value;
+    assert.equal(seqA, 1);
+    assert.equal(seqB, 2);
+    assert.deepEqual({ kind: "history", value: histAWithoutSeq }, evA);
+    assert.deepEqual({ kind: "history", value: histBWithoutSeq }, evB);
 
     const [gotNode] = await backend.scan(view, { kind: "node", ids: ["node-full"] });
     assert.deepEqual(gotNode, node);
