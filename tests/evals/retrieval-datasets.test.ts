@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-import { loadDataset, unwrapPersonaQuery } from "../../evals/retrieval/datasets.ts";
+import { DATASET_NAMES, loadDataset, unwrapPersonaQuery } from "../../evals/retrieval/datasets.ts";
 
 function fixtureRoot(): string {
   return mkdtempSync(join(tmpdir(), "nmg-retrieval-datasets-"));
@@ -95,54 +95,11 @@ test("PersonaMem loader unwraps serialized user_query dict wrappers", () => {
   assert.equal(dataset.questions[0]?.query, "What's my tea preference?");
 });
 
-test("HaluMem loader exposes an explicit gold-memory retrieval arm", () => {
-  const root = fixtureRoot();
-  const base = join(root, "halumem");
-  mkdirSync(base, { recursive: true });
-  writeFileSync(
-    join(base, "HaluMem-Medium.jsonl"),
-    `${JSON.stringify({
-      uuid: "user-1",
-      sessions: [
-        {
-          session_id: "session-1",
-          memory_points: [
-            {
-              memory_content: "Martin Mark's birth date is 1996-08-02",
-              memory_type: "Personal Information",
-            },
-          ],
-          dialogue: [{ role: "user", content: "I was born on 1996-08-02." }],
-          questions: [
-            {
-              question: "When was Martin Mark born?",
-              question_type: "Memory Retrieval",
-              evidence: [
-                {
-                  memory_content: "Martin Mark's birth date is 1996-08-02",
-                  memory_type: "Personal Information",
-                },
-              ],
-            },
-            { question: "What is not known?", question_type: "Memory Boundary", evidence: [] },
-          ],
-        },
-      ],
-    })}\n`,
-  );
-
-  const dataset = loadDataset("halumem", { full: true }, root);
-  assert.equal(dataset.direction, "gold-in-candidate");
-  assert.match(dataset.sampleNote, /gold-memory retrieval arm/);
-  assert.deepEqual(
-    dataset.conversations[0]?.messages.map((message) => message.content),
-    ["Martin Mark's birth date is 1996-08-02"],
-  );
-  assert.deepEqual(dataset.questions[0]?.golds, ["Martin Mark's birth date is 1996-08-02"]);
-  assert.deepEqual(dataset.questions[1]?.golds, []);
+test("retrieval DATASET_NAMES excludes HaluMem and keeps the four gold-evidence suites", () => {
+  assert.deepEqual(DATASET_NAMES, ["locomo", "longmemeval", "beam", "personamem"]);
 });
 
-test("LoCoMo loader converts its natural-language session time to an ISO timestamp", () => {
+test("LoCoMo loader prefers locomo_refined.json and falls back to locomo10.json", () => {
   const root = fixtureRoot();
   const base = join(root, "locomo");
   mkdirSync(base, { recursive: true });
@@ -156,11 +113,32 @@ test("LoCoMo loader converts its natural-language session time to an ISO timesta
           session_1_date_time: "1:56 pm on 8 May, 2023",
           session_1: [{ speaker: "Alice", dia_id: "D1:1", text: "I bought a telescope." }],
         },
-        qa: [{ question: "What did Alice buy?", evidence: ["D1:1"], category: 1 }],
+        qa: [{ question: "Fallback question?", evidence: ["D1:1"], category: 1 }],
       },
     ]),
   );
 
-  const dataset = loadDataset("locomo", { full: true }, root);
-  assert.equal(dataset.conversations[0]?.messages[0]?.chat_time, "2023-05-08T13:56:00.000Z");
+  const fallback = loadDataset("locomo", { full: true }, root);
+  assert.match(fallback.dataPath, /locomo10\.json$/u);
+  assert.equal(fallback.conversations[0]?.messages[0]?.chat_time, "2023-05-08T13:56:00.000Z");
+  assert.equal(fallback.questions[0]?.query, "Fallback question?");
+
+  writeFileSync(
+    join(base, "locomo_refined.json"),
+    JSON.stringify([
+      {
+        conversation: {
+          speaker_a: "Alice",
+          speaker_b: "Bob",
+          session_1_date_time: "1:56 pm on 8 May, 2023",
+          session_1: [{ speaker: "Alice", dia_id: "D1:1", text: "I bought a telescope." }],
+        },
+        qa: [{ question: "Refined question?", evidence: ["D1:1"], category: 1 }],
+      },
+    ]),
+  );
+
+  const refined = loadDataset("locomo", { full: true }, root);
+  assert.match(refined.dataPath, /locomo_refined\.json$/u);
+  assert.equal(refined.questions[0]?.query, "Refined question?");
 });
