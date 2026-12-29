@@ -166,6 +166,9 @@ test("memory policy blends cues heuristically and anticipates recurring follow-u
   assert.match(text, /\[follow-up M\/N sess\]/u);
   assert.match(text, /condition or context where a preference applies/u);
   assert.match(text, /distinguishing lasting commitments from passing remarks/u);
+  assert.match(text, /"profile": "user"/u);
+  assert.match(text, /grow organically/u);
+  assert.match(text, /recallTriggers/u);
 });
 
 test("memory policy exposes the independently verified claim-outcome boundary", () => {
