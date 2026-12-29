@@ -5,7 +5,7 @@ import {
   BLOCK_COLUMNS,
   columnsForBlocks,
   RELEVANCE_FEATURE_COUNT,
-} from "../../src/scheduler/orchestration/relevance-features.ts";
+} from "../../src/recall/relevance-features.ts";
 import { RelevanceModel, type RelevanceTrainingExample } from "../../src/lab/relevance-model.ts";
 
 /** A separable 1-feature problem: label = feature0 > 0. */

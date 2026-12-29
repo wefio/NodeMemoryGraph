@@ -1,8 +1,5 @@
 import { createHash } from "node:crypto";
-import type {
-  SessionRecallHints,
-  SessionRecallPreparation,
-} from "../../scheduler/orchestration/session-recall.ts";
+import type { SessionRecallHints, SessionRecallPreparation } from "../../recall/session-recall.ts";
 import type {
   CoordinationStateResult,
   CoordinationEventSummary,

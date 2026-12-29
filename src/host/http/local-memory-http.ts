@@ -32,10 +32,7 @@ import {
 } from "./memory-http-protocol.ts";
 import { HttpMemoryService, type SearchPresentationOrder } from "./memory-http-service.ts";
 import { describeContent } from "../../providers/multimodal-content.ts";
-import {
-  bindMemoryEngineConfig,
-  resolveEffectiveNmgConfig,
-} from "../../scheduler/config/runtime-config.ts";
+import { bindMemoryEngineConfig, resolveEffectiveNmgConfig } from "../../config/runtime-config.ts";
 import {
   readLocalMemoryHttpConfig,
   type LocalMemoryHttpConfig,

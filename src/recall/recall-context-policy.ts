@@ -1,5 +1,5 @@
-import { wordSegments } from "../../engine/memory-normalization.ts";
-import type { MemorySearchResult } from "../../engine/types.ts";
+import { wordSegments } from "../engine/memory-normalization.ts";
+import type { MemorySearchResult } from "../engine/types.ts";
 import {
   isSubstantiveTaskPrompt,
   isTaskContinuation,

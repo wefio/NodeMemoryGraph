@@ -1,7 +1,7 @@
 import type { RetrievalVocabulary } from "./retrieval-vocabulary.ts";
 import type { EvaluationTrace } from "../../compute/evaluation-timing.ts";
 import { eventDateIndexText, normalize } from "../memory-normalization.ts";
-import { recallTriggersFromStoredMarkers } from "../../scheduler/orchestration/recall-triggers.ts";
+import { recallTriggersFromStoredMarkers } from "../../recall/recall-triggers.ts";
 import type { MemoryMarker } from "../types.ts";
 
 export interface RerankCandidate {

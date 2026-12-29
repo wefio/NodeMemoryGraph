@@ -5,7 +5,7 @@ import { SessionActiveGraphRuntime } from "../../src/engine/session-active-graph
 import {
   PI_WORKING_STATE_INPUT_CAPABILITY,
   prepareWorkingStateInput,
-} from "../../src/scheduler/orchestration/working-state-input.ts";
+} from "../../src/recall/working-state-input.ts";
 
 function state() {
   const runtime = new SessionActiveGraphRuntime();

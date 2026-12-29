@@ -24,7 +24,7 @@
  * Types (QppWeights / QppCandidate / QppComponents / QppTriggerReason /
  * QppTriggerDecision) live in types.ts alongside the other retrieval types.
  */
-import { hybridScore, queryIntentFamilies } from "../../engine/operators/search-ranking.ts";
+import { hybridScore, queryIntentFamilies } from "../engine/operators/search-ranking.ts";
 import type {
   ActiveGraphSelection,
   MemorySearchResult,
@@ -32,7 +32,7 @@ import type {
   QppComponents,
   QppTriggerDecision,
   QppWeights,
-} from "../../engine/types.ts";
+} from "../engine/types.ts";
 
 /**
  * Untrained engineered prior. Top1 carries implicit weight 1.0 as the absolute

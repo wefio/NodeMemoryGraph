@@ -1,12 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { SessionRecallTrial } from "../../src/scheduler/orchestration/session-recall.ts";
-import { RecallPool } from "../../src/scheduler/orchestration/recall-pool.ts";
-import {
-  RECALL_VOCABULARY,
-  RECALL_POOL_CAPACITY,
-} from "../../src/scheduler/orchestration/recall-vocabulary.ts";
-import { decideMemoryLoad } from "../../src/scheduler/orchestration/gate.ts";
+import { SessionRecallTrial } from "../../src/recall/session-recall.ts";
+import { RecallPool } from "../../src/recall/recall-pool.ts";
+import { RECALL_VOCABULARY, RECALL_POOL_CAPACITY } from "../../src/recall/recall-vocabulary.ts";
+import { decideMemoryLoad } from "../../src/recall/gate.ts";
 
 const seed = (phrase: string) => ({ phrase, mode: "cue" as const });
 

@@ -28,9 +28,9 @@ import type {
 import {
   canProposeSessionRecallCue,
   matchSessionRecallCue,
-} from "../../src/scheduler/orchestration/session-recall.ts";
-import { decideMemoryLoad } from "../../src/scheduler/orchestration/gate.ts";
-import { recallInput } from "../../src/scheduler/orchestration/recall-matcher.ts";
+} from "../../src/recall/session-recall.ts";
+import { decideMemoryLoad } from "../../src/recall/gate.ts";
+import { recallInput } from "../../src/recall/recall-matcher.ts";
 import type {
   ExtensionAPI,
   ExtensionCommandContext,
@@ -48,10 +48,7 @@ import {
 } from "../../src/host/daemon/daemon-client.ts";
 import { resolveNmgDataDir } from "../../src/cli/data-path.ts";
 import type { HttpCallOptions } from "../../src/host/daemon/http-client.ts";
-import {
-  RecallBudget,
-  RecallDeadlineExceeded,
-} from "../../src/scheduler/orchestration/recall-budget.ts";
+import { RecallBudget, RecallDeadlineExceeded } from "../../src/recall/recall-budget.ts";
 import {
   archiveOrStage,
   archiveNodeName,
@@ -79,12 +76,12 @@ import {
   extractAnswerText,
   extractPromptText,
 } from "../../src/host/ops/agent-attribution.ts";
-import { SessionRecallFlow } from "../../src/scheduler/orchestration/session-recall-flow.ts";
+import { SessionRecallFlow } from "../../src/recall/session-recall-flow.ts";
 import {
   type SessionRecallRequest,
   SessionTaskWindow,
-} from "../../src/scheduler/orchestration/session-task-window.ts";
-import { messageText } from "../../src/scheduler/orchestration/tool-observation.ts";
+} from "../../src/recall/session-task-window.ts";
+import { messageText } from "../../src/recall/tool-observation.ts";
 import { resolveSkillOptPolicyChannels } from "../../src/lab/skillopt-policy.ts";
 import type { ActiveGraphBudget, MemoryContext, MemoryTier } from "../../src/engine/types.ts";
 import {
@@ -100,7 +97,7 @@ import {
   configuredStrongHitTopGap,
   coordinationEnabled,
   type SearchRecommendationMode,
-} from "../../src/scheduler/config/config.ts";
+} from "../../src/config/config.ts";
 import {
   renderEvidenceSurface,
   projectAutomaticSearchRows,
@@ -119,7 +116,7 @@ import { prepareContextSurface } from "../../src/surface/information-output.ts";
 import {
   checkpointInformationRows,
   contextNoticeRows,
-} from "../../src/scheduler/orchestration/context-information.ts";
+} from "../../src/recall/context-information.ts";
 import { deriveAnswerOverlapMemoryIds } from "../../src/host/ops/feedback.ts";
 import type { ReasoningCheckpoint } from "../../src/lab/reasoning-workspace.ts";
 import {
@@ -147,7 +144,7 @@ function projectDirectory(): string {
 }
 
 export default function nmgExtension(pi: ExtensionAPI): void {
-  let contextStateRows: typeof import("../../src/scheduler/orchestration/context-information.ts").contextStateRows;
+  let contextStateRows: typeof import("../../src/recall/context-information.ts").contextStateRows;
   let collectWakeCandidates: typeof import("../../src/coordination/board/board-wake.ts").collectWakeCandidates;
   let deliverBoardWakeBatch: typeof import("../../src/coordination/board/board-wake-batch.ts").deliverBoardWakeBatch;
   let reportHarnessActivity: typeof import("../../src/coordination/board/board-wake-batch.ts").reportHarnessActivity;

@@ -24,7 +24,7 @@
 ## 源码参考
 
 - [Hierarchical activation 引擎](../../src/engine/operators/hierarchical-activation.ts)
-- [Router 与 session 实例生命周期](../../src/scheduler/orchestration/router.ts)
+- [Router 与 session 实例生命周期](../../src/recall/router.ts)
 - [显式 vector route 与默认模式](https://github.com/wefio/NodeMemoryGraph/blob/3cf3bec2147925f49545775f2ff8aa25e00404f0/src/core/store/graph.ts)
 - [Retrieval mixin 声明](https://github.com/wefio/NodeMemoryGraph/blob/3cf3bec2147925f49545775f2ff8aa25e00404f0/src/core/store/retrieval.ts)
 - [Hierarchical activation 测试](../../tests/core/hierarchical-activation.test.ts)

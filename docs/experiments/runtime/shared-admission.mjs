@@ -13,7 +13,7 @@ import { saveEmbeddedDocuments } from "../../../src/backends/vector-backfill.ts"
 import {
   resolveEffectiveNmgConfig,
   bindMemoryEngineConfig,
-} from "../../../src/scheduler/config/runtime-config.ts";
+} from "../../../src/config/runtime-config.ts";
 import {
   getSharedRuntimeScheduler,
   withRuntimePolicy,

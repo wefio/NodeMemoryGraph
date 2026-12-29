@@ -12,7 +12,7 @@ import { acquireServerLease } from "../../../src/host/daemon/lifecycle.ts";
 import { NMG_PROTOCOL_VERSION } from "../../../src/host/daemon/protocol.ts";
 import { SessionActiveGraphRuntime } from "../../../src/engine/session-active-graph.ts";
 import { NmgService } from "../../../src/host/daemon/service.ts";
-import { decideMemoryLoad } from "../../../src/scheduler/orchestration/gate.ts";
+import { decideMemoryLoad } from "../../../src/recall/gate.ts";
 
 type HookResult = {
   message?: {

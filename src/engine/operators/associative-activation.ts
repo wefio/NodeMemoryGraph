@@ -7,7 +7,7 @@ import {
 } from "../../compute/compute-graph.ts";
 import { relationActivationDefaults } from "./edge-activation.ts";
 import { normalize } from "../memory-normalization.ts";
-import { recallTriggersFromStoredMarkers } from "../../scheduler/orchestration/recall-triggers.ts";
+import { recallTriggersFromStoredMarkers } from "../../recall/recall-triggers.ts";
 import { activeGraphBudget, selectWithinActiveGraphBudget } from "../active-graph.ts";
 import { lexicalTextScore, searchTerms } from "./search-ranking.ts";
 import type {

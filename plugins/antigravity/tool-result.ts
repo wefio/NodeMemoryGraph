@@ -1,6 +1,6 @@
 import { open } from "node:fs/promises";
 import { isAbsolute } from "node:path";
-import type { ToolObservationEvent } from "../../src/scheduler/orchestration/tool-observation.ts";
+import type { ToolObservationEvent } from "../../src/recall/tool-observation.ts";
 
 function object(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value)

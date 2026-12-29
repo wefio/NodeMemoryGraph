@@ -30,7 +30,7 @@ import { baseScored, type RerankCandidate } from "../../../src/engine/operators/
 import {
   NMG_NAMED_RECIPES,
   resolveEffectiveNmgConfig,
-} from "../../../src/scheduler/config/runtime-config.ts";
+} from "../../../src/config/runtime-config.ts";
 
 function makeCandidate(
   id: string,

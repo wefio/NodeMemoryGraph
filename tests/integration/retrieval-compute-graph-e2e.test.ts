@@ -32,10 +32,7 @@ import {
 import { DEFAULT_HTTP_SEARCH_GRAPH } from "../../src/host/http/http-search-graph.ts";
 import { sourceHttpMessageId } from "../../src/host/http/memory-http-protocol.ts";
 import { HttpMemoryService } from "../../src/host/http/memory-http-service.ts";
-import {
-  NMG_NAMED_RECIPES,
-  resolveEffectiveNmgConfig,
-} from "../../src/scheduler/config/runtime-config.ts";
+import { NMG_NAMED_RECIPES, resolveEffectiveNmgConfig } from "../../src/config/runtime-config.ts";
 import { removeTempDirectory } from "../helpers/temp-directory.ts";
 
 function createDeterministicEmbedder(): EmbeddingClient {

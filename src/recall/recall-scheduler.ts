@@ -1,6 +1,6 @@
-import type { ComputeCostModel } from "../../compute/runtime/cost-model.ts";
-import type { UnifiedRuntimeScheduler } from "../../compute/runtime/scheduler.ts";
-import type { MemoryGateDecision, MemorySearchResult } from "../../engine/types.ts";
+import type { ComputeCostModel } from "../compute/runtime/cost-model.ts";
+import type { UnifiedRuntimeScheduler } from "../compute/runtime/scheduler.ts";
+import type { MemoryGateDecision, MemorySearchResult } from "../engine/types.ts";
 import { DeferredReleaseQueue, type DeferredMaintenanceTask } from "./deferred-release.ts";
 import { decideMemoryLoad } from "./gate.ts";
 import { AUTOMATIC_RECALL_BUDGET_MS } from "./recall-budget.ts";

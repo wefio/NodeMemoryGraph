@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { resolveNmgDataDir } from "../../cli/data-path.ts";
+import { resolveNmgDataDir } from "../cli/data-path.ts";
 import {
   resolveHostExecutionThresholds,
   resolveLayeredConfig,

@@ -1,7 +1,7 @@
 import { lexicalTermKey, packedBigram } from "./search-ranking.ts";
 import type { ComputeOperator } from "../../compute/compute-graph.ts";
 import { eventDateIndexText, normalize } from "../memory-normalization.ts";
-import { recallTriggersFromStoredMarkers } from "../../scheduler/orchestration/recall-triggers.ts";
+import { recallTriggersFromStoredMarkers } from "../../recall/recall-triggers.ts";
 import {
   bm25Idf,
   bm25TfFraction,

@@ -16,7 +16,7 @@ import {
   configuredSearchRecommendationMode,
   configuredStgConsolidationPolicy,
   configuredStgSyncPolicy,
-} from "../../src/scheduler/config/config.ts";
+} from "../../src/config/config.ts";
 
 test("coordination is enabled by default and has an explicit off switch", () => {
   assert.equal(coordinationEnabled({}), true);

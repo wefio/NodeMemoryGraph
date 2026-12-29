@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { SessionRecallTrial } from "../../src/scheduler/orchestration/session-recall.ts";
+import { SessionRecallTrial } from "../../src/recall/session-recall.ts";
 import { scenario } from "../helpers/scenario.ts";
 
 // Deliberately replay the sequence in one session so a rejected proposal cannot leak into later turns.

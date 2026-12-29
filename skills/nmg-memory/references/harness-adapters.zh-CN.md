@@ -59,7 +59,7 @@ NMG 为各类 Harness 提供轻量适配器（Pi、Claude Code MCP、Codex、Ant
 
 AG 替换或清除必须携带该租约所捕获的 binding，且该元数据不能由模型输入提供。传输前使用 `src/surface/state.ts` 的 `captureStateInvocation`（或等价的宿主共享 helper）。重试时保留已提供的 fence；不得重新读取状态以借用更新的激活。binding 用于隔离上下文变化，不是身份认证。状态变更已捕获后，不得悄悄改由另一个写入方回退。日常入口是 `nmg_state`，不是 Lab。日常工作状态维护见[可选能力指南](optional-capabilities.md#daily-work-status)；可选实验和管理兼容路径见其中的 [Lab 章节](optional-capabilities.md#optional-session-lab-capabilities)。
 
-将状态携带到模型输入是独立且依赖宿主的合同。只有宿主确实实现了相应携带路径时，才使用 `src/scheduler/orchestration/working-state-input.ts`。Pi 在每个用户回合只通过持久化的 `nmg-context` 消息携带一次带标签的状态块；它不会在每次推理时通过 `context` hook 重复注入状态。最终 provider 输入确认仍不受支持。不得根据状态写入成功、准备好的视图或工具结果推断状态已进入模型输入，也不要删除混合召回内容或工具历史。其他宿主应说明自身实际输入行为，不得继承 Pi 的合同。共享准备过程不写入披露记录。运行时输入合同说明[保护、预算与压缩边界](../../../docs/design/session-active-graph-runtime-design.md#dedicated-state-carriage)。
+将状态携带到模型输入是独立且依赖宿主的合同。只有宿主确实实现了相应携带路径时，才使用 `src/recall/working-state-input.ts`。Pi 在每个用户回合只通过持久化的 `nmg-context` 消息携带一次带标签的状态块；它不会在每次推理时通过 `context` hook 重复注入状态。最终 provider 输入确认仍不受支持。不得根据状态写入成功、准备好的视图或工具结果推断状态已进入模型输入，也不要删除混合召回内容或工具历史。其他宿主应说明自身实际输入行为，不得继承 Pi 的合同。共享准备过程不写入披露记录。运行时输入合同说明[保护、预算与压缩边界](../../../docs/design/session-active-graph-runtime-design.md#dedicated-state-carriage)。
 
 ## 自动召回（可选）
 

@@ -1,11 +1,11 @@
 import { readFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 
-import type { NmgLayerConfig } from "../../scheduler/config/capability-config.ts";
+import type { NmgLayerConfig } from "../../config/capability-config.ts";
 import { DEFAULT_EXPLICIT_SEARCH_LIMIT } from "../../surface/explicit-search-page.ts";
 import type { SearchPresentationOrder } from "./memory-http-service.ts";
 import { isJsonObject, type JsonObject } from "./memory-http-protocol.ts";
-import { resolveEffectiveNmgConfig } from "../../scheduler/config/runtime-config.ts";
+import { resolveEffectiveNmgConfig } from "../../config/runtime-config.ts";
 import { parseImageS3 } from "./image-objects.ts";
 
 export interface LocalMemoryHttpConfig {

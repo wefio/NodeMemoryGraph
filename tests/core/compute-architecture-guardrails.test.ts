@@ -8,8 +8,8 @@ import {
   DEFAULT_COMPUTE_CONTRACTS,
   adaptExternalAlgorithm,
 } from "../../src/compute/compute-contracts.ts";
-import { resolveHostExecutionThresholds } from "../../src/scheduler/config/capability-config.ts";
-import { resolveParameterConfig } from "../../src/scheduler/config/parameter-config.ts";
+import { resolveHostExecutionThresholds } from "../../src/config/capability-config.ts";
+import { resolveParameterConfig } from "../../src/config/parameter-config.ts";
 import {
   ComputeMemoCache,
   ComputeRegistry,

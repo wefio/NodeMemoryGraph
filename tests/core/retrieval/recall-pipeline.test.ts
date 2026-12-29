@@ -1,10 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ComputeCostModel } from "../../../src/compute/runtime/cost-model.ts";
-import {
-  StageTimer,
-  executeOverlappedRecall,
-} from "../../../src/scheduler/orchestration/recall-pipeline.ts";
+import { StageTimer, executeOverlappedRecall } from "../../../src/recall/recall-pipeline.ts";
 
 function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));

@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { UnifiedRuntimeScheduler } from "../../../src/compute/runtime/scheduler.ts";
-import { DeferredReleaseQueue } from "../../../src/scheduler/orchestration/deferred-release.ts";
-import { RecallScheduler } from "../../../src/scheduler/orchestration/recall-scheduler.ts";
+import { DeferredReleaseQueue } from "../../../src/recall/deferred-release.ts";
+import { RecallScheduler } from "../../../src/recall/recall-scheduler.ts";
 
 function latch() {
   let resolve!: () => void;

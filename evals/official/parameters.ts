@@ -3,7 +3,7 @@ import {
   DEFAULT_QPP_THRESHOLD,
   STRONG_HIT_INITIAL_TARGET,
   STRONG_HIT_TOP_GAP,
-} from "../../src/scheduler/orchestration/qpp.ts";
+} from "../../src/recall/qpp.ts";
 import { DEFAULT_EDGE_ACTIVATION } from "../../src/engine/operators/edge-activation.ts";
 import { DEFAULT_HIERARCHICAL_ACTIVATION } from "../../src/engine/operators/hierarchical-activation.ts";
 import { DEFAULT_ACTIVE_GRAPH_BUDGET } from "../../src/engine/active-graph.ts";

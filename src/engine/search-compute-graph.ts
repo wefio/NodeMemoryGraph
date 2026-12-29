@@ -1,4 +1,4 @@
-import { activeHostExecutionThresholds } from "../scheduler/config/parameter-config.ts";
+import { activeHostExecutionThresholds } from "../config/parameter-config.ts";
 import { DEFAULT_SEGMENT_CAPACITY } from "../compute/segmented-vector-soa.ts";
 import { candidatePositions, type RerankCandidate } from "./operators/rerank-types.ts";
 import {
@@ -13,7 +13,7 @@ import { traceGraphExecution } from "../compute/evaluation-timing.ts";
 import { dotF32 } from "../compute/vector-kernels.ts";
 import { calendarDay, eventWindowEnd, eventWindowStart, futureDueDays } from "./event-time.ts";
 import { normalize } from "./memory-normalization.ts";
-import { recallTriggersFromStoredMarkers } from "../scheduler/orchestration/recall-triggers.ts";
+import { recallTriggersFromStoredMarkers } from "../recall/recall-triggers.ts";
 import { hostTimeZone, queryEventWindow, referenceTimeZone } from "./advanced-query.ts";
 import { hybridScore, lexicalTextScore, searchTerms } from "./operators/search-ranking.ts";
 import type {

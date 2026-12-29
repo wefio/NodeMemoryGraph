@@ -31,7 +31,7 @@ import { ADAPTER_CAPABILITY_CATALOG } from "./adapter-capability-catalog.ts";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { loadPrompts } from "../surface/prompts/load.ts";
-import { coordinationEnabled } from "../scheduler/config/config.ts";
+import { coordinationEnabled } from "../config/config.ts";
 import type { MemoryContext } from "../engine/types.ts";
 
 const nmgPrompts = loadPrompts();

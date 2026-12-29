@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 
-import { recallTriggersFromStoredMarkers } from "../../../scheduler/orchestration/recall-triggers.ts";
+import { recallTriggersFromStoredMarkers } from "../../../recall/recall-triggers.ts";
 import { ftsIndexedText, surfaceIndexedText } from "../../../engine/operators/search-ranking.ts";
 
 export const MEMORY_FTS_SCHEMA = `

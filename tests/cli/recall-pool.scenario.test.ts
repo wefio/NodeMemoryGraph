@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { RecallPool } from "../../src/scheduler/orchestration/recall-pool.ts";
-import { RECALL_VOCABULARY } from "../../src/scheduler/orchestration/recall-vocabulary.ts";
-import { SessionTaskWindow } from "../../src/scheduler/orchestration/session-task-window.ts";
+import { RecallPool } from "../../src/recall/recall-pool.ts";
+import { RECALL_VOCABULARY } from "../../src/recall/recall-vocabulary.ts";
+import { SessionTaskWindow } from "../../src/recall/session-task-window.ts";
 import { scenario } from "../helpers/scenario.ts";
 
 scenario("removing a seed disables repeated recall through the host entry", {

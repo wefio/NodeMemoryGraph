@@ -11,7 +11,7 @@ import {
   configuredStgConsolidationPolicy,
   type MaintenancePolicyConfig,
   type StgConsolidationPolicyConfig,
-} from "../../src/scheduler/config/config.ts";
+} from "../../src/config/config.ts";
 
 type Row = Record<string, SQLOutputValue>;
 
