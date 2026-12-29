@@ -28,6 +28,7 @@ import {
   CONVERGED_RESIDUAL_ALPHA,
   CONVERGED_MODEL_SPEC,
   CONVERGED_TOPOB_WEIGHT,
+  prepareOrdinaryPrefix,
   scoreConvergedCandidates,
   scoreSmoothHypergraphPrefix,
 } from "../../../src/engine/operators/converged-scorer.ts";
@@ -1602,4 +1603,154 @@ test("reciprocalRankResponse sparse and dense fast paths match reference competi
   for (let i = 0; i < n; i++) {
     assert.ok(Math.abs(actual[i]! - expected[i]!) < 1e-12, `mismatch at ${i}`);
   }
+});
+
+function makeTailFixtureCandidate(i: number): RerankCandidate {
+  if (i === 0) {
+    return makeCandidate("m-0", "fact 0 topic 0", 3.5, {
+      sessionId: "sess-anchor",
+      turnOrdinal: 10,
+      bm25: 30,
+      vectorScore: 3.0,
+    });
+  }
+  if (i === 180) {
+    return makeCandidate("m-180", "pruned neighbor note", -15, {
+      sessionId: "sess-anchor",
+      turnOrdinal: 12,
+      bm25: 0,
+      vectorScore: -10,
+    });
+  }
+  if (i === 181) {
+    return makeCandidate("m-181", "promoted neighbor note", 2.0, {
+      sessionId: "sess-anchor",
+      turnOrdinal: 11,
+      bm25: 9.8,
+      vectorScore: 0.94,
+    });
+  }
+  if (i === 25) {
+    return makeCandidate("m-25", `oversized doc ${"x".repeat(3500)}`, 2.2, {
+      sessionId: "sess-25",
+      turnOrdinal: 25,
+      bm25: 10.5,
+      vectorScore: 0.96,
+    });
+  }
+  const high = i < 45;
+  return makeCandidate(
+    `m-${i}`,
+    `fact ${i} topic ${i % 13}`,
+    high ? 3.5 - i * 0.02 : 0.2 - (i - 45) * 0.005,
+    {
+      sessionId: `sess-${i}`,
+      turnOrdinal: i % 30,
+      bm25: high ? 10 : 5,
+      vectorScore: high ? 0.95 : 0.5,
+    },
+  );
+}
+
+function buildBoundedTailFixture() {
+  const n = 200;
+  const rng = seededRandom(0x5eed1234);
+  const candidates = Array.from({ length: n }, (_, i) => makeTailFixtureCandidate(i));
+  const context = { candidates, queryText: "topic 0 fact" };
+  const columns = evaluateConvergedColumns(
+    context,
+    matchConvergedResponses(context),
+    addressConvergedResponses(context),
+    undefined,
+    "bidir_cross",
+  );
+  const baseResidual = Float64Array.from(candidates, (_, i) =>
+    i === 0 ? 0.85 : (rng() * 2 - 1) * 0.25,
+  );
+  const smoothResidual = (i: number) => baseResidual[i]!;
+  return { candidates, context, columns, smoothResidual };
+}
+
+test("bounded tail keeps limit <= 20 bit-for-bit identical and matches oracle at limit > 20", () => {
+  const { candidates, context, columns, smoothResidual } = buildBoundedTailFixture();
+  const h2 = new Float64Array(candidates.length);
+  const tail = {
+    freezeTop: 20,
+    turnWeight: 1.5,
+    turnRadius: 5,
+    lengthWeight: 0.6,
+    lengthFloor: 1000,
+  };
+  const baseOpt = {
+    lambda: 1.5,
+    onsetK: 6,
+    tau: 2.0,
+    mode: "bidir_cross" as const,
+    speakerPrior: true,
+    sessionScatter: true,
+    selection: { sessionDecay: 0.04 },
+  };
+  const tailOpt = { ...baseOpt, tail };
+  const runWithTrace = (
+    opt: typeof baseOpt | typeof tailOpt,
+    limit: number,
+    withPrefix: boolean,
+  ) => {
+    const counts = new Map<string, number>();
+    const ordinaryPrefix = withPrefix
+      ? prepareOrdinaryPrefix(columns, context, opt, limit)
+      : undefined;
+    const result = scoreSmoothHypergraphPrefix(
+      { ...columns, smoothResidual, ordinaryPrefix },
+      h2,
+      candidates,
+      limit,
+      1,
+      opt,
+      (name, value) => counts.set(name, (counts.get(name) ?? 0) + value),
+      context,
+    );
+    return { result, counts };
+  };
+
+  // limit <= 20: zero difference in scores, ordering, prefix size, or residual evaluations.
+  const noTail20 = runWithTrace(baseOpt, 20, true);
+  const withTail20 = runWithTrace(tailOpt, 20, true);
+  assert.deepEqual(withTail20.result.scores, noTail20.result.scores);
+  assert.equal(
+    withTail20.counts.get("alternateResidual"),
+    noTail20.counts.get("alternateResidual"),
+  );
+  assert.equal(
+    withTail20.counts.get("ordinaryPrefixRows"),
+    noTail20.counts.get("ordinaryPrefixRows"),
+  );
+
+  // limit = 40: bounded pruning + early stop must exactly match unpruned brute-force evaluation.
+  const bounded40 = runWithTrace(tailOpt, 40, true);
+  const oracle40 = runWithTrace(tailOpt, 40, false);
+  assert.deepEqual(
+    bounded40.result.scores.map((row) => row.id),
+    oracle40.result.scores.map((row) => row.id),
+  );
+  assert.deepEqual(bounded40.result.scores, oracle40.result.scores);
+  // First 20 rows remain frozen compared with no-tail limit=40.
+  const noTail40 = runWithTrace(baseOpt, 40, true);
+  assert.deepEqual(
+    bounded40.result.scores.slice(0, 20).map((row) => row.id),
+    noTail40.result.scores.slice(0, 20).map((row) => row.id),
+  );
+  // Pruning and lazy evaluation skip uncompetitive rows.
+  const evalCount = bounded40.counts.get("alternateResidual") ?? 0;
+  assert.ok(evalCount < candidates.length, `expected ${evalCount} < ${candidates.length}`);
+  assert.ok((bounded40.counts.get("tailNeighborRescued") ?? 0) >= 1);
+  // Pruned ±5 neighbor triggers rescue; borderline ±1 neighbor is promoted into 21..40; oversized doc drops out.
+  const ids40 = bounded40.result.scores.map((row) => row.id);
+  const promotedRank = ids40.indexOf("m-181");
+  assert.ok(promotedRank >= 20 && promotedRank < 40, `promoted neighbor rank=${promotedRank}`);
+  const noTailIds40 = noTail40.result.scores.map((row) => row.id);
+  assert.ok(
+    ids40.indexOf("m-25") === -1 || ids40.indexOf("m-25") > noTailIds40.indexOf("m-25"),
+    "oversized doc should be demoted",
+  );
 });

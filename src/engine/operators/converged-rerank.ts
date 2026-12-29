@@ -12,6 +12,7 @@ import {
   type SetHypergraphOptions,
   type SmoothHypergraphMode,
   type SmoothHypergraphOptions,
+  type SmoothTailOptions,
 } from "./hypergraph-joint.ts";
 import { jointParams, type JointMatch } from "./joint-match.ts";
 import { feedbackPrefix, fullFeedback } from "./feedback-prefix.ts";
@@ -156,6 +157,37 @@ const VALID_SMOOTH_MODES = new Set<string>([
   "bidir_cross_margin",
 ]);
 
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value);
+}
+
+function isFiniteAtLeast(value: unknown, min: number): value is number {
+  return isFiniteNumber(value) && value >= min;
+}
+
+function isSafeIntAtLeast(value: unknown, min: number): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= min;
+}
+
+function resolveSmoothTail(raw: unknown): SmoothTailOptions | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const { freezeTop, turnWeight, turnRadius, lengthWeight, lengthFloor } = raw as Record<
+    string,
+    unknown
+  >;
+  if (
+    !isSafeIntAtLeast(freezeTop, 1) ||
+    !isFiniteAtLeast(turnWeight, 0) ||
+    !isSafeIntAtLeast(turnRadius, 0) ||
+    !isFiniteAtLeast(lengthWeight, 0) ||
+    !isFiniteNumber(lengthFloor) ||
+    lengthFloor <= 0
+  ) {
+    return undefined;
+  }
+  return { freezeTop, turnWeight, turnRadius, lengthWeight, lengthFloor };
+}
+
 function resolveSmoothHypergraph(raw: unknown): SmoothHypergraphOptions | undefined {
   if (!raw || typeof raw !== "object") return undefined;
   const {
@@ -168,34 +200,28 @@ function resolveSmoothHypergraph(raw: unknown): SmoothHypergraphOptions | undefi
     speakerPrior,
     sessionScatter,
     residualModel,
+    tail: rawTail,
   } = raw as Record<string, unknown>;
+  if (!isFiniteNumber(lambda) || !isFiniteNumber(onsetK) || !isFiniteNumber(tau)) return undefined;
   const validMode =
     typeof mode === "string" && VALID_SMOOTH_MODES.has(mode)
       ? (mode as SmoothHypergraphMode)
       : undefined;
   const validResidual =
     residualModel === "mlp_v3" || residualModel === "mlp_v1" ? residualModel : undefined;
-  if (
-    typeof lambda === "number" &&
-    Number.isFinite(lambda) &&
-    typeof onsetK === "number" &&
-    Number.isFinite(onsetK) &&
-    typeof tau === "number" &&
-    Number.isFinite(tau)
-  ) {
-    return {
-      lambda,
-      onsetK,
-      tau,
-      mode: validMode ?? "sparse",
-      selection: resolveSelection(selection),
-      offset4From3: offset4From3 === true,
-      speakerPrior: speakerPrior === true,
-      sessionScatter: sessionScatter === true,
-      ...(validResidual ? { residualModel: validResidual } : {}),
-    };
-  }
-  return undefined;
+  const tail = resolveSmoothTail(rawTail);
+  return {
+    lambda,
+    onsetK,
+    tau,
+    mode: validMode ?? "sparse",
+    selection: resolveSelection(selection),
+    offset4From3: offset4From3 === true,
+    speakerPrior: speakerPrior === true,
+    sessionScatter: sessionScatter === true,
+    ...(validResidual ? { residualModel: validResidual } : {}),
+    ...(tail ? { tail } : {}),
+  };
 }
 
 function runMatrixReadout(
@@ -497,6 +523,7 @@ function bidirectionalGraph(
   speakerPrior = false,
   sessionScatter = false,
   residualModel?: "mlp_v1" | "mlp_v3",
+  tail?: SmoothTailOptions,
 ): ComputeGraphSpec {
   return createConvergedRerankGraph({
     id,
@@ -510,6 +537,7 @@ function bidirectionalGraph(
       ...(speakerPrior ? { speakerPrior: true } : {}),
       ...(sessionScatter ? { sessionScatter: true } : {}),
       ...(residualModel ? { residualModel } : {}),
+      ...(tail ? { tail } : {}),
       selection: { sessionDecay: 0.04, unmetTailSlots: 1, neighborTailSlots: 1 },
     },
   });
@@ -530,4 +558,11 @@ export const CONVERGED_BIDIR_CROSS_V3_GRAPH = bidirectionalGraph(
   true,
   true,
   "mlp_v3",
+  {
+    freezeTop: 20,
+    turnWeight: 1.5,
+    turnRadius: 5,
+    lengthWeight: 0.6,
+    lengthFloor: 1000,
+  },
 );

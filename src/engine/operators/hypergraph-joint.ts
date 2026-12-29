@@ -28,12 +28,21 @@ export interface SetHypergraphOptions {
   readonly lockTop?: number;
 }
 
+export interface SmoothTailOptions {
+  readonly freezeTop: number;
+  readonly turnWeight: number;
+  readonly turnRadius: number;
+  readonly lengthWeight: number;
+  readonly lengthFloor: number;
+}
+
 export interface SmoothHypergraphOptions {
   readonly offset4From3?: boolean;
   readonly speakerPrior?: boolean;
   readonly sessionScatter?: boolean;
   readonly residualModel?: "mlp_v1" | "mlp_v3";
   readonly selection?: MarginalSelectionOptions;
+  readonly tail?: SmoothTailOptions;
   readonly lambda: number;
   readonly onsetK: number;
   readonly tau: number;
