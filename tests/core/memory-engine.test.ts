@@ -610,3 +610,127 @@ test("SQLite hybrid search reuses precomputed lexical candidates and ignores sta
     removeTempDirectory(directory);
   }
 });
+
+function timelineInput(
+  sessionId: string,
+  statement: string,
+  sourceMessageId: string,
+  role: "user" | "assistant" = "user",
+) {
+  return {
+    statement,
+    memoryType: "event" as const,
+    importedEvidence: { sessionId, sourceMessageId, role, content: statement, sourceRef: null },
+  };
+}
+
+test("duplicate timeline writes store lightweight placeholders and preserve ABC and ADE adjacency (non-numeric ids)", async (t) => {
+  const directory = mkdtempSync(join(tmpdir(), "nmg-content-timeline-rowid-"));
+  const dbPath = join(directory, "memory.sqlite");
+  const backend = await openMemoryBackend({ kind: "sqlite", path: dbPath, namespace: "test" });
+  t.after(async () => {
+    await backend.close();
+    removeTempDirectory(directory);
+  });
+  const engine = new MemoryEngine(backend);
+
+  const b = await engine.remember(timelineInput("s1", "Turn B", "msg-s1-0"));
+  const a1 = await engine.remember(timelineInput("s1", "Shared A", "msg-s1-1"));
+  const c = await engine.remember(timelineInput("s1", "Turn C", "msg-s1-2"));
+  const d = await engine.remember(timelineInput("s2", "Turn D", "msg-s2-0"));
+  const a2 = await engine.remember(timelineInput("s2", "Shared A", "msg-s2-1"));
+  const e = await engine.remember(timelineInput("s2", "Turn E", "msg-s2-2"));
+
+  assert.equal(a2.memory.id, a1.memory.id);
+  assert.equal(a2.memory.evidenceId, a1.history.id);
+  assert.deepEqual(a2.memory.evidenceIds, [a1.history.id, a2.history.id]);
+  assert.equal(a2.history.content, "");
+  assert.equal(a2.history.sessionId, "s2");
+
+  const view = await backend.openRead();
+  try {
+    const query = { kind: "memory" as const, limit: 10 };
+    const neighborPairs = (src: typeof b.history) =>
+      backend.adjacentSources!(view, src, query).map(
+        (n) => [n.relation, n.entity.value.id] as const,
+      );
+
+    assert.deepEqual(neighborPairs(b.history), [["next_turn", a1.memory.id]]);
+    assert.deepEqual(neighborPairs(c.history), [["previous_turn", a1.memory.id]]);
+    assert.deepEqual(neighborPairs(d.history), [["next_turn", a1.memory.id]]);
+    assert.deepEqual(neighborPairs(e.history), [["previous_turn", a1.memory.id]]);
+    assert.deepEqual(neighborPairs(a1.history), [
+      ["previous_turn", b.memory.id],
+      ["next_turn", c.memory.id],
+    ]);
+    assert.deepEqual(neighborPairs(a2.history), [
+      ["previous_turn", d.memory.id],
+      ["next_turn", e.memory.id],
+    ]);
+  } finally {
+    await backend.closeRead(view);
+  }
+
+  const db = new DatabaseSync(dbPath, { readOnly: true });
+  try {
+    const memCount = db.prepare("SELECT COUNT(*) AS n FROM nmg_memories").get() as { n: number };
+    const srcCount = db.prepare("SELECT COUNT(*) AS n FROM nmg_sources").get() as { n: number };
+    const evCount = db.prepare("SELECT COUNT(*) AS n FROM nmg_memory_evidence").get() as {
+      n: number;
+    };
+    assert.equal(memCount.n, 5);
+    assert.equal(srcCount.n, 6);
+    assert.equal(evCount.n, 6);
+  } finally {
+    db.close();
+  }
+});
+
+test("duplicate timeline writes preserve ABC and ADE adjacency (numeric ordinals) and inside one rememberMany batch", async (t) => {
+  const directory = mkdtempSync(join(tmpdir(), "nmg-content-timeline-num-"));
+  const backend = await openMemoryBackend({
+    kind: "sqlite",
+    path: join(directory, "memory.sqlite"),
+    namespace: "test",
+  });
+  t.after(async () => {
+    await backend.close();
+    removeTempDirectory(directory);
+  });
+  const engine = new MemoryEngine(backend);
+
+  const [b, a1, c, d, a2, e] = await engine.rememberMany([
+    timelineInput("s1", "Turn B", "0"),
+    timelineInput("s1", "Shared A", "1"),
+    timelineInput("s1", "Turn C", "2"),
+    timelineInput("s2", "Turn D", "0"),
+    timelineInput("s2", "Shared A", "1"),
+    timelineInput("s2", "Turn E", "2"),
+  ]);
+  assert.ok(b && a1 && c && d && a2 && e);
+  assert.equal(a2.memory.id, a1.memory.id);
+  assert.deepEqual(a2.memory.evidenceIds, [a1.history.id, a2.history.id]);
+  assert.equal(a2.history.content, "");
+
+  const view = await backend.openRead();
+  try {
+    const query = { kind: "memory" as const, limit: 10 };
+    const neighborPairs = (src: typeof b.history) =>
+      backend.adjacentSources!(view, src, query).map(
+        (n) => [n.relation, n.entity.value.id] as const,
+      );
+
+    assert.deepEqual(neighborPairs(d.history), [["next_turn", a1.memory.id]]);
+    assert.deepEqual(neighborPairs(e.history), [["previous_turn", a1.memory.id]]);
+    assert.deepEqual(neighborPairs(a1.history), [
+      ["previous_turn", b.memory.id],
+      ["next_turn", c.memory.id],
+    ]);
+    assert.deepEqual(neighborPairs(a2.history), [
+      ["previous_turn", d.memory.id],
+      ["next_turn", e.memory.id],
+    ]);
+  } finally {
+    await backend.closeRead(view);
+  }
+});

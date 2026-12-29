@@ -125,8 +125,10 @@ export function readSqliteAdjacentSources(
         SELECT ${MEMORY_SELECT_COLUMNS}, w.relation FROM wanted w
         CROSS JOIN nmg_sources h INDEXED BY nmg_sources_by_session_msg
           ON h.namespace=? AND h.session_id=? AND h.source_message_id=w.ordinal
-        CROSS JOIN nmg_memories m INDEXED BY nmg_memories_by_primary_evidence
-          ON m.namespace=h.namespace AND m.primary_evidence_id=h.id
+        CROSS JOIN nmg_memory_evidence e INDEXED BY nmg_memory_evidence_by_source
+          ON e.namespace=h.namespace AND e.source_id=h.id
+        CROSS JOIN nmg_memories m
+          ON m.namespace=e.namespace AND m.id=e.memory_id
         WHERE ${filter.sql}
       )
       SELECT * FROM neighbors
@@ -163,8 +165,10 @@ export function readSqliteAdjacentSources(
         ),
         neighbors AS (
           SELECT ${MEMORY_SELECT_COLUMNS}, w.relation FROM wanted w
-          CROSS JOIN nmg_memories m INDEXED BY nmg_memories_by_primary_evidence
-            ON m.namespace=? AND m.primary_evidence_id=w.id
+          CROSS JOIN nmg_memory_evidence e INDEXED BY nmg_memory_evidence_by_source
+            ON e.namespace=? AND e.source_id=w.id
+          CROSS JOIN nmg_memories m
+            ON m.namespace=e.namespace AND m.id=e.memory_id
           WHERE ${filter.sql}
         )
         SELECT * FROM neighbors

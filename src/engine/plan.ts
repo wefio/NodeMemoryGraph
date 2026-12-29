@@ -150,7 +150,9 @@ export class MemoryPlan {
         entity.value.residence === residence &&
         entity.value.sessionId === (sessionId ?? null),
     );
-    if (duplicate?.kind === "memory") return this.result(duplicate.value);
+    if (duplicate?.kind === "memory") {
+      return this.recordDuplicate(duplicate.value, input, operationId, slot, now);
+    }
     const node = await this.node(input, now);
     const id = memoryIdentity(this.backend.namespace, operationId, String(slot));
     const history = await this.history(input, `${id}_evidence`, now);
@@ -416,11 +418,45 @@ export class MemoryPlan {
         entity.value.sourceMessageId === history.sourceMessageId,
     );
     if (existing?.kind !== "history") return history;
-    if (existing.value.content !== history.content || existing.value.role !== history.role)
+    const isPlaceholder = existing.value.content === "";
+    if (
+      (!isPlaceholder && existing.value.content !== history.content) ||
+      existing.value.role !== history.role
+    )
       throw new Error(
         `source message ${history.sourceMessageId} already exists with different content`,
       );
     return existing.value;
+  }
+
+  private async recordDuplicate(
+    existing: MemoryRecord,
+    input: MemoryInput,
+    operationId: string,
+    slot: number,
+    now: string,
+  ): Promise<RememberResult> {
+    if (!hasTimelineCoordinate(input)) return this.result(existing);
+    const id = memoryIdentity(this.backend.namespace, operationId, String(slot));
+    const occurrence = await this.history(input, `${id}_evidence`, now);
+    if (existing.evidenceIds.includes(occurrence.id)) return this.result(existing);
+    const placeholder: HistoryRecord =
+      occurrence.content === existing.statement ? { ...occurrence, content: "" } : occurrence;
+    const updatedMemory: MemoryRecord = {
+      ...existing,
+      evidenceIds: [...existing.evidenceIds, placeholder.id],
+    };
+    this.put({ kind: "history", value: placeholder });
+    this.put({ kind: "memory", value: updatedMemory });
+    const node = await this.resolveNodeForMemory(updatedMemory);
+    return { memory: updatedMemory, node, history: placeholder };
+  }
+
+  private async resolveNodeForMemory(memory: MemoryRecord): Promise<MemoryNode> {
+    if (!memory.nodeId) return unboundMemoryNode(memory.residence, memory.createdAt);
+    const nodes = await this.find({ kind: "node", ids: [memory.nodeId] });
+    if (nodes[0]?.kind !== "node") throw new Error("Broken memory references");
+    return nodes[0].value;
   }
 
   private async requireRelated(
@@ -441,17 +477,18 @@ export class MemoryPlan {
   private async result(memory: MemoryRecord): Promise<RememberResult> {
     const history = await this.find({ kind: "history", ids: [memory.evidenceId] });
     if (history[0]?.kind !== "history") throw new Error("Broken memory references");
-    if (!memory.nodeId) {
-      return {
-        memory,
-        node: unboundMemoryNode(memory.residence, memory.createdAt),
-        history: history[0].value,
-      };
-    }
-    const nodes = await this.find({ kind: "node", ids: [memory.nodeId] });
-    if (nodes[0]?.kind !== "node") throw new Error("Broken memory references");
-    return { memory, node: nodes[0].value, history: history[0].value };
+    const node = await this.resolveNodeForMemory(memory);
+    return { memory, node, history: history[0].value };
   }
+}
+
+function hasTimelineCoordinate(input: MemoryInput): boolean {
+  return Boolean(
+    input.importedEvidence?.sessionId ||
+    input.importedEvidence?.sourceMessageId ||
+    input.evidenceSource?.sourceMessageId ||
+    input.sessionId,
+  );
 }
 
 function entityKey(entity: MemoryEntity): string {

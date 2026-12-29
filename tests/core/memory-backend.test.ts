@@ -604,10 +604,7 @@ test("SQLite neighborhood uses adjacent source ordinals and indexed graph edges"
       plan,
       /nmg_sources_by_session_msg \(namespace=\? AND session_id=\? AND source_message_id=\?\)/u,
     );
-    assert.match(
-      plan,
-      /nmg_memories_by_primary_evidence \(namespace=\? AND primary_evidence_id=\?\)/u,
-    );
+    assert.match(plan, /nmg_memory_evidence_by_source \(namespace=\? AND source_id=\?\)/u);
   } finally {
     inspector.close();
   }
@@ -754,7 +751,7 @@ test("SQLite adjacent source neighbors fall back to session insertion order for 
       .map(({ detail }) => detail)
       .join("\n");
     assert.match(plan, /nmg_sources_by_session/u);
-    assert.match(plan, /nmg_memories_by_primary_evidence/u);
+    assert.match(plan, /nmg_memory_evidence_by_source/u);
   } finally {
     inspector.close();
   }
