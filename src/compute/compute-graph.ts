@@ -975,6 +975,8 @@ export function findParetoOptimalGraphs<TItem>(
 }
 
 export {
+  AUTO_MOTPE_MAX_BUDGET,
+  resolveParetoSearchStrategy,
   runParetoSearch,
   runTwoStageParetoSearch,
   type ParetoGenerationSummary,
@@ -984,6 +986,7 @@ export {
   type ParetoSearchOptions,
   type ParetoSearchResult,
   type ParetoSearchStrategy,
+  type ResolvedParetoSearchStrategy,
   type TwoStageParetoSearchOptions,
   type TwoStageParetoSearchResult,
 } from "./pareto-search.ts";

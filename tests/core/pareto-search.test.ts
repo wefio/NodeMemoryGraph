@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  AUTO_MOTPE_MAX_BUDGET,
   findParetoOptimalGraphs,
+  resolveParetoSearchStrategy,
   runParetoSearch,
   runTwoStageParetoSearch,
 } from "../../src/compute/compute-graph.ts";
@@ -216,4 +218,13 @@ test("runTwoStageParetoSearch screens broadly with MOTPE and promotes only cappe
     }),
     /maxFullEvaluations/,
   );
+});
+
+test("resolveParetoSearchStrategy defaults to auto driven by evaluation budget", () => {
+  assert.equal(resolveParetoSearchStrategy(undefined, 6, 3), "motpe");
+  assert.equal(resolveParetoSearchStrategy("auto", 10, 11), "motpe"); // 120 <= 120
+  assert.equal(AUTO_MOTPE_MAX_BUDGET, 120);
+  assert.equal(resolveParetoSearchStrategy("auto", 10, 12), "nsga2"); // 130 > 120
+  assert.equal(resolveParetoSearchStrategy("nsga2", 6, 1), "nsga2");
+  assert.equal(resolveParetoSearchStrategy("motpe", 24, 20), "motpe");
 });

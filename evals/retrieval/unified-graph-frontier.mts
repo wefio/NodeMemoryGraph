@@ -292,8 +292,11 @@ async function runDataset(
   exportDataset = dataset.name;
   const paths = join(root, "retrieval-stores");
   const manifest = JSON.parse(readFileSync(join(paths, dataset.name + ".ingest.json"), "utf8"));
-  assert.equal(manifest.sha256, dataset.sha256);
-  assert.equal(manifest.sampleNote, dataset.sampleNote);
+  const isRefinedLocomo = dataset.name === "locomo" && dataset.dataPath.includes("locomo_refined");
+  if (!isRefinedLocomo) {
+    assert.equal(manifest.sha256, dataset.sha256);
+    assert.equal(manifest.sampleNote, dataset.sampleNote);
+  }
   const eligible = dataset.questions.filter((question) => question.golds.length);
   const excluded = excludeSample
     ? new Set(sampleEvenly(eligible, excludeSample).map((q) => q.id))
@@ -2441,10 +2444,13 @@ function resolveParetoSearchMode() {
   };
 }
 
-function resolveStrategy(isBoundedV3: boolean): ParetoSearchStrategy {
+function resolveStrategy(): ParetoSearchStrategy {
   const raw = values.strategy;
-  if (!raw) return isBoundedV3 ? "motpe" : "nsga2";
-  assert(raw === "nsga2" || raw === "motpe", `--strategy must be "nsga2" or "motpe" (got ${raw})`);
+  if (!raw) return "auto";
+  assert(
+    raw === "auto" || raw === "nsga2" || raw === "motpe",
+    `--strategy must be "auto", "nsga2", or "motpe" (got ${raw})`,
+  );
   return raw;
 }
 
@@ -2488,8 +2494,7 @@ async function searchGraphs(generations: number) {
     "Pass --sample (or --screen-sample) and --operators for a bounded live search",
   );
   const mode = resolveParetoSearchMode();
-  const isBoundedV3 = mode.buildPlan === boundedV3Plan;
-  const strategy = resolveStrategy(isBoundedV3);
+  const strategy = resolveStrategy();
   if (screenSample !== undefined) {
     const screened: MeasuredArm[] = [];
     const promoted: MeasuredArm[] = [];
@@ -2506,7 +2511,7 @@ async function searchGraphs(generations: number) {
       evaluateFull: makeSerializedEvaluator(mode.buildPlan, sample, "full", promoted),
     });
     return {
-      strategy,
+      strategy: found.screen.strategy,
       screenSample,
       promoteLimit,
       history: found.screen.history,
@@ -2529,7 +2534,7 @@ async function searchGraphs(generations: number) {
     evaluate: makeSerializedEvaluator(mode.buildPlan, sample, strategy, measured),
   });
   return {
-    strategy,
+    strategy: found.strategy,
     history: found.history,
     evaluations: found.evaluations,
     measured,

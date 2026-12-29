@@ -27,7 +27,23 @@ export interface ParetoGenerationSummary {
   readonly bestObjectives: Readonly<Record<string, number>>;
 }
 
-export type ParetoSearchStrategy = "nsga2" | "motpe";
+export type ResolvedParetoSearchStrategy = "nsga2" | "motpe";
+export type ParetoSearchStrategy = "auto" | ResolvedParetoSearchStrategy;
+
+/**
+ * When `strategy` is `"auto"` (the default), total evaluation budgets up to this
+ * threshold use sample-efficient MOTPE; larger budgets use NSGA-II.
+ */
+export const AUTO_MOTPE_MAX_BUDGET = 120;
+
+export function resolveParetoSearchStrategy(
+  strategy: ParetoSearchStrategy | undefined,
+  populationSize: number,
+  generations: number,
+): ResolvedParetoSearchStrategy {
+  if (strategy === "nsga2" || strategy === "motpe") return strategy;
+  return populationSize * (generations + 1) <= AUTO_MOTPE_MAX_BUDGET ? "motpe" : "nsga2";
+}
 
 export interface ParetoSearchOptions<TMetrics> {
   readonly parameters: readonly ParetoParameterSpec[];
@@ -79,6 +95,7 @@ export interface TwoStageParetoSearchResult<TScreenMetrics, TFullMetrics> {
 }
 
 export interface ParetoSearchResult<TMetrics> {
+  readonly strategy: ResolvedParetoSearchStrategy;
   readonly frontier: readonly ParetoPoint<TMetrics>[];
   readonly population: readonly ParetoPoint<TMetrics>[];
   readonly history: readonly ParetoGenerationSummary[];
@@ -601,19 +618,19 @@ function evaluateObjectives<TMetrics>(
 }
 
 /**
- * Multi-objective optimizer supporting NSGA-II (default) and MOTPE (Tree-structured
- * Parzen Estimator for low-budget expensive evaluations) over continuous, integer,
- * or log-scaled parameters.
+ * Multi-objective optimizer supporting `"auto"` (budget-driven default: MOTPE when
+ * `populationSize * (generations + 1) <= AUTO_MOTPE_MAX_BUDGET`, else NSGA-II),
+ * explicit `"motpe"`, and explicit `"nsga2"` over continuous, integer, or log-scaled parameters.
  */
 export async function runParetoSearch<TMetrics>(
   options: ParetoSearchOptions<TMetrics>,
 ): Promise<ParetoSearchResult<TMetrics>> {
   validateSpec(options);
-  const strategy = options.strategy ?? "nsga2";
   const motpeGamma = options.motpeGamma ?? 0.25;
   const motpeCandidates = options.motpeCandidates ?? 24;
   const popSize = options.populationSize ?? 24;
   const generations = options.generations ?? 16;
+  const strategy = resolveParetoSearchStrategy(options.strategy, popSize, generations);
   const crossoverRate = options.crossoverRate ?? 0.9;
   const mutationRate = options.mutationRate ?? 1 / options.parameters.length;
   const sbxEta = options.sbxEta ?? 12;
@@ -693,7 +710,7 @@ export async function runParetoSearch<TMetrics>(
   const frontier = publicPop
     .filter((item) => item.rank === 0)
     .sort((a, b) => b.objectives[0]! - a.objectives[0]!);
-  return { frontier, population: publicPop, history, evaluations: cache.size };
+  return { strategy, frontier, population: publicPop, history, evaluations: cache.size };
 }
 
 function selectPromotedPoints<TMetrics>(
@@ -723,7 +740,7 @@ export async function runTwoStageParetoSearch<TScreenMetrics, TFullMetrics>(
     parameters: options.parameters,
     objectives: options.screenObjectives,
     evaluate: options.evaluateScreen,
-    strategy: options.strategy ?? "motpe",
+    strategy: options.strategy ?? "auto",
     motpeGamma: options.motpeGamma,
     motpeCandidates: options.motpeCandidates,
     populationSize: options.screenPopulationSize,
