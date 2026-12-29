@@ -2298,20 +2298,20 @@ const boundedV3Objectives = [
 
 const boundedV3InitialCandidates = [
   {
-    lambda: 1.5,
-    onsetK: 6,
-    tau: 2.0,
-    sessionDecay: 0.04,
-    unmetTailSlots: 1,
-    neighborTailSlots: 1,
-  },
-  {
     lambda: 0.8,
     onsetK: 4,
     tau: 1.5,
     sessionDecay: 0.02,
     unmetTailSlots: 0,
     neighborTailSlots: 0,
+  },
+  {
+    lambda: 1.5,
+    onsetK: 6,
+    tau: 2.0,
+    sessionDecay: 0.04,
+    unmetTailSlots: 1,
+    neighborTailSlots: 1,
   },
   {
     lambda: 2.2,
