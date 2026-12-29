@@ -35,6 +35,7 @@ import { graphImportRequest } from "../../engine/graph-import.ts";
 import { readLegacyClaimRows, readLegacyMemoryRows } from "./legacy/legacy-memory-snapshot.ts";
 import { requestHash } from "../../engine/model.ts";
 import { ensureLocalDaemonSchema, migrate } from "./legacy/schema.ts";
+import { fallbackLexicalMemoryScores } from "./sqlite-lexical-fallback.ts";
 import {
   ftsExpression,
   ftsExpressionTerms,
@@ -385,6 +386,9 @@ export class SqliteMemoryBackend implements MemoryBackend {
             expression,
             surfaceExpr,
             [...vectorById.keys()].filter((id) => !lexicalSet.has(id)),
+            undefined,
+            "",
+            query.text,
           )
         : new Map<string, number>();
     const candidates = [
@@ -473,6 +477,7 @@ export class SqliteMemoryBackend implements MemoryBackend {
               ids,
               projection,
               ftsProximityExpression(queryText),
+              queryText,
             ),
           );
     return { matchOnly, matched, lexical };
@@ -1242,6 +1247,30 @@ function collectHybridLexicalHits(
       const existing = rowsById.get(id);
       if (existing) existing.bm25 = Number(existing.bm25) + bm25;
       else rowsById.set(id, { ...row, bm25 });
+    }
+  }
+  if (!rowsById.size && query.text) {
+    const rescued = fallbackLexicalMemoryScores(
+      db,
+      namespace,
+      query.text,
+      undefined,
+      query.limit ?? 64,
+    );
+    if (rescued.size) {
+      const ids = [...rescued.keys()];
+      const filter = buildMemoryQueryFilter(
+        namespace,
+        { ...query, ids, text: undefined, limit: ids.length },
+        "m",
+      );
+      const rescuedRows = db
+        .prepare(`SELECT ${MEMORY_SELECT_COLUMNS} FROM nmg_memories m WHERE ${filter.sql}`)
+        .all(...filter.bind) as Array<Record<string, unknown>>;
+      for (const row of rescuedRows) {
+        const id = String(row.id);
+        rowsById.set(id, { ...row, bm25: rescued.get(id) ?? 0 });
+      }
     }
   }
   const { memories } = hydrateMemoriesFromRows(
@@ -2048,6 +2077,51 @@ function loadFilteredMemoriesByIds(
   return hydrateMemoriesFromRows(db, namespace, rows).memories;
 }
 
+function readProjectedCrossBm25(
+  db: DatabaseSync,
+  namespace: string,
+  expression: string,
+  surfaceExpr: string,
+  ids: readonly string[],
+  projection: LiveCandidateProjection,
+  proximityExpr: string,
+  rawText: string,
+) {
+  const { ftsRowidToId } = projection;
+  const projected = projectedBm25(ids, projection);
+  let hasHit = false;
+  const add = (id: string, score: number) => {
+    hasHit = true;
+    projected.add(id, score);
+  };
+  if (expression || surfaceExpr) {
+    accumulateProjectedBm25(db, "nmg_memory_fts", expression, 1, ftsRowidToId, add);
+    accumulateProjectedBm25(
+      db,
+      "nmg_memory_surface_fts",
+      surfaceExpr,
+      SURFACE_TRIGRAM_WEIGHT,
+      ftsRowidToId,
+      add,
+    );
+    accumulateProjectedBm25(
+      db,
+      "nmg_memory_fts",
+      proximityExpr,
+      PROXIMITY_NEAR_WEIGHT,
+      ftsRowidToId,
+      add,
+    );
+  }
+  if (!hasHit && rawText) {
+    const eligible = ids === projection.ids ? projection.cjkPostings.idToProjRow : new Set(ids);
+    for (const [id, score] of fallbackLexicalMemoryScores(db, namespace, rawText, eligible)) {
+      projected.add(id, score);
+    }
+  }
+  return projected;
+}
+
 function readCrossBm25(
   db: DatabaseSync,
   namespace: string,
@@ -2056,34 +2130,35 @@ function readCrossBm25(
   ids: readonly string[],
   projection?: LiveCandidateProjection,
   proximityExpr = "",
+  rawText = "",
 ) {
   const scores = new Map<string, number>();
-  if (!ids.length || (!expression && !surfaceExpr)) return scores;
+  if (!ids.length) return scores;
   if (projection) {
-    const { ftsRowidToId } = projection;
-    const projected = projectedBm25(ids, projection);
-    accumulateProjectedBm25(db, "nmg_memory_fts", expression, 1, ftsRowidToId, projected.add);
-    accumulateProjectedBm25(
+    return readProjectedCrossBm25(
       db,
-      "nmg_memory_surface_fts",
+      namespace,
+      expression,
       surfaceExpr,
-      SURFACE_TRIGRAM_WEIGHT,
-      ftsRowidToId,
-      projected.add,
-    );
-    accumulateProjectedBm25(
-      db,
-      "nmg_memory_fts",
+      ids,
+      projection,
       proximityExpr,
-      PROXIMITY_NEAR_WEIGHT,
-      ftsRowidToId,
-      projected.add,
+      rawText,
     );
-    return projected;
   }
-  return ids.length <= 512
-    ? readCrossBm25Small(db, namespace, expression, surfaceExpr, ids, scores, proximityExpr)
-    : readCrossBm25Large(db, namespace, expression, surfaceExpr, ids, scores, proximityExpr);
+  if (expression || surfaceExpr) {
+    if (ids.length <= 512) {
+      readCrossBm25Small(db, namespace, expression, surfaceExpr, ids, scores, proximityExpr);
+    } else {
+      readCrossBm25Large(db, namespace, expression, surfaceExpr, ids, scores, proximityExpr);
+    }
+  }
+  if (!scores.size && rawText) {
+    for (const [id, score] of fallbackLexicalMemoryScores(db, namespace, rawText, new Set(ids))) {
+      scores.set(id, score);
+    }
+  }
+  return scores;
 }
 
 function sourceTurns(db: DatabaseSync, namespace: string, ids: string[]) {
