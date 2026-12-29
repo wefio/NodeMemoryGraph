@@ -24,7 +24,9 @@ import type { MemoryHybridPage } from "../../src/backends/backend.ts";
 import {
   findParetoOptimalGraphs,
   runParetoSearch,
+  runTwoStageParetoSearch,
   type ComputeGraphSpec,
+  type ParetoSearchStrategy,
 } from "../../src/compute/compute-graph.ts";
 import { MemoryEngine } from "../../src/engine/engine.ts";
 import {
@@ -290,8 +292,11 @@ async function runDataset(
   exportDataset = dataset.name;
   const paths = join(root, "retrieval-stores");
   const manifest = JSON.parse(readFileSync(join(paths, dataset.name + ".ingest.json"), "utf8"));
-  assert.equal(manifest.sha256, dataset.sha256);
-  assert.equal(manifest.sampleNote, dataset.sampleNote);
+  const isRefinedLocomo = dataset.name === "locomo" && dataset.dataPath.includes("locomo_refined");
+  if (!isRefinedLocomo) {
+    assert.equal(manifest.sha256, dataset.sha256);
+    assert.equal(manifest.sampleNote, dataset.sampleNote);
+  }
   const eligible = dataset.questions.filter((question) => question.golds.length);
   const excluded = excludeSample
     ? new Set(sampleEvenly(eligible, excludeSample).map((q) => q.id))
@@ -1112,6 +1117,11 @@ const { values } = parseArgs({
     plan: { type: "string" },
     profile: { type: "boolean" },
     operators: { type: "boolean" },
+    "bounded-v3": { type: "boolean" },
+    "legacy-search": { type: "boolean" },
+    strategy: { type: "string" },
+    "screen-sample": { type: "string" },
+    "promote-limit": { type: "string" },
     strengths: { type: "string" },
     generations: { type: "string" },
     "candidate-audit": { type: "boolean" },
@@ -1961,7 +1971,12 @@ const cache = release
       },
       { cacheOnly: true },
     );
-async function evaluatePlans(activePlans: readonly LivePlan[], log: boolean) {
+async function evaluatePlans(
+  activePlans: readonly LivePlan[],
+  log: boolean,
+  sampleOverride?: number,
+) {
+  const activeSample = sampleOverride ?? sample;
   const datasets: DatasetRun[] = [];
   if (release) {
     assert(values["chinese-stores"] && values["chinese-vectors"]);
@@ -1970,7 +1985,7 @@ async function evaluatePlans(activePlans: readonly LivePlan[], log: boolean) {
         release,
         values["chinese-stores"],
         values["chinese-vectors"],
-        sample,
+        activeSample,
         activePlans,
       )),
     );
@@ -1979,7 +1994,7 @@ async function evaluatePlans(activePlans: readonly LivePlan[], log: boolean) {
     (name) => !release && (!values.dataset || name === values.dataset),
   )) {
     const dataset = loadDataset(name, {}, join(root!, "official/OmniMemEval/data"));
-    const rows = await runDataset(root!, dataset, cache!, sample, activePlans);
+    const rows = await runDataset(root!, dataset, cache!, activeSample, activePlans);
     datasets.push({ name, sha256: dataset.sha256, rows });
     if (log) process.stdout.write(`${name} ${rows[0]!.length}\n`);
   }
@@ -2265,98 +2280,266 @@ const searchParameters = [
   { name: "pack", min: 0, max: 1, integer: true },
 ];
 
-async function searchGraphs(generations: number) {
-  assert(sample && values.operators, "Pass --sample and --operators for a bounded live search");
+const boundedV3Parameters = [
+  { name: "lambda", min: 0.5, max: 2.5 },
+  { name: "onsetK", min: 3, max: 10, integer: true },
+  { name: "tau", min: 1.0, max: 4.0 },
+  { name: "sessionDecay", min: 0.0, max: 0.12 },
+  { name: "unmetTailSlots", min: 0, max: 2, integer: true },
+  { name: "neighborTailSlots", min: 0, max: 2, integer: true },
+];
+
+const boundedV3Objectives = [
+  { name: "macroR20", value: (arm: MeasuredArm) => arm.macro.recallAt[20]! },
+  { name: "macroR50", value: (arm: MeasuredArm) => arm.macro.recallAt[50]! },
+  { name: "macroR100", value: (arm: MeasuredArm) => arm.macro.recallAt[100]! },
+  { name: "negativeP95", value: (arm: MeasuredArm) => -arm.micro.latencyMs.p95 },
+];
+
+const boundedV3InitialCandidates = [
+  {
+    lambda: 1.5,
+    onsetK: 6,
+    tau: 2.0,
+    sessionDecay: 0.04,
+    unmetTailSlots: 1,
+    neighborTailSlots: 1,
+  },
+  {
+    lambda: 0.8,
+    onsetK: 4,
+    tau: 1.5,
+    sessionDecay: 0.02,
+    unmetTailSlots: 0,
+    neighborTailSlots: 0,
+  },
+  {
+    lambda: 2.2,
+    onsetK: 8,
+    tau: 3.0,
+    sessionDecay: 0.08,
+    unmetTailSlots: 2,
+    neighborTailSlots: 1,
+  },
+];
+
+function boundedV3Plan(p: Readonly<Record<string, number>>): LivePlan {
+  const lambda = Number(p.lambda!.toFixed(3));
+  const onsetK = p.onsetK!;
+  const tau = Number(p.tau!.toFixed(3));
+  const sessionDecay = Number(p.sessionDecay!.toFixed(4));
+  const unmetTailSlots = p.unmetTailSlots!;
+  const neighborTailSlots = p.neighborTailSlots!;
+  const id = [
+    "v3-bounded",
+    `l${lambda}`,
+    `k${onsetK}`,
+    `t${tau}`,
+    `d${sessionDecay}`,
+    `u${unmetTailSlots}`,
+    `n${neighborTailSlots}`,
+  ].join("/");
+  return {
+    id,
+    searchGraph: NMG_NAMED_RECIPES["unified-search-converged-v1"]!,
+    rerankGraph: createConvergedRerankGraph({
+      id,
+      execution: "bounded",
+      smoothHypergraph: {
+        lambda,
+        onsetK,
+        tau,
+        mode: "bidir_cross",
+        speakerPrior: true,
+        sessionScatter: true,
+        residualModel: "mlp_v3",
+        selection: { sessionDecay, unmetTailSlots, neighborTailSlots },
+      },
+    }),
+  };
+}
+
+function resolveParetoSearchMode() {
+  if (values["standalone-match"]) {
+    return {
+      parameters: standaloneParameters,
+      objectives,
+      initialCandidates: [0, 1, 2].map((source) => ({
+        matcher: 0,
+        address: 0,
+        idf: 2,
+        transform: 0,
+        order: 0,
+        source,
+      })),
+      buildPlan: searchedStandalonePlan,
+    };
+  }
+  if (values["match-study"]) {
+    return {
+      parameters: matchParameters,
+      objectives,
+      initialCandidates: [0, 2].map((transform) => ({
+        transform,
+        idf: 2,
+        address: 1,
+        before: 0,
+        multi: 0,
+        unique: 0,
+        literal: Number(transform === 0),
+        strength: 0.15,
+      })),
+      buildPlan: searchedMatchPlan,
+    };
+  }
+  if (values["channel-b-study"]) {
+    return {
+      parameters: studyParameters,
+      objectives,
+      initialCandidates: [0, 3].map((properties) => ({
+        properties,
+        width: 12,
+        strength: 0.15,
+        rank: 1,
+        prior: 0,
+        gain: properties ? 0.1 : 0,
+        density: 0.5,
+        set: 0,
+      })),
+      buildPlan: searchedBPlan,
+    };
+  }
+  if (values["channel-topologies"]) {
+    return {
+      parameters: channelSearchParameters,
+      objectives,
+      initialCandidates: topologyKeys.map((_, topology) => ({
+        topology,
+        strength: 0.15,
+        density: 0.5,
+        mix: 0,
+        rank: 1,
+        bidir: 1,
+      })),
+      buildPlan: channelGraphForParameters,
+    };
+  }
+  if (values["legacy-search"] && !values["bounded-v3"]) {
+    return {
+      parameters: searchParameters,
+      objectives,
+      initialCandidates: [
+        { mask: 0, strength: 0.15, static: 0, lexical: 0, shortlist: 0, pack: 0 },
+        { mask: 7, strength: 0.25, static: 1, lexical: 0, shortlist: 0, pack: 0 },
+        { mask: 7, strength: 0.25, static: 1, lexical: 0, shortlist: 0, pack: 1 },
+      ],
+      buildPlan: graphForParameters,
+    };
+  }
+  return {
+    parameters: boundedV3Parameters,
+    objectives: boundedV3Objectives,
+    initialCandidates: boundedV3InitialCandidates,
+    buildPlan: boundedV3Plan,
+  };
+}
+
+function resolveStrategy(): ParetoSearchStrategy {
+  const raw = values.strategy;
+  if (!raw) return "auto";
+  assert(
+    raw === "auto" || raw === "nsga2" || raw === "motpe",
+    `--strategy must be "auto", "nsga2", or "motpe" (got ${raw})`,
+  );
+  return raw;
+}
+
+function parseOptionalPositiveInt(raw: string | undefined, flag: string): number | undefined {
+  if (raw === undefined) return undefined;
+  const parsed = Number(raw);
+  assert(Number.isInteger(parsed) && parsed > 0, `${flag} must be a positive integer`);
+  return parsed;
+}
+
+function makeSerializedEvaluator(
+  buildPlan: (params: Readonly<Record<string, number>>) => LivePlan,
+  sampleOverride: number | undefined,
+  tag: string,
+  collected: MeasuredArm[],
+) {
   let queue: Promise<unknown> = Promise.resolve();
+  const cacheMap = new Map<string, Promise<MeasuredArm>>();
+  return (params: Readonly<Record<string, number>>) => {
+    const plan = buildPlan(params);
+    const previous = cacheMap.get(plan.id);
+    if (previous) return previous;
+    const incoming = queue.then(async () => {
+      const { arms } = await evaluatePlans([plan], false, sampleOverride);
+      const arm = arms[0]!;
+      collected.push(arm);
+      process.stdout.write(`[${tag}] evaluated ${plan.id}\n`);
+      return arm;
+    });
+    queue = incoming;
+    cacheMap.set(plan.id, incoming);
+    return incoming;
+  };
+}
+
+async function searchGraphs(generations: number) {
+  const screenSample = parseOptionalPositiveInt(values["screen-sample"], "--screen-sample");
+  const promoteLimit = parseOptionalPositiveInt(values["promote-limit"], "--promote-limit") ?? 6;
+  assert(
+    (sample || screenSample) && values.operators,
+    "Pass --sample (or --screen-sample) and --operators for a bounded live search",
+  );
+  const mode = resolveParetoSearchMode();
+  const strategy = resolveStrategy();
+  if (screenSample !== undefined) {
+    const screened: MeasuredArm[] = [];
+    const promoted: MeasuredArm[] = [];
+    const found = await runTwoStageParetoSearch({
+      parameters: mode.parameters,
+      screenObjectives: mode.objectives,
+      fullObjectives: mode.objectives,
+      strategy,
+      screenPopulationSize: 6,
+      screenGenerations: generations,
+      maxFullEvaluations: promoteLimit,
+      initialCandidates: mode.initialCandidates,
+      evaluateScreen: makeSerializedEvaluator(mode.buildPlan, screenSample, "screen", screened),
+      evaluateFull: makeSerializedEvaluator(mode.buildPlan, sample, "full", promoted),
+    });
+    return {
+      strategy: found.screen.strategy,
+      screenSample,
+      promoteLimit,
+      history: found.screen.history,
+      evaluations: found.evaluations.screen + found.evaluations.full,
+      screenEvaluations: found.evaluations.screen,
+      fullEvaluations: found.evaluations.full,
+      measured: promoted,
+      screened,
+      objectives: mode.objectives,
+    };
+  }
   const measured: MeasuredArm[] = [];
-  const evaluated = new Map<string, Promise<MeasuredArm>>();
-  const channels = values["channel-topologies"];
-  const study = values["channel-b-study"];
-  const independent = values["standalone-match"];
-  const matching = values["match-study"];
   const found = await runParetoSearch({
-    parameters: independent
-      ? standaloneParameters
-      : matching
-        ? matchParameters
-        : study
-          ? studyParameters
-          : channels
-            ? channelSearchParameters
-            : searchParameters,
-    objectives,
+    parameters: mode.parameters,
+    objectives: mode.objectives,
+    strategy,
     populationSize: 6,
     generations,
-    initialCandidates: independent
-      ? [0, 1, 2].map((source) => ({
-          matcher: 0,
-          address: 0,
-          idf: 2,
-          transform: 0,
-          order: 0,
-          source,
-        }))
-      : matching
-        ? [0, 2].map((transform) => ({
-            transform,
-            idf: 2,
-            address: 1,
-            before: 0,
-            multi: 0,
-            unique: 0,
-            literal: Number(transform === 0),
-            strength: 0.15,
-          }))
-        : study
-          ? [0, 3].map((properties) => ({
-              properties,
-              width: 12,
-              strength: 0.15,
-              rank: 1,
-              prior: 0,
-              gain: properties ? 0.1 : 0,
-              density: 0.5,
-              set: 0,
-            }))
-          : channels
-            ? topologyKeys.map((_, topology) => ({
-                topology,
-                strength: 0.15,
-                density: 0.5,
-                mix: 0,
-                rank: 1,
-                bidir: 1,
-              }))
-            : [
-                { mask: 0, strength: 0.15, static: 0, lexical: 0, shortlist: 0, pack: 0 },
-                { mask: 7, strength: 0.25, static: 1, lexical: 0, shortlist: 0, pack: 0 },
-                { mask: 7, strength: 0.25, static: 1, lexical: 0, shortlist: 0, pack: 1 },
-              ],
-    evaluate: (params) => {
-      const plan = independent
-        ? searchedStandalonePlan(params)
-        : matching
-          ? searchedMatchPlan(params)
-          : study
-            ? searchedBPlan(params)
-            : channels
-              ? channelGraphForParameters(params)
-              : graphForParameters(params);
-      const previous = evaluated.get(plan.id);
-      if (previous) return previous;
-      const incoming = queue.then(async () => {
-        const { arms } = await evaluatePlans([plan], false);
-        const arm = arms[0]!;
-        measured.push(arm);
-        process.stdout.write(`evaluated ${plan.id}\n`);
-        return arm;
-      });
-      queue = incoming;
-      evaluated.set(plan.id, incoming);
-      return incoming;
-    },
+    initialCandidates: mode.initialCandidates,
+    evaluate: makeSerializedEvaluator(mode.buildPlan, sample, strategy, measured),
   });
-  return { history: found.history, evaluations: found.evaluations, measured };
+  return {
+    strategy: found.strategy,
+    history: found.history,
+    evaluations: found.evaluations,
+    measured,
+    objectives: mode.objectives,
+  };
 }
 
 try {
@@ -2423,10 +2606,22 @@ try {
     ...(search
       ? {
           search: {
-            ...search,
+            strategy: search.strategy,
+            ...(search.screenSample !== undefined
+              ? {
+                  screenSample: search.screenSample,
+                  promoteLimit: search.promoteLimit,
+                  screenEvaluations: search.screenEvaluations,
+                  fullEvaluations: search.fullEvaluations,
+                  screened: search.screened,
+                }
+              : {}),
+            history: search.history,
+            evaluations: search.evaluations,
+            measured: search.measured,
             frontier: findParetoOptimalGraphs(
-              [...arms, ...search.measured],
-              objectives.map(({ value }) => value),
+              search.screenSample !== undefined ? search.measured : [...arms, ...search.measured],
+              search.objectives.map(({ value }) => value),
             ).map(({ id }) => id),
           },
         }

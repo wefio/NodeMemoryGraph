@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { findParetoOptimalGraphs, runParetoSearch } from "../../src/compute/compute-graph.ts";
+import {
+  AUTO_MOTPE_MAX_BUDGET,
+  findParetoOptimalGraphs,
+  resolveParetoSearchStrategy,
+  runParetoSearch,
+  runTwoStageParetoSearch,
+} from "../../src/compute/compute-graph.ts";
 
 test("runParetoSearch finds the non-dominated convex Schaffer frontier", async () => {
   const result = await runParetoSearch({
@@ -113,4 +119,112 @@ test("runParetoSearch supports async evaluation, generation hooks, and input val
     }),
     /requires min > 0/,
   );
+});
+
+test("runParetoSearch strategy='motpe' finds the Schaffer frontier deterministically and respects bounds", async () => {
+  const spec = {
+    parameters: [
+      { name: "x", min: -1, max: 3 },
+      { name: "steps", min: 1, max: 6, integer: true },
+      { name: "k", min: 2, max: 32, scale: "log" as const },
+    ],
+    objectives: [
+      {
+        name: "nearZero",
+        value: (m: { x: number; steps: number; k: number }) => -(m.x ** 2) - 0.01 * m.steps,
+      },
+      {
+        name: "nearTwo",
+        value: (m: { x: number; steps: number; k: number }) => -((m.x - 2) ** 2) + 0.01 * m.k,
+      },
+    ],
+    evaluate: ({ x, steps, k }: Readonly<Record<string, number>>) => ({
+      x: x!,
+      steps: steps!,
+      k: k!,
+    }),
+    strategy: "motpe" as const,
+    populationSize: 12,
+    generations: 6,
+    seed: 42,
+  };
+  const first = await runParetoSearch(spec);
+  const second = await runParetoSearch(spec);
+  assert.deepEqual(first.frontier, second.frontier);
+  assert.ok(first.frontier.length >= 4);
+  for (const p of first.population) {
+    assert.ok(p.params.x! >= -1 && p.params.x! <= 3);
+    assert.ok(Number.isInteger(p.params.steps!) && p.params.steps! >= 1 && p.params.steps! <= 6);
+    assert.ok(p.params.k! >= 2 && p.params.k! <= 32);
+    assert.ok(p.objectives.every(Number.isFinite));
+  }
+  const verified = findParetoOptimalGraphs(first.frontier, [
+    (p) => p.objectives[0]!,
+    (p) => p.objectives[1]!,
+  ]);
+  assert.equal(verified.length, first.frontier.length);
+  await assert.rejects(runParetoSearch({ ...spec, motpeGamma: 1.2 }), /motpeGamma/);
+  await assert.rejects(runParetoSearch({ ...spec, motpeCandidates: 2 }), /motpeCandidates/);
+});
+
+test("runTwoStageParetoSearch screens broadly with MOTPE and promotes only capped frontier to full evaluation", async () => {
+  let screenCalls = 0;
+  let fullCalls = 0;
+  const result = await runTwoStageParetoSearch({
+    parameters: [
+      { name: "x", min: -1, max: 3 },
+      { name: "y", min: 0, max: 2 },
+    ],
+    screenObjectives: [
+      { name: "o1", value: (m: { x: number; y: number }) => -(m.x ** 2) - 0.1 * m.y },
+      { name: "o2", value: (m: { x: number; y: number }) => -((m.x - 2) ** 2) + 0.1 * m.y },
+    ],
+    evaluateScreen: ({ x, y }) => {
+      screenCalls += 1;
+      return { x: x!, y: y! };
+    },
+    fullObjectives: [
+      { name: "o1", value: (m: { x: number; y: number }) => -(m.x ** 2) - 0.05 * m.y },
+      { name: "o2", value: (m: { x: number; y: number }) => -((m.x - 2) ** 2) + 0.05 * m.y },
+    ],
+    evaluateFull: async ({ x, y }) => {
+      fullCalls += 1;
+      return { x: x!, y: y! };
+    },
+    screenPopulationSize: 10,
+    screenGenerations: 4,
+    maxFullEvaluations: 4,
+    seed: 17,
+  });
+
+  assert.equal(result.evaluations.screen, screenCalls);
+  assert.equal(result.evaluations.full, fullCalls);
+  assert.ok(result.evaluations.full >= 1 && result.evaluations.full <= 4);
+  assert.ok(result.evaluations.full < result.evaluations.screen);
+  assert.ok(result.frontier.length >= 1 && result.frontier.length <= result.promoted.length);
+  const verified = findParetoOptimalGraphs(result.frontier, [
+    (p) => p.objectives[0]!,
+    (p) => p.objectives[1]!,
+  ]);
+  assert.equal(verified.length, result.frontier.length);
+  await assert.rejects(
+    runTwoStageParetoSearch({
+      parameters: [{ name: "x", min: 0, max: 1 }],
+      screenObjectives: [{ name: "o", value: () => 1 }],
+      evaluateScreen: () => ({}),
+      fullObjectives: [{ name: "o", value: () => 1 }],
+      evaluateFull: () => ({}),
+      maxFullEvaluations: 0,
+    }),
+    /maxFullEvaluations/,
+  );
+});
+
+test("resolveParetoSearchStrategy defaults to auto driven by evaluation budget", () => {
+  assert.equal(resolveParetoSearchStrategy(undefined, 6, 3), "motpe");
+  assert.equal(resolveParetoSearchStrategy("auto", 10, 11), "motpe"); // 120 <= 120
+  assert.equal(AUTO_MOTPE_MAX_BUDGET, 120);
+  assert.equal(resolveParetoSearchStrategy("auto", 10, 12), "nsga2"); // 130 > 120
+  assert.equal(resolveParetoSearchStrategy("nsga2", 6, 1), "nsga2");
+  assert.equal(resolveParetoSearchStrategy("motpe", 24, 20), "motpe");
 });
