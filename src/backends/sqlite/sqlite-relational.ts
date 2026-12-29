@@ -879,7 +879,7 @@ function loadHistoriesByIds(
     const batch = ids.slice(offset, offset + 512);
     const rows = db
       .prepare(
-        `SELECT * FROM nmg_sources
+        `SELECT rowid AS write_seq, * FROM nmg_sources
          WHERE namespace = ? AND id IN (SELECT value FROM json_each(?))
          ORDER BY id`,
       )
@@ -1462,6 +1462,9 @@ function mapHistoryRow(row: Record<string, unknown>): HistoryRecord {
     content: String(row.content),
     sourceRef: row.source_ref === null ? null : String(row.source_ref),
     createdAt: String(row.created_at),
+    ...(typeof row.write_seq === "number" && Number.isFinite(row.write_seq) && row.write_seq > 0
+      ? { writeSequence: row.write_seq }
+      : {}),
   };
 }
 
@@ -1584,7 +1587,7 @@ interface AuxPlanSpec {
 
 const AUX_PLAN_SPECS: Partial<Record<MemoryEntity["kind"], AuxPlanSpec>> = {
   history: {
-    selectSql: "SELECT * FROM nmg_sources",
+    selectSql: "SELECT rowid AS write_seq, * FROM nmg_sources",
     applyFilter: (q, c, b) => {
       if (q.sourceMessageId !== undefined) {
         c.push("source_message_id = ?");

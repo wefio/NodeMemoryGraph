@@ -35,16 +35,17 @@ function candidateMetadata(
   automatic: boolean,
   includeRelativeScore?: boolean,
 ): string[] {
-  const { eventTime, expiresAt, relativeScore, chains } = payload;
+  const { eventTime, writeSequence, expiresAt, relativeScore, chains } = payload;
   const time =
     inlineEvent && eventTime
       ? automatic
         ? eventTime.slice(0, 10)
         : eventTimeLabel(eventTime).time
       : "";
+  const seq = !eventTime && writeSequence !== undefined ? `#${writeSequence}` : "";
   return [
     includeRelativeScore && relativeScore !== undefined ? `rel=${relativeScore.toFixed(2)}` : "",
-    time ? `time=${time}` : "",
+    time ? `time=${time}` : seq,
     expiresAt ? `expires=${expiresAt.slice(0, 10)}` : "",
     chains.length ? `chains=${chains.join(",")}` : "",
   ].filter(Boolean);

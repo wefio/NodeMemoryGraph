@@ -552,3 +552,25 @@ test("sliceFocusedPreview leaves single-region prefix matches unchanged", () => 
   const slice = sliceFocusedPreview(text, 160, "layoutEngine shortestGap");
   assert.equal(slice.text, prefix);
 });
+
+test("search surface renders (#N) writeSequence for untimed memories and omits it when eventTime exists", () => {
+  const untimed = searchResultFixture("m-seq", "Dialogue line without timestamp");
+  untimed.memory.eventTime = null;
+  untimed.evidence.writeSequence = 142;
+
+  const timed = searchResultFixture("m-time", "Dated event statement");
+  timed.memory.eventTime = "2026-08-01T12:00:00Z";
+  timed.evidence.writeSequence = 143;
+
+  const frame = composeSearchSurface({ results: [untimed, timed], relations: [] });
+  const text = emitText(frame);
+  assert.match(text, /`m-seq` \(#142\) Dialogue line without timestamp/u);
+  assert.doesNotMatch(text, /`m-seq`.*time=/u);
+  assert.match(text, /`m-time` Dated event statement/u);
+  assert.match(text, /time=2026-08-01T12:00Z/u);
+  assert.doesNotMatch(text, /#143/u);
+
+  const jsonRows = emitJson(frame).filter((row) => row.kind === "search_candidate");
+  assert.equal(jsonRows[0]?.writeSequence, 142);
+  assert.equal(jsonRows[1]?.writeSequence, 143);
+});
