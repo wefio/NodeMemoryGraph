@@ -27,10 +27,15 @@ export interface ParetoGenerationSummary {
   readonly bestObjectives: Readonly<Record<string, number>>;
 }
 
+export type ParetoSearchStrategy = "nsga2" | "motpe";
+
 export interface ParetoSearchOptions<TMetrics> {
   readonly parameters: readonly ParetoParameterSpec[];
   readonly objectives: readonly ParetoObjectiveSpec<TMetrics>[];
   readonly evaluate: (params: Readonly<Record<string, number>>) => TMetrics | Promise<TMetrics>;
+  readonly strategy?: ParetoSearchStrategy;
+  readonly motpeGamma?: number;
+  readonly motpeCandidates?: number;
   readonly populationSize?: number;
   readonly generations?: number;
   readonly seed?: number;
@@ -40,6 +45,37 @@ export interface ParetoSearchOptions<TMetrics> {
   readonly sbxEta?: number;
   readonly mutationEta?: number;
   readonly onGeneration?: (summary: ParetoGenerationSummary) => void;
+}
+
+export interface TwoStageParetoSearchOptions<TScreenMetrics, TFullMetrics> {
+  readonly parameters: readonly ParetoParameterSpec[];
+  readonly screenObjectives: readonly ParetoObjectiveSpec<TScreenMetrics>[];
+  readonly evaluateScreen: (
+    params: Readonly<Record<string, number>>,
+  ) => TScreenMetrics | Promise<TScreenMetrics>;
+  readonly fullObjectives: readonly ParetoObjectiveSpec<TFullMetrics>[];
+  readonly evaluateFull: (
+    params: Readonly<Record<string, number>>,
+  ) => TFullMetrics | Promise<TFullMetrics>;
+  readonly strategy?: ParetoSearchStrategy;
+  readonly motpeGamma?: number;
+  readonly motpeCandidates?: number;
+  readonly screenPopulationSize?: number;
+  readonly screenGenerations?: number;
+  readonly maxFullEvaluations?: number;
+  readonly seed?: number;
+  readonly initialCandidates?: ReadonlyArray<Readonly<Record<string, number>>>;
+  readonly onScreenGeneration?: (summary: ParetoGenerationSummary) => void;
+}
+
+export interface TwoStageParetoSearchResult<TScreenMetrics, TFullMetrics> {
+  readonly screen: ParetoSearchResult<TScreenMetrics>;
+  readonly promoted: readonly ParetoPoint<TFullMetrics>[];
+  readonly frontier: readonly ParetoPoint<TFullMetrics>[];
+  readonly evaluations: {
+    readonly screen: number;
+    readonly full: number;
+  };
 }
 
 export interface ParetoSearchResult<TMetrics> {
@@ -86,6 +122,15 @@ function validateParameterSpec(param: ParetoParameterSpec, seen: Set<string>): v
   }
 }
 
+function validateMotpeOptions(gamma: number, numCandidates: number): void {
+  if (!Number.isFinite(gamma) || gamma <= 0 || gamma >= 1) {
+    throw new RangeError("motpeGamma must be a finite number in (0, 1)");
+  }
+  if (!Number.isInteger(numCandidates) || numCandidates < 4) {
+    throw new RangeError("motpeCandidates must be an integer >= 4");
+  }
+}
+
 function validateSpec<TMetrics>(options: ParetoSearchOptions<TMetrics>): void {
   if (!options.parameters.length)
     throw new RangeError("Pareto search requires at least 1 parameter");
@@ -101,6 +146,7 @@ function validateSpec<TMetrics>(options: ParetoSearchOptions<TMetrics>): void {
   if (!Number.isInteger(gens) || gens < 1) {
     throw new RangeError("generations must be an integer >= 1");
   }
+  validateMotpeOptions(options.motpeGamma ?? 0.25, options.motpeCandidates ?? 24);
 }
 
 function decodeValue(unit: number, spec: ParetoParameterSpec): number {
@@ -366,14 +412,206 @@ function toPublicPoint<TMetrics>(item: EvaluatedIndividual<TMetrics>): ParetoPoi
   };
 }
 
+const INV_SQRT_2PI = 1 / Math.sqrt(2 * Math.PI);
+
+function normal01(rng: () => number): number {
+  const u1 = Math.max(1e-12, rng());
+  const u2 = rng();
+  return Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2);
+}
+
+function kdeBandwidth(values: readonly number[]): number {
+  const n = values.length;
+  if (n < 2) return 0.25;
+  let mean = 0;
+  for (const v of values) mean += v;
+  mean /= n;
+  let variance = 0;
+  for (const v of values) {
+    const d = v - mean;
+    variance += d * d;
+  }
+  const std = Math.sqrt(variance / n);
+  if (!(std > 1e-6)) return 0.25;
+  return Math.min(0.35, Math.max(0.05, 1.06 * std * Math.pow(n, -0.2)));
+}
+
+function kdeLogDensity(x: number, samples: readonly number[], bw: number): number {
+  const norm = INV_SQRT_2PI / bw;
+  let sum = 1; // uniform prior component prevents underflow in unexplored regions
+  for (const s of samples) {
+    const z = (x - s) / bw;
+    sum += norm * Math.exp(-0.5 * z * z);
+  }
+  return Math.log(Math.max(sum / (samples.length + 1), 1e-18));
+}
+
+function splitMotpePop<TMetrics>(
+  observed: readonly EvaluatedIndividual<TMetrics>[],
+  gamma: number,
+  objCount: number,
+): { good: EvaluatedIndividual<TMetrics>[]; bad: EvaluatedIndividual<TMetrics>[] } {
+  const cloned = observed.map((item) => ({ ...item }));
+  const fronts = assignParetoRanks(cloned);
+  assignCrowdingDistances(cloned, fronts, objCount);
+  cloned.sort((a, b) => a.rank - b.rank || b.crowdingDistance - a.crowdingDistance);
+  const k = Math.min(cloned.length - 1, Math.max(2, Math.ceil(cloned.length * gamma)));
+  return { good: cloned.slice(0, k), bad: cloned.slice(k) };
+}
+
+function buildDimStats<TMetrics>(
+  items: readonly EvaluatedIndividual<TMetrics>[],
+  dims: number,
+): { samples: number[][]; bw: number[] } {
+  const samples = Array.from({ length: dims }, (_, d) => items.map((item) => item.unit[d]!));
+  const bw = samples.map((col) => kdeBandwidth(col));
+  return { samples, bw };
+}
+
+function sampleMotpeCandidate(
+  goodUnits: readonly (readonly number[])[],
+  dims: number,
+  goodBw: readonly number[],
+  rng: () => number,
+): number[] {
+  if (rng() < 0.1) return Array.from({ length: dims }, () => rng());
+  const anchor = goodUnits[Math.floor(rng() * goodUnits.length)]!;
+  return anchor.map((val, d) => clamp01(val + goodBw[d]! * normal01(rng)));
+}
+
+function scoreMotpeCandidate(
+  unit: readonly number[],
+  goodStats: { samples: number[][]; bw: number[] },
+  badStats: { samples: number[][]; bw: number[] },
+): number {
+  let score = 0;
+  for (let d = 0; d < unit.length; d += 1) {
+    const x = unit[d]!;
+    score +=
+      kdeLogDensity(x, goodStats.samples[d]!, goodStats.bw[d]!) -
+      kdeLogDensity(x, badStats.samples[d]!, badStats.bw[d]!);
+  }
+  return score;
+}
+
+function pickNextMotpeUnit(
+  goodUnits: readonly (readonly number[])[],
+  dims: number,
+  goodStats: { samples: number[][]; bw: number[] },
+  badStats: { samples: number[][]; bw: number[] },
+  numCandidates: number,
+  unavailable: ReadonlySet<string>,
+  specs: readonly ParetoParameterSpec[],
+  rng: () => number,
+): { unit: number[]; key: string } {
+  let bestFresh: { unit: number[]; key: string; score: number } | undefined;
+  let bestAny: { unit: number[]; key: string; score: number } | undefined;
+  for (let i = 0; i < numCandidates; i += 1) {
+    const unit = sampleMotpeCandidate(goodUnits, dims, goodStats.bw, rng);
+    const { key } = decodeParams(unit, specs);
+    const score = scoreMotpeCandidate(unit, goodStats, badStats);
+    if (!bestAny || score > bestAny.score) bestAny = { unit, key, score };
+    if (!unavailable.has(key) && (!bestFresh || score > bestFresh.score)) {
+      bestFresh = { unit, key, score };
+    }
+  }
+  const chosen = bestFresh ?? bestAny!;
+  return { unit: chosen.unit, key: chosen.key };
+}
+
+function proposeMotpeBatch<TMetrics>(
+  observed: readonly EvaluatedIndividual<TMetrics>[],
+  popSize: number,
+  objCount: number,
+  gamma: number,
+  numCandidates: number,
+  seenKeys: ReadonlySet<string>,
+  specs: readonly ParetoParameterSpec[],
+  rng: () => number,
+): number[][] {
+  const dims = specs.length;
+  const { good, bad } = splitMotpePop(observed, gamma, objCount);
+  const goodStats = buildDimStats(good, dims);
+  const badStats = buildDimStats(bad, dims);
+  const goodUnits = good.map((item) => item.unit);
+  const unavailable = new Set(seenKeys);
+  const batch: number[][] = [];
+  for (let slot = 0; slot < popSize; slot += 1) {
+    const next = pickNextMotpeUnit(
+      goodUnits,
+      dims,
+      goodStats,
+      badStats,
+      numCandidates,
+      unavailable,
+      specs,
+      rng,
+    );
+    unavailable.add(next.key);
+    batch.push(next.unit);
+  }
+  return batch;
+}
+
+function proposeNsga2Batch<TMetrics>(
+  population: readonly EvaluatedIndividual<TMetrics>[],
+  popSize: number,
+  crossoverRate: number,
+  mutationRate: number,
+  sbxEta: number,
+  mutationEta: number,
+  rng: () => number,
+): number[][] {
+  const offspringUnits: number[][] = [];
+  while (offspringUnits.length < popSize) {
+    const p1 = tournamentPick(population, rng);
+    const p2 = tournamentPick(population, rng);
+    const [c1, c2] = sbxPair(p1.unit, p2.unit, sbxEta, crossoverRate, rng);
+    offspringUnits.push(mutateUnit(c1, mutationEta, mutationRate, rng));
+    if (offspringUnits.length < popSize) {
+      offspringUnits.push(mutateUnit(c2, mutationEta, mutationRate, rng));
+    }
+  }
+  return offspringUnits;
+}
+
+function appendUniqueObserved<TMetrics>(
+  observed: EvaluatedIndividual<TMetrics>[],
+  observedKeys: Set<string>,
+  batch: readonly EvaluatedIndividual<TMetrics>[],
+): void {
+  for (const item of batch) {
+    if (observedKeys.has(item.key)) continue;
+    observedKeys.add(item.key);
+    observed.push(item);
+  }
+}
+
+function evaluateObjectives<TMetrics>(
+  metrics: TMetrics,
+  objectives: readonly ParetoObjectiveSpec<TMetrics>[],
+): number[] {
+  return objectives.map((obj) => {
+    const score = obj.value(metrics);
+    if (!Number.isFinite(score)) {
+      throw new RangeError(`Non-finite objective '${obj.name}' value: ${String(score)}`);
+    }
+    return score;
+  });
+}
+
 /**
- * Multi-objective NSGA-II optimizer over continuous, integer, or log-scaled parameters.
- * Returns the rank-0 Pareto frontier, final ranked population, and generation history.
+ * Multi-objective optimizer supporting NSGA-II (default) and MOTPE (Tree-structured
+ * Parzen Estimator for low-budget expensive evaluations) over continuous, integer,
+ * or log-scaled parameters.
  */
 export async function runParetoSearch<TMetrics>(
   options: ParetoSearchOptions<TMetrics>,
 ): Promise<ParetoSearchResult<TMetrics>> {
   validateSpec(options);
+  const strategy = options.strategy ?? "nsga2";
+  const motpeGamma = options.motpeGamma ?? 0.25;
+  const motpeCandidates = options.motpeCandidates ?? 24;
   const popSize = options.populationSize ?? 24;
   const generations = options.generations ?? 16;
   const crossoverRate = options.crossoverRate ?? 0.9;
@@ -391,13 +629,7 @@ export async function runParetoSearch<TMetrics>(
     let entry = cache.get(key);
     if (!entry) {
       const metrics = await options.evaluate({ ...params });
-      const objectives = options.objectives.map((obj) => {
-        const score = obj.value(metrics);
-        if (!Number.isFinite(score)) {
-          throw new RangeError(`Non-finite objective '${obj.name}' value: ${String(score)}`);
-        }
-        return score;
-      });
+      const objectives = evaluateObjectives(metrics, options.objectives);
       entry = { params, metrics, objectives };
       cache.set(key, entry);
     }
@@ -420,25 +652,37 @@ export async function runParetoSearch<TMetrics>(
     rng,
     options.initialCandidates,
   );
-  let population = sortAndTrim(
-    await evaluateBatch(initialUnits),
-    popSize,
-    options.objectives.length,
-  );
+  const initialEval = await evaluateBatch(initialUnits);
+  const observed: EvaluatedIndividual<TMetrics>[] = [];
+  const observedKeys = new Set<string>();
+  appendUniqueObserved(observed, observedKeys, initialEval);
+  let population = sortAndTrim(initialEval, popSize, options.objectives.length);
   const history: ParetoGenerationSummary[] = [];
 
   for (let gen = 1; gen <= generations; gen += 1) {
-    const offspringUnits: number[][] = [];
-    while (offspringUnits.length < popSize) {
-      const p1 = tournamentPick(population, rng);
-      const p2 = tournamentPick(population, rng);
-      const [c1, c2] = sbxPair(p1.unit, p2.unit, sbxEta, crossoverRate, rng);
-      offspringUnits.push(mutateUnit(c1, mutationEta, mutationRate, rng));
-      if (offspringUnits.length < popSize) {
-        offspringUnits.push(mutateUnit(c2, mutationEta, mutationRate, rng));
-      }
-    }
+    const offspringUnits =
+      strategy === "motpe" && observed.length >= 4
+        ? proposeMotpeBatch(
+            observed,
+            popSize,
+            options.objectives.length,
+            motpeGamma,
+            motpeCandidates,
+            observedKeys,
+            options.parameters,
+            rng,
+          )
+        : proposeNsga2Batch(
+            population,
+            popSize,
+            crossoverRate,
+            mutationRate,
+            sbxEta,
+            mutationEta,
+            rng,
+          );
     const offspring = await evaluateBatch(offspringUnits);
+    appendUniqueObserved(observed, observedKeys, offspring);
     population = sortAndTrim([...population, ...offspring], popSize, options.objectives.length);
     const summary = summarizeGeneration(gen, cache.size, population, options.objectives);
     history.push(summary);
@@ -450,4 +694,65 @@ export async function runParetoSearch<TMetrics>(
     .filter((item) => item.rank === 0)
     .sort((a, b) => b.objectives[0]! - a.objectives[0]!);
   return { frontier, population: publicPop, history, evaluations: cache.size };
+}
+
+function selectPromotedPoints<TMetrics>(
+  frontier: readonly ParetoPoint<TMetrics>[],
+  maxFullEvaluations: number | undefined,
+): readonly ParetoPoint<TMetrics>[] {
+  if (maxFullEvaluations === undefined || frontier.length <= maxFullEvaluations) return frontier;
+  return [...frontier]
+    .sort((a, b) => b.crowdingDistance - a.crowdingDistance)
+    .slice(0, maxFullEvaluations);
+}
+
+/**
+ * Two-stage multi-fidelity Pareto search:
+ * Stage 1 screens broadly with `evaluateScreen` (defaulting to MOTPE for low budgets);
+ * Stage 2 promotes the rank-0 screening frontier (optionally capped by `maxFullEvaluations`)
+ * to `evaluateFull` and computes the final non-dominated frontier on full metrics.
+ */
+export async function runTwoStageParetoSearch<TScreenMetrics, TFullMetrics>(
+  options: TwoStageParetoSearchOptions<TScreenMetrics, TFullMetrics>,
+): Promise<TwoStageParetoSearchResult<TScreenMetrics, TFullMetrics>> {
+  const maxFull = options.maxFullEvaluations;
+  if (maxFull !== undefined && (!Number.isInteger(maxFull) || maxFull < 1)) {
+    throw new RangeError("maxFullEvaluations must be an integer >= 1");
+  }
+  const screen = await runParetoSearch({
+    parameters: options.parameters,
+    objectives: options.screenObjectives,
+    evaluate: options.evaluateScreen,
+    strategy: options.strategy ?? "motpe",
+    motpeGamma: options.motpeGamma,
+    motpeCandidates: options.motpeCandidates,
+    populationSize: options.screenPopulationSize,
+    generations: options.screenGenerations,
+    seed: options.seed,
+    initialCandidates: options.initialCandidates,
+    onGeneration: options.onScreenGeneration,
+  });
+  const toPromote = selectPromotedPoints(screen.frontier, maxFull);
+  const fullItems: EvaluatedIndividual<TFullMetrics>[] = await Promise.all(
+    toPromote.map(async (point) => {
+      const unit = encodeCandidate(point.params, options.parameters);
+      const { params, key } = decodeParams(unit, options.parameters);
+      const metrics = await options.evaluateFull({ ...params });
+      const objectives = evaluateObjectives(metrics, options.fullObjectives);
+      return { unit, key, params, metrics, objectives, rank: 0, crowdingDistance: 0 };
+    }),
+  );
+  const fronts = assignParetoRanks(fullItems);
+  assignCrowdingDistances(fullItems, fronts, options.fullObjectives.length);
+  fullItems.sort((a, b) => a.rank - b.rank || b.crowdingDistance - a.crowdingDistance);
+  const promoted = fullItems.map(toPublicPoint);
+  const frontier = promoted
+    .filter((item) => item.rank === 0)
+    .sort((a, b) => b.objectives[0]! - a.objectives[0]!);
+  return {
+    screen,
+    promoted,
+    frontier,
+    evaluations: { screen: screen.evaluations, full: promoted.length },
+  };
 }

@@ -24,7 +24,9 @@ import type { MemoryHybridPage } from "../../src/backends/backend.ts";
 import {
   findParetoOptimalGraphs,
   runParetoSearch,
+  runTwoStageParetoSearch,
   type ComputeGraphSpec,
+  type ParetoSearchStrategy,
 } from "../../src/compute/compute-graph.ts";
 import { MemoryEngine } from "../../src/engine/engine.ts";
 import {
@@ -1114,6 +1116,9 @@ const { values } = parseArgs({
     operators: { type: "boolean" },
     "bounded-v3": { type: "boolean" },
     "legacy-search": { type: "boolean" },
+    strategy: { type: "string" },
+    "screen-sample": { type: "string" },
+    "promote-limit": { type: "string" },
     strengths: { type: "string" },
     generations: { type: "string" },
     "candidate-audit": { type: "boolean" },
@@ -1963,7 +1968,12 @@ const cache = release
       },
       { cacheOnly: true },
     );
-async function evaluatePlans(activePlans: readonly LivePlan[], log: boolean) {
+async function evaluatePlans(
+  activePlans: readonly LivePlan[],
+  log: boolean,
+  sampleOverride?: number,
+) {
+  const activeSample = sampleOverride ?? sample;
   const datasets: DatasetRun[] = [];
   if (release) {
     assert(values["chinese-stores"] && values["chinese-vectors"]);
@@ -1972,7 +1982,7 @@ async function evaluatePlans(activePlans: readonly LivePlan[], log: boolean) {
         release,
         values["chinese-stores"],
         values["chinese-vectors"],
-        sample,
+        activeSample,
         activePlans,
       )),
     );
@@ -1981,7 +1991,7 @@ async function evaluatePlans(activePlans: readonly LivePlan[], log: boolean) {
     (name) => !release && (!values.dataset || name === values.dataset),
   )) {
     const dataset = loadDataset(name, {}, join(root!, "official/OmniMemEval/data"));
-    const rows = await runDataset(root!, dataset, cache!, sample, activePlans);
+    const rows = await runDataset(root!, dataset, cache!, activeSample, activePlans);
     datasets.push({ name, sha256: dataset.sha256, rows });
     if (log) process.stdout.write(`${name} ${rows[0]!.length}\n`);
   }
@@ -2431,35 +2441,95 @@ function resolveParetoSearchMode() {
   };
 }
 
-async function searchGraphs(generations: number) {
-  assert(sample && values.operators, "Pass --sample and --operators for a bounded live search");
+function resolveStrategy(isBoundedV3: boolean): ParetoSearchStrategy {
+  const raw = values.strategy;
+  if (!raw) return isBoundedV3 ? "motpe" : "nsga2";
+  assert(raw === "nsga2" || raw === "motpe", `--strategy must be "nsga2" or "motpe" (got ${raw})`);
+  return raw;
+}
+
+function parseOptionalPositiveInt(raw: string | undefined, flag: string): number | undefined {
+  if (raw === undefined) return undefined;
+  const parsed = Number(raw);
+  assert(Number.isInteger(parsed) && parsed > 0, `${flag} must be a positive integer`);
+  return parsed;
+}
+
+function makeSerializedEvaluator(
+  buildPlan: (params: Readonly<Record<string, number>>) => LivePlan,
+  sampleOverride: number | undefined,
+  tag: string,
+  collected: MeasuredArm[],
+) {
   let queue: Promise<unknown> = Promise.resolve();
-  const measured: MeasuredArm[] = [];
-  const evaluated = new Map<string, Promise<MeasuredArm>>();
+  const cacheMap = new Map<string, Promise<MeasuredArm>>();
+  return (params: Readonly<Record<string, number>>) => {
+    const plan = buildPlan(params);
+    const previous = cacheMap.get(plan.id);
+    if (previous) return previous;
+    const incoming = queue.then(async () => {
+      const { arms } = await evaluatePlans([plan], false, sampleOverride);
+      const arm = arms[0]!;
+      collected.push(arm);
+      process.stdout.write(`[${tag}] evaluated ${plan.id}\n`);
+      return arm;
+    });
+    queue = incoming;
+    cacheMap.set(plan.id, incoming);
+    return incoming;
+  };
+}
+
+async function searchGraphs(generations: number) {
+  const screenSample = parseOptionalPositiveInt(values["screen-sample"], "--screen-sample");
+  const promoteLimit = parseOptionalPositiveInt(values["promote-limit"], "--promote-limit") ?? 6;
+  assert(
+    (sample || screenSample) && values.operators,
+    "Pass --sample (or --screen-sample) and --operators for a bounded live search",
+  );
   const mode = resolveParetoSearchMode();
+  const isBoundedV3 = mode.buildPlan === boundedV3Plan;
+  const strategy = resolveStrategy(isBoundedV3);
+  if (screenSample !== undefined) {
+    const screened: MeasuredArm[] = [];
+    const promoted: MeasuredArm[] = [];
+    const found = await runTwoStageParetoSearch({
+      parameters: mode.parameters,
+      screenObjectives: mode.objectives,
+      fullObjectives: mode.objectives,
+      strategy,
+      screenPopulationSize: 6,
+      screenGenerations: generations,
+      maxFullEvaluations: promoteLimit,
+      initialCandidates: mode.initialCandidates,
+      evaluateScreen: makeSerializedEvaluator(mode.buildPlan, screenSample, "screen", screened),
+      evaluateFull: makeSerializedEvaluator(mode.buildPlan, sample, "full", promoted),
+    });
+    return {
+      strategy,
+      screenSample,
+      promoteLimit,
+      history: found.screen.history,
+      evaluations: found.evaluations.screen + found.evaluations.full,
+      screenEvaluations: found.evaluations.screen,
+      fullEvaluations: found.evaluations.full,
+      measured: promoted,
+      screened,
+      objectives: mode.objectives,
+    };
+  }
+  const measured: MeasuredArm[] = [];
   const found = await runParetoSearch({
     parameters: mode.parameters,
     objectives: mode.objectives,
+    strategy,
     populationSize: 6,
     generations,
     initialCandidates: mode.initialCandidates,
-    evaluate: (params) => {
-      const plan = mode.buildPlan(params);
-      const previous = evaluated.get(plan.id);
-      if (previous) return previous;
-      const incoming = queue.then(async () => {
-        const { arms } = await evaluatePlans([plan], false);
-        const arm = arms[0]!;
-        measured.push(arm);
-        process.stdout.write(`evaluated ${plan.id}\n`);
-        return arm;
-      });
-      queue = incoming;
-      evaluated.set(plan.id, incoming);
-      return incoming;
-    },
+    evaluate: makeSerializedEvaluator(mode.buildPlan, sample, strategy, measured),
   });
   return {
+    strategy,
     history: found.history,
     evaluations: found.evaluations,
     measured,
@@ -2531,11 +2601,21 @@ try {
     ...(search
       ? {
           search: {
+            strategy: search.strategy,
+            ...(search.screenSample !== undefined
+              ? {
+                  screenSample: search.screenSample,
+                  promoteLimit: search.promoteLimit,
+                  screenEvaluations: search.screenEvaluations,
+                  fullEvaluations: search.fullEvaluations,
+                  screened: search.screened,
+                }
+              : {}),
             history: search.history,
             evaluations: search.evaluations,
             measured: search.measured,
             frontier: findParetoOptimalGraphs(
-              [...arms, ...search.measured],
+              search.screenSample !== undefined ? search.measured : [...arms, ...search.measured],
               search.objectives.map(({ value }) => value),
             ).map(({ id }) => id),
           },

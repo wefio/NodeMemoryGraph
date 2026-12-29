@@ -976,10 +976,14 @@ export function findParetoOptimalGraphs<TItem>(
 
 export {
   runParetoSearch,
+  runTwoStageParetoSearch,
   type ParetoGenerationSummary,
   type ParetoObjectiveSpec,
   type ParetoParameterSpec,
   type ParetoPoint,
   type ParetoSearchOptions,
   type ParetoSearchResult,
+  type ParetoSearchStrategy,
+  type TwoStageParetoSearchOptions,
+  type TwoStageParetoSearchResult,
 } from "./pareto-search.ts";
