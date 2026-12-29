@@ -36,24 +36,11 @@ commands.
 
 ## Core principles
 
-- **Recalled items are hints, not live truth**: `search` and automatic recall
-  return candidate headers, not proof or complete coverage. Load exact records
-  you actually need, verify volatile facts (files, flags, git state) against the
-  repo or live tools, and treat "no useful memory" as a normal outcome instead of
-  guessing.
-- **Save durable knowledge proactively**: When the user confirms durable facts,
-  preferences, constraints, decisions, or reusable lessons worth keeping across
-  sessions, save them without waiting to be asked. Leave out secrets, transient
-  work positions, duplicates, guesses, and unconfirmed proposals — and never
-  label your own inference as a user statement.
-- **Keep claim outcomes strictly evidence-based**: Retrieval, citing a memory in
-  an answer, task completion alone, silence, or lack of correction never count
-  as claim support or positive feedback. Record only observed outcomes.
-- **Separate temporary coordination from durable memory**: Use `board` in
-  `nmg_state` for temporary cross-Agent coordination (not LTG or Markdown
-  checklists); single-Agent work needs no board. State and Lab outputs are
-  provisional and don't enter durable memory unless saved with an
-  evidence-backed `remember`.
+- **Treat recalled items as quiet background cues, not live truth**: `search` and automatic recall return candidate headers, not proof or complete coverage. Blend a cue naturally when it sharpens the answer, connects dots across sessions, or fits what the user just brought up; let unrelated cues pass quietly, and keep external outputs appropriate for their audience. Load exact records you actually need, verify volatile facts (files, flags, git state) against the repo or live tools, let the user's present intent lead, and treat "no useful memory" as a normal outcome instead of guessing.
+- **Anticipate recurring `[follow-up M/N sess]` habits**: When a cue carries `[follow-up M/N sess]`, it marks a next step the user has repeatedly asked for in similar situations — you can proactively prepare it or briefly offer to handle it alongside the current task.
+- **Save durable, contextual knowledge proactively**: When the user confirms durable facts, preferences, constraints, decisions, or reusable lessons worth keeping across sessions, save them without waiting to be asked — capturing the condition or context where a preference applies and distinguishing lasting commitments from passing remarks. Leave out secrets, transient work positions, duplicates, guesses, and unconfirmed proposals — and never label your own inference as a user statement.
+- **Keep claim outcomes strictly evidence-based**: Retrieval, citing a memory in an answer, task completion alone, silence, or lack of correction never count as claim support or positive feedback. Record only observed outcomes.
+- **Separate temporary coordination from durable memory**: Use `board` in `nmg_state` for temporary cross-Agent coordination (not LTG or Markdown checklists); single-Agent work needs no board. State and Lab outputs are provisional and don't enter durable memory unless saved with an evidence-backed `remember`.
 
 ## Normal workflow
 

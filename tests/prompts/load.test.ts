@@ -157,6 +157,17 @@ test("memory policy stops repeated searches for live-source facts", () => {
   assert.match(prompts.memory_policy, /stop rephrasing/u);
 });
 
+test("memory policy blends cues heuristically and anticipates recurring follow-up habits", () => {
+  const text = loadPrompts().memory_policy;
+  assert.match(text, /quiet background context/u);
+  assert.match(text, /let unrelated cues pass quietly/u);
+  assert.match(text, /appropriate for that audience/u);
+  assert.match(text, /user's present intent lead/u);
+  assert.match(text, /\[follow-up M\/N sess\]/u);
+  assert.match(text, /condition or context where a preference applies/u);
+  assert.match(text, /distinguishing lasting commitments from passing remarks/u);
+});
+
 test("memory policy exposes the independently verified claim-outcome boundary", () => {
   const text = loadPrompts().memory_policy;
   assert.match(text, /nmg_remember action=claim_outcome/u);
