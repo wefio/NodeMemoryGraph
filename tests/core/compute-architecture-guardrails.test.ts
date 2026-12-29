@@ -94,7 +94,7 @@ test("Static architecture guardrails: layer boundaries, declared operator contra
   }
   const computeFiles = [
     join(computeDir, "canonical-value.ts"),
-    join(repoRoot, "src", "scheduler", "config", "capability-config.ts"),
+    join(repoRoot, "src", "config", "capability-config.ts"),
     join(computeDir, "compute-contracts.ts"),
     join(computeDir, "compute-lowering.ts"),
     join(computeDir, "compute-planner.ts"),
