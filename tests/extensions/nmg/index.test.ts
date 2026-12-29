@@ -2246,7 +2246,7 @@ test("session recall piggybacks a search proposal without a prepare RPC or injec
       cued.message?.content ?? "",
       /temporary assistant-proposed cue|heuristic skip/u,
     );
-    assert.match(cued.message?.content ?? "", /\x60 Fixture palette prefers azure/u);
+    assert.match(cued.message?.content ?? "", /\x60 \(#\d+\) Fixture palette prefers azure/u);
     await lab.execute(
       "retire-trial",
       {

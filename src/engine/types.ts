@@ -55,6 +55,7 @@ export interface HistoryRecord {
   content: string;
   sourceRef: string | null;
   createdAt: string;
+  writeSequence?: number;
 }
 
 export const MEMORY_NODE_KINDS = [

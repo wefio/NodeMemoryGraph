@@ -7,6 +7,7 @@ import test from "node:test";
 import { openMemoryBackend } from "../../src/backends/open.ts";
 import { MemoryEngine } from "../../src/engine/engine.ts";
 import { createUnifiedSearchGraph } from "../../src/engine/search-compute-graph.ts";
+import { renderSearchSurface } from "../../src/surface/renderers/index.ts";
 import { removeTempDirectory } from "../helpers/temp-directory.ts";
 
 test("SQLite hybrid search scores both sides of the union within the read scope", async (t) => {
@@ -733,4 +734,37 @@ test("duplicate timeline writes preserve ABC and ADE adjacency (numeric ordinals
   } finally {
     await backend.closeRead(view);
   }
+});
+
+test("SQLite untimed memories expose immutable increasing writeSequence and render (#N)", async (t) => {
+  const directory = mkdtempSync(join(tmpdir(), "nmg-write-seq-"));
+  const backend = await openMemoryBackend({
+    kind: "sqlite",
+    path: join(directory, "memory.sqlite"),
+    namespace: "test",
+  });
+  t.after(async () => {
+    await backend.close();
+    removeTempDirectory(directory);
+  });
+  const engine = new MemoryEngine(backend);
+
+  const first = await engine.remember(timelineInput("s1", "Alpha cue first", "0"));
+  const second = await engine.remember(timelineInput("s1", "Alpha cue second", "1"));
+  const third = await engine.remember(timelineInput("s1", "Alpha cue third", "2"));
+  // Adding a duplicate timeline placeholder must keep the canonical memory's writeSequence stable.
+  await engine.remember(timelineInput("s2", "Alpha cue first", "0"));
+
+  const context = await engine.search("Alpha cue", { limit: 10 });
+  const byId = new Map(context.results.map((row) => [row.memory.id, row.evidence.writeSequence]));
+  const s1 = byId.get(first.memory.id);
+  const s2 = byId.get(second.memory.id);
+  const s3 = byId.get(third.memory.id);
+  assert.ok(s1 !== undefined && s2 !== undefined && s3 !== undefined);
+  assert.ok(s1 < s2 && s2 < s3, `expected ${s1} < ${s2} < ${s3}`);
+
+  const rendered = renderSearchSurface(context);
+  assert.match(rendered, new RegExp(`\\(#${s1}\\) Alpha cue first`, "u"));
+  assert.match(rendered, new RegExp(`\\(#${s2}\\) Alpha cue second`, "u"));
+  assert.match(rendered, new RegExp(`\\(#${s3}\\) Alpha cue third`, "u"));
 });

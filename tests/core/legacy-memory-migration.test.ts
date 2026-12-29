@@ -160,14 +160,18 @@ test(`legacy graph rehearsal preserves identity, evidence and state on sqlite`, 
       const read = await backend.openRead();
       try {
         for (const entity of snapshot) {
-          assert.deepEqual(
-            await backend.scan(read, {
-              kind: entity.kind,
-              ids: [entity.value.id],
-              sessionId: "session-one",
-            }),
-            [entity],
-          );
+          const rows = await backend.scan(read, {
+            kind: entity.kind,
+            ids: [entity.value.id],
+            sessionId: "session-one",
+          });
+          if (entity.kind === "history" && rows[0]?.kind === "history") {
+            const { writeSequence, ...rest } = rows[0].value;
+            assert.ok(typeof writeSequence === "number" && writeSequence > 0);
+            assert.deepEqual([{ kind: "history", value: rest }], [entity]);
+          } else {
+            assert.deepEqual(rows, [entity]);
+          }
         }
       } finally {
         await backend.closeRead(read);

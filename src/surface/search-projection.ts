@@ -46,6 +46,7 @@ export interface CompactSearchCandidate {
   actor?: MemorySearchResult["memory"]["sourceActor"];
   sessionId?: string;
   eventTime: string | null;
+  writeSequence?: number;
   expiresAt: string | null;
   chains: string[];
   neighborhood?: MemorySearchResult["neighborhood"];
@@ -154,6 +155,7 @@ function compactSearchCandidate(
   const relativeScore = candidateRelativeScore(result.combinedScore, maxScore);
   const actor = candidateActor(result);
   const sessionId = candidateSessionId(result);
+  const writeSequence = result.evidence?.writeSequence;
   const markers = memory.markers ?? [];
   return {
     id: memory.id,
@@ -167,6 +169,7 @@ function compactSearchCandidate(
     ...(actor ? { actor } : {}),
     ...(sessionId ? { sessionId } : {}),
     eventTime: memory.eventTime,
+    ...(writeSequence !== undefined ? { writeSequence } : {}),
     expiresAt: memory.expiresAt ?? memory.validUntil,
     chains,
     ...(result.neighborhood ? { neighborhood: result.neighborhood } : {}),
