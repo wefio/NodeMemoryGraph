@@ -11,8 +11,8 @@ terms:
   - term: gold matching direction
     aliases: [金标匹配方向]
     definition: >-
-      The per-dataset containment direction: `gold-in-candidate` for LoCoMo/BEAM (gold is the source message text of the evidence ids) and PersonaMem (gold is each official related-snippet message), but `candidate-in-gold` for LongMemEval (gold is the whole answer-session blob, so a hit means the candidate is backed by a gold session); normalization matches the legacy audits, a hit on either the statement or the bounded verbatim excerpt counts, and HaluMem questions without evidence stay in the report but outside gold-based rates.
-      逐数据集的包含方向：LoCoMo/BEAM 与 PersonaMem 用 `gold-in-candidate`（金标是证据 ID 的源消息文本／官方 related-snippet 的每条消息），而 LongMemEval 用 `candidate-in-gold`（金标是整个 answer-session 块，命中意味着候选由金标会话支撑）；归一化与既有审计一致，命中 statement 或有界逐字摘录任一部分即计，HaluMem 中无证据的问题留在报告里但不进入金标比率。
+      The per-dataset containment direction: `gold-in-candidate` for LoCoMo/BEAM (gold is the source message text of the evidence ids) and PersonaMem (gold is each official related-snippet message), but `candidate-in-gold` for LongMemEval (gold is the whole answer-session blob, so a hit means the candidate is backed by a gold session); normalization matches the legacy audits, and a hit on either the statement or the bounded verbatim excerpt counts.
+      逐数据集的包含方向：LoCoMo/BEAM 与 PersonaMem 用 `gold-in-candidate`（金标是证据 ID 的源消息文本／官方 related-snippet 的每条消息），而 LongMemEval 用 `candidate-in-gold`（金标是整个 answer-session 块，命中意味着候选由金标会话支撑）；归一化与既有审计一致，命中 statement 或有界逐字摘录任一部分即计。
     owner: evals/retrieval/README.md
     anchor: Gold matching
     status: canonical

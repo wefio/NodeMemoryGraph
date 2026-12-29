@@ -96,8 +96,9 @@ A separate v1 timing control alternated the 9d4269da scorer and the zero-column 
   normalize source-specific dates to ISO timestamps; Core keeps its strict
   temporal-validity contract.
 - **Datasets and pinned samples** (from `.benchmarks/official/OmniMemEval/data/`):
-  - LoCoMo (`locomo/locomo10.json`): all 10 users; category-5 adversarial
-    questions excluded (same as the legacy audit).
+  - LoCoMo (`locomo/locomo_refined.json`, fallback `../../LoCoMo_refined/data/raw/locomo_refined.json`
+    or `locomo/locomo10.json`): all 10 users; category-5 adversarial questions
+    excluded (same as the legacy audit).
   - LongMemEval-S (`longmemeval/longmemeval_s_cleaned.json`): first 100
     questions (`--full` for all 500).
   - BEAM (`beam/beam_100k.json`, 20-conversation JSONL): all 20
@@ -105,11 +106,10 @@ A separate v1 timing control alternated the 9d4269da scorer and the zero-column 
   - PersonaMem v2 (`personamem_v2/benchmark/text/benchmark.csv`): first 500
     questions (`--full` for all rows). Each selected persona's official 32K
     chat is ingested once; system instructions are excluded.
-  - HaluMem Medium (`halumem/HaluMem-Medium.jsonl`): first 2 users (`--full`
-    for all users). This is explicitly a **gold-memory retrieval arm**: official
-    `memory_points` are the indexed records and question evidence names those
-    same records. It measures routing/ranking over an extracted memory set, not
-    extraction quality or paraphrase matching against raw dialogue.
+
+ScriptMem replaces HaluMem in the end-to-end MCQ benchmark suite
+(`evals/scriptmem/`), using `evals/benchmarks/loaders.ts` (`loadScriptMem`) and
+deterministic scoring ported from the official `score_mcq.py`.
 
 ## Gold matching
 
@@ -126,13 +126,12 @@ verbatim `evidenceExcerpt` — and a hit on either part counts.
 - **PersonaMem v2** (`gold-in-candidate`): gold = each message in the official
   `related_conversation_snippet`; hit when that source message appears inside a
   candidate part.
-- **HaluMem** (`gold-in-candidate`): gold = each official evidence
-  `memory_content`; questions with no evidence (for example Memory Boundary)
-  remain in reports but are excluded from gold-based rates.
 
-Namesakes is intentionally not adapted here: it is an entity-resolution corpus
-without the query-to-source-evidence contract required by this rank-aware
-retrieval scorer. Its topology evaluation remains under `evals/topology/`.
+ScriptMem and Namesakes are intentionally outside this rank-aware retrieval
+scorer: ScriptMem provides deterministic MCQ answers without official
+gold-evidence annotations (evaluated end-to-end under `evals/scriptmem/`), and
+Namesakes is an entity-resolution corpus whose topology evaluation remains under
+`evals/topology/`.
 
 ## Metrics
 
@@ -166,8 +165,8 @@ members appended after ranking never acquire a ranked position.
   numbers.
 - **Cost**: `meanContextChars` and search latency `mean / p50 / p95` (`latencyMs`).
 
-Metrics are stratified: LoCoMo by category, LongMemEval and HaluMem by
-question type, BEAM by capability, and PersonaMem by preference type.
+Metrics are stratified: LoCoMo by category, LongMemEval by question type, BEAM
+by capability, and PersonaMem by preference type.
 
 ### Choosing metrics by test goal
 
@@ -184,8 +183,7 @@ question type, BEAM by capability, and PersonaMem by preference type.
   lands at ranks 1–5 (typical LongMemEval / entry-session routing).
 - **Multi-hop synthesis, preference aggregation & conflict checks** (`k = 10, 20`):
   track **`R@10`**, **`R@20`**, **`All@20`**, **`nDCG@10`**, and **`nDCG@20`**
-  so missing secondary evidence in BEAM, PersonaMem, or HaluMem is not masked
-  by `Any@k`.
+  so missing secondary evidence in BEAM or PersonaMem is not masked by `Any@k`.
 - **Multi-objective compute-graph selection**: pass `[R@1, R@20, R@100, MRR(Q),
   nDCG@20, -latencyMs.mean]` into `findParetoOptimalGraphs` instead of optimizing
   a single scalar cutoff.

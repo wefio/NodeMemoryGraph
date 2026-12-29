@@ -8,6 +8,7 @@ import {
   loadBeam,
   loadLocomo,
   loadPersonaMem,
+  loadScriptMem,
   stratifiedSample,
 } from "../../../evals/benchmarks/loaders.ts";
 
@@ -137,6 +138,84 @@ test("BEAM only treats official source_chat_ids as retrieval evidence", () => {
     const [item] = loadBeam(directory);
     assert.equal(item?.evidenceIds, undefined);
     assert.deepEqual(item?.rubric, ["The response abstains"]);
+  });
+});
+
+test("loads ScriptMem directory, ignores summary files, and skips empty sessions/turns", () => {
+  withTempDirectory((directory) => {
+    writeFileSync(join(directory, "build_summary.json"), JSON.stringify({ total_questions: 3 }));
+    writeFileSync(
+      join(directory, "angry.json"),
+      JSON.stringify([
+        {
+          sample_id: "angry-1",
+          conversation: {
+            session_1: [],
+            session_2: [
+              { speaker: "Juror 8", text: "   " },
+              { speaker: "Juror 8", text: "It is possible.", dia_id: "s2:1" },
+            ],
+            session_10: [{ text: "Stage direction." }],
+          },
+          qa: [
+            {
+              qa_type: "single_choice",
+              question: "Which option?",
+              option: ["A. One", "B. Two"],
+              answer: "B. Two",
+            },
+            {
+              qa_type: "multi_select",
+              question: "Which options?",
+              option: ["A. One", "B. Two", "C. Three"],
+              answer: ["A. One", "C. Three"],
+            },
+            {
+              qa_type: "ordering",
+              question: "Order them",
+              option: ["A. First", "B. Second"],
+              answer: ["B. Second", "A. First"],
+            },
+          ],
+        },
+      ]),
+    );
+
+    const cases = loadScriptMem(directory);
+    assert.equal(cases.length, 3);
+    const [first, second, third] = cases;
+    assert.ok(first && second && third);
+    assert.equal(first.benchmark, "ScriptMem");
+    assert.equal(first.category, "single_choice");
+    assert.equal(first.reference, "B. Two");
+    assert.deepEqual(first.options, ["A. One", "B. Two"]);
+    assert.equal(first.officialMetadata.work, "angry");
+    assert.equal(second.category, "multi_select");
+    assert.equal(third.category, "ordering");
+    assert.deepEqual(
+      first.sessions.map((session) => session.id),
+      ["session_2", "session_10"],
+    );
+    const [sessionTwo, sessionTen] = first.sessions;
+    assert.ok(sessionTwo && sessionTen);
+    assert.deepEqual(
+      sessionTwo.turns.map((turn) => ({
+        role: turn.role,
+        speaker: turn.speaker,
+        content: turn.content,
+        sourceId: turn.sourceId,
+      })),
+      [
+        {
+          role: "user",
+          speaker: "Juror 8",
+          content: "Juror 8: It is possible.",
+          sourceId: "s2:1",
+        },
+      ],
+    );
+    assert.equal(sessionTen.turns[0]?.content, "Stage direction.");
+    assert.equal(sessionTen.turns[0]?.sourceId, "angry:session_10:0");
   });
 });
 

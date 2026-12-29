@@ -87,8 +87,10 @@ python evals/retrieval/test_readout_competition.py
   `--full`/`--limit` 变化会触发一次干净的重摄取。数据集适配器把源特有日期归一化
   为 ISO 时间戳；Core 保持其严格的时间有效性契约。
 - **数据集与固定样本**（来自 `.benchmarks/official/OmniMemEval/data/`）：
-  - LoCoMo（`locomo/locomo10.json`）：全部 10 个用户；排除 category-5 对抗
-    问题（与既有审计相同）。
+  - LoCoMo（`locomo/locomo_refined.json`，依次回退
+    `../../LoCoMo_refined/data/raw/locomo_refined.json` 与
+    `locomo/locomo10.json`）：全部 10 个用户；排除 category-5 对抗问题（与既有审计
+    相同）。
   - LongMemEval-S（`longmemeval/longmemeval_s_cleaned.json`）：前 100 个问题
     （`--full` 为全部 500）。
   - BEAM（`beam/beam_100k.json`，20 会话 JSONL）：全部 20 个会话；
@@ -96,10 +98,10 @@ python evals/retrieval/test_readout_competition.py
   - PersonaMem v2（`personamem_v2/benchmark/text/benchmark.csv`）：前 500 个问题
     （`--full` 为全部行）。每个被选中 persona 的官方 32K 聊天只摄取一次；系统
     指令被排除。
-  - HaluMem Medium（`halumem/HaluMem-Medium.jsonl`）：前 2 个用户（`--full` 为
-    全部用户）。这明确是一个**金标记忆检索臂**：官方 `memory_points` 即被索引的
-    记录，问题证据也命名同一批记录。它测量的是在已抽取记忆集上的路由/排序，
-    而不是抽取质量或对原始对话的改写匹配。
+
+ScriptMem 替代 HaluMem 纳入端到端 MCQ 评测套件（`evals/scriptmem/`），复用
+`evals/benchmarks/loaders.ts` 的 `loadScriptMem` 与移植自官方 `score_mcq.py` 的
+确定性判分器。
 
 ## 金标匹配
 
@@ -113,11 +115,10 @@ python evals/retrieval/test_readout_competition.py
 - **PersonaMem v2**（`gold-in-candidate`）：金标 = 官方
   `related_conversation_snippet` 中的每条消息；当该源消息出现在候选某部分内部时
   命中。
-- **HaluMem**（`gold-in-candidate`）：金标 = 每条官方证据 `memory_content`；
-  没有证据的问题（例如 Memory Boundary）仍留在报告中，但被排除在金标比率之外。
 
-Namesakes 有意不在此适配：它是实体消解语料，缺少本排序感知检索打分器所需的
-"查询到源证据"契约。它的拓扑评测仍留在 `evals/topology/` 下。
+ScriptMem 与 Namesakes 有意不在此排序感知检索打分器内适配：ScriptMem 提供确定性
+MCQ 答案但缺少官方金标证据标注（端到端评测位于 `evals/scriptmem/`），Namesakes
+是实体消解语料（拓扑评测位于 `evals/topology/`）。
 
 ## 指标
 
@@ -145,8 +146,8 @@ Namesakes 有意不在此适配：它是实体消解语料，缺少本排序感�
   交叉核对。
 - **成本**：`meanContextChars` 与检索延迟 `mean / p50 / p95`（`latencyMs`）。
 
-指标是分层的：LoCoMo 按类别，LongMemEval 与 HaluMem 按问题类型，BEAM 按能力，
-PersonaMem 按偏好类型。
+指标是分层的：LoCoMo 按类别，LongMemEval 按问题类型，BEAM 按能力，PersonaMem 按偏好
+类型。
 
 ### 按测试目标选择指标
 
@@ -159,8 +160,8 @@ PersonaMem 按偏好类型。
 - **单跳问答与入口会话定位**（`k = 1..10`）：重点看 **`Any@5`**、**`Any@10`**、
   **`R@1`** 与 **`MRR(Q)`**，适合 LongMemEval 等单线索主导或定位核心会话的测试。
 - **多跳推理、画像聚合与冲突更新**（`k = 10, 20`）：重点看 **`R@10`**、**`R@20`**、
-  **`All@20`**、**`nDCG@10`** 与 **`nDCG@20`**，避免 BEAM、PersonaMem 与 HaluMem
-  漏掉第 2、3 条线索却被 `Any@k` 掩盖。
+  **`All@20`**、**`nDCG@10`** 与 **`nDCG@20`**，避免 BEAM 与 PersonaMem 漏掉第
+  2、3 条线索却被 `Any@k` 掩盖。
 - **计算图多目标自动化选优**：向 `findParetoOptimalGraphs` 传入
   `[R@1, R@20, R@100, MRR(Q), nDCG@20, -latencyMs.mean]`，以一次过滤找出质量与延迟
   无支配解。

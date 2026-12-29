@@ -16,7 +16,7 @@ export interface BenchmarkSession {
 
 export interface BenchmarkCase {
   id: string;
-  benchmark: "BEAM" | "LoCoMo" | "PersonaMem";
+  benchmark: "BEAM" | "LoCoMo" | "PersonaMem" | "ScriptMem";
   category: string;
   question: string;
   reference: string;

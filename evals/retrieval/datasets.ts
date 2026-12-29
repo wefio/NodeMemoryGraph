@@ -8,7 +8,7 @@
  */
 
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 
 import type { MatchDirection } from "./score.ts";
@@ -44,7 +44,7 @@ export interface DatasetSpec {
   sampleNote: string;
 }
 
-export const DATASET_NAMES = ["locomo", "longmemeval", "beam", "personamem", "halumem"] as const;
+export const DATASET_NAMES = ["locomo", "longmemeval", "beam", "personamem"] as const;
 export type DatasetName = (typeof DATASET_NAMES)[number];
 
 export interface LoadOptions {
@@ -56,18 +56,23 @@ export interface LoadOptions {
 const DATA_ROOT = ".benchmarks/official/OmniMemEval/data";
 
 export const PINNED_DEFAULTS = {
-  locomo: { limit: undefined as number | undefined, note: "all 10 users" },
+  locomo: { limit: undefined as number | undefined, note: "all 10 users (LoCoMo-Refined)" },
   longmemeval: { limit: 100, note: "first 100 questions (use --full for all 500)" },
   beam: { limit: undefined as number | undefined, note: "all 20 conversations" },
   personamem: {
     limit: 500,
     note: "first 500 questions (use --full for all rows)",
   },
-  halumem: {
-    limit: 2,
-    note: "first 2 users, gold-memory retrieval arm (use --full for all users)",
-  },
 } as const;
+
+export function resolveLocomoPath(dataRoot: string): string {
+  const candidates = [
+    resolve(dataRoot, "locomo/locomo_refined.json"),
+    resolve(dataRoot, "../../LoCoMo_refined/data/raw/locomo_refined.json"),
+    resolve(dataRoot, "locomo/locomo10.json"),
+  ];
+  return candidates.find((candidate) => existsSync(candidate)) ?? candidates[2]!;
+}
 
 export function loadDataset(
   name: DatasetSpec["name"],
@@ -76,7 +81,7 @@ export function loadDataset(
 ): DatasetSpec {
   switch (name) {
     case "locomo":
-      return loadLocomo(resolve(dataRoot, "locomo/locomo10.json"), options);
+      return loadLocomo(resolveLocomoPath(dataRoot), options);
     case "longmemeval":
       return loadLongMemEval(resolve(dataRoot, "longmemeval/longmemeval_s_cleaned.json"), options);
     case "beam":
@@ -86,8 +91,6 @@ export function loadDataset(
         resolve(dataRoot, "personamem_v2/benchmark/text/benchmark.csv"),
         options,
       );
-    case "halumem":
-      return loadHaluMem(resolve(dataRoot, "halumem/HaluMem-Medium.jsonl"), options);
   }
 }
 
@@ -273,80 +276,6 @@ export function parseCsvRecords(source: string): Array<Record<string, string>> {
     .map((values) =>
       Object.fromEntries(headers.map((header, index) => [header, values[index] ?? ""])),
     );
-}
-
-// ── HaluMem ──────────────────────────────────────────────────────────────────
-
-interface HaluMemoryPoint {
-  memory_content?: unknown;
-  memory_type?: unknown;
-}
-
-interface HaluSession {
-  session_id?: unknown;
-  memory_points?: HaluMemoryPoint[];
-  questions?: Array<{
-    question?: unknown;
-    question_type?: unknown;
-    evidence?: HaluMemoryPoint[];
-  }>;
-}
-
-interface HaluUser {
-  uuid?: unknown;
-  sessions?: HaluSession[];
-}
-
-function loadHaluMem(path: string, options: LoadOptions): DatasetSpec {
-  const users = readFileSync(path, "utf8")
-    .split(/\r?\n/u)
-    .filter(Boolean)
-    .map((line) => JSON.parse(line) as HaluUser);
-  const { limit, note } = effectiveLimit("halumem", options);
-  const selected = take(users, limit);
-  const conversations: EvalConversation[] = [];
-  const questions: EvalQuestion[] = [];
-  for (const [userIndex, user] of selected.entries()) {
-    const uuid = typeof user.uuid === "string" ? user.uuid : `user-${userIndex}`;
-    for (const [sessionIndex, session] of (user.sessions ?? []).entries()) {
-      const sessionId =
-        typeof session.session_id === "string" ? session.session_id : `session-${sessionIndex}`;
-      const messages = (session.memory_points ?? []).flatMap((point): EvalMessage[] => {
-        const content = point.memory_content;
-        return typeof content === "string" && content.trim() ? [{ role: "user", content }] : [];
-      });
-      if (messages.length) {
-        conversations.push({
-          userId: `halumem:${uuid}`,
-          conversationId: `halumem:${uuid}:${sessionId}`,
-          messages,
-        });
-      }
-      for (const [questionIndex, question] of (session.questions ?? []).entries()) {
-        if (typeof question.question !== "string" || !question.question.trim()) continue;
-        questions.push({
-          id: `halumem:${uuid}:${sessionId}:${questionIndex}`,
-          userId: `halumem:${uuid}`,
-          query: question.question,
-          category: typeof question.question_type === "string" ? question.question_type : "unknown",
-          golds: (question.evidence ?? []).flatMap((point): string[] =>
-            typeof point.memory_content === "string" && point.memory_content.trim()
-              ? [point.memory_content]
-              : [],
-          ),
-        });
-      }
-    }
-  }
-  return {
-    name: "halumem",
-    dataPath: path,
-    sha256: sha256(path),
-    direction: "gold-in-candidate",
-    conversations,
-    questions,
-    sampleNote: `${note}; gold-memory retrieval arm (memory points, not raw-dialogue extraction)`,
-  };
 }
 
 // ── LoCoMo ─────────────────────────────────────────────────────────────────

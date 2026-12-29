@@ -121,6 +121,85 @@ export function loadBeam(chatsDirectory: string): BenchmarkCase[] {
   });
 }
 
+export function loadScriptMem(pathOrDir: string): BenchmarkCase[] {
+  const resolved = resolve(pathOrDir);
+  const info = statSync(resolved, { throwIfNoEntry: false });
+  if (!info) throw new Error(`ScriptMem path not found: ${resolved}`);
+  const files = info.isDirectory()
+    ? readdirSync(resolved)
+        .filter((entry) => entry.endsWith(".json"))
+        .sort()
+        .map((entry) => join(resolved, entry))
+    : [resolved];
+  return files.flatMap((filePath) => loadScriptMemFile(filePath));
+}
+
+function loadScriptMemFile(filePath: string): BenchmarkCase[] {
+  const parsed = readJson(filePath);
+  if (!Array.isArray(parsed) || parsed.length === 0) return [];
+  const work = basename(filePath, ".json");
+  return parsed.flatMap((row, sampleIndex) => {
+    const item = asObject(row);
+    if (!item.conversation && !item.qa) return [];
+    const conversation = asObject(item.conversation);
+    const sessions = extractScriptMemSessions(work, conversation);
+    const sampleId = stringValue(item.sample_id) ?? `${work}:${sampleIndex}`;
+    return asArray(item.qa).map((qa, qaIndex) => {
+      const value = asObject(qa);
+      const category = stringValue(value.qa_type) ?? "unknown";
+      return {
+        id: stringValue(value.qa_id) ?? `${work}:${qaIndex}`,
+        benchmark: "ScriptMem" as const,
+        category,
+        question: requiredString(value.question, `${work}.qa[${qaIndex}].question`),
+        reference: answerText(value.answer),
+        options: asArray(value.option).map(String),
+        officialMetadata: {
+          work,
+          sampleId,
+          qaType: category,
+          answer: value.answer,
+        },
+        sessions,
+      };
+    });
+  });
+}
+
+function extractScriptMemSessions(work: string, conversation: JsonObject): BenchmarkSession[] {
+  const sessionNames = Object.keys(conversation)
+    .filter((key) => /^session_\d+$/u.test(key))
+    .sort((left, right) => numericSuffix(left) - numericSuffix(right));
+  return sessionNames.flatMap((sessionName): BenchmarkSession[] => {
+    const turns = asArray(conversation[sessionName]).flatMap((rawTurn, turnIndex) =>
+      toScriptMemTurn(work, sessionName, rawTurn, turnIndex),
+    );
+    if (turns.length === 0) return [];
+    const date = stringValue(conversation[`${sessionName}_date_time`]);
+    return [{ id: sessionName, ...(date ? { date } : {}), turns }];
+  });
+}
+
+function toScriptMemTurn(
+  work: string,
+  sessionName: string,
+  rawTurn: unknown,
+  turnIndex: number,
+): BenchmarkTurn[] {
+  const value = asObject(rawTurn);
+  const text = stringValue(value.text)?.trim();
+  if (!text) return [];
+  const speaker = stringValue(value.speaker);
+  return [
+    {
+      role: "user",
+      ...(speaker ? { speaker } : {}),
+      content: speaker ? `${speaker}: ${text}` : text,
+      sourceId: stringValue(value.dia_id) ?? `${work}:${sessionName}:${turnIndex}`,
+    },
+  ];
+}
+
 export function stratifiedSample(cases: BenchmarkCase[], perCategory: number): BenchmarkCase[] {
   const grouped = new Map<string, BenchmarkCase[]>();
   for (const item of cases) {
