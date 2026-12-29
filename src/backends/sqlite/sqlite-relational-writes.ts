@@ -369,6 +369,7 @@ export function writeMemoryRelationRow(
   ns: string,
   rel: MemoryRelationRecord,
 ): void {
+  const extJson = rel.followUp ? JSON.stringify({ followUp: rel.followUp }) : "";
   stmt.run(
     ns,
     rel.id,
@@ -383,7 +384,7 @@ export function writeMemoryRelationRow(
     rel.origin,
     0,
     rel.createdAt,
-    "",
+    extJson,
   );
 }
 

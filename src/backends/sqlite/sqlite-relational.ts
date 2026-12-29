@@ -1505,7 +1505,33 @@ function mapEdgeRow(row: Record<string, unknown>): NodeRelation {
   };
 }
 
+function parseFollowUpStats(raw: unknown): MemoryRelationRecord["followUp"] | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const stats = raw as Record<string, unknown>;
+  if (
+    typeof stats.hits !== "number" ||
+    typeof stats.trials !== "number" ||
+    typeof stats.lastSeenAt !== "string"
+  ) {
+    return undefined;
+  }
+  return {
+    hits: stats.hits,
+    trials: stats.trials,
+    lastSeenAt: stats.lastSeenAt,
+    ...(typeof stats.lastHitSessionId === "string"
+      ? { lastHitSessionId: stats.lastHitSessionId }
+      : {}),
+    ...(typeof stats.lastTrialSessionId === "string"
+      ? { lastTrialSessionId: stats.lastTrialSessionId }
+      : {}),
+    ...(typeof stats.suppressed === "boolean" ? { suppressed: stats.suppressed } : {}),
+  };
+}
+
 function mapMemoryRelationRow(row: Record<string, unknown>): MemoryRelationRecord {
+  const ext = parseExtJson(row.ext_json);
+  const followUp = parseFollowUpStats(ext.followUp);
   return {
     id: String(row.id),
     sourceId: String(row.source_id),
@@ -1518,6 +1544,7 @@ function mapMemoryRelationRow(row: Record<string, unknown>): MemoryRelationRecor
     direction: String(row.direction) as "both" | "source->target" | "target->source",
     origin: String(row.origin) as MemoryRelationRecord["origin"],
     createdAt: String(row.created_at),
+    ...(followUp ? { followUp } : {}),
   };
 }
 

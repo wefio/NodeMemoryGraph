@@ -65,6 +65,7 @@ import { CONVERGED_DEFAULT_LENGTH_EXPONENT } from "./operators/converged-scorer.
 import { CONVERGED_BIDIR_CROSS_V3_GRAPH } from "./operators/converged-rerank.ts";
 import { rankCandidatesForSearch } from "./operators/piecewise-rerank.ts";
 import { expandTierThreeAssociativeCues } from "./operators/tiered-associative-cues.ts";
+import { spliceFollowUpCandidates } from "./follow-up-edges.ts";
 import {
   registerAssociativeSearchOperators,
   type ExpandedAssociativeState,
@@ -1951,20 +1952,24 @@ function buildSearchRegistry(): ComputeRegistry<MemorySnapshotPort> {
         ...analysis,
         options: stepOptions,
       });
+      const withFollowUps = await spliceFollowUpCandidates(port, withDue, {
+        ...analysis,
+        options: stepOptions,
+      });
       const includeLeaves = Boolean(stepOptions.expandLeafContext || stepOptions.graphHops);
       const seeds = includeLeaves
-        ? withDue.slice(0, MAX_LEAF_CONTEXT_RESULTS).map(({ memory }) => memory.id)
+        ? withFollowUps.slice(0, MAX_LEAF_CONTEXT_RESULTS).map(({ memory }) => memory.id)
         : [];
-      const relations = await expandNodeHops(port, withDue, stepOptions);
-      const budget = Math.min(MAX_LEAF_CONTEXT_RESULTS, stepOptions.limit - withDue.length);
+      const relations = await expandNodeHops(port, withFollowUps, stepOptions);
+      const budget = Math.min(MAX_LEAF_CONTEXT_RESULTS, stepOptions.limit - withFollowUps.length);
       if (includeLeaves) {
-        await appendLeafPeers(port, withDue, seeds, analysis.baseQuery, stepOptions, budget);
+        await appendLeafPeers(port, withFollowUps, seeds, analysis.baseQuery, stepOptions, budget);
       }
-      const associativeCues = await expandTierThreeAssociativeCues(port, analysis, withDue);
+      const associativeCues = await expandTierThreeAssociativeCues(port, analysis, withFollowUps);
       return {
         results: stepOptions.deferResultLimit
-          ? restoreCandidateTail(withDue, state.results)
-          : withDue,
+          ? restoreCandidateTail(withFollowUps, state.results)
+          : withFollowUps,
         relations,
         exactMiss: false,
         ...(associativeCues.length ? { associativeCues } : {}),

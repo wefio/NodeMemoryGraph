@@ -26,8 +26,10 @@ import type {
   MemoryStorageState,
   MemoryWriteEvent,
   NodeRelation,
+  RecordFollowUpInput,
   RememberResult,
   RecordClaimOutcomesInput,
+  SuppressFollowUpInput,
 } from "./types.ts";
 import type {
   MemoryBackend,
@@ -592,6 +594,55 @@ export class MemoryEngine {
       (plan, graphs) =>
         this.runLifecyclePlan<MemoryRelationRecord>(plan, graphs, {
           action: "linkMemories",
+          namespace: this.backend.namespace,
+          input,
+          now,
+        }),
+      async (_view, receipt) => receipt.result as MemoryRelationRecord,
+    );
+  }
+
+  /** Record a recurring cross-session follow-up observation (`source -> target`). */
+  async recordFollowUp(
+    input: RecordFollowUpInput,
+    operationId: string = randomUUID(),
+  ): Promise<MemoryRelationRecord> {
+    if (input.sourceMemoryId === input.targetMemoryId) {
+      throw new Error("Self follow-up edges are not supported");
+    }
+    if (!input.sessionId.trim()) {
+      throw new Error("Follow-up observations require a non-empty sessionId");
+    }
+    const now = this.now();
+    return this.mutate(
+      operationId,
+      { action: "recordFollowUp", input },
+      (plan, graphs) =>
+        this.runLifecyclePlan<MemoryRelationRecord>(plan, graphs, {
+          action: "recordFollowUp",
+          namespace: this.backend.namespace,
+          input,
+          now,
+        }),
+      async (_view, receipt) => receipt.result as MemoryRelationRecord,
+    );
+  }
+
+  /** Suppress or re-enable a `followed_by` edge before retrieval (prevents white-bear surfacing). */
+  async suppressFollowUp(
+    input: SuppressFollowUpInput,
+    operationId: string = randomUUID(),
+  ): Promise<MemoryRelationRecord> {
+    if (input.sourceMemoryId === input.targetMemoryId) {
+      throw new Error("Self follow-up edges are not supported");
+    }
+    const now = this.now();
+    return this.mutate(
+      operationId,
+      { action: "suppressFollowUp", input },
+      (plan, graphs) =>
+        this.runLifecyclePlan<MemoryRelationRecord>(plan, graphs, {
+          action: "suppressFollowUp",
           namespace: this.backend.namespace,
           input,
           now,

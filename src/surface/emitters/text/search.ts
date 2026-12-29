@@ -13,6 +13,7 @@ export function searchCandidateText({
     payload.userProfile ? "[profile]" : "",
     payload.actor ? `[${payload.actor}]` : "",
     routeFlag(payload),
+    payload.followUp ? `[follow-up ${payload.followUp.hits}/${payload.followUp.trials} sess]` : "",
     timeLabel ? `[${timeLabel}]` : "",
     economy !== undefined && external ? "[external]" : "",
     open ? "[open]" : "",

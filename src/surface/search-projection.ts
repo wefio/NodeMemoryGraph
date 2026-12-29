@@ -50,6 +50,7 @@ export interface CompactSearchCandidate {
   expiresAt: string | null;
   chains: string[];
   neighborhood?: MemorySearchResult["neighborhood"];
+  followUp?: { hits: number; trials: number };
   associative?: true;
   previewComplete?: true;
   userProfile?: true;
@@ -137,6 +138,23 @@ function candidateSessionId(result: MemorySearchResult): string | undefined {
   );
 }
 
+function optionalCandidateAnnotations(
+  result: MemorySearchResult,
+  associative: boolean,
+  previewComplete: boolean,
+  userProfile: boolean,
+) {
+  return {
+    ...(result.neighborhood ? { neighborhood: result.neighborhood } : {}),
+    ...(result.followUp
+      ? { followUp: { hits: result.followUp.hits, trials: result.followUp.trials } }
+      : {}),
+    ...(associative ? { associative: true as const } : {}),
+    ...(previewComplete ? { previewComplete: true as const } : {}),
+    ...(userProfile ? { userProfile: true as const } : {}),
+  };
+}
+
 function compactSearchCandidate(
   context: MemoryContext,
   result: MemorySearchResult,
@@ -172,10 +190,7 @@ function compactSearchCandidate(
     ...(writeSequence !== undefined ? { writeSequence } : {}),
     expiresAt: memory.expiresAt ?? memory.validUntil,
     chains,
-    ...(result.neighborhood ? { neighborhood: result.neighborhood } : {}),
-    ...(associative ? { associative: true as const } : {}),
-    ...(previewComplete ? { previewComplete: true as const } : {}),
-    ...(userProfile ? { userProfile: true as const } : {}),
+    ...optionalCandidateAnnotations(result, associative, previewComplete, userProfile),
   };
 }
 
