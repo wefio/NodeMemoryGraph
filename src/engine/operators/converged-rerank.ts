@@ -552,17 +552,25 @@ export const CONVERGED_BIDIR_CROSS_V2_GRAPH = bidirectionalGraph(
   true,
   true,
 );
-export const CONVERGED_BIDIR_CROSS_V3_GRAPH = bidirectionalGraph(
-  "converged-bidir-cross-v3",
-  false,
-  true,
-  true,
-  "mlp_v3",
-  {
-    freezeTop: 20,
-    turnWeight: 1.5,
-    turnRadius: 5,
-    lengthWeight: 0.6,
-    lengthFloor: 1000,
+export const CONVERGED_BIDIR_CROSS_V3_GRAPH = createConvergedRerankGraph({
+  id: "converged-bidir-cross-v3",
+  execution: "bounded",
+  smoothHypergraph: {
+    lambda: 0.8,
+    onsetK: 4,
+    tau: 1.5,
+    mode: "bidir_cross",
+    offset4From3: false,
+    speakerPrior: true,
+    sessionScatter: true,
+    residualModel: "mlp_v3",
+    selection: { sessionDecay: 0.02, unmetTailSlots: 0, neighborTailSlots: 0 },
+    tail: {
+      freezeTop: 20,
+      turnWeight: 1.5,
+      turnRadius: 5,
+      lengthWeight: 0.6,
+      lengthFloor: 1000,
+    },
   },
-);
+});
