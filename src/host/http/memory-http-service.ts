@@ -31,7 +31,7 @@ import { contentHasImages } from "../../providers/multimodal-content.ts";
 import { restoreImages, storeImages, type ImageObjects } from "./image-objects.ts";
 import type { PublicSurfaceRowJson } from "../../surface/emitters/json.ts";
 import type { HttpMemoryMessage } from "./memory-http-protocol.ts";
-import type { EffectiveNmgConfig } from "../../scheduler/config/runtime-config.ts";
+import type { EffectiveNmgConfig } from "../../config/runtime-config.ts";
 
 // Fixed service profile, independent of agent sessions, online feedback and AG
 // disclosure. These are the same store/search primitives used by NmgService.

@@ -1,4 +1,4 @@
-import type { TaskPriority, UnifiedRuntimeScheduler } from "../../compute/runtime/scheduler.ts";
+import type { TaskPriority, UnifiedRuntimeScheduler } from "../compute/runtime/scheduler.ts";
 
 export interface SummaryDrainOptions<TTask> {
   batch?: number;

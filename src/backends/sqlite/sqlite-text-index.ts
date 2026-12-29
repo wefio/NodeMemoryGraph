@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import { eventDateIndexText } from "../../engine/memory-normalization.ts";
-import { recallTriggersFromMarkers } from "../../scheduler/orchestration/recall-triggers.ts";
+import { recallTriggersFromMarkers } from "../../recall/recall-triggers.ts";
 import { ftsIndexedText, surfaceIndexedText } from "../../engine/operators/search-ranking.ts";
 import type { MemoryRecord, TesseraRecord } from "../../engine/types.ts";
 

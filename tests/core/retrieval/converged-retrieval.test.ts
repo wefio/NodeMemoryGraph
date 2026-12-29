@@ -57,7 +57,7 @@ import type {
 import {
   NMG_NAMED_RECIPES,
   resolveEffectiveNmgConfig,
-} from "../../../src/scheduler/config/runtime-config.ts";
+} from "../../../src/config/runtime-config.ts";
 import { removeTempDirectory } from "../../helpers/temp-directory.ts";
 
 function makeCandidate(

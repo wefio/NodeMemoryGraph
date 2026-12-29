@@ -1,5 +1,5 @@
 import { AgentAttributionFlow } from "../../../../../src/host/ops/agent-attribution.ts";
-import { messageText } from "../../../../../src/scheduler/orchestration/tool-observation.ts";
+import { messageText } from "../../../../../src/recall/tool-observation.ts";
 import { observeAdapterToolResult } from "../../../../../src/adapters/adapter-capability-assembly.ts";
 import { deriveAnswerOverlapMemoryIds } from "../../../../../src/host/ops/feedback.ts";
 import type { MemoryContext } from "../../../../../src/engine/types.ts";

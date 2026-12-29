@@ -4,7 +4,7 @@ import { setImmediate } from "node:timers/promises";
 import {
   PolicyViolationError,
   resolveLayeredConfig,
-} from "../../../src/scheduler/config/capability-config.ts";
+} from "../../../src/config/capability-config.ts";
 import {
   ComputeMemoCache,
   ComputeRegistry,
@@ -32,8 +32,8 @@ import {
   rankCandidatesForSearch,
   rerankCandidatesWithGraph,
 } from "../../../src/engine/operators/piecewise-rerank.ts";
-import { resolveEffectiveNmgConfig } from "../../../src/scheduler/config/runtime-config.ts";
-import { drainSummaryTasks } from "../../../src/scheduler/orchestration/summary-drain.ts";
+import { resolveEffectiveNmgConfig } from "../../../src/config/runtime-config.ts";
+import { drainSummaryTasks } from "../../../src/recall/summary-drain.ts";
 
 function latch() {
   let resolve!: () => void;

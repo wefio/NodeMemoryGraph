@@ -24,7 +24,7 @@ The original proposed interfaces, parameter tables, training losses, and phased 
 ## Source references
 
 - [Hierarchical activation engine](../../src/engine/operators/hierarchical-activation.ts)
-- [Router and session-instance lifecycle](../../src/scheduler/orchestration/router.ts)
+- [Router and session-instance lifecycle](../../src/recall/router.ts)
 - [Explicit vector route and default mode](https://github.com/wefio/NodeMemoryGraph/blob/3cf3bec2147925f49545775f2ff8aa25e00404f0/src/core/store/graph.ts)
 - [Retrieval mixin declaration](https://github.com/wefio/NodeMemoryGraph/blob/3cf3bec2147925f49545775f2ff8aa25e00404f0/src/core/store/retrieval.ts)
 - [Hierarchical activation tests](../../tests/core/hierarchical-activation.test.ts)

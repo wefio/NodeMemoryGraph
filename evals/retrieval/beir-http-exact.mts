@@ -10,7 +10,7 @@ import { percentileNearestRank } from "../../scripts/lib/stats.ts";
 import { SqliteMemoryBackend } from "../../src/backends/sqlite/sqlite-backend.ts";
 import { MemoryEngine } from "../../src/engine/engine.ts";
 import { OpenAIEmbeddingClient } from "../../src/providers/openai-embedding.ts";
-import { NMG_NAMED_RECIPES } from "../../src/scheduler/config/runtime-config.ts";
+import { NMG_NAMED_RECIPES } from "../../src/config/runtime-config.ts";
 import { HttpMemoryService } from "../../src/host/http/memory-http-service.ts";
 import { httpHash } from "../../src/host/http/memory-http-protocol.ts";
 import { createLocalMemoryHttpServer } from "../../src/host/http/local-memory-http.ts";

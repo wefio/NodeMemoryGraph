@@ -1,5 +1,5 @@
 import { performance } from "node:perf_hooks";
-import type { ComputeCostModel } from "../../compute/runtime/cost-model.ts";
+import type { ComputeCostModel } from "../compute/runtime/cost-model.ts";
 
 export interface StageTimerSnapshot {
   readonly stages: Readonly<Record<string, number>>;

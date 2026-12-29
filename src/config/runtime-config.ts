@@ -1,14 +1,14 @@
-import { feedbackGraph } from "../../engine/operators/evidence-feedback.ts";
+import { feedbackGraph } from "../engine/operators/evidence-feedback.ts";
 import {
   materializeBoundGraph,
   type ConfigLayer,
   type SubgraphOverrideSpec,
 } from "./capability-config.ts";
-import type { ComputeGraphSpec } from "../../compute/compute-graph.ts";
-import { createLateInteractionGraph } from "../../engine/operators/match-response.ts";
-import { createChannelTopologyGraph } from "../../engine/operators/channel-topology.ts";
-import { createChannelResponseGraph } from "../../engine/operators/channel-response-graph.ts";
-import type { MemoryEngineGraphOptions } from "../../engine/engine.ts";
+import type { ComputeGraphSpec } from "../compute/compute-graph.ts";
+import { createLateInteractionGraph } from "../engine/operators/match-response.ts";
+import { createChannelTopologyGraph } from "../engine/operators/channel-topology.ts";
+import { createChannelResponseGraph } from "../engine/operators/channel-response-graph.ts";
+import type { MemoryEngineGraphOptions } from "../engine/engine.ts";
 import {
   CONSERVATIVE_SMOOTH_KSENSITIVE_RERANK_GRAPH,
   DEFAULT_PIECEWISE_RERANK_GRAPH,
@@ -18,30 +18,30 @@ import {
   MID_DEDUP_RECENCY_SUBGRAPH,
   TAIL_SESSION_TEMPORAL_SUBGRAPH,
   createPiecewiseRerankGraph,
-} from "../../engine/operators/piecewise-rerank.ts";
+} from "../engine/operators/piecewise-rerank.ts";
 import {
   createResidualRetrievalGraph,
   PACKED_SMOOTH_KSENSITIVE_RERANK_GRAPH,
   STATIC_MEAN_CURVE_RERANK_GRAPH,
-} from "../../engine/operators/smooth-ksensitive-rerank.ts";
+} from "../engine/operators/smooth-ksensitive-rerank.ts";
 import {
   CONVERGED_BIDIR_CROSS_RERANK_GRAPH,
   CONVERGED_BIDIR_CROSS_V2_GRAPH,
   CONVERGED_BIDIR_CROSS_V3_GRAPH,
   CONVERGED_RERANK_GRAPH,
   createConvergedRerankGraph,
-} from "../../engine/operators/converged-rerank.ts";
+} from "../engine/operators/converged-rerank.ts";
 import {
   adaptiveReadoutGraph,
   pprResponseGraph,
   createRetrievalAlternativeGraph,
-} from "../../engine/operators/retrieval-alternatives.ts";
-import { CONVERGED_DEFAULT_LENGTH_EXPONENT } from "../../engine/operators/converged-scorer.ts";
+} from "../engine/operators/retrieval-alternatives.ts";
+import { CONVERGED_DEFAULT_LENGTH_EXPONENT } from "../engine/operators/converged-scorer.ts";
 import {
   createUnifiedSearchGraph,
   DEFAULT_ENGINE_SEARCH_GRAPH,
   UNIFIED_CONVERGED_SEARCH_GRAPH,
-} from "../../engine/search-compute-graph.ts";
+} from "../engine/search-compute-graph.ts";
 import {
   ASSOCIATIVE_CMR_SEARCH_GRAPH,
   ASSOCIATIVE_GNN_SEARCH_GRAPH,
@@ -49,21 +49,21 @@ import {
   ASSOCIATIVE_SPREADING_SEARCH_GRAPH,
   ASSOCIATIVE_TAVERN_RESIDUAL_SEARCH_GRAPH,
   ASSOCIATIVE_WORLD_INFO_SEARCH_GRAPH,
-} from "../../engine/operators/associative-activation.ts";
-import { ASSOCIATIVE_EXTERNAL_ATTENTION_SEARCH_GRAPH } from "../../engine/operators/associative-attention.ts";
+} from "../engine/operators/associative-activation.ts";
+import { ASSOCIATIVE_EXTERNAL_ATTENTION_SEARCH_GRAPH } from "../engine/operators/associative-attention.ts";
 import {
   DEFAULT_GET_CONTEXT_GRAPH,
   DEFAULT_NEIGHBORHOOD_GRAPH,
   DEFAULT_PROJECT_GRAPH,
   DEFAULT_USER_PROFILE_GRAPH,
-} from "../../engine/view-compute-graphs.ts";
+} from "../engine/view-compute-graphs.ts";
 import {
   DEFAULT_LIFECYCLE_PLAN_GRAPH,
   DEFAULT_REMEMBER_PLAN_GRAPH,
-} from "../../engine/write-compute-graphs.ts";
-import { DEFAULT_HTTP_PROFILE_GRAPH } from "../../host/http/http-profile-view.ts";
-import { DEFAULT_HTTP_SEARCH_GRAPH } from "../../host/http/http-search-graph.ts";
-import { DEFAULT_HTTP_WRITE_PREPROCESS_GRAPH } from "../../host/http/http-write-preprocess.ts";
+} from "../engine/write-compute-graphs.ts";
+import { DEFAULT_HTTP_PROFILE_GRAPH } from "../host/http/http-profile-view.ts";
+import { DEFAULT_HTTP_SEARCH_GRAPH } from "../host/http/http-search-graph.ts";
+import { DEFAULT_HTTP_WRITE_PREPROCESS_GRAPH } from "../host/http/http-write-preprocess.ts";
 export {
   loadSharedL1Config,
   resolveParameterConfig,

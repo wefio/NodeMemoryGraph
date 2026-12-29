@@ -3,7 +3,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { RelevanceModel, readRelevanceModel } from "../../src/lab/relevance-model.ts";
-import { RELEVANCE_FEATURE_COUNT } from "../../src/scheduler/orchestration/relevance-features.ts";
+import { RELEVANCE_FEATURE_COUNT } from "../../src/recall/relevance-features.ts";
 import { scenario } from "../helpers/scenario.ts";
 import { removeTempDirectory } from "../helpers/temp-directory.ts";
 

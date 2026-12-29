@@ -37,22 +37,19 @@ import {
   stgStorePath,
 } from "../../engine/stg-projection.ts";
 import type { ClaimPosterior, MemoryContext, MemorySearchResult } from "../../engine/types.ts";
-import type { StgConsolidationPolicyConfig } from "../../scheduler/config/config.ts";
+import type { StgConsolidationPolicyConfig } from "../../config/config.ts";
 import { getRuntimeScheduler } from "../../compute/runtime/scheduler.ts";
 import { LocalMemoryEmbeddings, type QueryEmbedding } from "../http/local-memory-embeddings.ts";
-import { executeOverlappedRecall } from "../../scheduler/orchestration/recall-pipeline.ts";
+import { executeOverlappedRecall } from "../../recall/recall-pipeline.ts";
 import {
   DEFAULT_EXPLICIT_SEARCH_LIMIT,
   usesExplicitSearchPage,
 } from "../../surface/explicit-search-page.ts";
-import {
-  bindMemoryEngineConfig,
-  resolveEffectiveNmgConfig,
-} from "../../scheduler/config/runtime-config.ts";
+import { bindMemoryEngineConfig, resolveEffectiveNmgConfig } from "../../config/runtime-config.ts";
 import { openLocalMemory } from "../http/local-memory-migration.ts";
 import type { EmbeddingClient } from "../../providers/embedding-provider.ts";
 import { isUserProfileScope, USER_PROFILE_SCOPE } from "../../engine/user-profile.ts";
-import { TASK_CONTEXT_SEPARATOR } from "../../scheduler/orchestration/session-task-window.ts";
+import { TASK_CONTEXT_SEPARATOR } from "../../recall/session-task-window.ts";
 
 type PortableSearchContext = MemoryContext & { hybridRanked?: boolean };
 

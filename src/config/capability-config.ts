@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { availableParallelism } from "node:os";
-import { canonicalizeComputeValue } from "../../compute/canonical-value.ts";
-import type { ComputeGraphSpec, ComputeNodeSpec } from "../../compute/compute-contracts.ts";
+import { canonicalizeComputeValue } from "../compute/canonical-value.ts";
+import type { ComputeGraphSpec, ComputeNodeSpec } from "../compute/compute-contracts.ts";
 
 export type ConfigLayer = "L0" | "L1" | "L2";
 export type RuntimePowerProfile = "eco" | "balanced" | "performance";

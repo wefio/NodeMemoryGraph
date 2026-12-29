@@ -1,10 +1,10 @@
-import type { InformationPurpose, InformationView } from "../../surface/information-view.ts";
-import type { SessionActiveGraphSnapshot } from "../../engine/session-active-graph.ts";
-import type { ReasoningCheckpoint } from "../../lab/reasoning-workspace.ts";
-import { projectSessionActiveGraphRows } from "../../surface/renderers/state.ts";
-import { informationView } from "../../surface/information-output.ts";
-import { textRow } from "../../surface/layout-engine.ts";
-import type { SurfaceRow } from "../../surface/surface-frame.ts";
+import type { InformationPurpose, InformationView } from "../surface/information-view.ts";
+import type { SessionActiveGraphSnapshot } from "../engine/session-active-graph.ts";
+import type { ReasoningCheckpoint } from "../lab/reasoning-workspace.ts";
+import { projectSessionActiveGraphRows } from "../surface/renderers/state.ts";
+import { informationView } from "../surface/information-output.ts";
+import { textRow } from "../surface/layout-engine.ts";
+import type { SurfaceRow } from "../surface/surface-frame.ts";
 import { prepareWorkingStateInput } from "./working-state-input.ts";
 
 /** Raw owner results, not parsed tool text. The existing projection keeps

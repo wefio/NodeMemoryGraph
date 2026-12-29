@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ComputeMemoCache } from "../../../src/compute/compute-graph.ts";
-import { DeferredReleaseQueue } from "../../../src/scheduler/orchestration/deferred-release.ts";
+import { DeferredReleaseQueue } from "../../../src/recall/deferred-release.ts";
 
 test("ComputeMemoCache preserves pinned entries across LRU eviction and reclaims overflow on unpin", () => {
   const cache = new ComputeMemoCache({ maxEntries: 2 });

@@ -24,7 +24,7 @@ flowchart TB
 ```
 
 - **逻辑计算图（`ComputeGraphSpec`）**：使用 `src/compute/compute-contracts.ts` 中的领域契约表达计算需求与数据流，不固化具体后端查询或执行顺序优化。
-- **分层归属**：`src/scheduler/config/` 持有宿主阈值与预算（`runtime.*`、`optimization.*`，`affectsResult: false`）；`src/compute/` 持有与机器无关的逻辑图、规划与调度；`src/engine/` 持有算子与列式消费（`MemoryHybridPage.columns`）；`src/backends/sqlite/` 持有物理投影与类型化列数组，禁反向导入 `compute`/`engine`。
+- **分层归属**：`src/config/` 持有宿主阈值与预算（`runtime.*`、`optimization.*`，`affectsResult: false`）；`src/compute/` 持有与机器无关的逻辑图、规划与调度；`src/engine/` 持有算子与列式消费（`MemoryHybridPage.columns`）；`src/backends/sqlite/` 持有物理投影与类型化列数组，禁反向导入 `compute`/`engine`。
 - `resolveEffectiveNmgConfig` 绑定 L0 公共默认值与已注册图配方、L1 共享配置、L2 宿主覆盖。`bindMemoryEngineConfig` 向引擎提供检索、视图、投影、写入和生命周期图。HTTP 子句融合、写入预处理和画像也读取同一份有效配置。能力绑定保留来源并参与结果身份。未获准的语义变体触发 `PolicyViolationError`。各层都按同一份声明式 schema 校验：未知分区、未知参数或类型不符会直接失败，不再静默沿用 L0 默认值。
 - `PhysicalExecutionPlan` 解析 `$contract`，经由 `ComputeBackendRegistry`（`src/compute/compute-lowering.ts`）将合格逻辑区域委托给对应后端，消除冗余或无用节点，并将合格的纯同步链与 DAG 编译为 V8 固定槽位闭包。`PLAN_CACHE` 按图身份、`ComputeRegistry` 实例令牌与代数、活跃后端适配器版本签名以及语义配置缓存物理计划。
 - `executeComputeGraph` 将每个异步计划交给 `UnifiedRuntimeScheduler.executePlan`，子图递归进入同一就绪循环。`evaluateSyncComputeGraph` 在未传 memo 缓存与诊断器时走预编译的 `syncKernel` 快路径，其余情形回退至同步拓扑解释循环。两条路径共享算子、输入、缓存签名和输出生命周期规则。

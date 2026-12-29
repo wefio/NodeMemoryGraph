@@ -11,7 +11,7 @@ import { ftsExpression } from "../../src/engine/operators/search-ranking.ts";
 import { rankLocalLogOdds } from "../../src/engine/operators/local-log-odds.ts";
 import { rerankCandidatesWithGraph } from "../../src/engine/operators/piecewise-rerank.ts";
 import { createConvergedRerankGraph } from "../../src/engine/operators/converged-rerank.ts";
-import { NMG_NAMED_RECIPES } from "../../src/scheduler/config/runtime-config.ts";
+import { NMG_NAMED_RECIPES } from "../../src/config/runtime-config.ts";
 import { openLocalBgeEmbedder } from "../associative-gnn/bge-embedder.ts";
 import { aggregate, type ScoredQuestion } from "./score.ts";
 

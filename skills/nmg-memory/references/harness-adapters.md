@@ -118,7 +118,7 @@ maintenance, and its [Lab section](optional-capabilities.md#session-lab-capabili
 for optional experiments and administrative compatibility paths.
 
 State carriage into model input is a separate, host-specific contract. Use
-`src/scheduler/orchestration/working-state-input.ts` only where the host has an admitted carriage
+`src/recall/working-state-input.ts` only where the host has an admitted carriage
 path. Pi carries one labelled state block once per user turn in the persisted
 `nmg-context` message; it does not re-inject state through a `context` hook on
 every inference. Final provider-input confirmation remains unsupported. Do not

@@ -10,7 +10,7 @@ import {
   querySurfaceFeatures,
   shapeFeatures,
   sufficiencyFeatures,
-} from "../../src/scheduler/orchestration/sufficiency-features.ts";
+} from "../../src/recall/sufficiency-features.ts";
 
 /** One named shape feature of a list, so a test reads as the property it checks. */
 function feature(scores: readonly number[], tau: number, name: string): number {

@@ -2,7 +2,7 @@ import { performance } from "node:perf_hooks";
 import { setImmediate } from "node:timers/promises";
 import type { EmbeddingClient } from "../../providers/embedding-provider.ts";
 import { getRuntimeScheduler, withRuntimePolicy } from "../../compute/runtime/scheduler.ts";
-import type { RuntimePolicy } from "../../scheduler/config/capability-config.ts";
+import type { RuntimePolicy } from "../../config/capability-config.ts";
 import type {
   MemoryVectorCursor,
   MemoryVectorIndex,
@@ -11,10 +11,7 @@ import type {
 import { HashingVectorEmbedder } from "../../compute/vector.ts";
 import { memoryEmbeddingModelId } from "../../engine/operators/search-ranking.ts";
 import { saveEmbeddedDocuments } from "../../backends/vector-backfill.ts";
-import {
-  DAEMON_AUTOMATIC_RECALL_MAX_MS,
-  RecallBudget,
-} from "../../scheduler/orchestration/recall-budget.ts";
+import { DAEMON_AUTOMATIC_RECALL_MAX_MS, RecallBudget } from "../../recall/recall-budget.ts";
 import type { NmgSearchParams } from "../daemon/protocol.ts";
 
 const hashing = new HashingVectorEmbedder();

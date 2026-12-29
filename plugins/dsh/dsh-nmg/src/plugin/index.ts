@@ -35,7 +35,7 @@ import {
   configuredAutoRecallLimit,
   configuredAutoRecallTier,
   coordinationEnabled as configuredCoordinationEnabled,
-} from "../../../../../src/scheduler/config/config.ts";
+} from "../../../../../src/config/config.ts";
 import { resolveNmgDataDir } from "../../../../../src/cli/data-path.ts";
 import { requiresEventTimeReference } from "../../../../../src/host/daemon/protocol.ts";
 import {
@@ -48,7 +48,7 @@ import {
 } from "../../../../../src/adapters/agent-identity.ts";
 import { compactSearchContext } from "../../../../../src/surface/search-projection.ts";
 import { loadPrompts, renderDisclosure } from "../../../../../src/surface/prompts/load.ts";
-import { RecallBudget } from "../../../../../src/scheduler/orchestration/recall-budget.ts";
+import { RecallBudget } from "../../../../../src/recall/recall-budget.ts";
 import { textRow } from "../../../../../src/surface/layout-engine.ts";
 import { prepareInformationOutput } from "../../../../../src/surface/information-output.ts";
 import { DshNativeEvents } from "./native-events.ts";
@@ -118,7 +118,7 @@ function parseDaemonRpcResponse(
 
 export function apply(ctx: Context): (() => Promise<void>) & { ready: Promise<void> } {
   let prepareAutomaticRecallSurface: typeof import("../../../../../src/surface/renderers/index.ts").prepareAutomaticRecallSurface;
-  let contextStateRows: typeof import("../../../../../src/scheduler/orchestration/context-information.ts").contextStateRows;
+  let contextStateRows: typeof import("../../../../../src/recall/context-information.ts").contextStateRows;
   const tools = ctx.tools;
   const subprocess = ctx.subprocess;
   const sandboxPolicy = ctx.sandboxPolicy;

@@ -4,7 +4,7 @@ import {
   type ComputeGraphSpec,
 } from "../../compute/compute-graph.ts";
 import { normalize } from "../memory-normalization.ts";
-import { computeQppComponents, qppCandidates } from "../../scheduler/orchestration/qpp.ts";
+import { computeQppComponents, qppCandidates } from "../../recall/qpp.ts";
 import { searchTerms } from "./search-ranking.ts";
 import type {
   ActiveGraphSelection,

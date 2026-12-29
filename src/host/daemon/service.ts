@@ -4,7 +4,7 @@ import { dirname, join, relative, resolve } from "node:path";
 import { deriveAnswerOverlapMemoryIds, statementFingerprint } from "../ops/feedback.ts";
 import type { PerfSnapshot } from "../ops/perf.ts";
 import { getRuntimeScheduler, ZeroPollLatch } from "../../compute/runtime/scheduler.ts";
-import { resolveEffectiveNmgConfig } from "../../scheduler/config/runtime-config.ts";
+import { resolveEffectiveNmgConfig } from "../../config/runtime-config.ts";
 import { localEmbeddingFormatStore } from "../http/embedding-format-store.ts";
 
 import {
@@ -21,16 +21,13 @@ import {
   LOCAL_MEMORY_NAMESPACE,
   activatedLocalMemory,
 } from "../../backends/sqlite/sqlite-backend.ts";
-import { normalizeRecallTriggers } from "../../scheduler/orchestration/recall-triggers.ts";
+import { normalizeRecallTriggers } from "../../recall/recall-triggers.ts";
 import {
   SessionActiveGraphRuntime,
   type ActiveGraphProjectionPart,
   type WorkingStateBinding,
 } from "../../engine/session-active-graph.ts";
-import {
-  SessionRecallTrial,
-  type SessionRecallPreparation,
-} from "../../scheduler/orchestration/session-recall.ts";
+import { SessionRecallTrial, type SessionRecallPreparation } from "../../recall/session-recall.ts";
 import { hammingDistance, simhash64, simhashFromHex, simhashToHex } from "../../compute/simhash.ts";
 import { SqliteLocalDaemonState } from "../../backends/sqlite/legacy/local-daemon-state.ts";
 import type { RelevanceModelLike, TesseraHit, TesseraInput } from "../../engine/types.ts";
@@ -60,11 +57,8 @@ import {
   prepareSessionActiveGraphSurface,
   prepareTaskBoardSurface,
 } from "../../surface/renderers/index.ts";
-import {
-  configuredGraphHops,
-  configuredStgConsolidationPolicy,
-} from "../../scheduler/config/config.ts";
-import { ControllerPolicyChannel } from "../../scheduler/orchestration/controller-channel.ts";
+import { configuredGraphHops, configuredStgConsolidationPolicy } from "../../config/config.ts";
+import { ControllerPolicyChannel } from "../../recall/controller-channel.ts";
 import type {
   CoordinationPort,
   TaskBoardPort,
@@ -96,8 +90,8 @@ import {
   usesExplicitSearchPage,
 } from "../../surface/explicit-search-page.ts";
 import { ReasoningWorkspaces } from "../../surface/reasoning-workspaces.ts";
-import { RecallContextPolicy } from "../../scheduler/orchestration/recall-context-policy.ts";
-import { RecallScheduler } from "../../scheduler/orchestration/recall-scheduler.ts";
+import { RecallContextPolicy } from "../../recall/recall-context-policy.ts";
+import { RecallScheduler } from "../../recall/recall-scheduler.ts";
 import { STATE_AG_FIELDS, stateOperation } from "../../surface/state.ts";
 import {
   bindRunEntry,

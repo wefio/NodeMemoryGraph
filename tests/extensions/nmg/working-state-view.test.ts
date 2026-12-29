@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { SessionActiveGraphRuntime } from "../../../src/engine/session-active-graph.ts";
-import { PI_WORKING_STATE_INPUT_CAPABILITY } from "../../../src/scheduler/orchestration/working-state-input.ts";
+import { PI_WORKING_STATE_INPUT_CAPABILITY } from "../../../src/recall/working-state-input.ts";
 import nmgExtension from "../../../plugins/pi/index.ts";
 import { workingStateHarness } from "./working-state-harness.ts";
 

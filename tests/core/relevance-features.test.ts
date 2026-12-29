@@ -5,8 +5,8 @@ import {
   RELEVANCE_FEATURE_COUNT,
   relevanceFeatureMatrix,
   tokenize,
-} from "../../src/scheduler/orchestration/relevance-features.ts";
-import { applyLearnedGate } from "../../src/scheduler/orchestration/learned-gate.ts";
+} from "../../src/recall/relevance-features.ts";
+import { applyLearnedGate } from "../../src/recall/learned-gate.ts";
 import type { MemorySearchResult, RelevanceModelLike } from "../../src/engine/types.ts";
 
 function result(

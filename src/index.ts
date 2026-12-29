@@ -30,8 +30,8 @@ export {
   configuredQpp2Mode,
   configuredQpp2RetainedMass,
   configuredSearchRecommendationMode,
-} from "./scheduler/config/config.ts";
-export type { QppActuationMode, SearchRecommendationMode } from "./scheduler/config/config.ts";
+} from "./config/config.ts";
+export type { QppActuationMode, SearchRecommendationMode } from "./config/config.ts";
 export {
   composeSearchSurface,
   composeUserProfile,
@@ -89,7 +89,7 @@ export {
   contextNotice,
   checkpointInformationViews,
   contextBoardEntries,
-} from "./scheduler/orchestration/context-information.ts";
+} from "./recall/context-information.ts";
 export type {
   InformationPurpose,
   InformationSource,
@@ -101,8 +101,8 @@ export type {
 export {
   prepareWorkingStateInput,
   PI_WORKING_STATE_INPUT_CAPABILITY,
-} from "./scheduler/orchestration/working-state-input.ts";
-export type { WorkingStateInput } from "./scheduler/orchestration/working-state-input.ts";
+} from "./recall/working-state-input.ts";
+export type { WorkingStateInput } from "./recall/working-state-input.ts";
 export type { AgentHistoryMessage, AgentHistorySnapshot } from "./surface/evidence.ts";
 export { renderTemporalEvidence } from "./surface/temporal-evidence.ts";
 export {
@@ -140,20 +140,20 @@ export {
 } from "./surface/memory-reference.ts";
 export type { MemoryReferenceTarget } from "./surface/memory-reference.ts";
 export { UsearchAnnIndex } from "./compute/ann.ts";
-export { decideMemoryLoad } from "./scheduler/orchestration/gate.ts";
+export { decideMemoryLoad } from "./recall/gate.ts";
 export {
   RecallScheduler,
   type RecallScheduleDecision,
   type RecallScheduleInput,
   type RecallTier,
-} from "./scheduler/orchestration/recall-scheduler.ts";
-export { DeferredReleaseQueue } from "./scheduler/orchestration/deferred-release.ts";
+} from "./recall/recall-scheduler.ts";
+export { DeferredReleaseQueue } from "./recall/deferred-release.ts";
 export {
   StageTimer,
   executeOverlappedRecall,
   type OverlappedRecallOptions,
   type StageTimerSnapshot,
-} from "./scheduler/orchestration/recall-pipeline.ts";
+} from "./recall/recall-pipeline.ts";
 export { SessionActiveGraphRuntime } from "./engine/session-active-graph.ts";
 export type {
   SessionActiveGraphItem,
@@ -185,7 +185,7 @@ export {
   type OptimizationPolicy,
   type OptimizationPolicyOverride,
   type SubgraphOverrideSpec,
-} from "./scheduler/config/capability-config.ts";
+} from "./config/capability-config.ts";
 export {
   ComputeBackendRegistry,
   DEFAULT_BACKEND_REGISTRY,
@@ -203,7 +203,7 @@ export {
   NMG_L0_CONTRACT_GRAPHS,
   NMG_NAMED_RECIPES,
   type EffectiveNmgConfig,
-} from "./scheduler/config/runtime-config.ts";
+} from "./config/runtime-config.ts";
 export {
   ComputeCostModel,
   HostLoadGovernor,

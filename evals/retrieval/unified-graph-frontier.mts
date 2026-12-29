@@ -60,7 +60,7 @@ import { offsetResponseColumns } from "../../src/engine/operators/offset-respons
 import { toRerankCandidateFromRecord } from "../../src/engine/operators/page-stitch-operators.ts";
 import { standardizeResponse } from "../../src/engine/operators/response-readout.ts";
 import type { MemorySearchResult } from "../../src/engine/types.ts";
-import { NMG_NAMED_RECIPES } from "../../src/scheduler/config/runtime-config.ts";
+import { NMG_NAMED_RECIPES } from "../../src/config/runtime-config.ts";
 import { displayExcerpt, SOURCE_EXCERPT_CHARS } from "../../src/surface/evidence-projection.ts";
 import { writeJsonAtomic } from "../../scripts/lib/fs.ts";
 import { percentileNearestRank } from "../../scripts/lib/stats.ts";

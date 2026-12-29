@@ -181,7 +181,7 @@ native turn or lifecycle change. DSH CLI fallback does not learn cues.
   drops the session cache and event ring.
 
 Adding, changing or retiring a built-in trigger edits
-`src/scheduler/orchestration/recall-vocabulary.ts`; no regular expression is involved. One pool holds
+`src/recall/recall-vocabulary.ts`; no regular expression is involved. One pool holds
 seed and learned terms with the same capacity, and distinct user turns decide which
 entries stay. The [decision](../../../docs/decisions/implemented/2026-10-20-unified-recall-vocabulary.md)
 owns that policy; the retrieval owner above owns its bounds.

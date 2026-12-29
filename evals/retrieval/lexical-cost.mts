@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SqliteMemoryBackend } from "../../src/backends/sqlite/sqlite-backend.ts";
 import { MemoryEngine } from "../../src/engine/engine.ts";
-import { NMG_NAMED_RECIPES } from "../../src/scheduler/config/runtime-config.ts";
+import { NMG_NAMED_RECIPES } from "../../src/config/runtime-config.ts";
 import { percentileNearestRank } from "../../scripts/lib/stats.ts";
 import { removeTempDirectory } from "../../tests/helpers/temp-directory.ts";
 

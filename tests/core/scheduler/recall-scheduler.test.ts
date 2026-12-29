@@ -7,8 +7,8 @@ import {
   createEmbeddingClientFromEnv,
   resolveDefaultAutoRecallBudgetMs,
 } from "../../../src/providers/embedding-provider.ts";
-import { RecallScheduler } from "../../../src/scheduler/orchestration/recall-scheduler.ts";
-import { SessionRecallFlow } from "../../../src/scheduler/orchestration/session-recall-flow.ts";
+import { RecallScheduler } from "../../../src/recall/recall-scheduler.ts";
+import { SessionRecallFlow } from "../../../src/recall/session-recall-flow.ts";
 
 test("RecallScheduler plans skip, lexical_fast, hybrid_ann, and deep_graph tiers", () => {
   const scheduler = new RecallScheduler();

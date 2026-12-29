@@ -1,4 +1,4 @@
-import type { UnifiedRuntimeScheduler } from "../../compute/runtime/scheduler.ts";
+import type { UnifiedRuntimeScheduler } from "../compute/runtime/scheduler.ts";
 
 export type DeferredMaintenanceTask = () => Promise<void> | void;
 

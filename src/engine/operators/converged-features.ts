@@ -1,6 +1,6 @@
 import { computeSmoothBridgeSignal, type SmoothHypergraphMode } from "./hypergraph-joint.ts";
 import { boostJoint, computeJointResponse, type JointMatch } from "./joint-match.ts";
-import { activeHostExecutionThresholds } from "../../scheduler/config/parameter-config.ts";
+import { activeHostExecutionThresholds } from "../../config/parameter-config.ts";
 import { getNativeTopologyColumns } from "../../compute/datafusion-backend.ts";
 import { normalize } from "../memory-normalization.ts";
 import { bm25TfFraction } from "./bm25-pool.ts";
