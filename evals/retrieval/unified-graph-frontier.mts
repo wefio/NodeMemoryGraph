@@ -1112,6 +1112,8 @@ const { values } = parseArgs({
     plan: { type: "string" },
     profile: { type: "boolean" },
     operators: { type: "boolean" },
+    "bounded-v3": { type: "boolean" },
+    "legacy-search": { type: "boolean" },
     strengths: { type: "string" },
     generations: { type: "string" },
     "candidate-audit": { type: "boolean" },
@@ -2265,83 +2267,184 @@ const searchParameters = [
   { name: "pack", min: 0, max: 1, integer: true },
 ];
 
+const boundedV3Parameters = [
+  { name: "lambda", min: 0.5, max: 2.5 },
+  { name: "onsetK", min: 3, max: 10, integer: true },
+  { name: "tau", min: 1.0, max: 4.0 },
+  { name: "sessionDecay", min: 0.0, max: 0.12 },
+  { name: "unmetTailSlots", min: 0, max: 2, integer: true },
+  { name: "neighborTailSlots", min: 0, max: 2, integer: true },
+];
+
+const boundedV3Objectives = [
+  { name: "macroR20", value: (arm: MeasuredArm) => arm.macro.recallAt[20]! },
+  { name: "macroR50", value: (arm: MeasuredArm) => arm.macro.recallAt[50]! },
+  { name: "macroR100", value: (arm: MeasuredArm) => arm.macro.recallAt[100]! },
+  { name: "negativeP95", value: (arm: MeasuredArm) => -arm.micro.latencyMs.p95 },
+];
+
+const boundedV3InitialCandidates = [
+  {
+    lambda: 1.5,
+    onsetK: 6,
+    tau: 2.0,
+    sessionDecay: 0.04,
+    unmetTailSlots: 1,
+    neighborTailSlots: 1,
+  },
+  {
+    lambda: 0.8,
+    onsetK: 4,
+    tau: 1.5,
+    sessionDecay: 0.02,
+    unmetTailSlots: 0,
+    neighborTailSlots: 0,
+  },
+  {
+    lambda: 2.2,
+    onsetK: 8,
+    tau: 3.0,
+    sessionDecay: 0.08,
+    unmetTailSlots: 2,
+    neighborTailSlots: 1,
+  },
+];
+
+function boundedV3Plan(p: Readonly<Record<string, number>>): LivePlan {
+  const lambda = Number(p.lambda!.toFixed(3));
+  const onsetK = p.onsetK!;
+  const tau = Number(p.tau!.toFixed(3));
+  const sessionDecay = Number(p.sessionDecay!.toFixed(4));
+  const unmetTailSlots = p.unmetTailSlots!;
+  const neighborTailSlots = p.neighborTailSlots!;
+  const id = [
+    "v3-bounded",
+    `l${lambda}`,
+    `k${onsetK}`,
+    `t${tau}`,
+    `d${sessionDecay}`,
+    `u${unmetTailSlots}`,
+    `n${neighborTailSlots}`,
+  ].join("/");
+  return {
+    id,
+    searchGraph: NMG_NAMED_RECIPES["unified-search-converged-v1"]!,
+    rerankGraph: createConvergedRerankGraph({
+      id,
+      execution: "bounded",
+      smoothHypergraph: {
+        lambda,
+        onsetK,
+        tau,
+        mode: "bidir_cross",
+        speakerPrior: true,
+        sessionScatter: true,
+        residualModel: "mlp_v3",
+        selection: { sessionDecay, unmetTailSlots, neighborTailSlots },
+      },
+    }),
+  };
+}
+
+function resolveParetoSearchMode() {
+  if (values["standalone-match"]) {
+    return {
+      parameters: standaloneParameters,
+      objectives,
+      initialCandidates: [0, 1, 2].map((source) => ({
+        matcher: 0,
+        address: 0,
+        idf: 2,
+        transform: 0,
+        order: 0,
+        source,
+      })),
+      buildPlan: searchedStandalonePlan,
+    };
+  }
+  if (values["match-study"]) {
+    return {
+      parameters: matchParameters,
+      objectives,
+      initialCandidates: [0, 2].map((transform) => ({
+        transform,
+        idf: 2,
+        address: 1,
+        before: 0,
+        multi: 0,
+        unique: 0,
+        literal: Number(transform === 0),
+        strength: 0.15,
+      })),
+      buildPlan: searchedMatchPlan,
+    };
+  }
+  if (values["channel-b-study"]) {
+    return {
+      parameters: studyParameters,
+      objectives,
+      initialCandidates: [0, 3].map((properties) => ({
+        properties,
+        width: 12,
+        strength: 0.15,
+        rank: 1,
+        prior: 0,
+        gain: properties ? 0.1 : 0,
+        density: 0.5,
+        set: 0,
+      })),
+      buildPlan: searchedBPlan,
+    };
+  }
+  if (values["channel-topologies"]) {
+    return {
+      parameters: channelSearchParameters,
+      objectives,
+      initialCandidates: topologyKeys.map((_, topology) => ({
+        topology,
+        strength: 0.15,
+        density: 0.5,
+        mix: 0,
+        rank: 1,
+        bidir: 1,
+      })),
+      buildPlan: channelGraphForParameters,
+    };
+  }
+  if (values["legacy-search"] && !values["bounded-v3"]) {
+    return {
+      parameters: searchParameters,
+      objectives,
+      initialCandidates: [
+        { mask: 0, strength: 0.15, static: 0, lexical: 0, shortlist: 0, pack: 0 },
+        { mask: 7, strength: 0.25, static: 1, lexical: 0, shortlist: 0, pack: 0 },
+        { mask: 7, strength: 0.25, static: 1, lexical: 0, shortlist: 0, pack: 1 },
+      ],
+      buildPlan: graphForParameters,
+    };
+  }
+  return {
+    parameters: boundedV3Parameters,
+    objectives: boundedV3Objectives,
+    initialCandidates: boundedV3InitialCandidates,
+    buildPlan: boundedV3Plan,
+  };
+}
+
 async function searchGraphs(generations: number) {
   assert(sample && values.operators, "Pass --sample and --operators for a bounded live search");
   let queue: Promise<unknown> = Promise.resolve();
   const measured: MeasuredArm[] = [];
   const evaluated = new Map<string, Promise<MeasuredArm>>();
-  const channels = values["channel-topologies"];
-  const study = values["channel-b-study"];
-  const independent = values["standalone-match"];
-  const matching = values["match-study"];
+  const mode = resolveParetoSearchMode();
   const found = await runParetoSearch({
-    parameters: independent
-      ? standaloneParameters
-      : matching
-        ? matchParameters
-        : study
-          ? studyParameters
-          : channels
-            ? channelSearchParameters
-            : searchParameters,
-    objectives,
+    parameters: mode.parameters,
+    objectives: mode.objectives,
     populationSize: 6,
     generations,
-    initialCandidates: independent
-      ? [0, 1, 2].map((source) => ({
-          matcher: 0,
-          address: 0,
-          idf: 2,
-          transform: 0,
-          order: 0,
-          source,
-        }))
-      : matching
-        ? [0, 2].map((transform) => ({
-            transform,
-            idf: 2,
-            address: 1,
-            before: 0,
-            multi: 0,
-            unique: 0,
-            literal: Number(transform === 0),
-            strength: 0.15,
-          }))
-        : study
-          ? [0, 3].map((properties) => ({
-              properties,
-              width: 12,
-              strength: 0.15,
-              rank: 1,
-              prior: 0,
-              gain: properties ? 0.1 : 0,
-              density: 0.5,
-              set: 0,
-            }))
-          : channels
-            ? topologyKeys.map((_, topology) => ({
-                topology,
-                strength: 0.15,
-                density: 0.5,
-                mix: 0,
-                rank: 1,
-                bidir: 1,
-              }))
-            : [
-                { mask: 0, strength: 0.15, static: 0, lexical: 0, shortlist: 0, pack: 0 },
-                { mask: 7, strength: 0.25, static: 1, lexical: 0, shortlist: 0, pack: 0 },
-                { mask: 7, strength: 0.25, static: 1, lexical: 0, shortlist: 0, pack: 1 },
-              ],
+    initialCandidates: mode.initialCandidates,
     evaluate: (params) => {
-      const plan = independent
-        ? searchedStandalonePlan(params)
-        : matching
-          ? searchedMatchPlan(params)
-          : study
-            ? searchedBPlan(params)
-            : channels
-              ? channelGraphForParameters(params)
-              : graphForParameters(params);
+      const plan = mode.buildPlan(params);
       const previous = evaluated.get(plan.id);
       if (previous) return previous;
       const incoming = queue.then(async () => {
@@ -2356,7 +2459,12 @@ async function searchGraphs(generations: number) {
       return incoming;
     },
   });
-  return { history: found.history, evaluations: found.evaluations, measured };
+  return {
+    history: found.history,
+    evaluations: found.evaluations,
+    measured,
+    objectives: mode.objectives,
+  };
 }
 
 try {
@@ -2423,10 +2531,12 @@ try {
     ...(search
       ? {
           search: {
-            ...search,
+            history: search.history,
+            evaluations: search.evaluations,
+            measured: search.measured,
             frontier: findParetoOptimalGraphs(
               [...arms, ...search.measured],
-              objectives.map(({ value }) => value),
+              search.objectives.map(({ value }) => value),
             ).map(({ id }) => id),
           },
         }
