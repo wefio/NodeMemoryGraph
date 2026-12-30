@@ -1,0 +1,115 @@
+name: Deploy NMG HTTP
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "onlion/**"
+      - "!onlion/deploy/**"
+      - "bin/**"
+      - "proto/**"
+      - "scripts/build/generate-prompts.ts"
+      - "package.json"
+      - "package-lock.json"
+      - "tsconfig.build.json"
+      - ".github/workflows/deploy.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-nmg-http
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Build and deploy to cloud server
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          cache: npm
+
+      - name: Install dependencies and build
+        run: |
+          npm ci --prefer-offline --no-audit --no-fund
+          npm run build
+
+      - name: Stage minimal runtime bundle
+        run: |
+          rm -rf .deploy-stage
+          mkdir -p .deploy-stage/onlion
+          cp -r dist bin package.json package-lock.json .deploy-stage/
+          cp \
+            onlion/admin-panel-template.html \
+            onlion/api-panel.js \
+            onlion/panel.css \
+            onlion/diagnostics.html \
+            onlion/diagnostics.js \
+            .deploy-stage/onlion/
+
+      - name: Configure SSH
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+        run: |
+          set -eu
+          PORT="${DEPLOY_PORT:-22}"
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          ssh-keyscan -p "$PORT" -H "$DEPLOY_HOST" >> ~/.ssh/known_hosts
+
+      - name: Sync runtime bundle via rsync
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+        run: |
+          set -eu
+          PORT="${DEPLOY_PORT:-22}"
+          USER_NAME="${DEPLOY_USER:-nmg}"
+          rsync -az --delete \
+            --exclude=node_modules \
+            --exclude=.lock.sha256 \
+            -e "ssh -i ~/.ssh/id_deploy -p $PORT -o StrictHostKeyChecking=yes" \
+            .deploy-stage/ "${USER_NAME}@${DEPLOY_HOST}:/opt/nmg/app/"
+
+      - name: Install prod deps if needed, restart, and health-check
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+        run: |
+          set -eu
+          PORT="${DEPLOY_PORT:-22}"
+          USER_NAME="${DEPLOY_USER:-nmg}"
+          ssh -i ~/.ssh/id_deploy -p "$PORT" -o StrictHostKeyChecking=yes \
+            "${USER_NAME}@${DEPLOY_HOST}" bash -s <<'REMOTE'
+          set -eu
+          cd /opt/nmg/app
+          NEW_HASH="$(sha256sum package-lock.json | awk '{print $1}')"
+          OLD_HASH="$(cat .lock.sha256 2>/dev/null || true)"
+          if [ ! -d node_modules ] || [ "$NEW_HASH" != "$OLD_HASH" ]; then
+            npm ci --omit=dev --no-audit --no-fund --registry=https://registry.npmmirror.com
+            printf '%s\n' "$NEW_HASH" > .lock.sha256
+          fi
+
+          sudo systemctl restart nmg
+
+          for i in $(seq 1 15); do
+            if curl -sf http://127.0.0.1:8787/health >/dev/null; then
+              echo "NMG health check passed (attempt $i)."
+              exit 0
+            fi
+            sleep 1
+          done
+
+          echo "NMG health check failed!" >&2
+          sudo journalctl -u nmg -n 30 --no-pager >&2 || true
+          exit 1
+          REMOTE

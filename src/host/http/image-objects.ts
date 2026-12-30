@@ -10,6 +10,13 @@ export interface ImageObjects {
   get(key: string): Promise<Buffer>;
 }
 
+export function prefixImageObjects(objects: ImageObjects, prefix: string): ImageObjects {
+  return {
+    put: (key, bytes, type) => objects.put(`${prefix}/${key}`, bytes, type),
+    get: (key) => objects.get(`${prefix}/${key}`),
+  };
+}
+
 export function fileImages(root: string): ImageObjects {
   return {
     async put(key, bytes) {
@@ -40,9 +47,16 @@ export function parseImageS3(value: unknown) {
     !/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(value.bucket) ||
     typeof value.region !== "string" ||
     !/^[a-z0-9-]+$/.test(value.region) ||
-    Object.keys(value).some((k) => !["endpoint", "region", "bucket"].includes(k))
+    Object.keys(value).some((k) => !["endpoint", "region", "bucket", "addressingStyle"].includes(k))
   )
     throw new Error("imageS3 requires endpoint, bucket and region");
+  const addressingStyle = value.addressingStyle;
+  if (
+    addressingStyle !== undefined &&
+    addressingStyle !== "path" &&
+    addressingStyle !== "virtual-hosted"
+  )
+    throw new Error("imageS3.addressingStyle must be path or virtual-hosted");
   const url = new URL(value.endpoint);
   const local =
     url.protocol === "http:" && ["127.0.0.1", "[::1]", "localhost"].includes(url.hostname);
@@ -54,7 +68,22 @@ export function parseImageS3(value: unknown) {
     url.hash
   )
     throw new Error("imageS3 requires HTTPS outside loopback and no URL credentials or query");
-  return { endpoint: url.href.replace(/\/$/, ""), bucket: value.bucket, region: value.region };
+  return {
+    endpoint: url.href.replace(/\/$/, ""),
+    bucket: value.bucket,
+    region: value.region,
+    ...(addressingStyle ? { addressingStyle } : {}),
+  };
+}
+
+export function s3ObjectUrl(config: ReturnType<typeof parseImageS3>, key: string): string {
+  if (config.addressingStyle === "virtual-hosted") {
+    const url = new URL(config.endpoint);
+    url.hostname = `${config.bucket}.${url.hostname}`;
+    url.pathname = url.pathname.replace(/\/$/, "") + "/nmg/images/" + key;
+    return url.href;
+  }
+  return config.endpoint + "/" + config.bucket + "/nmg/images/" + key;
 }
 
 export function s3Images(config: ReturnType<typeof parseImageS3>): ImageObjects {
@@ -70,7 +99,7 @@ export function s3Images(config: ReturnType<typeof parseImageS3>): ImageObjects 
     retries: 0,
   });
   const request = (key: string, init: RequestInit) =>
-    client.fetch(config.endpoint + "/" + config.bucket + "/nmg/images/" + key, {
+    client.fetch(s3ObjectUrl(config, key), {
       ...init,
       redirect: "error",
       signal: AbortSignal.timeout(15000),

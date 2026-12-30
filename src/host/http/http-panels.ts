@@ -47,6 +47,40 @@ class RequestStats {
   }
 }
 
+function describeIntegrations(config: LocalMemoryHttpConfig) {
+  const tenantKeys = config.tenantKeys ?? [];
+  const tenantCount = new Set(tenantKeys.map((entry) => entry.tenantId)).size;
+  const authMode =
+    config.apiKey && tenantKeys.length > 0
+      ? "mixed"
+      : tenantKeys.length > 0
+        ? "multi-tenant"
+        : config.apiKey
+          ? "single-key"
+          : "none";
+  const rawProvider = process.env.NMG_EMBED_PROVIDER?.trim() || null;
+  const rawBaseUrl = process.env.NMG_EMBED_BASE_URL?.trim() || null;
+  const rawModel = process.env.NMG_EMBED_MODEL?.trim() || null;
+  const rawBatch = Number(process.env.NMG_EMBED_BATCH_SIZE);
+  const embeddingEnabled = Boolean(rawProvider || rawBaseUrl);
+  return {
+    auth: { mode: authMode, tenantCount, tenantKeyCount: tenantKeys.length },
+    images: config.imageS3
+      ? {
+          storage: "s3" as const,
+          addressingStyle: config.imageS3.addressingStyle ?? "path",
+          region: config.imageS3.region,
+        }
+      : { storage: "local" as const },
+    embedding: {
+      enabled: embeddingEnabled,
+      provider: rawProvider ?? (rawBaseUrl ? "openai" : null),
+      model: rawModel,
+      batchSize: Number.isInteger(rawBatch) && rawBatch > 0 ? rawBatch : null,
+    },
+  };
+}
+
 export function mountHttpPanels(app: Hono, config: LocalMemoryHttpConfig, pool?: LocalBackendPool) {
   app.get("/", asset("admin-panel-template.html", "text/html"));
   app.get("/api-panel.js", asset("api-panel.js", "text/javascript"));
@@ -92,6 +126,7 @@ export function mountHttpPanels(app: Hono, config: LocalMemoryHttpConfig, pool?:
       pool: pool?.snapshot() ?? null,
       add: add.snapshot(),
       search: search.snapshot(),
+      integrations: describeIntegrations(config),
     });
   });
 }

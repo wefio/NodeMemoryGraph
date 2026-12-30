@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import test from "node:test";
 
 import { parseLocalMemoryHttpConfig } from "../../src/host/http/local-memory-http-config.ts";
+import { parseImageS3, s3ObjectUrl } from "../../src/host/http/image-objects.ts";
 
 const fixtureDir = resolve("local-http-config-fixture");
 const path = resolve(fixtureDir, "http.json");
@@ -147,5 +148,114 @@ test("HTTP diagnostics require a separate key and loopback binding", () => {
   assert.equal(
     parseLocalMemoryHttpConfig({ ...config, host: "::1" }, path, env).adminKey,
     env.ADMIN,
+  );
+});
+
+test("HTTP config parses tenantKeysEnv for multi-tenant key rotation and enforces uniqueness", () => {
+  const config = { ...base, host: "0.0.0.0", tenantKeysEnv: "TENANTS" };
+  const parsed = parseLocalMemoryHttpConfig(config, path, {
+    TENANTS: JSON.stringify({
+      "team-a": ["key-a-1", "key-a-2"],
+      "team-b": "key-b-1",
+    }),
+  });
+  assert.deepEqual(parsed.tenantKeys, [
+    { tenantId: "team-a", key: "key-a-1" },
+    { tenantId: "team-a", key: "key-a-2" },
+    { tenantId: "team-b", key: "key-b-1" },
+  ]);
+
+  assert.throws(
+    () =>
+      parseLocalMemoryHttpConfig(config, path, {
+        TENANTS: JSON.stringify({ "team-a": "dup", "team-b": "dup" }),
+      }),
+    /Duplicate API key/u,
+  );
+  assert.throws(
+    () => parseLocalMemoryHttpConfig(config, path, { TENANTS: "not-json" }),
+    /valid JSON/u,
+  );
+  assert.throws(
+    () => parseLocalMemoryHttpConfig(config, path, { TENANTS: "{}" }),
+    /non-empty JSON object/u,
+  );
+  assert.throws(
+    () =>
+      parseLocalMemoryHttpConfig(config, path, {
+        TENANTS: JSON.stringify({ "bad tenant": "key-1" }),
+      }),
+    /Invalid tenant ID/u,
+  );
+  for (const badId of ["a..b", "..", ".hidden"]) {
+    assert.throws(
+      () =>
+        parseLocalMemoryHttpConfig(config, path, {
+          TENANTS: JSON.stringify({ [badId]: "key-1" }),
+        }),
+      /Invalid tenant ID/u,
+    );
+  }
+  assert.throws(
+    () =>
+      parseLocalMemoryHttpConfig(
+        { ...base, apiKeyEnv: "API", adminKeyEnv: "ADMIN", tenantKeysEnv: "TENANTS" },
+        path,
+        {
+          API: "global-key",
+          ADMIN: "admin-key",
+          TENANTS: JSON.stringify({ "team-a": "global-key" }),
+        },
+      ),
+    /must not reuse the key from apiKeyEnv/u,
+  );
+  assert.throws(
+    () =>
+      parseLocalMemoryHttpConfig(
+        { ...base, apiKeyEnv: "API", adminKeyEnv: "ADMIN", tenantKeysEnv: "TENANTS" },
+        path,
+        {
+          API: "global-key",
+          ADMIN: "admin-key",
+          TENANTS: JSON.stringify({ "team-a": "admin-key" }),
+        },
+      ),
+    /must not reuse the key from adminKeyEnv/u,
+  );
+});
+
+test("imageS3 supports virtual-hosted and path addressing styles", () => {
+  const virtualHosted = parseImageS3({
+    endpoint: "https://cos.ap-shanghai.myqcloud.com",
+    bucket: "demo-1250000000",
+    region: "ap-shanghai",
+    addressingStyle: "virtual-hosted",
+  });
+  assert.equal(virtualHosted.addressingStyle, "virtual-hosted");
+  assert.equal(
+    s3ObjectUrl(virtualHosted, "ns/abc"),
+    "https://demo-1250000000.cos.ap-shanghai.myqcloud.com/nmg/images/ns/abc",
+  );
+
+  const pathStyle = parseImageS3({
+    endpoint: "https://s3.us-east-1.amazonaws.com",
+    bucket: "demo-bucket",
+    region: "us-east-1",
+    addressingStyle: "path",
+  });
+  assert.equal(
+    s3ObjectUrl(pathStyle, "ns/abc"),
+    "https://s3.us-east-1.amazonaws.com/demo-bucket/nmg/images/ns/abc",
+  );
+
+  assert.throws(
+    () =>
+      parseImageS3({
+        endpoint: "https://s3.us-east-1.amazonaws.com",
+        bucket: "demo-bucket",
+        region: "us-east-1",
+        addressingStyle: "subdomain",
+      }),
+    /addressingStyle/u,
   );
 });

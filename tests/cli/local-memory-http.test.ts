@@ -469,6 +469,11 @@ test(
         assert.equal(report.pool.hits, 1);
         assert.equal(report.pool.misses, 1);
         assert.ok(report.rss > 0 && report.cache.limit >= 0 && report.scheduler.activeReads === 0);
+        assert.deepEqual(report.integrations, {
+          auth: { mode: "single-key", tenantCount: 0, tenantKeyCount: 0 },
+          images: { storage: "local" },
+          embedding: { enabled: false, provider: null, model: null, batchSize: null },
+        });
         for (const secret of [apiKey, adminKey, query.user_id, query.query, dir])
           assert.ok(!JSON.stringify(report).includes(secret));
       } finally {
@@ -915,4 +920,98 @@ test("HTTP pool pins evicted active projections and shares the scheduler budget"
     scheduler,
   );
   assert.equal(budget.snapshot().total, 0);
+});
+
+test("HTTP tenantKeysEnv isolates user_id namespaces across tenants while allowing key rotation", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "nmg-tenant-http-"));
+  const configPath = join(dir, "http.json");
+  await writeFile(
+    configPath,
+    JSON.stringify({
+      databasePath: "memory.sqlite",
+      host: "127.0.0.1",
+      port: 0,
+      tenantKeysEnv: "NMG_TEST_TENANT_KEYS",
+    }),
+  );
+  const active = await startHttp(configPath, undefined, {
+    NMG_TEST_TENANT_KEYS: JSON.stringify({
+      "tenant-a": ["key-a-old", "key-a-new"],
+      "tenant-b": "key-b-1",
+    }),
+  });
+  t.after(async () => {
+    await active.stop();
+    removeTempDirectory(dir);
+  });
+
+  const addRes = await post(
+    active.endpoint,
+    "/add",
+    {
+      user_id: "sample_1",
+      session_id: "s1",
+      request_id: "r1",
+      messages: [
+        {
+          role: "user",
+          content: [
+            { type: "text", text: "Tenant A prefers green tea every morning." },
+            {
+              type: "image_url",
+              image_url: {
+                url:
+                  "data:image/jpeg;base64," +
+                  Buffer.concat([Buffer.from("ffd8ff", "hex"), Buffer.alloc(16, 97)]).toString(
+                    "base64",
+                  ),
+              },
+            },
+          ],
+        },
+      ],
+    },
+    "key-a-old",
+  );
+  assert.equal(addRes.status, 200);
+  const tenantImageDirs = await readdir(join(dir, "memory.sqlite.images", "tenant-a"));
+  assert.equal(tenantImageDirs.length, 1);
+
+  const rotatedSearch = await post(
+    active.endpoint,
+    "/search",
+    { user_id: "sample_1", query: "green tea", top_k: 5 },
+    "key-a-new",
+  );
+  assert.equal(rotatedSearch.status, 200);
+  const rotatedBody = (await rotatedSearch.json()) as {
+    data: Array<{ content?: Array<{ type: string; image_url?: { url: string } }> }>;
+  };
+  assert.ok(rotatedBody.data.length >= 1);
+  assert.ok(
+    rotatedBody.data.some((row) =>
+      row.content?.some(
+        (part) =>
+          part.type === "image_url" && part.image_url?.url.startsWith("data:image/jpeg;base64,"),
+      ),
+    ),
+  );
+
+  const otherTenantSearch = await post(
+    active.endpoint,
+    "/search",
+    { user_id: "sample_1", query: "green tea", top_k: 5 },
+    "key-b-1",
+  );
+  assert.equal(otherTenantSearch.status, 200);
+  const otherBody = (await otherTenantSearch.json()) as { data: unknown[] };
+  assert.equal(otherBody.data.length, 0);
+
+  const unknownKeySearch = await post(
+    active.endpoint,
+    "/search",
+    { user_id: "sample_1", query: "green tea", top_k: 5 },
+    "unknown-key",
+  );
+  assert.equal(unknownKeySearch.status, 401);
 });

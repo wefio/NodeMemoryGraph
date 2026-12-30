@@ -10,9 +10,18 @@ const help = {
   "/health": "检查当前服务是否可用，无需密钥。",
 };
 let path;
+let lastJson = "";
+let lastRendered = "";
+let showingRendered = false;
 const key = $("key"),
   editor = $("payload");
 $("base").textContent = location.origin;
+if (
+  location.protocol === "http:" &&
+  !["127.0.0.1", "localhost", "::1", "[::1]"].includes(location.hostname)
+) {
+  $("http-warn").hidden = false;
+}
 
 function example() {
   if (path === "/health") return "";
@@ -39,6 +48,9 @@ function select(next) {
   editor.value = drafts.get(path) ?? example();
   editor.disabled = $("format").disabled = $("reset").disabled = path === "/health";
   editor.placeholder = editor.disabled ? "GET 请求没有正文" : "";
+  lastJson = lastRendered = "";
+  showingRendered = false;
+  $("view").hidden = true;
   $("empty").hidden = false;
   $("result").hidden = $("copy").disabled = true;
   $("result").textContent = $("meta").textContent = $("notice").textContent = "";
@@ -75,6 +87,9 @@ async function run() {
   if ($("run").disabled) return;
   const controls = [$("run"), ...tabs];
   controls.forEach((b) => (b.disabled = true));
+  lastJson = lastRendered = "";
+  showingRendered = false;
+  $("view").hidden = true;
   $("empty").hidden = $("copy").disabled = true;
   $("result").hidden = false;
   $("result").textContent = "请求中…";
@@ -98,7 +113,20 @@ async function run() {
     $("meta").className = response.ok ? "ok" : "bad";
     $("meta").textContent =
       response.status + " · " + (performance.now() - start).toFixed(1) + " ms";
-    $("result").textContent = pretty(JSON.parse(raw));
+    try {
+      const parsed = JSON.parse(raw);
+      lastJson = pretty(parsed);
+      $("result").textContent = lastJson;
+      if (parsed && typeof parsed.rendered === "string" && parsed.rendered.length > 0) {
+        lastRendered = parsed.rendered;
+        $("view").textContent = "查看渲染文本";
+        $("view").hidden = false;
+      }
+    } catch {
+      lastJson = raw || "(空响应)";
+      $("result").textContent = lastJson;
+      $("notice").textContent = "响应不是合法 JSON（可能来自反向代理或网关错误）。";
+    }
     $("copy").disabled = false;
     if (response.status === 401) $("notice").textContent = "请检查 API 密钥。";
   } catch (error) {
@@ -129,6 +157,12 @@ $("curl").onclick = () => {
   } catch (error) {
     $("notice").textContent = error.message;
   }
+};
+$("view").onclick = () => {
+  if (!lastRendered) return;
+  showingRendered = !showingRendered;
+  $("result").textContent = showingRendered ? lastRendered : lastJson;
+  $("view").textContent = showingRendered ? "查看原始 JSON" : "查看渲染文本";
 };
 $("copy").onclick = () => copy($("result").textContent);
 $("reset").onclick = () => {

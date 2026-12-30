@@ -38,6 +38,9 @@
           />
         </div>
       </div>
+      <p id="http-warn" class="bad" hidden>
+        当前页面通过非加密 HTTP 访问，输入的 API 密钥会明文传输；建议改用 SSH 隧道或 HTTPS。
+      </p>
       <nav aria-label="接口">
         <button data-path="/search" aria-pressed="true">检索记忆</button>
         <button data-path="/add" aria-pressed="false">写入记忆</button>
@@ -67,7 +70,8 @@
         <section>
           <div class="row">
             <h2>响应</h2>
-            <output id="meta"></output><button id="copy" class="link" disabled>复制响应</button>
+            <output id="meta"></output><button id="view" class="link" hidden>查看渲染文本</button
+            ><button id="copy" class="link" disabled>复制响应</button>
           </div>
           <div class="empty" id="empty">
             <svg viewBox="0 0 176 96" aria-hidden="true">

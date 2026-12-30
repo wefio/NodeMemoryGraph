@@ -6,7 +6,7 @@ import { getRequestListener } from "@hono/node-server";
 import { Hono } from "hono";
 import { jsonResponse as json } from "./json-utf8.ts";
 import { mountHttpPanels } from "./http-panels.ts";
-import { fileImages, s3Images, type ImageObjects } from "./image-objects.ts";
+import { fileImages, prefixImageObjects, s3Images, type ImageObjects } from "./image-objects.ts";
 
 import { createEmbeddingClientFromEnv } from "../../providers/embedding-provider.ts";
 import { MemoryOperationConflict, type MemoryBackend } from "../../backends/backend.ts";
@@ -18,6 +18,7 @@ import { emitJson } from "../../surface/emitters/json.ts";
 import { emitText } from "../../surface/emitters/text/index.ts";
 import {
   HttpError,
+  authenticateHttpRequest,
   httpAddReceipt,
   httpHash,
   readHttpAdd,
@@ -25,7 +26,6 @@ import {
   readHttpJson,
   readHttpNow,
   readHttpTopK,
-  requireHttpApiKey,
   sourceHttpMessageId,
   textField,
   type JsonObject,
@@ -237,22 +237,36 @@ export function createLocalMemoryApp(
     ? s3Images(config.imageS3)
     : fileImages(config.databasePath + ".images");
   app.post("/add", (c) =>
-    execute(c.req.raw, (service, input) => addMemory(service, input, images)),
+    execute(c.req.raw, (service, input, scopedImages) => addMemory(service, input, scopedImages)),
   );
   app.post("/search", (c) =>
-    execute(c.req.raw, (service, input) => searchMemory(service, input, config, images)),
+    execute(c.req.raw, (service, input, scopedImages) =>
+      searchMemory(service, input, config, scopedImages),
+    ),
   );
   return app;
 
   async function execute(
     request: Request,
-    operation: (service: HttpMemoryService, input: JsonObject) => Promise<object>,
+    operation: (
+      service: HttpMemoryService,
+      input: JsonObject,
+      scopedImages: ImageObjects,
+    ) => Promise<object>,
   ) {
-    if (config.apiKey) requireHttpApiKey(request, config.apiKey);
+    let tenantId: string | undefined;
+    if (config.apiKey || config.tenantKeys?.length) {
+      ({ tenantId } = authenticateHttpRequest(request, config));
+    }
     const input = await readHttpJson(request, config.maxRequestBytes, BODY_TIMEOUT_MS);
     const userId = textField(input.user_id ?? input.userId, "user_id");
-    const result = await pool.withBackend(`http:${httpHash(userId)}`, (_backend, service) =>
-      operation(service, input),
+    const namespace =
+      tenantId !== undefined
+        ? `http:${httpHash(`${tenantId}\0${userId}`)}`
+        : `http:${httpHash(userId)}`;
+    const scopedImages = tenantId !== undefined ? prefixImageObjects(images, tenantId) : images;
+    const result = await pool.withBackend(namespace, (_backend, service) =>
+      operation(service, input, scopedImages),
     );
     return json(result);
   }

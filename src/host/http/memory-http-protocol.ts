@@ -189,10 +189,50 @@ export function readHttpAdd(input: JsonObject, maxMessages = 512) {
     fingerprint: httpHash(JSON.stringify({ sessionId, messages })),
   };
 }
-export function requireHttpApiKey(request: Request, apiKey: string | undefined) {
+export type TenantApiKeyEntry = { tenantId: string; key: string };
+
+function extractCredential(request: Request): string {
   const authorization = request.headers.get("authorization") || "";
   const authorizationToken = authorization.match(/^(?:Bearer|Token)\s+(.+)$/i)?.[1] || "";
-  const supplied = request.headers.get("x-api-key") || authorizationToken;
+  return request.headers.get("x-api-key") || authorizationToken;
+}
+
+export function authenticateHttpRequest(
+  request: Request,
+  auth: { apiKey?: string; tenantKeys?: readonly TenantApiKeyEntry[] },
+): { tenantId?: string } {
+  const hasApiKey = Boolean(auth.apiKey);
+  const tenantKeys = auth.tenantKeys ?? [];
+  if (!hasApiKey && tenantKeys.length === 0)
+    throw new HttpError(503, "not_configured", "API authentication is not configured");
+  const supplied = extractCredential(request);
+  if (!supplied)
+    throw new HttpError(
+      401,
+      "unauthorized",
+      "A valid Token, Bearer, or X-API-Key credential is required",
+    );
+  const suppliedHash = Buffer.from(httpHash(supplied));
+  let matchedGlobal = false;
+  if (auth.apiKey) {
+    matchedGlobal = timingSafeEqual(suppliedHash, Buffer.from(httpHash(auth.apiKey)));
+  }
+  let matchedTenantId: string | undefined;
+  for (const entry of tenantKeys) {
+    const matched = timingSafeEqual(suppliedHash, Buffer.from(httpHash(entry.key)));
+    if (matched && matchedTenantId === undefined) matchedTenantId = entry.tenantId;
+  }
+  if (matchedTenantId !== undefined) return { tenantId: matchedTenantId };
+  if (matchedGlobal) return { tenantId: undefined };
+  throw new HttpError(
+    401,
+    "unauthorized",
+    "A valid Token, Bearer, or X-API-Key credential is required",
+  );
+}
+
+export function requireHttpApiKey(request: Request, apiKey: string | undefined) {
+  const supplied = extractCredential(request);
   if (!apiKey) throw new HttpError(503, "not_configured", "API authentication is not configured");
   if (!supplied || !timingSafeEqual(Buffer.from(httpHash(supplied)), Buffer.from(httpHash(apiKey))))
     throw new HttpError(

@@ -1,0 +1,23 @@
+[Unit]
+Description=Node Memory Graph (NMG) HTTP Service
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=nmg
+Group=nmg
+WorkingDirectory=/opt/nmg/app
+EnvironmentFile=/etc/nmg/nmg.env
+ExecStart=/usr/bin/node /opt/nmg/app/bin/nmg.mjs http --config /etc/nmg/nmg-http.json
+Restart=on-failure
+RestartSec=3
+
+# Hardening
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/nmg
+
+[Install]
+WantedBy=multi-user.target

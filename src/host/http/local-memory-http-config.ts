@@ -4,7 +4,12 @@ import { dirname, resolve } from "node:path";
 import type { NmgLayerConfig } from "../../config/capability-config.ts";
 import { DEFAULT_EXPLICIT_SEARCH_LIMIT } from "../../surface/explicit-search-page.ts";
 import type { SearchPresentationOrder } from "./memory-http-service.ts";
-import { isJsonObject, type JsonObject } from "./memory-http-protocol.ts";
+import {
+  httpHash,
+  isJsonObject,
+  type JsonObject,
+  type TenantApiKeyEntry,
+} from "./memory-http-protocol.ts";
 import { resolveEffectiveNmgConfig } from "../../config/runtime-config.ts";
 import { parseImageS3 } from "./image-objects.ts";
 
@@ -14,6 +19,7 @@ export interface LocalMemoryHttpConfig {
   databasePath: string;
   imageS3?: ReturnType<typeof parseImageS3>;
   apiKey?: string;
+  tenantKeys?: readonly TenantApiKeyEntry[];
   adminKey?: string;
   defaultTopK: number;
   maxRequestBytes: number;
@@ -136,16 +142,32 @@ function listenerConfig(config: JsonObject, env: NodeJS.ProcessEnv) {
   const host = config.host ?? "127.0.0.1";
   if (typeof host !== "string" || !host.trim()) throw new Error("host must be a nonempty string");
   const apiKey = configuredApiKey(config.apiKeyEnv, env);
-  if (!apiKey && !isLoopbackHost(host))
-    throw new Error("apiKeyEnv is required for a non-loopback HTTP listener");
+  const tenantKeys = configuredTenantKeys(config.tenantKeysEnv, env);
+  if (!apiKey && !tenantKeys && !isLoopbackHost(host))
+    throw new Error(
+      "apiKeyEnv is required for a non-loopback HTTP listener (or configure tenantKeysEnv)",
+    );
 
   const adminKey = configuredApiKey(config.adminKeyEnv, env, "adminKeyEnv");
   if (adminKey && !isLoopbackHost(host))
     throw new Error("adminKeyEnv requires a loopback HTTP listener");
   if (adminKey && adminKey === apiKey)
     throw new Error("adminKeyEnv must use a different key from apiKeyEnv");
+  if (tenantKeys) {
+    for (const entry of tenantKeys) {
+      if (apiKey && entry.key === apiKey)
+        throw new Error("tenantKeysEnv must not reuse the key from apiKeyEnv");
+      if (adminKey && entry.key === adminKey)
+        throw new Error("tenantKeysEnv must not reuse the key from adminKeyEnv");
+    }
+  }
 
-  return { host, apiKey, ...(adminKey ? { adminKey } : {}) };
+  return {
+    host,
+    apiKey,
+    ...(adminKey ? { adminKey } : {}),
+    ...(tenantKeys ? { tenantKeys } : {}),
+  };
 }
 
 export function parseLocalMemoryHttpConfig(
@@ -160,6 +182,7 @@ export function parseLocalMemoryHttpConfig(
     "databasePath",
     "imageS3",
     "apiKeyEnv",
+    "tenantKeysEnv",
     "adminKeyEnv",
     "defaultTopK",
     "maxRequestBytes",
@@ -256,4 +279,42 @@ function configuredApiKey(
   const key = env[name];
   if (!key?.trim()) throw new Error(`HTTP API key environment variable is empty: ${name}`);
   return key;
+}
+
+function configuredTenantKeys(
+  name: unknown,
+  env: NodeJS.ProcessEnv,
+): readonly TenantApiKeyEntry[] | undefined {
+  if (name === undefined) return undefined;
+  if (typeof name !== "string" || !/^[A-Za-z_][A-Za-z0-9_]*$/u.test(name))
+    throw new Error("tenantKeysEnv must be an environment variable name");
+  const raw = env[name];
+  if (!raw?.trim()) throw new Error(`HTTP tenant keys environment variable is empty: ${name}`);
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new Error(`HTTP tenant keys environment variable must contain valid JSON: ${name}`);
+  }
+  if (!isJsonObject(parsed) || Object.keys(parsed).length === 0)
+    throw new Error("tenantKeysEnv must be a non-empty JSON object mapping tenant IDs to API keys");
+  const entries: TenantApiKeyEntry[] = [];
+  const seen = new Set<string>();
+  for (const [tenantId, rawKeys] of Object.entries(parsed)) {
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/u.test(tenantId) || tenantId.includes(".."))
+      throw new Error(`Invalid tenant ID in tenantKeysEnv: ${tenantId}`);
+    const keys = typeof rawKeys === "string" ? [rawKeys] : Array.isArray(rawKeys) ? rawKeys : null;
+    if (!keys || keys.length === 0)
+      throw new Error(`tenantKeysEnv entry for ${tenantId} must be a non-empty string or array`);
+    for (const key of keys) {
+      if (typeof key !== "string" || !key.trim())
+        throw new Error(`tenantKeysEnv entry for ${tenantId} must contain non-empty string keys`);
+      const digest = httpHash(key);
+      if (seen.has(digest))
+        throw new Error(`Duplicate API key in tenantKeysEnv for tenant ${tenantId}`);
+      seen.add(digest);
+      entries.push({ tenantId, key });
+    }
+  }
+  return entries;
 }
