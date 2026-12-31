@@ -551,8 +551,9 @@ test("HTTP search reuses query embeddings across cutoffs", { timeout: 30_000 }, 
     assert.equal(firstSearch.status, 200);
     assert.equal((await firstSearch.json()).data.length, 20);
     assert.ok(batches.length > 0);
-    const firstPassBatches = batches.length;
-    assert.deepEqual(batches.at(-1), [query]);
+    assert.ok(batches.some((batch) => batch[0] === query));
+    const queryBatchesBefore = batches.filter((batch) => batch[0] === query).length;
+    assert.equal(queryBatchesBefore, 1);
     const secondSearch = await post(active.endpoint, "/search", {
       user_id: "alice",
       query,
@@ -560,7 +561,7 @@ test("HTTP search reuses query embeddings across cutoffs", { timeout: 30_000 }, 
     });
     assert.equal(secondSearch.status, 200);
     assert.equal((await secondSearch.json()).data.length, 24);
-    assert.equal(batches.length, firstPassBatches);
+    assert.equal(batches.filter((batch) => batch[0] === query).length, queryBatchesBefore);
   } finally {
     await active.stop();
   }

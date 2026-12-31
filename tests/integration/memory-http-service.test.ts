@@ -491,3 +491,105 @@ test("HTTP stablePromptPrefix keeps earlier rendered lines identical across Dyna
   const sameQueryAfterText = emitText(sameQueryAfter.frame);
   assert.ok(sameQueryAfterText.startsWith(firstText + "\n"));
 });
+
+test("HTTP cold namespace stays hybrid via foreground OFDMA piggyback and large backlog skips wait", async (t) => {
+  const directory = mkdtempSync(join(tmpdir(), "nmg-http-ofdma-piggyback-"));
+  const backend = await openMemoryBackend({
+    kind: "sqlite",
+    path: join(directory, "memory.sqlite"),
+    namespace: "http:ofdma",
+  });
+  t.after(async () => {
+    await backend.close();
+    removeTempDirectory(directory);
+  });
+
+  const combinedCalls: Array<{ query: string; docs: string[] }> = [];
+  const docCalls: string[][] = [];
+  let releaseBackground!: () => void;
+  const backgroundGate = new Promise<void>((resolve) => {
+    releaseBackground = resolve;
+  });
+  let blockBackground = true;
+  const client: EmbeddingClient = {
+    indexId: "ofdma-v1",
+    model: "ofdma-embed",
+    profile: "plain",
+    batchSize: 4,
+    async embed(inputs) {
+      return inputs.map(() => [1, 0]);
+    },
+    async embedDocuments(inputs) {
+      docCalls.push(inputs);
+      if (blockBackground) await backgroundGate;
+      return inputs.map(() => [1, 0]);
+    },
+    async embedQueries(inputs) {
+      return inputs.map(() => [1, 0]);
+    },
+    async embedQueryWithDocuments(query, docs) {
+      combinedCalls.push({ query, docs: [...docs] });
+      return { query: [1, 0], documents: docs.map(() => [1, 0]) };
+    },
+  };
+
+  const engine = new MemoryEngine(backend);
+  const writer = new HttpMemoryService(engine);
+  await writer.rememberBatch(
+    "u1",
+    "s1",
+    "req-cold",
+    Array.from({ length: 8 }, (_, index) => ({
+      role: "user" as const,
+      content: `Cobalt memo ${index} about OFDMA piggybacking`,
+      source_message_id: sourceHttpMessageId("ofdma", index),
+    })),
+  );
+  assert.deepEqual(backend.vectorIndex!.stats(client.indexId), { indexed: 0, pending: 8 });
+
+  const service = new HttpMemoryService(engine, client, {
+    asyncBackfill: true,
+    searchBackfillWaitMs: 500,
+  });
+  t.after(async () => {
+    blockBackground = false;
+    releaseBackground();
+    await service.close();
+  });
+
+  // Cold 0-vector namespace: must return hybrid immediately via one foreground OFDMA batch
+  // without stalling for searchBackfillWaitMs (500ms).
+  const t0 = performance.now();
+  const cold = await service.searchSingleClause("Cobalt memo", 5);
+  const coldMs = performance.now() - t0;
+  assert.equal(cold.raw.retrieval?.mode, "hybrid");
+  assert.ok(coldMs < 350, `expected fast foreground OFDMA seed, got ${coldMs.toFixed(1)}ms`);
+  assert.equal(combinedCalls.length, 1);
+  assert.equal(combinedCalls[0]!.docs.length, 3);
+  assert.equal(backend.vectorIndex!.stats(client.indexId).indexed, 3);
+
+  // Already indexed with pending (5) > batchSize (4): skips searchBackfillWaitMs and piggybacks.
+  const t1 = performance.now();
+  const warmLarge = await service.searchSingleClause("Cobalt memo", 5);
+  const warmLargeMs = performance.now() - t1;
+  assert.equal(warmLarge.raw.retrieval?.mode, "hybrid");
+  assert.ok(warmLargeMs < 350, `expected 0ms backlog wait, got ${warmLargeMs.toFixed(1)}ms`);
+  assert.equal(combinedCalls.length, 2);
+  assert.equal(combinedCalls[1]!.docs.length, 3);
+
+  // Now pending (2) <= batchSize (4): search waits boundedly up to searchBackfillWaitMs.
+  assert.equal(backend.vectorIndex!.stats(client.indexId).pending, 2);
+  const t2 = performance.now();
+  const warmSmall = await service.searchSingleClause("Cobalt memo", 5);
+  const warmSmallMs = performance.now() - t2;
+  assert.equal(warmSmall.raw.retrieval?.mode, "hybrid");
+  assert.ok(
+    warmSmallMs >= 400,
+    `expected bounded wait for small pending batch, got ${warmSmallMs.toFixed(1)}ms`,
+  );
+
+  blockBackground = false;
+  releaseBackground();
+  await service.scheduleBackfill();
+  assert.ok(docCalls.length >= 1);
+});

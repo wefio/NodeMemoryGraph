@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
+import { openMemoryBackend } from "../../../src/backends/open.ts";
+import { SqliteMemoryBackend } from "../../../src/backends/sqlite/sqlite-backend.ts";
+import { MemoryEngine } from "../../../src/engine/engine.ts";
+import { removeTempDirectory } from "../../helpers/temp-directory.ts";
 import {
   PROGRESSIVE_HOT_HEADER_BYTES,
   PROGRESSIVE_VECTOR_FORMAT_VERSION,
@@ -288,4 +295,96 @@ test("ProgressiveBinaryMatrix.topK min-heap matches full sort across ties, masks
   const expMasked = expectedTop(25, mask);
   assert.deepEqual(Array.from(masked.slots), expMasked.slots);
   assert.deepEqual(Array.from(masked.scores), expMasked.scores);
+});
+
+test("SqliteMemoryVectors preserves reconstructedCache across append-only save and clears on delete", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "nmg-prog-cache-carry-"));
+  const backend = (await openMemoryBackend({
+    kind: "sqlite",
+    path: join(dir, "memory.sqlite"),
+    namespace: "prog-carry",
+    vectorOptions: { storageMode: "progressive" },
+  })) as SqliteMemoryBackend;
+  t.after(async () => {
+    await backend.close();
+    removeTempDirectory(dir);
+  });
+
+  const model = "carry-model-64";
+  const rng = makeRng(0x55aa3311);
+  const dims = 64;
+  const query = Array.from(randomUnitVector(rng, dims));
+  const engine = new MemoryEngine(backend);
+
+  const [m1, m2] = await engine.rememberMany([
+    { statement: "alpha carry one" },
+    { statement: "beta carry two" },
+  ]);
+  backend.vectorIndex.save(
+    model,
+    [
+      { id: m1!.memory.id, statement: m1!.memory.statement, text: m1!.memory.statement },
+      { id: m2!.memory.id, statement: m2!.memory.statement, text: m2!.memory.statement },
+    ],
+    [randomUnitVector(rng, dims), randomUnitVector(rng, dims)],
+  );
+
+  const reconstructedSlots: number[][] = [];
+  const orig = SqliteProgressiveVectorStore.prototype.reconstructSlots;
+  t.mock.method(
+    SqliteProgressiveVectorStore.prototype,
+    "reconstructSlots",
+    function (
+      this: SqliteProgressiveVectorStore,
+      m: string,
+      snap: Parameters<typeof orig>[1],
+      slots: Parameters<typeof orig>[2],
+      db?: Parameters<typeof orig>[3],
+    ) {
+      reconstructedSlots.push(Array.from(slots));
+      return orig.call(this, m, snap, slots, db);
+    },
+  );
+
+  const view1 = await backend.openRead();
+  backend.vectorIndex.coarseScreenProgressive(
+    view1,
+    { indexId: model, vector: query, mode: "hybrid" },
+    [],
+  );
+  assert.equal(reconstructedSlots.length, 1);
+  assert.equal(reconstructedSlots[0]!.length, 2);
+
+  // Append-only save for m3: m1 and m2 must remain cached and NOT be reconstructed again.
+  const [m3] = await engine.rememberMany([{ statement: "gamma carry three" }]);
+  backend.vectorIndex.save(
+    model,
+    [{ id: m3!.memory.id, statement: m3!.memory.statement, text: m3!.memory.statement }],
+    [randomUnitVector(rng, dims)],
+  );
+  reconstructedSlots.length = 0;
+  const view2 = await backend.openRead();
+  backend.vectorIndex.coarseScreenProgressive(
+    view2,
+    { indexId: model, vector: query, mode: "hybrid" },
+    [],
+  );
+  assert.equal(reconstructedSlots.length, 1);
+  assert.equal(
+    reconstructedSlots[0]!.length,
+    1,
+    `expected only newly appended slot reconstructed, got ${JSON.stringify(reconstructedSlots[0])}`,
+  );
+
+  // Deleting a memory invalidates the cache so remaining slots are reconstructed.
+  await backend.deleteMemories([m3!.memory.id]);
+  reconstructedSlots.length = 0;
+  const view3 = await backend.openRead();
+  backend.vectorIndex.coarseScreenProgressive(
+    view3,
+    { indexId: model, vector: query, mode: "hybrid" },
+    [],
+  );
+  assert.equal(reconstructedSlots.length, 1);
+  assert.equal(reconstructedSlots[0]!.length, 2);
 });
