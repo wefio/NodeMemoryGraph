@@ -67,13 +67,12 @@ test("PiggybackBackfillCoordinator embeds urgent + short cold docs in one isolat
       return texts.map(() => [1, 0, 0]);
     },
   };
-  let coordinator!: PiggybackBackfillCoordinator;
   const pool = new LocalBackendPool(
     dbPath,
     8,
     (backend) => new HttpMemoryService(new MemoryEngine(backend), fakeClient),
   );
-  coordinator = new PiggybackBackfillCoordinator({
+  const coordinator = new PiggybackBackfillCoordinator({
     databasePath: dbPath,
     client: fakeClient,
     withBackend: (namespace, fn) => pool.withBackend(namespace, (backend) => fn(backend)),
