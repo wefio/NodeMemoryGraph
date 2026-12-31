@@ -13,6 +13,10 @@ import {
 import { normalize } from "../../engine/memory-normalization.ts";
 import { searchTerms } from "../../engine/operators/search-ranking.ts";
 import type { EmbeddingClient } from "../../providers/embedding-provider.ts";
+import {
+  deriveBackfillLimitFromCard,
+  type EmbeddingModelCard,
+} from "../../providers/embedding-model-cards.ts";
 import type { MemoryContext, MemorySearchResult } from "../../engine/types.ts";
 import {
   projectHttpMemory,
@@ -102,14 +106,14 @@ const MAX_BACKFILL_LIMIT = 1024;
 const DEFAULT_HTTP_SEARCH_MAX_CHARACTERS = 16_000;
 const DEFAULT_HTTP_SEARCH_PREVIEW_CODE_POINTS = 1_200;
 
-function resolveBackfillLimit(explicit?: number): number {
+function resolveBackfillLimit(explicit?: number, modelCard?: EmbeddingModelCard): number {
   const rawEnv =
     typeof process !== "undefined" ? process.env?.NMG_EMBED_BACKFILL_LIMIT?.trim() : undefined;
   const candidate = explicit !== undefined ? explicit : rawEnv ? Number(rawEnv) : undefined;
-  if (candidate === undefined || !Number.isInteger(candidate) || candidate < 1) {
-    return DEFAULT_BACKFILL_LIMIT;
+  if (candidate !== undefined && Number.isInteger(candidate) && candidate >= 1) {
+    return Math.min(MAX_BACKFILL_LIMIT, candidate);
   }
-  return Math.min(MAX_BACKFILL_LIMIT, candidate);
+  return modelCard ? deriveBackfillLimitFromCard(modelCard) : DEFAULT_BACKFILL_LIMIT;
 }
 
 function singleClauseOrder(options: {
@@ -246,7 +250,7 @@ export class HttpMemoryService {
           ...options,
         }
       : options;
-    this.backfillLimit = resolveBackfillLimit(options.backfillLimit);
+    this.backfillLimit = resolveBackfillLimit(options.backfillLimit, client?.modelCard);
   }
 
   /** The last backfill failure, for /admin/status. Deliberately not thrown: see drainBackfill. */

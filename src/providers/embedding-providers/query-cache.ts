@@ -93,6 +93,9 @@ export function withQueryCache(
     get batchSize() {
       return client.batchSize;
     },
+    get modelCard() {
+      return client.modelCard;
+    },
     embed: client.embed.bind(client),
     queryCacheSnapshot: () => cache.snapshot(),
     embedDocuments: client.embedDocuments.bind(client),

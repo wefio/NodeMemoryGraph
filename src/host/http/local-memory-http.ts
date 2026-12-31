@@ -11,6 +11,7 @@ import { mountHttpPanels } from "./http-panels.ts";
 import { fileImages, prefixImageObjects, s3Images, type ImageObjects } from "./image-objects.ts";
 
 import { createEmbeddingClientFromEnv } from "../../providers/embedding-provider.ts";
+import { deriveBackgroundConcurrencyFromCard } from "../../providers/embedding-model-cards.ts";
 import { MemoryOperationConflict, type MemoryBackend } from "../../backends/backend.ts";
 import { getRuntimeScheduler } from "../../compute/runtime/scheduler.ts";
 import { MemoryEngine } from "../../engine/engine.ts";
@@ -260,6 +261,25 @@ export class LocalBackendPool {
   }
 }
 
+function resolveHttpL2Overrides(
+  config: LocalMemoryHttpConfig,
+  embeddingClient: ReturnType<typeof createEmbeddingClientFromEnv>,
+) {
+  const autoBackground = embeddingClient?.modelCard
+    ? deriveBackgroundConcurrencyFromCard(embeddingClient.modelCard)
+    : undefined;
+  if (
+    autoBackground === undefined ||
+    config.l2Overrides?.runtime?.maxConcurrentBackground !== undefined
+  ) {
+    return config.l2Overrides;
+  }
+  return {
+    ...config.l2Overrides,
+    runtime: { ...config.l2Overrides?.runtime, maxConcurrentBackground: autoBackground },
+  };
+}
+
 export async function serveLocalMemoryHttp(
   configPath: string,
   stdout: Pick<NodeJS.WriteStream, "write">,
@@ -267,7 +287,7 @@ export async function serveLocalMemoryHttp(
   const config = await readLocalMemoryHttpConfig(configPath);
   const embeddingClient = createEmbeddingClientFromEnv();
   const capabilities = resolveEffectiveNmgConfig({
-    l2: config.l2Overrides,
+    l2: resolveHttpL2Overrides(config, embeddingClient),
     l2Source: "http-config",
     dataDir: dirname(config.databasePath),
   });
