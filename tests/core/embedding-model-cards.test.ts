@@ -6,6 +6,7 @@ import {
   resolveEmbeddingModelCard,
 } from "../../src/providers/embedding-model-cards.ts";
 import { EmbeddingRateLimiter } from "../../src/providers/embedding-providers/http.ts";
+import { withQueryCache } from "../../src/providers/embedding-providers/query-cache.ts";
 import { OpenAIEmbeddingClient } from "../../src/providers/openai-embedding.ts";
 import { resolveEmbedChunkChars } from "../../src/providers/text-chunking.ts";
 
@@ -93,4 +94,45 @@ test("EmbeddingRateLimiter paces RPM and TPM bursts with safety margin and refil
   assert.equal(limiter.reserve(limit, 15_000), 0);
 
   assert.equal(estimateEmbeddingTokens(["a".repeat(22), "hi"]), 11);
+});
+
+test("withQueryCache exposes hit/miss and size telemetry via queryCacheSnapshot", async () => {
+  let providerCalls = 0;
+  const cached = withQueryCache({
+    indexId: "qc-v1",
+    model: "qc-model",
+    profile: "plain",
+    async embed(texts: string[]) {
+      return texts.map(() => [1, 0]);
+    },
+    async embedDocuments(texts: string[]) {
+      return texts.map(() => [1, 0]);
+    },
+    async embedQueries(texts: string[]) {
+      providerCalls += texts.length;
+      return texts.map((text) => [text.length, 1]);
+    },
+  });
+
+  await cached.embedQueries(["alpha", "beta"]);
+  assert.deepEqual(
+    {
+      size: cached.queryCacheSnapshot!().size,
+      hits: cached.queryCacheSnapshot!().hits,
+      misses: cached.queryCacheSnapshot!().misses,
+      providerCalls,
+    },
+    { size: 2, hits: 0, misses: 2, providerCalls: 2 },
+  );
+
+  await cached.embedQueries(["alpha", "beta"]);
+  assert.deepEqual(
+    {
+      size: cached.queryCacheSnapshot!().size,
+      hits: cached.queryCacheSnapshot!().hits,
+      misses: cached.queryCacheSnapshot!().misses,
+      providerCalls,
+    },
+    { size: 2, hits: 2, misses: 2, providerCalls: 2 },
+  );
 });

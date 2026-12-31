@@ -322,6 +322,7 @@ export async function serveLocalMemoryHttp(
     backpressure,
     sweeper,
     piggyback,
+    queryCache: () => embeddingClient?.queryCacheSnapshot?.() ?? null,
   });
   const stop = () => server.close();
   process.once("SIGINT", stop);
@@ -352,14 +353,20 @@ export function createLocalMemoryHttpServer(
     backpressure,
     sweeper,
     piggyback,
+    queryCache,
   }: {
     overrideGlobalObjects?: boolean;
     backpressure?: HttpBackpressureController;
     sweeper?: CrossNamespaceBackfillSweeper;
     piggyback?: PiggybackBackfillCoordinator;
+    queryCache?: () => ReturnType<
+      NonNullable<
+        import("../../providers/embedding-providers/types.ts").EmbeddingClient["queryCacheSnapshot"]
+      >
+    > | null;
   } = {},
 ) {
-  const app = createLocalMemoryApp(config, pool, { backpressure, sweeper, piggyback });
+  const app = createLocalMemoryApp(config, pool, { backpressure, sweeper, piggyback, queryCache });
   return createServer(
     { requestTimeout: BODY_TIMEOUT_MS },
     getRequestListener(app.fetch, { overrideGlobalObjects }),
@@ -373,6 +380,11 @@ export function createLocalMemoryApp(
     backpressure?: HttpBackpressureController;
     sweeper?: CrossNamespaceBackfillSweeper;
     piggyback?: PiggybackBackfillCoordinator;
+    queryCache?: () => ReturnType<
+      NonNullable<
+        import("../../providers/embedding-providers/types.ts").EmbeddingClient["queryCacheSnapshot"]
+      >
+    > | null;
   } = {},
 ) {
   const app = new Hono({
@@ -387,6 +399,7 @@ export function createLocalMemoryApp(
     backpressure,
     sweeper: options.sweeper,
     piggyback: options.piggyback,
+    queryCache: options.queryCache,
   });
   app.get("/health", () => json({ status: "ok", storage: "sqlite" }));
   app.get("/auth/check", (c) => checkHttpAuth(c.req.raw, config));

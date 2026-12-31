@@ -126,6 +126,11 @@ export function mountHttpPanels(
     backpressure?: HttpBackpressureController;
     sweeper?: CrossNamespaceBackfillSweeper;
     piggyback?: PiggybackBackfillCoordinator;
+    queryCache?: () => ReturnType<
+      NonNullable<
+        import("../../providers/embedding-providers/types.ts").EmbeddingClient["queryCacheSnapshot"]
+      >
+    > | null;
   },
 ) {
   app.get("/", asset("admin-panel-template.html", "text/html"));
@@ -175,6 +180,7 @@ export function mountHttpPanels(
       backpressure: telemetry?.backpressure?.snapshot() ?? null,
       sweeper: telemetry?.sweeper?.snapshot() ?? null,
       piggyback: telemetry?.piggyback?.snapshot() ?? null,
+      queryCache: telemetry?.queryCache?.() ?? null,
       integrations: describeIntegrations(config),
     });
   });
