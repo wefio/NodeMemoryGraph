@@ -17,6 +17,7 @@ import {
   type EmbeddingModelCard,
 } from "./embedding-model-cards.ts";
 import type {
+  BackgroundLingerInput,
   EmbeddingAttemptObserver,
   EmbeddingRequestOptions,
 } from "./embedding-providers/types.ts";
@@ -192,6 +193,15 @@ export class OpenAIEmbeddingClient {
     return template.replaceAll("{instruction}", this.queryInstruction).replaceAll("{text}", text);
   }
 
+  backgroundLingerMs(input: BackgroundLingerInput): number {
+    return embeddingHttpTransport(
+      `${this.baseUrl}/embeddings`,
+      this.apiKey,
+      this.chunkConcurrency,
+      this.modelCard,
+    ).lingerMs(input);
+  }
+
   async embed(inputs: string[], options?: EmbeddingRequestOptions): Promise<number[][]> {
     return (await this.embedDocumentsForStorage(inputs, options)).map(toNumberArray);
   }
@@ -322,7 +332,12 @@ export class OpenAIEmbeddingClient {
       ...(base64 ? { encoding_format: "base64" } : {}),
     });
     const url = `${this.baseUrl}/embeddings`;
-    const payload = await embeddingHttpTransport(url, this.apiKey, this.chunkConcurrency).json<{
+    const payload = await embeddingHttpTransport(
+      url,
+      this.apiKey,
+      this.chunkConcurrency,
+      this.modelCard,
+    ).json<{
       data?: OpenAIEmbeddingRow[];
     }>(
       url,

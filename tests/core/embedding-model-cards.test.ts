@@ -8,7 +8,10 @@ import {
   estimateEmbeddingTokens,
   resolveEmbeddingModelCard,
 } from "../../src/providers/embedding-model-cards.ts";
-import { EmbeddingRateLimiter } from "../../src/providers/embedding-providers/http.ts";
+import {
+  EmbeddingRateLimiter,
+  embeddingHttpTransport,
+} from "../../src/providers/embedding-providers/http.ts";
 import { withQueryCache } from "../../src/providers/embedding-providers/query-cache.ts";
 import { OpenAIEmbeddingClient } from "../../src/providers/openai-embedding.ts";
 import { resolveEmbedChunkChars } from "../../src/providers/text-chunking.ts";
@@ -143,11 +146,11 @@ test("withQueryCache exposes hit/miss and size telemetry via queryCacheSnapshot"
 test("model card derives backfill limit, chunk concurrency, and scheduler background concurrency", () => {
   const v4 = resolveEmbeddingModelCard("text-embedding-v4", {})!;
   assert.equal(deriveBackfillLimitFromCard(v4), 60);
-  assert.equal(deriveChunkConcurrencyFromCard(v4), 6);
+  assert.equal(deriveChunkConcurrencyFromCard(v4), 16);
   assert.equal(deriveBackgroundConcurrencyFromCard(v4), 4);
 
   const client = new OpenAIEmbeddingClient({ model: "text-embedding-v4", profile: "plain" });
-  assert.equal(client.chunkConcurrency, 6);
+  assert.equal(client.chunkConcurrency, 16);
   const explicit = new OpenAIEmbeddingClient({
     model: "text-embedding-v4",
     profile: "plain",
@@ -185,4 +188,54 @@ test("model card derives backfill limit, chunk concurrency, and scheduler backgr
 
   const openaiSmall = resolveEmbeddingModelCard("text-embedding-3-small", {})!;
   assert.equal(deriveBackfillLimitFromCard(openaiSmall), 128);
+});
+
+test("embeddingHttpTransport unifies quota domain per (origin, apiKey) and attaches admission controller", async (t) => {
+  const url = "https://admission-test.example/v1/embeddings";
+  const key = "test-unified-key-1";
+  const card = resolveEmbeddingModelCard("text-embedding-v4", {})!;
+  const t1 = embeddingHttpTransport(url, key, 2);
+  const t2 = embeddingHttpTransport(url, key, 16, card);
+  assert.equal(t1, t2);
+  assert.equal(
+    typeof t2.lingerMs({
+      depth: 2,
+      ageMs: 0,
+      itemTokens: 64,
+      arrivalsPerMs: 0.1,
+      batchSize: 10,
+    }),
+    "number",
+  );
+
+  const origFetch = globalThis.fetch;
+  t.after(() => {
+    globalThis.fetch = origFetch;
+  });
+  let calls = 0;
+  globalThis.fetch = (async () => {
+    calls += 1;
+    if (calls === 1) {
+      return new Response("rate limited", {
+        status: 429,
+        headers: { "retry-after": "0" },
+      });
+    }
+    return new Response(JSON.stringify({ data: [{ index: 0, embedding: [1, 0] }] }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  }) as typeof fetch;
+
+  const ok = await t2.json<{ data: Array<{ index: number; embedding: number[] }> }>(
+    url,
+    { method: "POST", body: "{}" },
+    {
+      background: false,
+      timeoutMs: 5_000,
+      rateLimit: { rpmLimit: card.rpmLimit, tpmLimit: card.tpmLimit, estimatedTokens: 16 },
+    },
+  );
+  assert.equal(calls, 2);
+  assert.equal(ok.data[0]!.index, 0);
 });
