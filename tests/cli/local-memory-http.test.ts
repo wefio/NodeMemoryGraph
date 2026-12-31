@@ -12,7 +12,8 @@ import {
   UnifiedRuntimeScheduler,
   withRuntimePolicy,
 } from "../../src/compute/runtime/index.ts";
-import { LocalBackendPool } from "../../src/host/http/local-memory-http.ts";
+import { LocalBackendPool, createLocalMemoryApp } from "../../src/host/http/local-memory-http.ts";
+import { HttpMemoryService } from "../../src/host/http/memory-http-service.ts";
 import { MemoryEngine } from "../../src/engine/engine.ts";
 import { removeTempDirectory } from "../helpers/temp-directory.ts";
 
@@ -246,19 +247,14 @@ test(
           ({ kind, preview }) => kind === "search_candidate" && result.rendered.includes(preview),
         ),
       );
-      assert.ok(
-        result.data.every(({ refKey }) => refKey === undefined || refKey.startsWith("ref:")),
-      );
+      assert.ok(result.data.every(({ refKey }) => refKey === undefined));
       assert.doesNotMatch(
         JSON.stringify(result.data),
         /"(?:content|raw_content|score|stored_at|event_time|created_at)":/u,
       );
       assert.ok(result.data.reduce((sum, { preview }) => sum + preview.length, 0) <= 630);
       assert.match(result.rendered, /omitted=\d+$/u);
-      assert.deepEqual(
-        [...result.rendered.matchAll(/`([^`]+)`/gu)].map((match) => match[1]),
-        result.data.map(({ refKey, id }) => refKey ?? id),
-      );
+      assert.deepEqual([...result.rendered.matchAll(/`([^`]+)`/gu)], []);
       const times = result.data.map(({ eventTime }) => Date.parse(eventTime));
       assert.deepEqual(
         times,
@@ -535,17 +531,25 @@ test("HTTP search reuses query embeddings across cutoffs", { timeout: 30_000 }, 
       })),
     });
     assert.equal(added.status, 200);
+    // Async backfill drains in the background; first /search awaits it and embeds docs once.
+    const firstSearch = await post(active.endpoint, "/search", {
+      user_id: "alice",
+      query,
+      top_k: 20,
+    });
+    assert.equal(firstSearch.status, 200);
+    assert.equal((await firstSearch.json()).data.length, 20);
     assert.ok(batches.length > 0);
-    const addBatches = batches.length;
-    for (const [top_k, expected] of [
-      [20, 20],
-      [100, 24],
-    ]) {
-      const result = await post(active.endpoint, "/search", { user_id: "alice", query, top_k });
-      assert.equal(result.status, 200);
-      assert.equal((await result.json()).data.length, expected);
-    }
-    assert.deepEqual(batches.slice(addBatches), [[query]]);
+    const firstPassBatches = batches.length;
+    assert.deepEqual(batches.at(-1), [query]);
+    const secondSearch = await post(active.endpoint, "/search", {
+      user_id: "alice",
+      query,
+      top_k: 100,
+    });
+    assert.equal(secondSearch.status, 200);
+    assert.equal((await secondSearch.json()).data.length, 24);
+    assert.equal(batches.length, firstPassBatches);
   } finally {
     await active.stop();
   }
@@ -1014,4 +1018,333 @@ test("HTTP tenantKeysEnv isolates user_id namespaces across tenants while allowi
     "unknown-key",
   );
   assert.equal(unknownKeySearch.status, 401);
+});
+
+test("GET /auth/check verifies credentials without opening a SQLite pool slot", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "nmg-auth-check-"));
+  const pool = new LocalBackendPool(join(dir, "memory.sqlite"), 8);
+  t.after(async () => {
+    await pool.closeAll();
+    removeTempDirectory(dir);
+  });
+  const app = createLocalMemoryApp(
+    {
+      host: "127.0.0.1",
+      port: 0,
+      databasePath: join(dir, "memory.sqlite"),
+      defaultTopK: 10,
+      maxRequestBytes: 1024 * 1024,
+      tenantKeys: [{ tenantId: "bench-a", key: "tenant-key-1" }],
+    },
+    pool,
+  );
+  const okRes = await app.request("/auth/check", {
+    headers: { authorization: "Bearer tenant-key-1" },
+  });
+  assert.equal(okRes.status, 200);
+  assert.deepEqual(await okRes.json(), {
+    ok: true,
+    auth_mode: "multi-tenant",
+    tenant_id: "bench-a",
+  });
+  assert.equal(pool.snapshot().size, 0);
+  assert.equal(pool.snapshot().misses, 0);
+
+  const badRes = await app.request("/auth/check", {
+    headers: { authorization: "Bearer wrong-key" },
+  });
+  assert.equal(badRes.status, 401);
+  assert.equal(pool.snapshot().size, 0);
+});
+
+test("POST /delete removes memories by request_id, memory_ids, or all with tenant isolation", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "nmg-http-delete-"));
+  const pool = new LocalBackendPool(join(dir, "memory.sqlite"), 8);
+  t.after(async () => {
+    await pool.closeAll();
+    removeTempDirectory(dir);
+  });
+  const app = createLocalMemoryApp(
+    {
+      host: "127.0.0.1",
+      port: 0,
+      databasePath: join(dir, "memory.sqlite"),
+      defaultTopK: 10,
+      maxRequestBytes: 1024 * 1024,
+      tenantKeys: [
+        { tenantId: "tenant-a", key: "key-a" },
+        { tenantId: "tenant-b", key: "key-b" },
+      ],
+    },
+    pool,
+  );
+  const call = (path: string, body: object, key = "key-a") =>
+    app.request(path, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
+      body: JSON.stringify(body),
+    });
+
+  // 1. Delete by request_id and verify reuse works without 409 conflict.
+  const req1 = {
+    user_id: "alice",
+    session_id: "s1",
+    request_id: "temp-write-1",
+    messages: [{ role: "user", content: "Temporary secret saffron code 9911." }],
+  };
+  assert.equal((await call("/add", req1)).status, 200);
+  const before = (await (await call("/search", { user_id: "alice", query: "saffron" })).json()) as {
+    data: Array<{ id: string }>;
+  };
+  assert.equal(before.data.length, 1);
+
+  // Another tenant cannot delete tenant-a's request_id.
+  const crossDelete = (await (
+    await call("/delete", { user_id: "alice", request_id: "temp-write-1" }, "key-b")
+  ).json()) as { deleted: number };
+  assert.equal(crossDelete.deleted, 0);
+
+  const deleted = (await (
+    await call("/delete", { user_id: "alice", request_id: "temp-write-1" })
+  ).json()) as { success: boolean; deleted: number; memory_ids: string[] };
+  assert.equal(deleted.success, true);
+  assert.equal(deleted.deleted, 1);
+  assert.deepEqual(deleted.memory_ids, [before.data[0]!.id]);
+
+  const after = (await (await call("/search", { user_id: "alice", query: "saffron" })).json()) as {
+    data: unknown[];
+  };
+  assert.equal(after.data.length, 0);
+
+  // Reusing request_id with different content succeeds because the receipt was cleared.
+  assert.equal(
+    (
+      await call("/add", {
+        ...req1,
+        messages: [{ role: "user", content: "Updated saffron code 2233." }],
+      })
+    ).status,
+    200,
+  );
+
+  // 2. Delete by memory_ids.
+  const found = (await (await call("/search", { user_id: "alice", query: "saffron" })).json()) as {
+    data: Array<{ id: string }>;
+  };
+  assert.equal(found.data.length, 1);
+  const byId = (await (
+    await call("/delete", { user_id: "alice", memory_ids: [found.data[0]!.id] })
+  ).json()) as { deleted: number };
+  assert.equal(byId.deleted, 1);
+
+  // 3. Delete all for one user leaves another user intact.
+  await call("/add", {
+    user_id: "alice",
+    session_id: "s1",
+    request_id: "a1",
+    messages: [{ role: "user", content: "Alice cerulean note one." }],
+  });
+  await call("/add", {
+    user_id: "bob",
+    session_id: "s1",
+    request_id: "b1",
+    messages: [{ role: "user", content: "Bob cerulean note two." }],
+  });
+  const clearAlice = (await (await call("/delete", { user_id: "alice", all: true })).json()) as {
+    deleted: number;
+  };
+  assert.equal(clearAlice.deleted, 1);
+  const bobSearch = (await (
+    await call("/search", { user_id: "bob", query: "cerulean" })
+  ).json()) as { data: unknown[] };
+  assert.equal(bobSearch.data.length, 1);
+
+  // Validation rejects ambiguous delete target.
+  assert.equal(
+    (await call("/delete", { user_id: "alice", request_id: "x", all: true })).status,
+    400,
+  );
+});
+
+test("single-flight async backfill makes /add return immediately and embeds pending docs once", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "nmg-single-flight-"));
+  let embedDocCalls = 0;
+  let embeddedTexts = 0;
+  let releaseEmbed!: () => void;
+  const embedStarted = new Promise<void>((resolve) => {
+    const gate = new Promise<void>((r) => {
+      releaseEmbed = r;
+    });
+    const fakeClient = {
+      indexId: "fake-v1",
+      providerIdentity: "fake-provider",
+      model: "fake-model",
+      profile: "plain" as const,
+      batchSize: 10,
+      async embed(texts: string[]) {
+        return texts.map(() => [1, 0, 0, 0]);
+      },
+      async embedDocuments(texts: string[]) {
+        embedDocCalls++;
+        embeddedTexts += texts.length;
+        resolve();
+        await gate;
+        return texts.map(() => [1, 0, 0, 0]);
+      },
+      async embedQueries(texts: string[]) {
+        return texts.map(() => [1, 0, 0, 0]);
+      },
+    };
+    const pool = new LocalBackendPool(
+      join(dir, "memory.sqlite"),
+      4,
+      (backend) => new HttpMemoryService(new MemoryEngine(backend), fakeClient),
+    );
+    t.after(async () => {
+      releaseEmbed();
+      await pool.closeAll();
+      removeTempDirectory(dir);
+    });
+    const app = createLocalMemoryApp(
+      {
+        host: "127.0.0.1",
+        port: 0,
+        databasePath: join(dir, "memory.sqlite"),
+        defaultTopK: 5,
+        maxRequestBytes: 1024 * 1024,
+      },
+      pool,
+    );
+    (t as unknown as { app?: typeof app; pool?: typeof pool }).app = app;
+    (t as unknown as { app?: typeof app; pool?: typeof pool }).pool = pool;
+  });
+
+  const { app, pool } = t as unknown as {
+    app: ReturnType<typeof createLocalMemoryApp>;
+    pool: LocalBackendPool;
+  };
+  const postJson = (path: string, body: object) =>
+    app.request(path, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+
+  // First /add returns immediately even while fake embedding is blocked on gate.
+  const add1 = await postJson("/add", {
+    user_id: "u1",
+    session_id: "s1",
+    request_id: "r1",
+    messages: [{ role: "user", content: "Amber compass pointing north." }],
+  });
+  assert.equal(add1.status, 200);
+  await embedStarted;
+
+  // Concurrent second /add returns immediately and joins single-flight loop without a second parallel call.
+  const add2 = await postJson("/add", {
+    user_id: "u1",
+    session_id: "s1",
+    request_id: "r2",
+    messages: [{ role: "user", content: "Cobalt lantern resting inside." }],
+  });
+  assert.equal(add2.status, 200);
+  assert.equal(embedDocCalls, 1);
+
+  // /search waits on the in-flight single-flight backfill and drains the queued second doc before returning hybrid.
+  const searchPromise = postJson("/search", { user_id: "u1", query: "Amber compass", top_k: 5 });
+  await new Promise((r) => setTimeout(r, 25));
+  assert.equal(embedDocCalls, 1);
+  releaseEmbed();
+
+  const searchRes = await searchPromise;
+  assert.equal(searchRes.status, 200);
+  const body = (await searchRes.json()) as { retrieval_mode: string; data: unknown[] };
+  assert.equal(body.retrieval_mode, "hybrid");
+  assert.equal(body.data.length, 2);
+  // Only 2 total documents exist; each was embedded exactly once across two batches.
+  assert.equal(embeddedTexts, 2);
+  assert.equal(pool.snapshot().pendingVectors, 0);
+});
+
+test("LocalBackendPool evicts idle entries after TTL while keeping hot entries", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "nmg-pool-idle-"));
+  const pool = new LocalBackendPool(join(dir, "memory.sqlite"), 8, undefined, 80);
+  t.after(async () => {
+    await pool.closeAll();
+    removeTempDirectory(dir);
+  });
+  await pool.withBackend("cold", async () => "ok");
+  await pool.withBackend("hot", async () => "ok");
+  assert.equal(pool.snapshot().size, 2);
+  assert.equal(pool.snapshot().active, 0);
+
+  const start = Date.now();
+  // Before TTL expires, nothing is evicted.
+  assert.equal(pool.evictIdle(start + 20), 0);
+  assert.equal(pool.snapshot().size, 2);
+
+  // After TTL expires, both idle entries are evicted and counted.
+  assert.equal(pool.evictIdle(start + 200), 2);
+  assert.equal(pool.snapshot().size, 0);
+  assert.equal(pool.snapshot().idleEvictions, 2);
+});
+
+test("POST /search supports shortMemoryReferences opt-in and per-request preview overrides", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "nmg-http-preview-override-"));
+  const pool = new LocalBackendPool(join(dir, "memory.sqlite"), 4);
+  t.after(async () => {
+    await pool.closeAll();
+    removeTempDirectory(dir);
+  });
+  const app = createLocalMemoryApp(
+    {
+      host: "127.0.0.1",
+      port: 0,
+      databasePath: join(dir, "memory.sqlite"),
+      defaultTopK: 5,
+      maxRequestBytes: 1024 * 1024,
+      shortMemoryReferences: true,
+    },
+    pool,
+  );
+  const longText = "Quartz baseline " + "detail ".repeat(80) + "FINAL_TOKEN_99.";
+  await app.request("/add", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      user_id: "u1",
+      session_id: "s1",
+      request_id: "r1",
+      messages: [{ role: "user", content: longText }],
+    }),
+  });
+
+  // Default HTTP single-shot budget keeps the full 590-char message (unlike MCP's 240-char clip).
+  const full = (await (
+    await app.request("/search", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ user_id: "u1", query: "Quartz baseline", top_k: 5 }),
+    })
+  ).json()) as { rendered: string; data: Array<{ refKey?: string; preview: string }> };
+  assert.match(full.rendered, /FINAL_TOKEN_99\./u);
+  assert.ok(full.data[0]?.refKey?.startsWith("ref:"));
+  assert.match(full.rendered, /`ref:/u);
+
+  // Per-request max_characters + preview_code_points override clips cleanly.
+  const clipped = (await (
+    await app.request("/search", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        user_id: "u1",
+        query: "Quartz baseline",
+        top_k: 5,
+        max_characters: 256,
+        preview_code_points: 60,
+      }),
+    })
+  ).json()) as { rendered: string; data: Array<{ preview: string }> };
+  assert.ok(clipped.data[0]!.preview.length <= 256);
+  assert.doesNotMatch(clipped.rendered, /FINAL_TOKEN_99\./u);
 });

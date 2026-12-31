@@ -698,6 +698,35 @@ export class MemoryEngine {
     return result;
   }
 
+  async findMemoryIdsByMarker(kind: string, attrKey: string, attrValue: string): Promise<string[]> {
+    if (!this.backend.findMemoryIdsByMarker) {
+      throw new Error("Memory backend does not support marker lookup");
+    }
+    return this.backend.findMemoryIdsByMarker(kind, attrKey, attrValue);
+  }
+
+  async listAllMemoryIds(): Promise<string[]> {
+    if (!this.backend.listAllMemoryIds) {
+      throw new Error("Memory backend does not support listing memory IDs");
+    }
+    return this.backend.listAllMemoryIds();
+  }
+
+  async deleteMemories(
+    ids: readonly string[],
+    options: { readonly operationIds?: readonly string[] } = {},
+  ): Promise<{ deletedIds: string[]; evidenceContents: string[] }> {
+    if (!this.backend.deleteMemories) {
+      throw new Error("Memory backend does not support physical memory deletion");
+    }
+    const result = await this.backend.deleteMemories(ids, options);
+    if (result.deletedIds.length > 0) {
+      await this.backend.secretStore?.deleteByMemoryIds(result.deletedIds);
+      for (const id of result.deletedIds) this.secretPointers.forgetMemory(id);
+    }
+    return result;
+  }
+
   async record(id: string, sessionId?: string): Promise<MemoryRecord | null> {
     const view = await this.backend.openRead();
     try {

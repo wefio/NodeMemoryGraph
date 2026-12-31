@@ -28,7 +28,12 @@ import { renderHttpProfileSupplement } from "./http-profile-view.ts";
 import { executeHttpSearchGraph, type HttpClauseHitBatch } from "./http-search-graph.ts";
 import { preprocessHttpMessage } from "./http-write-preprocess.ts";
 import { contentHasImages } from "../../providers/multimodal-content.ts";
-import { restoreImages, storeImages, type ImageObjects } from "./image-objects.ts";
+import {
+  deleteStoredImages,
+  restoreImages,
+  storeImages,
+  type ImageObjects,
+} from "./image-objects.ts";
 import type { PublicSurfaceRowJson } from "../../surface/emitters/json.ts";
 import type { HttpMemoryMessage } from "./memory-http-protocol.ts";
 import type { EffectiveNmgConfig } from "../../config/runtime-config.ts";
@@ -93,6 +98,8 @@ function orderClauseResults(
 
 export const DEFAULT_BACKFILL_LIMIT = 32;
 const MAX_BACKFILL_LIMIT = 1024;
+const DEFAULT_HTTP_SEARCH_MAX_CHARACTERS = 16_000;
+const DEFAULT_HTTP_SEARCH_PREVIEW_CODE_POINTS = 1_200;
 
 function resolveBackfillLimit(explicit?: number): number {
   const rawEnv =
@@ -132,7 +139,24 @@ function singleClauseMemoryReferences(
   results: readonly MemorySearchResult[],
   shortReferences: boolean | undefined,
 ): Readonly<Record<string, string>> | undefined {
-  return shortReferences === false ? undefined : createDisplayMemoryReferences(results);
+  return shortReferences === true ? createDisplayMemoryReferences(results) : undefined;
+}
+
+function resolveSingleClauseBudget(
+  limit: number,
+  budget: ExplicitSearchPageBudget | undefined,
+  engineCap: number | null | undefined,
+) {
+  const resolved: ExplicitSearchPageBudget = {
+    maxCharacters: budget?.maxCharacters ?? DEFAULT_HTTP_SEARCH_MAX_CHARACTERS,
+    previewCodePoints: budget?.previewCodePoints ?? DEFAULT_HTTP_SEARCH_PREVIEW_CODE_POINTS,
+  };
+  const layout = explicitSearchLayout(limit, resolved);
+  const maxCharacters = Math.min(
+    budget?.maxCharacters ?? layout.maxCharacters ?? Infinity,
+    engineCap ?? Infinity,
+  );
+  return { layout, maxCharacters };
 }
 
 function singleClauseAdmission(
@@ -184,6 +208,7 @@ export class HttpMemoryService {
   private readonly backfillLimit: number;
   private readonly options: {
     allowBackfill?: boolean;
+    asyncBackfill?: boolean;
     backfillLimit?: number;
     isDeferredEmbedding?: (error: unknown) => boolean;
     searchGraph?: ComputeGraphSpec;
@@ -217,35 +242,84 @@ export class HttpMemoryService {
     this.backfillLimit = resolveBackfillLimit(options.backfillLimit);
   }
 
-  /** The last backfill failure, for /admin/status. Deliberately not thrown: see backfillVectors. */
+  /** The last backfill failure, for /admin/status. Deliberately not thrown: see drainBackfill. */
   private lastBackfillError: string | null = null;
+  private backfillInFlight: Promise<void> | null = null;
+  private backfillReschedule = false;
+  private backfillClosed = false;
 
-  /** Bounded vector backfill that never fails its caller: the worst case is a record that keeps
-   *  scoring lexically until a later fold tries again. */
-  private async backfillVectors(): Promise<void> {
+  get isBackfilling(): boolean {
+    return this.backfillInFlight !== null;
+  }
+
+  pendingVectorCount(): number {
+    const vectorIndex = this.engine.backend.vectorIndex;
+    if (!this.client || !vectorIndex) return 0;
+    try {
+      return vectorIndex.stats(this.client.indexId).pending;
+    } catch {
+      return 0;
+    }
+  }
+
+  /** Single-flight per-namespace vector backfill loop; concurrent callers share one drain pass. */
+  scheduleBackfill(): Promise<void> {
+    if (!this.client || !this.engine.backend.vectorIndex || this.backfillClosed) {
+      return Promise.resolve();
+    }
+    if (this.backfillInFlight) {
+      this.backfillReschedule = true;
+      return this.backfillInFlight;
+    }
+    const run = this.drainBackfill().finally(() => {
+      if (this.backfillInFlight === run) this.backfillInFlight = null;
+      if (this.backfillReschedule && !this.backfillClosed) {
+        this.backfillReschedule = false;
+        void this.scheduleBackfill();
+      }
+    });
+    this.backfillInFlight = run;
+    return run;
+  }
+
+  private async drainBackfill(): Promise<void> {
     const vectorIndex = this.engine.backend.vectorIndex;
     if (!this.client || !vectorIndex) return;
+    while (!this.backfillClosed) {
+      this.backfillReschedule = false;
+      const wrote = await this.runSingleBackfillBatch(vectorIndex);
+      if (!wrote) {
+        if (this.backfillReschedule && !this.backfillClosed) continue;
+        return;
+      }
+    }
+  }
+
+  /** Returns true when a batch was embedded and saved, false when idle or after a recorded error. */
+  private async runSingleBackfillBatch(
+    vectorIndex: NonNullable<MemoryEngine["backend"]["vectorIndex"]>,
+  ): Promise<boolean> {
     try {
+      let wrote = false;
       await this.engine.withRuntime(() =>
         getRuntimeScheduler().runTask(
           async (signal) => {
-            if (!this.client) return;
+            if (!this.client || this.backfillClosed) return;
             const docs = vectorIndex.pending(this.client.indexId, this.backfillLimit);
-            if (docs.length) {
-              await saveEmbeddedDocuments(vectorIndex, this.client, docs, signal);
-            }
+            if (!docs.length) return;
+            await saveEmbeddedDocuments(vectorIndex, this.client, docs, signal);
+            wrote = true;
           },
           { priority: "background", effect: "write", label: "http_vector_backfill" },
         ),
       );
       this.lastBackfillError = null;
+      return wrote;
     } catch (error) {
-      // EmbeddingPreparation is control flow, not a failure: `runPart` expects it to unwind the
-      // SQLite session so the documents can be embedded outside it, then re-enters. Swallowing it
-      // here looked like success and silently dropped the records - the write completed with a
-      // snapshot that never contained them, and only the fold/searchability test noticed.
+      // EmbeddingPreparation is control flow, not a failure: unwind so edge callers can embed outside SQLite.
       if (this.options.isDeferredEmbedding?.(error)) throw error;
       this.lastBackfillError = String((error as { code?: string })?.code ?? error);
+      return false;
     }
   }
 
@@ -333,11 +407,47 @@ export class HttpMemoryService {
     // 2026-10-30 produced Adds at 15-55 s and seventeen kills at the 120 s ceiling. The records
     // are already stored; leaving them vectorless costs lexical scoring until a later fold
     // backfills them, which is strictly better than failing the write.
-    if (this.client) await this.backfillVectors();
+    if (this.client) {
+      if (this.options.asyncBackfill === false || this.options.isDeferredEmbedding) {
+        await this.scheduleBackfill();
+      } else {
+        void this.scheduleBackfill();
+      }
+    }
     return { added: messages.length };
   }
 
+  async deleteMemories(
+    params: {
+      userId: string;
+      requestId?: string;
+      memoryIds?: readonly string[];
+      all?: boolean;
+    },
+    images?: ImageObjects,
+  ): Promise<{ deleted: number; memory_ids: string[] }> {
+    const targetIds = params.all
+      ? await this.engine.listAllMemoryIds()
+      : params.requestId
+        ? await this.engine.findMemoryIdsByMarker("aml_request_id", "value", params.requestId)
+        : [...(params.memoryIds ?? [])];
+    const operationIds = params.requestId
+      ? [
+          createHash("sha256")
+            .update(JSON.stringify([params.userId, params.requestId]))
+            .digest("hex"),
+        ]
+      : undefined;
+    const { deletedIds, evidenceContents } = await this.engine.deleteMemories(targetIds, {
+      operationIds,
+    });
+    await deleteStoredImages(evidenceContents, this.engine.backend.namespace, images);
+    return { deleted: deletedIds.length, memory_ids: deletedIds };
+  }
+
   async close() {
+    this.backfillClosed = true;
+    await this.backfillInFlight?.catch(() => {});
     await this.engine.backend.close();
   }
 
@@ -368,12 +478,12 @@ export class HttpMemoryService {
       readonly budget?: ExplicitSearchPageBudget;
     } = {},
   ): Promise<{ raw: MemoryContext; frame: ComposedFrame }> {
-    if (this.options.allowBackfill !== false) await this.backfillVectors();
+    if (this.options.allowBackfill !== false) await this.scheduleBackfill();
     const exponent = options.lengthExponent ?? 0;
-    const layout = explicitSearchLayout(limit, options.budget);
-    const maxCharacters = Math.min(
-      options.budget?.maxCharacters ?? layout.maxCharacters ?? Infinity,
-      this.engine.searchCharacterBudget() ?? Infinity,
+    const { layout, maxCharacters } = resolveSingleClauseBudget(
+      limit,
+      options.budget,
+      this.engine.searchCharacterBudget(),
     );
     const { deferResultLimit, statementBudget } = singleClauseAdmission(
       exponent,
@@ -402,6 +512,7 @@ export class HttpMemoryService {
       {
         emptyText: "No NMG match.",
         includeGetHint: false,
+        includeReferenceKey: options.shortReferences === true,
         groupBySession: order === "session-chronological",
         memoryReferences,
         postamble: profile ? `\n${profile}` : "",
@@ -539,7 +650,7 @@ export class HttpMemoryService {
     features?: readonly (readonly string[])[],
     context: { now?: string; images?: ImageObjects } = {},
   ) {
-    if (this.options.allowBackfill !== false) await this.backfillVectors();
+    if (this.options.allowBackfill !== false) await this.scheduleBackfill();
     const batches: HttpClauseHitBatch[] = [];
     let records = false;
     for (const [index, query] of queries.entries()) {

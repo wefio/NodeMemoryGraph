@@ -367,6 +367,20 @@ export function writeTesseraTextIndex(
   upsertTextIndexRow(db, namespace, "tessera", `tessera:${tessera.id}`, payload);
 }
 
+/** Remove lexical, trigram, and mapping FTS5 rows for a deleted MemoryRecord. */
+export function deleteMemoryTextIndex(db: DatabaseSync, namespace: string, memoryId: string): void {
+  const key = `memory:${memoryId}`;
+  const row = textWrite(
+    db,
+    "SELECT fts_rowid FROM nmg_memory_fts_rows WHERE namespace=? AND key=?",
+  ).get(namespace, key);
+  if (!row) return;
+  const spec = specFor("memory");
+  textWrite(db, `DELETE FROM ${spec.lexicalTable} WHERE rowid=?`).run(row.fts_rowid);
+  textWrite(db, `DELETE FROM ${spec.surfaceTable} WHERE rowid=?`).run(row.fts_rowid);
+  textWrite(db, "DELETE FROM nmg_memory_fts_rows WHERE namespace=? AND key=?").run(namespace, key);
+}
+
 /** Drop and deterministically rebuild all FTS5 text indexes from authoritative relational tables. */
 export function rebuildSqliteTextIndexes(db: DatabaseSync): void {
   db.exec("BEGIN IMMEDIATE");

@@ -44,6 +44,11 @@ import {
   surfaceTrigramExpression,
 } from "../../engine/operators/search-ranking.ts";
 import {
+  deleteSqliteMemories,
+  findSqliteMemoryIdsByMarker,
+  listAllSqliteMemoryIds,
+} from "./sqlite-delete.ts";
+import {
   ensureSqliteTextIndexes,
   rebuildSqliteTextIndexes,
   writeMemoryTextIndex,
@@ -1141,6 +1146,40 @@ export class SqliteMemoryBackend implements MemoryBackend {
       "UPDATE nmg_memory_head SET revision=? WHERE namespace=?",
     )).run(receipt.revision, this.namespace);
     return { status: "committed", receipt };
+  }
+
+  async findMemoryIdsByMarker(kind: string, attrKey: string, attrValue: string): Promise<string[]> {
+    this.assertOpen();
+    return findSqliteMemoryIdsByMarker(this.writer, this.namespace, kind, attrKey, attrValue);
+  }
+
+  async listAllMemoryIds(): Promise<string[]> {
+    this.assertOpen();
+    return listAllSqliteMemoryIds(this.writer, this.namespace);
+  }
+
+  async deleteMemories(
+    ids: readonly string[],
+    options: { readonly operationIds?: readonly string[] } = {},
+  ): Promise<{ deletedIds: string[]; evidenceContents: string[] }> {
+    const result = this.transaction(() => {
+      const outcome = deleteSqliteMemories(this.writer, this.namespace, ids, {
+        operationIds: options.operationIds,
+        onMemoryDeleted: (memoryId) => this.vectorIndex.deleteForMemory(memoryId),
+      });
+      if (outcome.deletedIds.length > 0) {
+        const nextRevision = this.revision(this.writer) + 1;
+        (this.headRevisionWrite ??= this.writer.prepare(
+          "UPDATE nmg_memory_head SET revision=? WHERE namespace=?",
+        )).run(nextRevision, this.namespace);
+      }
+      return outcome;
+    });
+    if (result.deletedIds.length > 0) {
+      this.snapshot = undefined;
+      this.liveCandidates = undefined;
+    }
+    return result;
   }
 
   get sharedScanRows() {

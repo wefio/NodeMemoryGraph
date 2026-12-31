@@ -40,33 +40,45 @@ import {
 
 const BODY_TIMEOUT_MS = 30_000;
 const DEFAULT_BACKEND_POOL_SIZE = 64;
+const DEFAULT_BACKEND_POOL_IDLE_TTL_MS = 10 * 60 * 1000;
 
 type PoolEntry = {
   promise: Promise<MemoryBackend>;
   service?: HttpMemoryService;
   active: number;
+  lastUsedAt: number;
   closing: boolean;
   closed: boolean;
 };
 
-/** Bounded per-namespace SQLite backend and memory service pool. */
+/** Bounded per-namespace SQLite backend and memory service pool with idle TTL eviction. */
 export class LocalBackendPool {
   private readonly databasePath: string;
   private readonly maxSize: number;
+  private readonly idleTtlMs: number;
   private readonly createService: (backend: MemoryBackend) => HttpMemoryService;
   private readonly entries = new Map<string, PoolEntry>();
   private hits = 0;
   private misses = 0;
+  private idleEvictions = 0;
   private readonly draining = new Set<Promise<void>>();
+  private sweepTimer?: ReturnType<typeof setInterval>;
 
   constructor(
     databasePath: string,
     maxSize = DEFAULT_BACKEND_POOL_SIZE,
     createService = (backend: MemoryBackend) => new HttpMemoryService(new MemoryEngine(backend)),
+    idleTtlMs = DEFAULT_BACKEND_POOL_IDLE_TTL_MS,
   ) {
     this.databasePath = databasePath;
     this.maxSize = Math.max(1, Math.floor(maxSize));
+    this.idleTtlMs = Math.max(0, Math.floor(idleTtlMs));
     this.createService = createService;
+    if (this.idleTtlMs > 0) {
+      const intervalMs = Math.min(60_000, Math.max(50, Math.floor(this.idleTtlMs / 2)));
+      this.sweepTimer = setInterval(() => this.evictIdle(), intervalMs);
+      this.sweepTimer.unref();
+    }
   }
 
   async withBackend<T>(
@@ -86,15 +98,49 @@ export class LocalBackendPool {
         : await run();
     } finally {
       entry.active -= 1;
+      entry.lastUsedAt = Date.now();
       if (entry.closing && entry.active === 0) await this.trackClose(entry);
     }
   }
 
+  evictIdle(now = Date.now()): number {
+    if (this.idleTtlMs <= 0) return 0;
+    let evicted = 0;
+    for (const [key, entry] of this.entries) {
+      if (entry.active > 0 || entry.service?.isBackfilling) continue;
+      if (now - entry.lastUsedAt < this.idleTtlMs) continue;
+      this.entries.delete(key);
+      entry.closing = true;
+      this.idleEvictions++;
+      evicted++;
+      void this.trackClose(entry);
+    }
+    return evicted;
+  }
+
   snapshot() {
-    return { size: this.entries.size, limit: this.maxSize, hits: this.hits, misses: this.misses };
+    let active = 0;
+    let pendingVectors = 0;
+    for (const entry of this.entries.values()) {
+      if (entry.active > 0) active++;
+      pendingVectors += entry.service?.pendingVectorCount() ?? 0;
+    }
+    return {
+      size: this.entries.size,
+      limit: this.maxSize,
+      active,
+      hits: this.hits,
+      misses: this.misses,
+      idleEvictions: this.idleEvictions,
+      pendingVectors,
+    };
   }
 
   async closeAll(): Promise<void> {
+    if (this.sweepTimer) {
+      clearInterval(this.sweepTimer);
+      this.sweepTimer = undefined;
+    }
     const all = [...this.entries.values()];
     this.entries.clear();
     await Promise.all(
@@ -107,9 +153,11 @@ export class LocalBackendPool {
   }
 
   private acquire(namespace: string): PoolEntry {
+    const now = Date.now();
     const existing = this.entries.get(namespace);
     if (existing) {
       this.hits++;
+      existing.lastUsedAt = now;
       this.entries.delete(namespace);
       this.entries.set(namespace, existing);
       return existing;
@@ -118,6 +166,7 @@ export class LocalBackendPool {
     const entry: PoolEntry = {
       promise: Promise.resolve(undefined as unknown as MemoryBackend),
       active: 0,
+      lastUsedAt: now,
       closing: false,
       closed: false,
     };
@@ -159,7 +208,8 @@ export class LocalBackendPool {
     entry.closed = true;
     try {
       const backend = await entry.promise;
-      await backend.close();
+      if (entry.service) await entry.service.close();
+      else await backend.close();
     } catch {
       // Open failed; no backend handle to close.
     }
@@ -185,8 +235,10 @@ export async function serveLocalMemoryHttp(
       new HttpMemoryService(new MemoryEngine(backend, undefined, engineConfig), embeddingClient, {
         preprocessMessages: config.preprocessMessages,
         associativeTail: config.associativeTail,
+        asyncBackfill: config.asyncVectorBackfill,
         capabilities,
       }),
+    config.backendPoolIdleTtlMs ?? DEFAULT_BACKEND_POOL_IDLE_TTL_MS,
   );
   const server = createLocalMemoryHttpServer(config, pool, { overrideGlobalObjects: true });
   const stop = () => server.close();
@@ -233,11 +285,17 @@ export function createLocalMemoryApp(
   app.notFound(() => errorResponse(new HttpError(404, "not_found", "Unknown API route")));
   mountHttpPanels(app, config, pool instanceof LocalBackendPool ? pool : undefined);
   app.get("/health", () => json({ status: "ok", storage: "sqlite" }));
+  app.get("/auth/check", (c) => checkHttpAuth(c.req.raw, config));
   const images = config.imageS3
     ? s3Images(config.imageS3)
     : fileImages(config.databasePath + ".images");
   app.post("/add", (c) =>
     execute(c.req.raw, (service, input, scopedImages) => addMemory(service, input, scopedImages)),
+  );
+  app.post("/delete", (c) =>
+    execute(c.req.raw, (service, input, scopedImages) =>
+      deleteMemory(service, input, scopedImages),
+    ),
   );
   app.post("/search", (c) =>
     execute(c.req.raw, (service, input, scopedImages) =>
@@ -309,6 +367,85 @@ function readPresentationOrder(input: JsonObject): SearchPresentationOrder | und
   );
 }
 
+function resolveAuthMode(config: LocalMemoryHttpConfig): string {
+  const hasGlobal = Boolean(config.apiKey);
+  const hasTenant = Boolean(config.tenantKeys?.length);
+  if (hasGlobal && hasTenant) return "mixed";
+  if (hasTenant) return "multi-tenant";
+  if (hasGlobal) return "single-key";
+  return "none";
+}
+
+function checkHttpAuth(request: Request, config: LocalMemoryHttpConfig): Response {
+  const authMode = resolveAuthMode(config);
+  if (authMode === "none") return json({ ok: true, auth_mode: authMode, tenant_id: null });
+  const { tenantId } = authenticateHttpRequest(request, config);
+  return json({ ok: true, auth_mode: authMode, tenant_id: tenantId ?? null });
+}
+
+function readOptionalIntField(
+  value: unknown,
+  label: string,
+  min: number,
+  max: number,
+): number | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== "number" || !Number.isInteger(value) || value < min || value > max) {
+    throw new HttpError(
+      400,
+      "invalid_request",
+      `${label} must be an integer between ${min} and ${max}`,
+    );
+  }
+  return value;
+}
+
+function readDeleteTarget(input: JsonObject): {
+  requestId?: string;
+  memoryIds?: string[];
+  all?: boolean;
+} {
+  const hasRequestId = input.request_id !== undefined || input.requestId !== undefined;
+  const hasMemoryIds = input.memory_ids !== undefined || input.memoryIds !== undefined;
+  const hasAll = input.all === true;
+  if (input.all !== undefined && typeof input.all !== "boolean") {
+    throw new HttpError(400, "invalid_request", "all must be a boolean");
+  }
+  const modes = Number(hasRequestId) + Number(hasMemoryIds) + Number(hasAll);
+  if (modes !== 1) {
+    throw new HttpError(
+      400,
+      "invalid_request",
+      "Specify exactly one of request_id, memory_ids, or all: true",
+    );
+  }
+  if (hasRequestId) {
+    return { requestId: textField(input.request_id ?? input.requestId, "request_id") };
+  }
+  if (hasAll) return { all: true };
+  const rawIds = input.memory_ids ?? input.memoryIds;
+  if (!Array.isArray(rawIds) || rawIds.length === 0 || rawIds.length > 128) {
+    throw new HttpError(
+      400,
+      "invalid_request",
+      "memory_ids must be a nonempty array of at most 128 strings",
+    );
+  }
+  return { memoryIds: rawIds.map((id) => textField(id, "memory_ids[]")) };
+}
+
+async function deleteMemory(service: HttpMemoryService, input: JsonObject, images: ImageObjects) {
+  const userId = textField(input.user_id ?? input.userId, "user_id");
+  const target = readDeleteTarget(input);
+  const result = await service.deleteMemories({ userId, ...target }, images);
+  return {
+    success: true,
+    user_id: userId,
+    deleted: result.deleted,
+    memory_ids: result.memory_ids,
+  };
+}
+
 async function searchMemory(
   service: HttpMemoryService,
   input: JsonObject,
@@ -318,6 +455,18 @@ async function searchMemory(
   const limit = readHttpTopK(input, config.defaultTopK);
   const now = readHttpNow(input);
   const presentationOrder = readPresentationOrder(input) ?? config.presentationOrder;
+  const maxCharacters = readOptionalIntField(
+    input.max_characters ?? input.maxCharacters,
+    "max_characters",
+    256,
+    1_000_000,
+  );
+  const previewCodePoints = readOptionalIntField(
+    input.preview_code_points ?? input.previewCodePoints,
+    "preview_code_points",
+    0,
+    100_000,
+  );
   const clauses = await readHttpClauses(input);
   if (clauses.length === 1 && !clauses[0]!.appendOnly) {
     const query = clauses[0]!.text;
@@ -331,8 +480,8 @@ async function searchMemory(
       lengthExponent: config.searchLengthExponent,
       budgetAdmission: config.searchBudgetAdmission,
       budget: {
-        maxCharacters: config.searchMaxCharacters,
-        previewCodePoints: config.searchPreviewCodePoints,
+        maxCharacters: maxCharacters ?? config.searchMaxCharacters,
+        previewCodePoints: previewCodePoints ?? config.searchPreviewCodePoints,
       },
     });
     const data = emitJson(frame).filter(({ kind }) => kind !== "text_block");

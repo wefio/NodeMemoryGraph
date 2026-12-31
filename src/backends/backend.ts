@@ -337,6 +337,12 @@ export interface MemoryBackend {
   receipt(view: MemoryReadView, operationId: string): Promise<MemoryCommitReceipt | null>;
   closeRead(view: MemoryReadView): Promise<void>;
   commit(request: MemoryCommitRequest): Promise<MemoryCommitOutcome>;
+  findMemoryIdsByMarker?(kind: string, attrKey: string, attrValue: string): Promise<string[]>;
+  listAllMemoryIds?(): Promise<string[]>;
+  deleteMemories?(
+    ids: readonly string[],
+    options?: { readonly operationIds?: readonly string[] },
+  ): Promise<{ deletedIds: string[]; evidenceContents: string[] }>;
   close(): Promise<void>;
 }
 

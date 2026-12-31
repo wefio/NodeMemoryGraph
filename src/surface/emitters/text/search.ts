@@ -2,14 +2,10 @@ import { isDefaultMemoryType } from "./evidence.ts";
 import { eventTimeLabel } from "../../chain-projection.ts";
 import type { SearchCandidateRow, SurfaceRow } from "../../surface-frame.ts";
 
-export function searchCandidateText({
-  payload,
-  economy,
-  inlineEvent,
-  includeRelativeScore,
-}: SearchCandidateRow): string {
+function candidateFlags(row: SearchCandidateRow): string[] {
+  const { payload, economy } = row;
   const { timeLabel, external, open, type } = payload;
-  const flags = [
+  return [
     payload.userProfile ? "[profile]" : "",
     payload.actor ? `[${payload.actor}]` : "",
     routeFlag(payload),
@@ -19,10 +15,19 @@ export function searchCandidateText({
     open ? "[open]" : "",
     !economy && !isDefaultMemoryType(type) ? `[${type}]` : "",
   ].filter(Boolean);
+}
+
+export function searchCandidateText(row: SearchCandidateRow): string {
+  const { payload, economy, inlineEvent, includeRelativeScore, includeReferenceKey = true } = row;
+  const flags = candidateFlags(row);
   const meta = candidateMetadata(payload, inlineEvent, economy !== undefined, includeRelativeScore);
-  const key = `\`${payload.refKey ?? payload.id}\``;
-  const prefix = [...flags, key, ...(meta.length ? [`(${meta.join("; ")})`] : [])].join(" ");
-  return `- ${prefix} ${payload.preview}`;
+  const key = includeReferenceKey ? `\`${payload.refKey ?? payload.id}\`` : "";
+  const prefix = [
+    ...flags,
+    ...(key ? [key] : []),
+    ...(meta.length ? [`(${meta.join("; ")})`] : []),
+  ].join(" ");
+  return prefix ? `- ${prefix} ${payload.preview}` : `- ${payload.preview}`;
 }
 
 function routeFlag({ associative, neighborhood }: SearchCandidateRow["payload"]): string {
