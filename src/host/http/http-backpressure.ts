@@ -18,9 +18,21 @@ export interface HttpBackpressureOptions {
   readonly maxCredits?: number;
 }
 
+export type CongestionLevel = "none" | "soft" | "red";
+
 export type BeforeAddDecision =
-  | { readonly action: "reject"; readonly retryAfterSeconds: number; readonly early?: boolean }
-  | { readonly action: "allow"; readonly backpressure: boolean; readonly waitedMs: number };
+  | {
+      readonly action: "reject";
+      readonly retryAfterSeconds: number;
+      readonly congestion: CongestionLevel;
+      readonly early?: boolean;
+    }
+  | {
+      readonly action: "allow";
+      readonly backpressure: boolean;
+      readonly congestion: CongestionLevel;
+      readonly waitedMs: number;
+    };
 
 export interface HttpBackpressureSnapshot extends CreditBackpressureSnapshot {
   readonly softGlobalPending: number;
@@ -108,15 +120,24 @@ export class HttpBackpressureController {
       return {
         action: "reject",
         retryAfterSeconds: 5,
+        congestion: "red",
         ...(red === "early" ? { early: true } : {}),
       };
     }
+    const inRedZone =
+      this.hardGlobalPending > 0 &&
+      params.globalPending >= Math.floor(this.hardGlobalPending * this.earlyRejectRatio);
     const overSoftGlobal =
       this.softGlobalPending > 0 && params.globalPending >= this.softGlobalPending;
     const overSoftNs =
       this.softNamespacePending > 0 && params.namespacePending >= this.softNamespacePending;
     if (!overSoftGlobal && !overSoftNs) {
-      return { action: "allow", backpressure: false, waitedMs: 0 };
+      return {
+        action: "allow",
+        backpressure: false,
+        congestion: inRedZone ? "red" : "none",
+        waitedMs: 0,
+      };
     }
     this.softHits += 1;
     const result = await this.gate.acquire(
@@ -127,6 +148,7 @@ export class HttpBackpressureController {
     return {
       action: "allow",
       backpressure: !result.acquired,
+      congestion: inRedZone ? "red" : "soft",
       waitedMs: result.waitedMs,
     };
   }

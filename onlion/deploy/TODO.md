@@ -23,3 +23,8 @@
 - 配置定时一致性备份：每天通过 Node.js 24 `node:sqlite` 的 `backup()` 备份到 `/var/backups/nmg/` 并保留最近 7 天；同时开启腾讯云轻量服务器每周自动快照。
 - 准备域名与 ICP 备案（大陆节点）或切换免备案节点后，用 Caddy / Certbot 给对外入口补上 HTTPS。
 - 按需评估是否需要给调试台 `/` 增加本地图片选择上传测试（当前已支持 `/search` 渲染文本预览与非 JSON 响应容错）。
+
+## 5. 单租户入口限速与预算熔断（Per-Port Policer）
+
+- 当多租户 API Key 对外开放给外部用户时，按 `tenant_id` 增设独立的 TPM 速率限制与每日 Token 预算熔断器，防止单个租户的异常死循环或噪声流量拖垮共享出口或刷爆 Embedding 账单。
+- 超限时在 SQLite commit 之前返回 `429` + `Retry-After`，并在 `/admin/status` 按租户展示当日 Token 消耗水位。

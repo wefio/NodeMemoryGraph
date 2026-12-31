@@ -77,7 +77,10 @@ test("HttpBackpressureController applies RED linear early 429 between 50% and 10
     namespacePending: 0,
     messageCount: 1,
   });
-  assert.deepEqual(early, { action: "reject", retryAfterSeconds: 5, early: true });
+  assert.equal(early.action, "reject");
+  assert.equal(early.retryAfterSeconds, 5);
+  assert.equal(early.early, true);
+  assert.equal(early.congestion, "red");
 
   sample = 0.51;
   assert.equal(
@@ -93,7 +96,9 @@ test("HttpBackpressureController applies RED linear early 429 between 50% and 10
     namespacePending: 0,
     messageCount: 1,
   });
-  assert.deepEqual(hard, { action: "reject", retryAfterSeconds: 5 });
+  assert.equal(hard.action, "reject");
+  assert.equal(hard.retryAfterSeconds, 5);
+  assert.equal(hard.congestion, "red");
 
   assert.equal(controller.snapshot().earlyRejectedCount, 1);
   assert.equal(controller.snapshot().rejectedCount, 2);

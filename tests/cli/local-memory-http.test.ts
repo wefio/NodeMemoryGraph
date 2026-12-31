@@ -1491,17 +1491,23 @@ test("POST /add enforces credit backpressure soft timeout, hard 429, and sweeper
   // First add proceeds cleanly (pending = 0), then background embed blocks on gate.
   const first = await add("r1", "First pending vector item.");
   assert.equal(first.status, 200);
+  assert.equal(first.headers.get("x-nmg-congestion"), "none");
+  assert.equal(first.headers.get("x-nmg-pending"), "0");
   assert.equal((await first.json()).backpressure, undefined);
 
   // Second add hits soft watermark (pending = 1), times out waiting for credit, preserves data.
   const second = await add("r2", "Second pending vector item.");
   assert.equal(second.status, 200);
+  assert.equal(second.headers.get("x-nmg-congestion"), "red");
+  assert.equal(second.headers.get("x-nmg-pending"), "1");
   assert.equal((await second.json()).backpressure, true);
 
   // Third add hits hard watermark (pending = 2) and is rejected BEFORE commit with 429 + Retry-After.
   const third = await add("r3", "Should not be stored.");
   assert.equal(third.status, 429);
   assert.equal(third.headers.get("retry-after"), "5");
+  assert.equal(third.headers.get("x-nmg-congestion"), "red");
+  assert.equal(third.headers.get("x-nmg-pending"), "2");
   assert.equal(pool.snapshot().pendingVectors, 2);
 
   // Unblock embedding and verify sweeper drains remaining pending vectors & releases credits.

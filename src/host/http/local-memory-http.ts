@@ -389,13 +389,16 @@ async function addMemory(
 ) {
   const { userId, sessionId, requestId, requestHash, messages } = readHttpAdd(input, 128);
   let backpressured = false;
+  let congestion: "none" | "soft" | "red" = "none";
+  const pendingSnapshot = flow.globalPending();
   if (flow.backpressure) {
     const decision = await flow.backpressure.beforeAdd({
-      globalPending: flow.globalPending(),
+      globalPending: pendingSnapshot,
       namespacePending: service.pendingVectorCount(),
       messageCount: messages.length,
       signal: flow.signal,
     });
+    congestion = decision.congestion;
     if (decision.action === "reject") {
       const response = json(
         {
@@ -407,6 +410,8 @@ async function addMemory(
         429,
       );
       response.headers.set("Retry-After", String(decision.retryAfterSeconds));
+      response.headers.set("X-NMG-Congestion", congestion);
+      response.headers.set("X-NMG-Pending", String(pendingSnapshot));
       return response;
     }
     backpressured = decision.backpressure;
@@ -427,10 +432,15 @@ async function addMemory(
     operationId,
     images,
   );
-  return {
+  const response = json({
     ...httpAddReceipt({ userId, sessionId, requestId }, operationId, result.added),
     ...(backpressured ? { backpressure: true } : {}),
-  };
+  });
+  if (flow.backpressure) {
+    response.headers.set("X-NMG-Congestion", congestion);
+    response.headers.set("X-NMG-Pending", String(pendingSnapshot));
+  }
+  return response;
 }
 
 function readPresentationOrder(input: JsonObject): SearchPresentationOrder | undefined {
