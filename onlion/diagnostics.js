@@ -47,7 +47,21 @@ function metrics(id, items) {
   );
 }
 
-function renderIntegrations(integrations) {
+function pushQueryCacheRows(rows, queryCache) {
+  if (!queryCache) return;
+  const total = queryCache.hits + queryCache.misses;
+  const rate = total ? ((100 * queryCache.hits) / total).toFixed(1) + "%" : "—";
+  rows.push({
+    label: "查询向量缓存",
+    value: queryCache.size + " / " + queryCache.maxEntries,
+  });
+  rows.push({
+    label: "查询缓存命中",
+    value: rate + " (" + queryCache.hits + "/" + queryCache.misses + ")",
+  });
+}
+
+function renderIntegrations(integrations, queryCache) {
   if (!integrations) return;
   const authLabels = {
     mixed: "单 Key + 多租户",
@@ -89,6 +103,7 @@ function renderIntegrations(integrations) {
       rows.push({ label: "限流 RPM / TPM", value: rpm + " / " + tpm });
     }
   }
+  pushQueryCacheRows(rows, queryCache);
   metrics("integrations", rows);
 }
 
@@ -179,6 +194,7 @@ async function refresh() {
       add,
       backpressure,
       sweeper,
+      queryCache,
       uptimeSeconds,
       integrations,
     } = await response.json();
@@ -207,7 +223,7 @@ async function refresh() {
       ]);
     }
     renderPool(pool, backpressure, sweeper);
-    renderIntegrations(integrations);
+    renderIntegrations(integrations, queryCache);
     $("state").textContent =
       "更新于 " + new Date().toLocaleTimeString() + " · 已运行 " + uptimeSeconds + "s";
     $("report").hidden = false;

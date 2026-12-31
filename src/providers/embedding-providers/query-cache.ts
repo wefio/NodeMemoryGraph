@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { EmbeddingClient, EmbeddingRequestOptions } from "./types.ts";
+import type { EmbeddingClient, EmbeddingRequestOptions, QueryCacheSnapshot } from "./types.ts";
 
 const MAX_ENTRIES = 2048;
 const MAX_PAYLOAD_BYTES = 24 * 1024 * 1024;
@@ -9,6 +9,8 @@ class QueryCache {
   private readonly entries = new Map<string, { vector: readonly number[]; expires: number }>();
   private readonly ttlMs: number;
   private payloadBytes = 0;
+  private hits = 0;
+  private misses = 0;
 
   constructor(ttlMs = Infinity) {
     this.ttlMs = ttlMs;
@@ -16,14 +18,30 @@ class QueryCache {
 
   get(text: string): readonly number[] | undefined {
     const entry = this.entries.get(text);
-    if (!entry) return;
-    if (entry.expires <= Date.now()) {
-      this.remove(text);
+    if (!entry) {
+      this.misses++;
       return;
     }
+    if (entry.expires <= Date.now()) {
+      this.remove(text);
+      this.misses++;
+      return;
+    }
+    this.hits++;
     this.entries.delete(text);
     this.entries.set(text, entry);
     return entry.vector;
+  }
+
+  snapshot(): QueryCacheSnapshot {
+    return {
+      size: this.entries.size,
+      maxEntries: MAX_ENTRIES,
+      payloadBytes: this.payloadBytes,
+      maxPayloadBytes: MAX_PAYLOAD_BYTES,
+      hits: this.hits,
+      misses: this.misses,
+    };
   }
 
   set(text: string, vector: readonly number[]): void {
@@ -76,6 +94,7 @@ export function withQueryCache(
       return client.batchSize;
     },
     embed: client.embed.bind(client),
+    queryCacheSnapshot: () => cache.snapshot(),
     embedDocuments: client.embedDocuments.bind(client),
     embedDocumentsForStorage: client.embedDocumentsForStorage?.bind(client),
     async embedQueries(inputs: string[], options?: EmbeddingRequestOptions) {

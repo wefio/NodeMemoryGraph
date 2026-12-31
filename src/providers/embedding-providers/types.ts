@@ -8,6 +8,15 @@ export interface EmbeddingRequestOptions {
   probeEncoding?: boolean;
 }
 
+export interface QueryCacheSnapshot {
+  readonly size: number;
+  readonly maxEntries: number;
+  readonly payloadBytes: number;
+  readonly maxPayloadBytes: number;
+  readonly hits: number;
+  readonly misses: number;
+}
+
 export interface EmbeddingClient {
   readonly indexId: string;
   readonly model: string;
@@ -20,6 +29,7 @@ export interface EmbeddingClient {
   readonly batchSize?: number;
   /** Optional Matryoshka prefix dimension supported by this embedding adapter. */
   readonly mrlPrefixDim?: number;
+  queryCacheSnapshot?(): QueryCacheSnapshot;
   embed(inputs: string[], options?: EmbeddingRequestOptions): Promise<number[][]>;
   embedDocuments(inputs: string[], options?: EmbeddingRequestOptions): Promise<number[][]>;
   embedDocumentsForStorage?(
