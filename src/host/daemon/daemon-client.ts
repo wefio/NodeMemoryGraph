@@ -10,6 +10,7 @@ import {
   isProcessAlive,
   readServerState,
   serverStatePath,
+  waitForProcessExit,
   waitForReload,
   type ServerState,
 } from "./lifecycle.ts";
@@ -529,11 +530,4 @@ async function waitForState(statePath: string): Promise<ServerState> {
     await new Promise((resolveWait) => setTimeout(resolveWait, DAEMON_READY_POLL_MS));
   }
   throw new Error(`NMG daemon did not become ready within ${DAEMON_READY_TIMEOUT_MS}ms`);
-}
-
-async function waitForProcessExit(pid: number): Promise<void> {
-  for (let attempt = 0; attempt < 100 && isProcessAlive(pid); attempt += 1) {
-    await new Promise((resolveWait) => setTimeout(resolveWait, 20));
-  }
-  if (isProcessAlive(pid)) throw new Error(`NMG daemon pid ${pid} did not stop`);
 }

@@ -11,9 +11,10 @@ on:
     types: [opened, synchronize, reopened, edited]
 
 concurrency:
-  # A title or body edit must never cancel a running check on the same PR.
+  # A title or body edit must never cancel a running check on the same PR,
+  # and main pushes must never cancel an in-progress deploy mid-rsync/restart.
   group: ci-${{ github.workflow }}-${{ github.event.action == 'edited' && !github.event.changes.base.ref.from && github.run_id || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name != 'push' }}
 
 jobs:
   # Cheap gate for the rest of the workflow. A documentation-only pull request
@@ -261,3 +262,14 @@ jobs:
           else
             test "$CHAOS_RESULT" = success || test "$CHAOS_RESULT" = skipped
           fi
+
+  deploy:
+    name: Deploy NMG HTTP
+    needs: [all-checks-passed]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/deploy.yml
+    secrets:
+      DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+      DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
+      DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+      DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
