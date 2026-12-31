@@ -6,6 +6,7 @@ import { getRequestListener } from "@hono/node-server";
 import { Hono } from "hono";
 import { jsonResponse as json } from "./json-utf8.ts";
 import { CrossNamespaceBackfillSweeper, HttpBackpressureController } from "./http-backpressure.ts";
+import { PiggybackBackfillCoordinator } from "./embedding-piggyback-batcher.ts";
 import { mountHttpPanels } from "./http-panels.ts";
 import { fileImages, prefixImageObjects, s3Images, type ImageObjects } from "./image-objects.ts";
 
@@ -237,6 +238,7 @@ export async function serveLocalMemoryHttp(
     softNamespacePending: config.backpressureSoftPending,
     hardGlobalPending: config.backpressureHardPending,
   });
+  let piggyback: PiggybackBackfillCoordinator | undefined;
   const pool = new LocalBackendPool(
     config.databasePath,
     config.backendPoolSize ?? DEFAULT_BACKEND_POOL_SIZE,
@@ -246,10 +248,24 @@ export async function serveLocalMemoryHttp(
         associativeTail: config.associativeTail,
         asyncBackfill: config.asyncVectorBackfill ?? true,
         onVectorsEmbedded: (count) => backpressure.recordEgress(count),
+        ...(piggyback
+          ? {
+              embedBatch: (vectorIndex, docs, signal) =>
+                piggyback!.embedBatch(backend.namespace, vectorIndex, docs, signal),
+            }
+          : {}),
         capabilities,
       }),
     config.backendPoolIdleTtlMs ?? DEFAULT_BACKEND_POOL_IDLE_TTL_MS,
   );
+  if (embeddingClient) {
+    piggyback = new PiggybackBackfillCoordinator({
+      databasePath: config.databasePath,
+      client: embeddingClient,
+      withBackend: (namespace, fn) => pool.withBackend(namespace, (backend) => fn(backend)),
+      onVectorsEmbedded: (count) => backpressure.recordEgress(count),
+    });
+  }
   const sweeper =
     embeddingClient && config.backfillSweepIntervalMs !== 0
       ? new CrossNamespaceBackfillSweeper({
@@ -266,6 +282,7 @@ export async function serveLocalMemoryHttp(
     overrideGlobalObjects: true,
     backpressure,
     sweeper,
+    piggyback,
   });
   const stop = () => server.close();
   process.once("SIGINT", stop);
@@ -295,13 +312,15 @@ export function createLocalMemoryHttpServer(
     overrideGlobalObjects = false,
     backpressure,
     sweeper,
+    piggyback,
   }: {
     overrideGlobalObjects?: boolean;
     backpressure?: HttpBackpressureController;
     sweeper?: CrossNamespaceBackfillSweeper;
+    piggyback?: PiggybackBackfillCoordinator;
   } = {},
 ) {
-  const app = createLocalMemoryApp(config, pool, { backpressure, sweeper });
+  const app = createLocalMemoryApp(config, pool, { backpressure, sweeper, piggyback });
   return createServer(
     { requestTimeout: BODY_TIMEOUT_MS },
     getRequestListener(app.fetch, { overrideGlobalObjects }),
@@ -314,6 +333,7 @@ export function createLocalMemoryApp(
   options: {
     backpressure?: HttpBackpressureController;
     sweeper?: CrossNamespaceBackfillSweeper;
+    piggyback?: PiggybackBackfillCoordinator;
   } = {},
 ) {
   const app = new Hono({
@@ -324,7 +344,11 @@ export function createLocalMemoryApp(
   const backpressure = options.backpressure;
   app.onError(errorResponse);
   app.notFound(() => errorResponse(new HttpError(404, "not_found", "Unknown API route")));
-  mountHttpPanels(app, config, poolInstance, { backpressure, sweeper: options.sweeper });
+  mountHttpPanels(app, config, poolInstance, {
+    backpressure,
+    sweeper: options.sweeper,
+    piggyback: options.piggyback,
+  });
   app.get("/health", () => json({ status: "ok", storage: "sqlite" }));
   app.get("/auth/check", (c) => checkHttpAuth(c.req.raw, config));
   const images = config.imageS3

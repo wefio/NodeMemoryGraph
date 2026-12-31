@@ -12,6 +12,7 @@ import type {
   CrossNamespaceBackfillSweeper,
   HttpBackpressureController,
 } from "./http-backpressure.ts";
+import type { PiggybackBackfillCoordinator } from "./embedding-piggyback-batcher.ts";
 
 // Only filenames registered below are served, in both source and packaged builds.
 function asset(file: string, type: string) {
@@ -124,6 +125,7 @@ export function mountHttpPanels(
   telemetry?: {
     backpressure?: HttpBackpressureController;
     sweeper?: CrossNamespaceBackfillSweeper;
+    piggyback?: PiggybackBackfillCoordinator;
   },
 ) {
   app.get("/", asset("admin-panel-template.html", "text/html"));
@@ -172,6 +174,7 @@ export function mountHttpPanels(
       search: search.snapshot(),
       backpressure: telemetry?.backpressure?.snapshot() ?? null,
       sweeper: telemetry?.sweeper?.snapshot() ?? null,
+      piggyback: telemetry?.piggyback?.snapshot() ?? null,
       integrations: describeIntegrations(config),
     });
   });
