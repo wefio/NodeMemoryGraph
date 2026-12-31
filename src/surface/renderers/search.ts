@@ -38,6 +38,7 @@ export interface SearchSurfaceOptions {
   emptyText?: string;
   includeGetHint?: boolean;
   includeRelativeScore?: boolean;
+  includeReferenceKey?: boolean;
   memoryReferences?: Readonly<Record<string, string>>;
   groupBySession?: boolean;
 }
@@ -237,6 +238,7 @@ function compactSearchRows(
           timeLabel: timeline?.labels.get(candidate.id),
           inlineEvent,
           includeRelativeScore: options.includeRelativeScore === true,
+          includeReferenceKey: options.includeReferenceKey !== false,
         }),
         ...(section ? { section } : {}),
         selectionRank: selectionRanks?.get(candidate.id),
@@ -298,7 +300,13 @@ function candidateRow(
     timeLabel,
     inlineEvent,
     includeRelativeScore,
-  }: { timeLabel?: string; inlineEvent?: boolean; includeRelativeScore?: boolean } = {},
+    includeReferenceKey = true,
+  }: {
+    timeLabel?: string;
+    inlineEvent?: boolean;
+    includeRelativeScore?: boolean;
+    includeReferenceKey?: boolean;
+  } = {},
 ): SearchCandidateRow {
   return {
     kind: "search_candidate",
@@ -309,6 +317,7 @@ function candidateRow(
     preview: true,
     inlineEvent,
     ...(includeRelativeScore ? { includeRelativeScore: true } : {}),
+    ...(includeReferenceKey ? {} : { includeReferenceKey: false }),
     payload: {
       ...candidate,
       timeLabel,

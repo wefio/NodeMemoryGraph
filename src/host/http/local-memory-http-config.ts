@@ -35,6 +35,10 @@ export interface LocalMemoryHttpConfig {
   presentationOrder?: SearchPresentationOrder;
   /** Optional Tier-3 cross-session tail inside single-shot HTTP search. */
   associativeTail?: boolean;
+  /** Run vector backfill asynchronously after /add commits (default true). */
+  asyncVectorBackfill?: boolean;
+  /** Evict idle SQLite backends after this many ms (default 10 minutes; 0 disables). */
+  backendPoolIdleTtlMs?: number;
   /** Optional L2 adapter overrides layered over shared L1 config. */
   l2Overrides?: NmgLayerConfig;
   effectiveConfigIdentity?: string;
@@ -131,6 +135,8 @@ function parseHttpOptionalOptions(config: JsonObject): Partial<LocalMemoryHttpCo
     sortResultsByTime: optionalBooleanOption(config, "sortResultsByTime"),
     presentationOrder: optionalPresentationOrder(config),
     associativeTail: optionalBooleanOption(config, "associativeTail"),
+    asyncVectorBackfill: optionalBooleanOption(config, "asyncVectorBackfill"),
+    backendPoolIdleTtlMs: optionalIntegerOption(config, "backendPoolIdleTtlMs", 0, 86_400_000),
   });
 }
 
@@ -197,6 +203,8 @@ export function parseLocalMemoryHttpConfig(
     "sortResultsByTime",
     "presentationOrder",
     "associativeTail",
+    "asyncVectorBackfill",
+    "backendPoolIdleTtlMs",
     "bindings",
     "runtime",
     "allowAlgorithmicOverrides",

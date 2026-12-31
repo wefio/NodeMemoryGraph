@@ -107,6 +107,24 @@ test("HTTP config validates shortMemoryReferences boolean toggle", () => {
   );
 });
 
+test("HTTP config validates asyncVectorBackfill and backendPoolIdleTtlMs", () => {
+  const parsed = parseLocalMemoryHttpConfig(
+    { ...base, asyncVectorBackfill: false, backendPoolIdleTtlMs: 30_000 },
+    path,
+    {},
+  );
+  assert.equal(parsed.asyncVectorBackfill, false);
+  assert.equal(parsed.backendPoolIdleTtlMs, 30_000);
+  assert.throws(
+    () => parseLocalMemoryHttpConfig({ ...base, asyncVectorBackfill: "no" }, path, {}),
+    /asyncVectorBackfill/u,
+  );
+  assert.throws(
+    () => parseLocalMemoryHttpConfig({ ...base, backendPoolIdleTtlMs: -1 }, path, {}),
+    /backendPoolIdleTtlMs/u,
+  );
+});
+
 test("HTTP config validates stablePromptPrefix boolean toggle", () => {
   assert.equal(
     parseLocalMemoryHttpConfig({ ...base, stablePromptPrefix: true }, path, {}).stablePromptPrefix,

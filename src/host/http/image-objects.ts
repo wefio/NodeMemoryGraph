@@ -8,12 +8,14 @@ import { contentField, httpHash, isJsonObject, MAX_IMAGE_BYTES } from "./memory-
 export interface ImageObjects {
   put(key: string, bytes: Buffer, type: string): Promise<void>;
   get(key: string): Promise<Buffer>;
+  delete?(key: string): Promise<void>;
 }
 
 export function prefixImageObjects(objects: ImageObjects, prefix: string): ImageObjects {
   return {
     put: (key, bytes, type) => objects.put(`${prefix}/${key}`, bytes, type),
     get: (key) => objects.get(`${prefix}/${key}`),
+    ...(objects.delete ? { delete: (key: string) => objects.delete!(`${prefix}/${key}`) } : {}),
   };
 }
 
@@ -36,6 +38,11 @@ export function fileImages(root: string): ImageObjects {
       }
     },
     get: (key) => readFile(join(root, key)),
+    async delete(key) {
+      await unlink(join(root, key)).catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== "ENOENT") throw error;
+      });
+    },
   };
 }
 
@@ -128,6 +135,11 @@ export function s3Images(config: ReturnType<typeof parseImageS3>): ImageObjects 
       }
       return Buffer.from(await response.arrayBuffer());
     },
+    async delete(key) {
+      const response = await request(key, { method: "DELETE" });
+      await response.body?.cancel();
+      if (!response.ok && response.status !== 404) throw new Error("Image delete failed");
+    },
   };
 }
 
@@ -174,4 +186,34 @@ export async function restoreImages(source: string, namespace: string, objects?:
   const content = contentField(parts);
   if (typeof content === "string") throw new Error("Invalid image evidence");
   return content;
+}
+
+/** Best-effort deletion of content-addressed image objects referenced by deleted memories. */
+export async function deleteStoredImages(
+  evidenceContents: readonly string[],
+  namespace: string,
+  objects?: ImageObjects,
+): Promise<void> {
+  if (!objects?.delete || evidenceContents.length === 0) return;
+  const keys = new Set<string>();
+  for (const source of evidenceContents) {
+    try {
+      const parts: unknown = JSON.parse(source);
+      if (!Array.isArray(parts)) continue;
+      for (const part of parts) {
+        if (
+          part &&
+          typeof part === "object" &&
+          (part as { type?: unknown }).type === "image_object" &&
+          typeof (part as { hash?: unknown }).hash === "string" &&
+          /^[a-f0-9]{64}$/u.test((part as { hash: string }).hash)
+        ) {
+          keys.add(objectKey(namespace, (part as { hash: string }).hash));
+        }
+      }
+    } catch {
+      // Plain text or legacy evidence has no image_object entries.
+    }
+  }
+  await Promise.all([...keys].map((key) => objects.delete!(key).catch(() => {})));
 }
