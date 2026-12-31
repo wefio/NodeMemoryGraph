@@ -36,7 +36,7 @@ export function openVectorDatabase(
     db.enableLoadExtension(false);
     const mmapBytes = resolveMmapBytes(options?.mmapBytes);
     if (mmapBytes > 0) db.exec(`PRAGMA mmap_size=${mmapBytes}`);
-    if (readOnly) db.exec("PRAGMA cache_size=-4000; PRAGMA temp_store=MEMORY;");
+    if (readOnly) db.exec("PRAGMA cache_size=-8000; PRAGMA temp_store=MEMORY;");
     return db;
   } catch (error) {
     db.close();

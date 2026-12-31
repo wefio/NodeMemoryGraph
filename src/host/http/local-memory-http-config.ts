@@ -37,6 +37,8 @@ export interface LocalMemoryHttpConfig {
   associativeTail?: boolean;
   /** Run vector backfill asynchronously after /add commits (default true). */
   asyncVectorBackfill?: boolean;
+  /** Max ms /search waits for in-flight vector backfill before proceeding (default 1000; 0 disables waiting). */
+  searchBackfillWaitMs?: number;
   /** Evict idle SQLite backends after this many ms (default 10 minutes; 0 disables). */
   backendPoolIdleTtlMs?: number;
   /** Maximum cached namespace backends in the HTTP pool (default 64). */
@@ -116,7 +118,19 @@ function omitUndefined<T extends Record<string, unknown>>(entries: T): Partial<T
   ) as Partial<T>;
 }
 
-function parseHttpOptionalOptions(config: JsonObject): Partial<LocalMemoryHttpConfig> {
+function parseSearchBackfillWaitMs(config: JsonObject, env: NodeJS.ProcessEnv): number | undefined {
+  const configured = optionalIntegerOption(config, "searchBackfillWaitMs", 0, 60_000);
+  if (configured !== undefined) return configured;
+  const rawEnv = env.NMG_HTTP_SEARCH_BACKFILL_WAIT_MS?.trim();
+  if (!rawEnv) return undefined;
+  const parsed = Number(rawEnv);
+  return Number.isInteger(parsed) && parsed >= 0 && parsed <= 60_000 ? parsed : undefined;
+}
+
+function parseHttpOptionalOptions(
+  config: JsonObject,
+  env: NodeJS.ProcessEnv = process.env,
+): Partial<LocalMemoryHttpConfig> {
   const searchPreviewCodePoints = optionalIntegerOption(
     config,
     "searchPreviewCodePoints",
@@ -144,6 +158,7 @@ function parseHttpOptionalOptions(config: JsonObject): Partial<LocalMemoryHttpCo
     presentationOrder: optionalPresentationOrder(config),
     associativeTail: optionalBooleanOption(config, "associativeTail"),
     asyncVectorBackfill: optionalBooleanOption(config, "asyncVectorBackfill"),
+    searchBackfillWaitMs: parseSearchBackfillWaitMs(config, env),
     backendPoolIdleTtlMs: optionalIntegerOption(config, "backendPoolIdleTtlMs", 0, 86_400_000),
     backendPoolSize: optionalIntegerOption(config, "backendPoolSize", 1, 512),
     backpressureSoftPending: optionalIntegerOption(config, "backpressureSoftPending", 0, 100_000),
@@ -216,6 +231,7 @@ export function parseLocalMemoryHttpConfig(
     "presentationOrder",
     "associativeTail",
     "asyncVectorBackfill",
+    "searchBackfillWaitMs",
     "backendPoolIdleTtlMs",
     "backendPoolSize",
     "backpressureSoftPending",
@@ -252,7 +268,7 @@ export function parseLocalMemoryHttpConfig(
       1,
       MAX_LOCAL_REQUEST_BYTES,
     ),
-    ...parseHttpOptionalOptions(config),
+    ...parseHttpOptionalOptions(config, env),
     ...(l2Overrides ? { l2Overrides } : {}),
   };
   Object.defineProperty(result, "effectiveConfigIdentity", {

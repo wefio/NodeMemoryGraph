@@ -102,6 +102,7 @@ function orderClauseResults(
 }
 
 export const DEFAULT_BACKFILL_LIMIT = 32;
+export const DEFAULT_SEARCH_BACKFILL_WAIT_MS = 1_000;
 const MAX_BACKFILL_LIMIT = 1024;
 const DEFAULT_HTTP_SEARCH_MAX_CHARACTERS = 16_000;
 const DEFAULT_HTTP_SEARCH_PREVIEW_CODE_POINTS = 1_200;
@@ -214,6 +215,7 @@ export class HttpMemoryService {
   private readonly options: {
     allowBackfill?: boolean;
     asyncBackfill?: boolean;
+    searchBackfillWaitMs?: number;
     backfillLimit?: number;
     onVectorsEmbedded?: (count: number) => void;
     embedBatch?: (
@@ -341,6 +343,36 @@ export class HttpMemoryService {
 
   get backfillStatus(): string | null {
     return this.lastBackfillError;
+  }
+
+  private async waitForSearchBackfill(): Promise<void> {
+    if (this.options.allowBackfill === false || !this.client || !this.engine.backend.vectorIndex) {
+      return;
+    }
+    const promise = this.scheduleBackfill();
+    const waitMs =
+      this.options.searchBackfillWaitMs !== undefined
+        ? Math.max(0, Math.floor(this.options.searchBackfillWaitMs))
+        : this.options.asyncBackfill === true
+          ? DEFAULT_SEARCH_BACKFILL_WAIT_MS
+          : undefined;
+    if (waitMs === undefined) {
+      await promise;
+      return;
+    }
+    if (waitMs <= 0) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([
+        promise,
+        new Promise<void>((resolve) => {
+          timer = setTimeout(resolve, waitMs);
+          timer.unref?.();
+        }),
+      ]);
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
+    }
   }
 
   async rememberBatch(
@@ -494,7 +526,7 @@ export class HttpMemoryService {
       readonly budget?: ExplicitSearchPageBudget;
     } = {},
   ): Promise<{ raw: MemoryContext; frame: ComposedFrame }> {
-    if (this.options.allowBackfill !== false) await this.scheduleBackfill();
+    await this.waitForSearchBackfill();
     const exponent = options.lengthExponent ?? 0;
     const { layout, maxCharacters } = resolveSingleClauseBudget(
       limit,
@@ -666,7 +698,7 @@ export class HttpMemoryService {
     features?: readonly (readonly string[])[],
     context: { now?: string; images?: ImageObjects } = {},
   ) {
-    if (this.options.allowBackfill !== false) await this.scheduleBackfill();
+    await this.waitForSearchBackfill();
     const batches: HttpClauseHitBatch[] = [];
     let records = false;
     for (const [index, query] of queries.entries()) {

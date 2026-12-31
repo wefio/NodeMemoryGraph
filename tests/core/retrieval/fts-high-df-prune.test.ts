@@ -1,7 +1,15 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
-import { pruneHighDfFtsExpression } from "../../../src/backends/sqlite/sqlite-backend.ts";
+import { openMemoryBackend } from "../../../src/backends/open.ts";
+import {
+  SqliteMemoryBackend,
+  pruneHighDfFtsExpression,
+} from "../../../src/backends/sqlite/sqlite-backend.ts";
+import { MemoryEngine } from "../../../src/engine/engine.ts";
 import { ftsExpression } from "../../../src/engine/operators/search-ranking.ts";
 
 function createFtsDb(rows: readonly string[]): DatabaseSync {
@@ -86,4 +94,127 @@ test("pruneHighDfFtsExpression leaves expression untouched when totalRows < minR
   } finally {
     db.close();
   }
+});
+
+test("multi-namespace progressive hybrid search isolates tenants and preserves caches across sibling writes", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "nmg-multi-ns-fts-"));
+  const dbPath = join(dir, "memory.sqlite");
+  const backendA = (await openMemoryBackend({
+    kind: "sqlite",
+    path: dbPath,
+    namespace: "tenant:alpha",
+    sharedConnections: true,
+    vectorOptions: { storageMode: "progressive" },
+  })) as SqliteMemoryBackend;
+  const backendB = (await openMemoryBackend({
+    kind: "sqlite",
+    path: dbPath,
+    namespace: "tenant:beta",
+    sharedConnections: true,
+    vectorOptions: { storageMode: "progressive" },
+  })) as SqliteMemoryBackend;
+  t.after(async () => {
+    await backendA.close();
+    await backendB.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  const engineA = new MemoryEngine(backendA);
+  const engineB = new MemoryEngine(backendB);
+  await engineA.rememberMany([
+    {
+      statement: "amberkite telescope measures solstice azimuth accurately",
+      memoryType: "fact",
+      sourceActor: "user",
+      tier: 2,
+      residence: "ltg",
+    },
+    {
+      statement: "cedarflint notebook records winter barometer readings",
+      memoryType: "fact",
+      sourceActor: "user",
+      tier: 2,
+      residence: "ltg",
+    },
+  ]);
+  await engineB.rememberMany([
+    {
+      statement: "amberkite submarine dives beneath polar shelves",
+      memoryType: "fact",
+      sourceActor: "user",
+      tier: 2,
+      residence: "ltg",
+    },
+  ]);
+
+  const docsA = backendA.vectorIndex.pending("test-prog-v1", 10);
+  backendA.vectorIndex.save(
+    "test-prog-v1",
+    docsA,
+    docsA.map((d) => (d.statement.includes("amberkite") ? [1, 0, 0, 0] : [0, 1, 0, 0])),
+  );
+  const docsB = backendB.vectorIndex.pending("test-prog-v1", 10);
+  backendB.vectorIndex.save(
+    "test-prog-v1",
+    docsB,
+    docsB.map(() => [1, 0, 0, 0]),
+  );
+
+  // First read warms liveCandidates and progressiveHotCache for tenant:alpha.
+  const view1 = await backendA.openRead();
+  try {
+    const page1 = await backendA.allHybridCandidatesAsync(
+      view1,
+      { kind: "memory", text: "amberkite telescope", limit: 5 },
+      { indexId: "test-prog-v1", vector: [1, 0, 0, 0], mode: "hybrid" },
+    );
+    assert.ok(page1.candidates.length >= 1);
+    assert.ok(page1.candidates.every((c) => !c.entity.value.statement.includes("submarine")));
+  } finally {
+    await backendA.closeRead(view1);
+  }
+  const liveBefore = (backendA as unknown as { liveCandidates?: object }).liveCandidates;
+  const hotBefore = (backendA.vectorIndex as unknown as { progressiveHotCache?: object })
+    .progressiveHotCache;
+  assert.ok(liveBefore);
+  assert.ok(hotBefore);
+
+  // Writing to sibling tenant:beta must NOT invalidate tenant:alpha's caches.
+  await engineB.rememberMany([
+    {
+      statement: "birchvault lantern illuminates subterranean cavern",
+      memoryType: "fact",
+      sourceActor: "user",
+      tier: 2,
+      residence: "ltg",
+    },
+  ]);
+  const extraB = backendB.vectorIndex.pending("test-prog-v1", 10);
+  backendB.vectorIndex.save(
+    "test-prog-v1",
+    extraB,
+    extraB.map(() => [0, 0, 1, 0]),
+  );
+
+  // Second read on tenant:alpha reuses both caches across SharedSqliteHub readers.
+  const view2 = await backendA.openRead();
+  try {
+    const page2 = await backendA.allHybridCandidatesAsync(
+      view2,
+      { kind: "memory", text: "amberkite telescope", limit: 5 },
+      { indexId: "test-prog-v1", vector: [1, 0, 0, 0], mode: "hybrid" },
+    );
+    assert.ok(
+      page2.candidates.some((c) => c.entity.value.statement.includes("amberkite telescope")),
+    );
+    assert.ok(page2.candidates.every((c) => !c.entity.value.statement.includes("birchvault")));
+    assert.ok(page2.candidates.every((c) => !c.entity.value.statement.includes("submarine")));
+  } finally {
+    await backendA.closeRead(view2);
+  }
+  assert.equal((backendA as unknown as { liveCandidates?: object }).liveCandidates, liveBefore);
+  assert.equal(
+    (backendA.vectorIndex as unknown as { progressiveHotCache?: object }).progressiveHotCache,
+    hotBefore,
+  );
 });
