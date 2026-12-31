@@ -8,6 +8,10 @@ import { jsonResponse } from "./json-utf8.ts";
 import { requireHttpApiKey } from "./memory-http-protocol.ts";
 import { isLoopbackHost, type LocalMemoryHttpConfig } from "./local-memory-http-config.ts";
 import type { LocalBackendPool } from "./local-memory-http.ts";
+import type {
+  CrossNamespaceBackfillSweeper,
+  HttpBackpressureController,
+} from "./http-backpressure.ts";
 
 // Only filenames registered below are served, in both source and packaged builds.
 function asset(file: string, type: string) {
@@ -113,7 +117,15 @@ function describeIntegrations(config: LocalMemoryHttpConfig) {
   };
 }
 
-export function mountHttpPanels(app: Hono, config: LocalMemoryHttpConfig, pool?: LocalBackendPool) {
+export function mountHttpPanels(
+  app: Hono,
+  config: LocalMemoryHttpConfig,
+  pool?: LocalBackendPool,
+  telemetry?: {
+    backpressure?: HttpBackpressureController;
+    sweeper?: CrossNamespaceBackfillSweeper;
+  },
+) {
   app.get("/", asset("admin-panel-template.html", "text/html"));
   app.get("/api-panel.js", asset("api-panel.js", "text/javascript"));
   app.get("/panel.css", asset("panel.css", "text/css"));
@@ -158,6 +170,8 @@ export function mountHttpPanels(app: Hono, config: LocalMemoryHttpConfig, pool?:
       pool: pool?.snapshot() ?? null,
       add: add.snapshot(),
       search: search.snapshot(),
+      backpressure: telemetry?.backpressure?.snapshot() ?? null,
+      sweeper: telemetry?.sweeper?.snapshot() ?? null,
       integrations: describeIntegrations(config),
     });
   });

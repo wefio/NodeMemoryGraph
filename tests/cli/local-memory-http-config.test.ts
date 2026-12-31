@@ -122,6 +122,34 @@ test("HTTP config validates backendPoolSize", () => {
   );
 });
 
+test("HTTP config validates backpressure and sweeper options", () => {
+  const parsed = parseLocalMemoryHttpConfig(
+    {
+      ...base,
+      backpressureSoftPending: 100,
+      backpressureHardPending: 1000,
+      backfillSweepIntervalMs: 15_000,
+    },
+    path,
+    {},
+  );
+  assert.equal(parsed.backpressureSoftPending, 100);
+  assert.equal(parsed.backpressureHardPending, 1000);
+  assert.equal(parsed.backfillSweepIntervalMs, 15_000);
+  assert.throws(
+    () => parseLocalMemoryHttpConfig({ ...base, backpressureSoftPending: -1 }, path, {}),
+    /backpressureSoftPending/u,
+  );
+  assert.throws(
+    () => parseLocalMemoryHttpConfig({ ...base, backpressureHardPending: "high" }, path, {}),
+    /backpressureHardPending/u,
+  );
+  assert.throws(
+    () => parseLocalMemoryHttpConfig({ ...base, backfillSweepIntervalMs: -5 }, path, {}),
+    /backfillSweepIntervalMs/u,
+  );
+});
+
 test("HTTP config validates asyncVectorBackfill and backendPoolIdleTtlMs", () => {
   const parsed = parseLocalMemoryHttpConfig(
     { ...base, asyncVectorBackfill: false, backendPoolIdleTtlMs: 30_000 },

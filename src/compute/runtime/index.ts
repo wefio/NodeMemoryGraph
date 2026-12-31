@@ -1,5 +1,11 @@
 export { ResidentMemoryBudget, type ResidentCache, type ResidentBytes } from "./resident-memory.ts";
 export {
+  CreditBackpressureGate,
+  type CreditAcquireResult,
+  type CreditBackpressureOptions,
+  type CreditBackpressureSnapshot,
+} from "./backpressure.ts";
+export {
   ComputeCostModel,
   ResidualSlopeEstimator,
   SlidingMedianEstimator,
