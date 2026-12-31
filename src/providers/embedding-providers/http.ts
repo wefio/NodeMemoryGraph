@@ -20,7 +20,7 @@ export interface EmbeddingRateLimit {
   readonly estimatedTokens?: number;
 }
 
-const RATE_LIMIT_SAFETY_FACTOR = 0.85;
+export const RATE_LIMIT_SAFETY_FACTOR = 0.85;
 
 function hasRateLimit(rateLimit: EmbeddingRateLimit | undefined): rateLimit is EmbeddingRateLimit {
   if (!rateLimit) return false;
