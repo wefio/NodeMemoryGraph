@@ -472,7 +472,14 @@ test(
         assert.deepEqual(report.integrations, {
           auth: { mode: "single-key", tenantCount: 0, tenantKeyCount: 0 },
           images: { storage: "local" },
-          embedding: { enabled: false, provider: null, model: null, batchSize: null },
+          embedding: {
+            enabled: false,
+            provider: null,
+            model: null,
+            batchSize: null,
+            effectiveChunkChars: null,
+            modelCard: null,
+          },
         });
         for (const secret of [apiKey, adminKey, query.user_id, query.query, dir])
           assert.ok(!JSON.stringify(report).includes(secret));
