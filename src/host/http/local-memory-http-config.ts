@@ -12,6 +12,7 @@ import {
 } from "./memory-http-protocol.ts";
 import { resolveEffectiveNmgConfig } from "../../config/runtime-config.ts";
 import { parseImageS3 } from "./image-objects.ts";
+import { parseTenantPolicerOptions, type TenantPolicerOptions } from "./tenant-policer.ts";
 
 export interface LocalMemoryHttpConfig {
   host: string;
@@ -47,6 +48,8 @@ export interface LocalMemoryHttpConfig {
   backpressureSoftPending?: number;
   /** Hard pending-vector watermark returning 429 before commit on /add (0 disables). */
   backpressureHardPending?: number;
+  /** Validated for the standalone controller. HTTP routes do not enforce it yet. */
+  tenantPolicer?: TenantPolicerOptions;
   /** Interval ms for cross-namespace background backfill sweeper (0 disables). */
   backfillSweepIntervalMs?: number;
   /** Optional L2 adapter overrides layered over shared L1 config. */
@@ -163,6 +166,7 @@ function parseHttpOptionalOptions(
     backendPoolSize: optionalIntegerOption(config, "backendPoolSize", 1, 512),
     backpressureSoftPending: optionalIntegerOption(config, "backpressureSoftPending", 0, 100_000),
     backpressureHardPending: optionalIntegerOption(config, "backpressureHardPending", 0, 1_000_000),
+    tenantPolicer: parseTenantPolicerOptions(config.tenantPolicer),
     backfillSweepIntervalMs: optionalIntegerOption(config, "backfillSweepIntervalMs", 0, 3_600_000),
   });
 }
@@ -236,6 +240,7 @@ export function parseLocalMemoryHttpConfig(
     "backendPoolSize",
     "backpressureSoftPending",
     "backpressureHardPending",
+    "tenantPolicer",
     "backfillSweepIntervalMs",
     "bindings",
     "runtime",
