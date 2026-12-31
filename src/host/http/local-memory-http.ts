@@ -7,6 +7,7 @@ import { Hono } from "hono";
 import { jsonResponse as json } from "./json-utf8.ts";
 import { CrossNamespaceBackfillSweeper, HttpBackpressureController } from "./http-backpressure.ts";
 import { PiggybackBackfillCoordinator } from "./embedding-piggyback-batcher.ts";
+import { createTenantPolicer, type TenantPolicer } from "./tenant-policer.ts";
 import { mountHttpPanels } from "./http-panels.ts";
 import { fileImages, prefixImageObjects, s3Images, type ImageObjects } from "./image-objects.ts";
 
@@ -297,6 +298,7 @@ export async function serveLocalMemoryHttp(
     softNamespacePending: config.backpressureSoftPending,
     hardGlobalPending: config.backpressureHardPending,
   });
+  const tenantPolicer = createTenantPolicer(config.tenantPolicer);
   let piggyback: PiggybackBackfillCoordinator | undefined;
   const pool = new LocalBackendPool(
     config.databasePath,
@@ -343,6 +345,7 @@ export async function serveLocalMemoryHttp(
     backpressure,
     sweeper,
     piggyback,
+    tenantPolicer,
     queryCache: () => embeddingClient?.queryCacheSnapshot?.() ?? null,
   });
   const stop = () => server.close();
@@ -374,12 +377,14 @@ export function createLocalMemoryHttpServer(
     backpressure,
     sweeper,
     piggyback,
+    tenantPolicer,
     queryCache,
   }: {
     overrideGlobalObjects?: boolean;
     backpressure?: HttpBackpressureController;
     sweeper?: CrossNamespaceBackfillSweeper;
     piggyback?: PiggybackBackfillCoordinator;
+    tenantPolicer?: TenantPolicer;
     queryCache?: () => ReturnType<
       NonNullable<
         import("../../providers/embedding-providers/types.ts").EmbeddingClient["queryCacheSnapshot"]
@@ -387,7 +392,13 @@ export function createLocalMemoryHttpServer(
     > | null;
   } = {},
 ) {
-  const app = createLocalMemoryApp(config, pool, { backpressure, sweeper, piggyback, queryCache });
+  const app = createLocalMemoryApp(config, pool, {
+    backpressure,
+    sweeper,
+    piggyback,
+    tenantPolicer,
+    queryCache,
+  });
   return createServer(
     { requestTimeout: BODY_TIMEOUT_MS },
     getRequestListener(app.fetch, { overrideGlobalObjects }),
@@ -401,6 +412,7 @@ export function createLocalMemoryApp(
     backpressure?: HttpBackpressureController;
     sweeper?: CrossNamespaceBackfillSweeper;
     piggyback?: PiggybackBackfillCoordinator;
+    tenantPolicer?: TenantPolicer;
     queryCache?: () => ReturnType<
       NonNullable<
         import("../../providers/embedding-providers/types.ts").EmbeddingClient["queryCacheSnapshot"]
@@ -414,12 +426,14 @@ export function createLocalMemoryApp(
   });
   const poolInstance = pool instanceof LocalBackendPool ? pool : undefined;
   const backpressure = options.backpressure;
+  const tenantPolicer = options.tenantPolicer ?? createTenantPolicer(config.tenantPolicer);
   app.onError(errorResponse);
   app.notFound(() => errorResponse(new HttpError(404, "not_found", "Unknown API route")));
   mountHttpPanels(app, config, poolInstance, {
     backpressure,
     sweeper: options.sweeper,
     piggyback: options.piggyback,
+    tenantPolicer,
     queryCache: options.queryCache,
   });
   app.get("/health", () => json({ status: "ok", storage: "sqlite" }));
@@ -428,7 +442,7 @@ export function createLocalMemoryApp(
     ? s3Images(config.imageS3)
     : fileImages(config.databasePath + ".images");
   app.post("/add", (c) =>
-    execute(c.req.raw, (service, input, scopedImages) =>
+    execute(c.req.raw, "add", (service, input, scopedImages) =>
       addMemory(service, input, scopedImages, {
         backpressure,
         globalPending: () => poolInstance?.snapshot().pendingVectors ?? 0,
@@ -437,12 +451,12 @@ export function createLocalMemoryApp(
     ),
   );
   app.post("/delete", (c) =>
-    execute(c.req.raw, (service, input, scopedImages) =>
+    execute(c.req.raw, "delete", (service, input, scopedImages) =>
       deleteMemory(service, input, scopedImages),
     ),
   );
   app.post("/search", (c) =>
-    execute(c.req.raw, (service, input, scopedImages) =>
+    execute(c.req.raw, "search", (service, input, scopedImages) =>
       searchMemory(service, input, config, scopedImages),
     ),
   );
@@ -450,6 +464,7 @@ export function createLocalMemoryApp(
 
   async function execute(
     request: Request,
+    route: "add" | "search" | "delete",
     operation: (
       service: HttpMemoryService,
       input: JsonObject,
@@ -462,6 +477,18 @@ export function createLocalMemoryApp(
     }
     const input = await readHttpJson(request, config.maxRequestBytes, BODY_TIMEOUT_MS);
     const userId = textField(input.user_id ?? input.userId, "user_id");
+    if (tenantPolicer) {
+      const decision = tenantPolicer.admit({
+        tenantId: tenantId ?? "default",
+        userId,
+        embeddingTokens: estimateInputEmbeddingTokens(route, input),
+      });
+      if (decision.action === "reject") {
+        const response = json({ error: decision.error }, decision.status);
+        response.headers.set("Retry-After", decision.headers["Retry-After"]);
+        return response;
+      }
+    }
     const namespace =
       tenantId !== undefined
         ? `http:${httpHash(`${tenantId}\0${userId}`)}`
@@ -472,6 +499,56 @@ export function createLocalMemoryApp(
     );
     return result instanceof Response ? result : json(result);
   }
+}
+
+function contentCharLength(content: unknown): number {
+  if (typeof content === "string") return content.length;
+  if (!Array.isArray(content)) return 0;
+  let total = 0;
+  for (const part of content) {
+    if (
+      typeof part === "object" &&
+      part !== null &&
+      typeof (part as { text?: unknown }).text === "string"
+    ) {
+      total += (part as { text: string }).text.length;
+    }
+  }
+  return total;
+}
+
+function clauseCharLength(clause: unknown): number {
+  if (typeof clause === "string") return clause.length;
+  if (typeof clause !== "object" || clause === null) return 0;
+  const entry = clause as { text?: unknown; append_only?: unknown; appendOnly?: unknown };
+  if (entry.append_only === true || entry.appendOnly === true) return 0;
+  return typeof entry.text === "string" ? entry.text.length : 0;
+}
+
+function estimateInputEmbeddingTokens(
+  route: "add" | "search" | "delete",
+  input: JsonObject,
+): number {
+  if (route === "delete") return 0;
+  let totalChars = 0;
+  if (route === "search") {
+    if (typeof input.query === "string") totalChars += input.query.length;
+    if (Array.isArray(input.queries)) {
+      for (const q of input.queries) {
+        if (typeof q === "string") totalChars += q.length;
+      }
+    }
+    if (Array.isArray(input.clauses)) {
+      for (const clause of input.clauses) totalChars += clauseCharLength(clause);
+    }
+  } else if (Array.isArray(input.messages)) {
+    for (const message of input.messages) {
+      if (typeof message === "object" && message !== null) {
+        totalChars += contentCharLength((message as { content?: unknown }).content);
+      }
+    }
+  }
+  return totalChars > 0 ? Math.ceil(totalChars / 4) : 0;
 }
 
 async function addMemory(

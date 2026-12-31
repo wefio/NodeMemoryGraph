@@ -13,6 +13,7 @@ import type {
   HttpBackpressureController,
 } from "./http-backpressure.ts";
 import type { PiggybackBackfillCoordinator } from "./embedding-piggyback-batcher.ts";
+import type { TenantPolicer } from "./tenant-policer.ts";
 
 // Only filenames registered below are served, in both source and packaged builds.
 function asset(file: string, type: string) {
@@ -118,20 +119,37 @@ function describeIntegrations(config: LocalMemoryHttpConfig) {
   };
 }
 
+type AdminPanelTelemetry = {
+  backpressure?: HttpBackpressureController;
+  sweeper?: CrossNamespaceBackfillSweeper;
+  piggyback?: PiggybackBackfillCoordinator;
+  tenantPolicer?: TenantPolicer;
+  queryCache?: () => ReturnType<
+    NonNullable<
+      import("../../providers/embedding-providers/types.ts").EmbeddingClient["queryCacheSnapshot"]
+    >
+  > | null;
+};
+
+function snapshotOrNull<T>(value: { snapshot(): T } | undefined): T | null {
+  return value ? value.snapshot() : null;
+}
+
+function collectAdminTelemetry(telemetry?: AdminPanelTelemetry) {
+  return {
+    backpressure: snapshotOrNull(telemetry?.backpressure),
+    sweeper: snapshotOrNull(telemetry?.sweeper),
+    piggyback: snapshotOrNull(telemetry?.piggyback),
+    tenantPolicer: snapshotOrNull(telemetry?.tenantPolicer),
+    queryCache: telemetry?.queryCache?.() ?? null,
+  };
+}
+
 export function mountHttpPanels(
   app: Hono,
   config: LocalMemoryHttpConfig,
   pool?: LocalBackendPool,
-  telemetry?: {
-    backpressure?: HttpBackpressureController;
-    sweeper?: CrossNamespaceBackfillSweeper;
-    piggyback?: PiggybackBackfillCoordinator;
-    queryCache?: () => ReturnType<
-      NonNullable<
-        import("../../providers/embedding-providers/types.ts").EmbeddingClient["queryCacheSnapshot"]
-      >
-    > | null;
-  },
+  telemetry?: AdminPanelTelemetry,
 ) {
   app.get("/", asset("admin-panel-template.html", "text/html"));
   app.get("/api-panel.js", asset("api-panel.js", "text/javascript"));
@@ -177,10 +195,7 @@ export function mountHttpPanels(
       pool: pool?.snapshot() ?? null,
       add: add.snapshot(),
       search: search.snapshot(),
-      backpressure: telemetry?.backpressure?.snapshot() ?? null,
-      sweeper: telemetry?.sweeper?.snapshot() ?? null,
-      piggyback: telemetry?.piggyback?.snapshot() ?? null,
-      queryCache: telemetry?.queryCache?.() ?? null,
+      ...collectAdminTelemetry(telemetry),
       integrations: describeIntegrations(config),
     });
   });
