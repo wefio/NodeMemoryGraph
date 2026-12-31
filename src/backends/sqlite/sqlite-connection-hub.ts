@@ -28,7 +28,7 @@ export class SharedSqliteHub {
     this.writer = openVectorDatabase(path, false);
     this.writer.exec(
       `PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=5000;
-       PRAGMA wal_autocheckpoint=1000; PRAGMA cache_size=-4000;
+       PRAGMA wal_autocheckpoint=1000; PRAGMA cache_size=-8000;
        PRAGMA journal_size_limit=67108864; PRAGMA temp_store=MEMORY;`,
     );
   }

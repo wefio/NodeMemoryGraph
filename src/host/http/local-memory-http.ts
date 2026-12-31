@@ -306,6 +306,7 @@ export async function serveLocalMemoryHttp(
         preprocessMessages: config.preprocessMessages,
         associativeTail: config.associativeTail,
         asyncBackfill: config.asyncVectorBackfill ?? true,
+        searchBackfillWaitMs: config.searchBackfillWaitMs,
         onVectorsEmbedded: (count) => backpressure.recordEgress(count),
         ...(piggyback
           ? {
@@ -677,6 +678,7 @@ async function searchMemory(
     return {
       data,
       retrieval_mode: raw.retrieval?.mode ?? "lexical",
+      pending_embeddings: service.pendingVectorCount(),
       rendered: emitText(frame),
     };
   }
@@ -690,6 +692,7 @@ async function searchMemory(
   return {
     data: searchResult.memories,
     retrieval_mode: searchResult.retrievalMode === "records" ? "hybrid" : "lexical",
+    pending_embeddings: service.pendingVectorCount(),
     ...(searchResult.appended.length ? { appended: searchResult.appended } : {}),
   };
 }

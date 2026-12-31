@@ -110,6 +110,9 @@ interface ProgressiveHotCache {
   readonly version: number;
   readonly changes: number;
   readonly model: string;
+  readonly rowCount: number;
+  readonly maxSlot: number;
+  readonly epoch: number;
   readonly snapshot: ProgressiveHotSnapshot;
   readonly idToSlot: Map<string, number>;
   readonly reconstructedCache: Map<number, Float32Array>;
@@ -150,6 +153,12 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
   private readonly progressiveTotalBits: ProgressiveBitWidth;
   private readonly progressiveStore?: SqliteProgressiveVectorStore;
   private progressiveHotCache?: ProgressiveHotCache;
+  private progressiveEpoch = 0;
+
+  private invalidateProgressiveHotCache(): void {
+    this.progressiveHotCache = undefined;
+    this.progressiveEpoch += 1;
+  }
 
   constructor(
     db: DatabaseSync,
@@ -317,7 +326,7 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
         this.upsertIndexableProgressive(indexId, documents, vectors);
       }
     });
-    this.progressiveHotCache = undefined;
+    this.invalidateProgressiveHotCache();
     this.syncSoaAfterSave(indexId, dimensions, documents, vectors);
     this.datafusion.syncAfterSave(this.db, indexId, dimensions, documents, vectors);
   }
@@ -337,7 +346,7 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
       this.upsertIndexableProgressive(indexId, documents, vectors);
     });
     this.emptyPending = undefined;
-    this.progressiveHotCache = undefined;
+    this.invalidateProgressiveHotCache();
   }
 
   private upsertIndexableProgressive(
@@ -376,7 +385,7 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
       this.deleteMemoryRows(memoryId);
       this.progressiveStore?.deleteMemoryAllModels(memoryId);
     });
-    this.progressiveHotCache = undefined;
+    this.invalidateProgressiveHotCache();
     this.datafusion.syncAfterDelete(memoryId);
     const cur = this.soaState;
     if (!cur?.ok) {
@@ -429,7 +438,7 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
       rebuildVecIndexes(this.db);
     });
     this.soaState = undefined;
-    this.progressiveHotCache = undefined;
+    this.invalidateProgressiveHotCache();
     this.datafusion.invalidate();
   }
 
@@ -441,7 +450,7 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
       this.progressiveStore?.pruneOrphans();
     });
     this.soaState = undefined;
-    this.progressiveHotCache = undefined;
+    this.invalidateProgressiveHotCache();
   }
 
   private pruneOrphanRows(): void {
@@ -679,7 +688,7 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
   clearSnapshot() {
     this.snapshot = undefined;
     this.soaState = undefined;
-    this.progressiveHotCache = undefined;
+    this.invalidateProgressiveHotCache();
     this.datafusion.releaseResident();
   }
 
@@ -692,27 +701,55 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
     return this.progressiveCoarseK;
   }
 
-  private ensureProgressiveHot(db: DatabaseSync, model: string): ProgressiveHotCache | null {
-    const store = this.progressiveStore;
-    if (!store) return null;
-    const version = Number(db.prepare("PRAGMA data_version").get()!.data_version);
-    const changes = Number(db.prepare("SELECT total_changes() AS n").get()!.n);
-    const cur = this.progressiveHotCache;
-    if (
+  private isProgressiveCacheFresh(
+    cur: ProgressiveHotCache | undefined,
+    db: DatabaseSync,
+    model: string,
+    rowCount: number,
+    maxSlot: number,
+  ): cur is ProgressiveHotCache {
+    if (!cur || cur.model !== model || cur.epoch !== this.progressiveEpoch) return false;
+    return db !== this.db && cur.rowCount === rowCount && cur.maxSlot === maxSlot;
+  }
+
+  private isWriterProgressiveCacheFresh(
+    cur: ProgressiveHotCache | undefined,
+    db: DatabaseSync,
+    model: string,
+    version: number,
+    changes: number,
+  ): cur is ProgressiveHotCache {
+    return Boolean(
       cur &&
       cur.db === db &&
       cur.version === version &&
       cur.changes === changes &&
-      cur.model === model
-    ) {
-      return cur;
-    }
+      cur.model === model &&
+      cur.epoch === this.progressiveEpoch,
+    );
+  }
+
+  private ensureProgressiveHot(db: DatabaseSync, model: string): ProgressiveHotCache | null {
+    const store = this.progressiveStore;
+    if (!store) return null;
+    const stats = db
+      .prepare(
+        "SELECT COUNT(*) AS n, COALESCE(MAX(slot), -1) AS max_slot FROM nmg_progressive_vectors_hot WHERE namespace=? AND model=?",
+      )
+      .get(this.namespace, model) as { n: number; max_slot: number };
+    const rowCount = Number(stats.n);
+    const maxSlot = Number(stats.max_slot);
+    const cur = this.progressiveHotCache;
+    if (this.isProgressiveCacheFresh(cur, db, model, rowCount, maxSlot)) return cur;
+    const version = Number(db.prepare("PRAGMA data_version").get()!.data_version);
+    const changes = Number(db.prepare("SELECT total_changes() AS n").get()!.n);
+    if (this.isWriterProgressiveCacheFresh(cur, db, model, version, changes)) return cur;
     const limit = currentResidentMemoryLimit();
     const maxBytes =
       typeof limit === "number" && Number.isFinite(limit) && limit > 0 ? limit : Infinity;
     const snapshot = store.loadHotMatrix(model, maxBytes, db);
     if (!snapshot) {
-      this.progressiveHotCache = undefined;
+      this.invalidateProgressiveHotCache();
       return null;
     }
     const idToSlot = new Map<string, number>();
@@ -723,6 +760,9 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
       version,
       changes,
       model,
+      rowCount,
+      maxSlot,
+      epoch: this.progressiveEpoch,
       snapshot,
       idToSlot,
       reconstructedCache: new Map(),

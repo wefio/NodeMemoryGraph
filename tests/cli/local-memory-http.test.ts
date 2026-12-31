@@ -1540,3 +1540,148 @@ test("POST /add enforces credit backpressure soft timeout, hard 429, and sweeper
   assert.equal(await sweeper.sweepOnce(), 0);
   assert.ok(backpressure.snapshot().totalReleased >= 2);
 });
+
+test("HTTP /search respects bounded searchBackfillWaitMs and reports pending_embeddings", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "nmg-search-wait-"));
+  let releaseEmbed!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    releaseEmbed = resolve;
+  });
+  let embedStarted!: () => void;
+  const started = new Promise<void>((resolve) => {
+    embedStarted = resolve;
+  });
+  const fakeClient = {
+    indexId: "fake-wait-v1",
+    providerIdentity: "fake-provider",
+    model: "fake-model",
+    profile: "plain" as const,
+    batchSize: 10,
+    async embed(texts: string[]) {
+      return texts.map(() => [1, 0, 0, 0]);
+    },
+    async embedDocuments(texts: string[]) {
+      embedStarted();
+      await gate;
+      return texts.map(() => [1, 0, 0, 0]);
+    },
+    async embedQueries(texts: string[]) {
+      return texts.map(() => [1, 0, 0, 0]);
+    },
+  };
+  const pool = new LocalBackendPool(
+    join(dir, "memory.sqlite"),
+    4,
+    (backend) =>
+      new HttpMemoryService(new MemoryEngine(backend), fakeClient, {
+        asyncBackfill: true,
+        searchBackfillWaitMs: 30,
+      }),
+  );
+  const app = createLocalMemoryApp(
+    {
+      host: "127.0.0.1",
+      port: 0,
+      databasePath: join(dir, "memory.sqlite"),
+      defaultTopK: 5,
+      maxRequestBytes: 1024 * 1024,
+    },
+    pool,
+  );
+  t.after(async () => {
+    releaseEmbed();
+    await pool.closeAll();
+    removeTempDirectory(dir);
+  });
+
+  const addRes = await app.request("/add", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      user_id: "u1",
+      session_id: "s1",
+      request_id: "r1",
+      messages: [{ role: "user", content: "Quartz sundial marks noon." }],
+    }),
+  });
+  assert.equal(addRes.status, 200);
+  await started;
+
+  const t0 = Date.now();
+  const earlyRes = await app.request("/search", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ user_id: "u1", query: "Quartz sundial", top_k: 5 }),
+  });
+  const elapsedMs = Date.now() - t0;
+  assert.equal(earlyRes.status, 200);
+  assert.ok(elapsedMs < 200, `expected bounded wait < 200ms, got ${elapsedMs}ms`);
+  const earlyBody = (await earlyRes.json()) as {
+    retrieval_mode: string;
+    pending_embeddings: number;
+    data: unknown[];
+  };
+  assert.equal(earlyBody.retrieval_mode, "lexical");
+  assert.equal(earlyBody.pending_embeddings, 1);
+  assert.equal(earlyBody.data.length, 1);
+
+  releaseEmbed();
+  await pool.withBackend(`http:${"0"}`, async () => {});
+  const finalRes = await app.request("/search", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ user_id: "u1", query: "Quartz sundial", top_k: 5 }),
+  });
+  assert.equal(finalRes.status, 200);
+  const finalBody = (await finalRes.json()) as {
+    retrieval_mode: string;
+    pending_embeddings: number;
+    data: unknown[];
+  };
+  assert.equal(finalBody.retrieval_mode, "hybrid");
+  assert.equal(finalBody.pending_embeddings, 0);
+  assert.equal(finalBody.data.length, 1);
+
+  // searchBackfillWaitMs: 0 proceeds immediately without waiting.
+  const immediatePool = new LocalBackendPool(
+    join(dir, "immediate.sqlite"),
+    2,
+    (backend) =>
+      new HttpMemoryService(new MemoryEngine(backend), fakeClient, {
+        asyncBackfill: true,
+        searchBackfillWaitMs: 0,
+      }),
+  );
+  const immediateApp = createLocalMemoryApp(
+    {
+      host: "127.0.0.1",
+      port: 0,
+      databasePath: join(dir, "immediate.sqlite"),
+      defaultTopK: 5,
+      maxRequestBytes: 1024 * 1024,
+    },
+    immediatePool,
+  );
+  try {
+    await immediateApp.request("/add", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        user_id: "u2",
+        session_id: "s1",
+        request_id: "r-zero",
+        messages: [{ role: "user", content: "Velvet lantern glows softly." }],
+      }),
+    });
+    const zeroRes = await immediateApp.request("/search", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ user_id: "u2", query: "Velvet lantern", top_k: 5 }),
+    });
+    assert.equal(zeroRes.status, 200);
+    const zeroBody = (await zeroRes.json()) as { pending_embeddings: number };
+    assert.equal(typeof zeroBody.pending_embeddings, "number");
+  } finally {
+    await immediatePool.closeAll();
+  }
+});
