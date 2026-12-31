@@ -11,6 +11,7 @@ import {
 } from "./embedding-providers/formats.ts";
 import { EmbeddingHttpError, embeddingHttpTransport } from "./embedding-providers/http.ts";
 import {
+  deriveChunkConcurrencyFromCard,
   estimateEmbeddingTokens,
   resolveEmbeddingModelCard,
   type EmbeddingModelCard,
@@ -33,6 +34,14 @@ function buildCardRateLimit(card: EmbeddingModelCard | undefined, inputs: readon
 
 function initialBatchSize(explicit: number | undefined, card: EmbeddingModelCard | undefined) {
   return Math.max(1, Math.floor(explicit ?? card?.maxBatchSize ?? 10));
+}
+
+function initialChunkConcurrency(
+  explicit: number | undefined,
+  card: EmbeddingModelCard | undefined,
+) {
+  const fallback = card ? deriveChunkConcurrencyFromCard(card) : 4;
+  return Math.max(1, Math.floor(explicit ?? fallback));
 }
 
 function normalizeMrlPrefixDim(value?: number): number | undefined {
@@ -123,7 +132,7 @@ export class OpenAIEmbeddingClient {
     this.mrlPrefixDim = normalizeMrlPrefixDim(options.mrlPrefixDim);
     this.modelCard = options.modelCard ?? resolveEmbeddingModelCard(rawModel);
     this.requestBatchSize = initialBatchSize(options.batchSize, this.modelCard);
-    this.chunkConcurrency = Math.max(1, Math.floor(options.chunkConcurrency ?? 4));
+    this.chunkConcurrency = initialChunkConcurrency(options.chunkConcurrency, this.modelCard);
     this.profile = options.profile ?? "qwen3";
     this.queryInstruction =
       options.queryInstruction ??

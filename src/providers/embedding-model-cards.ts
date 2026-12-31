@@ -189,3 +189,32 @@ export function estimateEmbeddingTokens(inputs: readonly string[]): number {
   }
   return total;
 }
+
+/** Derive a per-round pending backfill limit aligned to the model's maxBatchSize. */
+export function deriveBackfillLimitFromCard(card: EmbeddingModelCard): number {
+  const highThroughput = (card.tpmLimit ?? 0) >= 1_000_000;
+  const target = highThroughput ? 60 : 32;
+  const maxLimit = highThroughput ? 128 : 64;
+  const batch = Math.max(1, card.maxBatchSize);
+  const rounded = Math.round(target / batch) * batch;
+  return Math.max(Math.min(maxLimit, batch), Math.min(maxLimit, rounded));
+}
+
+/** Derive parallel split-chunk HTTP concurrency from model RPM/TPM limits. */
+export function deriveChunkConcurrencyFromCard(card: EmbeddingModelCard): number {
+  if ((card.tpmLimit ?? 0) >= 1_000_000 && (card.rpmLimit ?? 0) >= 1_000) return 6;
+  if (
+    (card.rpmLimit !== undefined && card.rpmLimit < 300) ||
+    (card.tpmLimit !== undefined && card.tpmLimit < 200_000)
+  ) {
+    return 2;
+  }
+  return 4;
+}
+
+/** Derive scheduler maxConcurrentBackground from model RPM/TPM limits. */
+export function deriveBackgroundConcurrencyFromCard(card: EmbeddingModelCard): number {
+  if ((card.tpmLimit ?? 0) >= 1_000_000 && (card.rpmLimit ?? 0) >= 1_000) return 4;
+  if ((card.tpmLimit ?? 0) >= 200_000) return 2;
+  return 1;
+}

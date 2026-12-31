@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  deriveBackfillLimitFromCard,
+  deriveBackgroundConcurrencyFromCard,
   deriveChunkCharsFromCard,
+  deriveChunkConcurrencyFromCard,
   estimateEmbeddingTokens,
   resolveEmbeddingModelCard,
 } from "../../src/providers/embedding-model-cards.ts";
@@ -135,4 +138,51 @@ test("withQueryCache exposes hit/miss and size telemetry via queryCacheSnapshot"
     },
     { size: 2, hits: 2, misses: 2, providerCalls: 2 },
   );
+});
+
+test("model card derives backfill limit, chunk concurrency, and scheduler background concurrency", () => {
+  const v4 = resolveEmbeddingModelCard("text-embedding-v4", {})!;
+  assert.equal(deriveBackfillLimitFromCard(v4), 60);
+  assert.equal(deriveChunkConcurrencyFromCard(v4), 6);
+  assert.equal(deriveBackgroundConcurrencyFromCard(v4), 4);
+
+  const client = new OpenAIEmbeddingClient({ model: "text-embedding-v4", profile: "plain" });
+  assert.equal(client.chunkConcurrency, 6);
+  const explicit = new OpenAIEmbeddingClient({
+    model: "text-embedding-v4",
+    profile: "plain",
+    chunkConcurrency: 2,
+  });
+  assert.equal(explicit.chunkConcurrency, 2);
+
+  const cached = withQueryCache({
+    indexId: "qc-card",
+    model: "text-embedding-v4",
+    profile: "plain",
+    modelCard: v4,
+    async embed(texts: string[]) {
+      return texts.map(() => [1, 0]);
+    },
+    async embedDocuments(texts: string[]) {
+      return texts.map(() => [1, 0]);
+    },
+    async embedQueries(texts: string[]) {
+      return texts.map(() => [1, 0]);
+    },
+  });
+  assert.equal(cached.modelCard?.id, "text-embedding-v4");
+
+  const small = {
+    id: "tiny",
+    contextTokens: 512,
+    maxBatchSize: 8,
+    rpmLimit: 120,
+    tpmLimit: 50_000,
+  };
+  assert.equal(deriveBackfillLimitFromCard(small), 32);
+  assert.equal(deriveChunkConcurrencyFromCard(small), 2);
+  assert.equal(deriveBackgroundConcurrencyFromCard(small), 1);
+
+  const openaiSmall = resolveEmbeddingModelCard("text-embedding-3-small", {})!;
+  assert.equal(deriveBackfillLimitFromCard(openaiSmall), 128);
 });

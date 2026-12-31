@@ -1,4 +1,5 @@
 import type { EmbeddingFormatStore, EmbeddingStorageVector } from "./formats.ts";
+import type { EmbeddingModelCard } from "../embedding-model-cards.ts";
 
 export interface EmbeddingRequestOptions {
   signal?: AbortSignal;
@@ -29,6 +30,8 @@ export interface EmbeddingClient {
   readonly batchSize?: number;
   /** Optional Matryoshka prefix dimension supported by this embedding adapter. */
   readonly mrlPrefixDim?: number;
+  /** Resolved embedding model card metadata, when available. */
+  readonly modelCard?: EmbeddingModelCard;
   queryCacheSnapshot?(): QueryCacheSnapshot;
   embed(inputs: string[], options?: EmbeddingRequestOptions): Promise<number[][]>;
   embedDocuments(inputs: string[], options?: EmbeddingRequestOptions): Promise<number[][]>;
