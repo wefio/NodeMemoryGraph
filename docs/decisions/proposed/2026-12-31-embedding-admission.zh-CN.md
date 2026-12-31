@@ -10,7 +10,7 @@
 
 ## 提案
 
-[纯函数规划器](../../../evals/concurrency/embedding-plan.ts)只接收数值。[控制器](../../../evals/concurrency/embedding-control.ts)根据发包和回包估计状态，接收可选的外部容量样本，执行准入、反馈和退避。探测独立于请求路径。每个域维护固定数量的标量和三组 RTT 统计。每次决策及反馈均为 O(1)，等待队列、在途回执和输入编码另计。
+[纯函数规划器](../../../src/providers/embedding-providers/admission-plan.ts)只接收数值。[控制器](../../../src/providers/embedding-providers/admission-control.ts)根据发包和回包估计状态，接收可选的外部容量样本，执行准入、反馈和退避。每个域维护固定数量的标量和三组 RTT 统计。每次决策及反馈均为 O(1)，等待队列、在途回执和输入编码另计。
 
 ### 已知容量时的条件最优解
 
@@ -73,7 +73,7 @@ G(k) = (d+k)/(k/a + max(τ, (d+k)·v)),    0 ≤ k ≤ K
 
 1. [HTTP 回填](../../../src/host/http/memory-http-service.ts)在任务外留住最老就绪时间、到达率和可拼数提示。到期重新读取 pending，交给[跨命名空间拼批器](../../../src/host/http/embedding-piggyback-batcher.ts)。不要持有 SQLite 事务、调度槽或冻结旧数组等待。保留各 namespace 的写回和取消边界。查询不经过 linger。
 2. [客户端](../../../src/providers/openai-embedding.ts)在分块、模板和去重后提供真实请求估算成本。单条按 contextTokens 切分。批量受卡片、已学批量上限、请求总 token 约束和硬桶可支付上限共同限制。重试重新排队。
-3. 当前池键包含 origin、密钥和 concurrency。以供应商真实配额域共享一个控制器及硬桶，避免不同并发配置分账。H 还受上游生产者并行度限制。仿真的 24 是实验上限。单进程控制器无法直接约束另一个实例。
+3. 传输层按 origin 和 API Key 共享池，不同并发配置共用额度。准入并发上限至少为 24，实际在途数还受生产者并行度限制。单进程控制器无法直接约束另一个实例。
 4. [传输层](../../../src/providers/embedding-providers/http.ts)将尝试级状态码、取消、网络错误和已解析的 Retry-After 传给回执。仅有成功或失败的统计回调不够。一个域使用一个可提前唤醒的定时器。队首取消、请求完成、新查询、外部样本和截止均触发重算。等待超出预算时沿用调用方降级，后台保留 SQLite 待处理项。
 
 ```ts
@@ -95,7 +95,9 @@ function dispatchOne(now, heads, ready, sample) {
 
 ## 验收标准
 
-以[运行记录](../../experiments/runtime/embedding-admission-2026-12-31.zh-CN.md)和[独立枚举及状态测试](../../../evals/concurrency/embedding-control.test.ts)验证模型解、单槽轮转、冷却、漂移和三类负载。生产启用前另测真实排队、请求编码、取消、超时、跨 namespace 写回和本机资源。当前只验证算法。
+以[运行记录](../../experiments/runtime/embedding-admission-2026-12-31.zh-CN.md)和[独立枚举及状态测试](../../../evals/concurrency/embedding-control.test.ts)验证模型解、单槽轮转、冷却、漂移和三类负载。
+
+建议将[外部容量估计器](../../../evals/concurrency/embedding-capacity.ts)留在评估环境。[配对实验](../../experiments/runtime/embedding-capacity-2026-12-31.zh-CN.md)中，两个实例同时适应同一个桶时合计吞吐下降。等观测能区分限流资源，且共享 Key 回放在计入恢复期、重试和查询尾延迟后仍有可复现的净收益，再考虑将样本送入传输层。
 
 ## 风险
 

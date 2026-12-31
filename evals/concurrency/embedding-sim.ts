@@ -12,17 +12,27 @@ import {
 } from "../../src/providers/embedding-providers/http.ts";
 import { EmbeddingAdmission, type Heads, type Lane, type Permit } from "./embedding-control.ts";
 import { residualCapacity } from "./embedding-plan.ts";
+import { EmbeddingCapacityEstimator, type Ticket } from "./embedding-capacity.ts";
+import {
+  beijingCases,
+  beijingPhases,
+  beijingResponse,
+  quotaFor,
+  type BeijingCase,
+  type BeijingQuota,
+  type Phase,
+} from "./embedding-beijing.ts";
 
 const card = resolveEmbeddingModelCard("text-embedding-v4", {})!;
 const batch = card.maxBatchSize;
 const rpm = card.rpmLimit! / 60;
 const tpm = card.tpmLimit! / 60;
-const scenarios = ["short", "long", "shock", "switch", "burst"] as const;
-type Scenario = (typeof scenarios)[number];
-type Mode = "adaptive" | "fixed" | "no-linger" | "known" | "late";
-type Phase = { start: number; end: number; rps: number; rtt: number; cost: number };
+export const scenarios = ["short", "long", "shock", "switch", "burst"] as const;
+export type Scenario = (typeof scenarios)[number] | BeijingCase;
+export type Mode = "adaptive" | "fixed" | "no-linger" | "known" | "late" | "passive" | "estimated";
 
 function phases(scenario: Scenario): Phase[] {
+  if (beijingCases.includes(scenario as BeijingCase)) return beijingPhases(scenario as BeijingCase);
   const first = { start: 0, end: 60_000, rps: rpm, rtt: 400, cost: 40 };
   if (scenario === "shock")
     return [
@@ -109,6 +119,16 @@ class Metrics {
   documents = 0;
   offered = 0;
   failures = 0;
+  failedQueries = 0;
+  probes = 0;
+  probeTokens = 0;
+  probe429 = 0;
+  attemptedTokens = 0;
+  learnedSeconds = 0;
+  rpsError = 0;
+  tokenError = 0;
+  estimatedRequests = 0;
+  estimatedTokens = 0;
   query: number[] = [];
   background: number[] = [];
   queue: number[] = [];
@@ -118,7 +138,22 @@ class Metrics {
     this.phase = phase;
   }
 
-  dispatch(status: number, job: Job, tokens: number) {
+  estimate(now: number, estimator: EmbeddingCapacityEstimator, quota: BeijingQuota) {
+    const sample = estimator.snapshot(now);
+    if (sample.rps < rpm || sample.tokensPerSec < tpm) this.learnedSeconds++;
+    this.estimatedRequests += sample.rps;
+    this.estimatedTokens += sample.tokensPerSec;
+    this.rpsError += Math.abs(sample.rps - quota.requestRate(now, this.phase));
+    this.tokenError += Math.abs(sample.tokensPerSec - (this.phase.tokensPerSec ?? tpm));
+  }
+
+  dispatch(status: number, job: Job, tokens: number, probe: boolean) {
+    this.attemptedTokens += tokens;
+    if (probe) {
+      this.probes++;
+      this.probeTokens += tokens;
+      if (status === 429) this.probe429++;
+    }
     this.attempts++;
     if (status === 429) {
       this.throttled++;
@@ -135,23 +170,30 @@ class Metrics {
   report(config: Config) {
     const p = this.phase;
     const seconds = (p.end - p.start) / 1000;
-    const requests = this.good / (seconds * Math.min(p.rps, rpm * RATE_LIMIT_SAFETY_FACTOR));
-    const tokens = this.tokens / (seconds * tpm * RATE_LIMIT_SAFETY_FACTOR);
+    const safe = Math.min(p.rps, rpm * RATE_LIMIT_SAFETY_FACTOR);
+    // The moving scenario covers whole 10 s cycles. A race shares one group budget.
+    const rps = p.beijing === "bj-moving" ? (safe + 11) / 2 : safe;
+    const requests = this.good / (seconds * rps);
+    const budget = Math.min(p.tokensPerSec ?? tpm, tpm * RATE_LIMIT_SAFETY_FACTOR);
+    const tokens = this.tokens / (seconds * budget);
+    const queryTokens = p.beijing ? 14 : 40;
     const capacity = residualCapacity({
-      rps: Math.min(p.rps, rpm * RATE_LIMIT_SAFETY_FACTOR),
-      tokensPerSec: tpm * RATE_LIMIT_SAFETY_FACTOR,
+      rps,
+      tokensPerSec: budget,
       slots: config.cap,
-      rttMs: p.rtt * 1.006,
+      rttMs: p.beijing ? p.rtt : p.rtt * 1.006,
       queryRps: 1,
-      queryTokensPerSec: 40,
+      queryTokensPerSec: queryTokens,
       itemTokens: p.cost,
       batchSize: batch,
     });
     assert.equal(this.good + this.throttled, this.attempts);
+    assert.ok(this.probe429 <= this.throttled && this.probes <= this.attempts);
     assert.equal(this.offered, this.background.length + this.query.length + this.failures);
     assert.ok(this.batches && this.background.length && this.query.length && this.queue.length);
     const result = {
       fromSec: p.start / 1000,
+      seconds,
       tries: this.attempts,
       ok: this.good,
       rejects: this.throttled,
@@ -167,17 +209,38 @@ class Metrics {
       pct429: round((100 * this.throttled) / this.attempts),
       queries: this.query.length,
       failedItems: this.failures,
+      failedQueries: this.failedQueries,
+      docs: this.documents,
+      acceptedTokens: this.tokens,
+      requestBudget: seconds * rps,
+      tokenBudget: seconds * budget,
+      attemptedTokens: this.attemptedTokens,
+      probes: this.probes,
+      probeTokens: this.probeTokens,
+      probe429: this.probe429,
+      learnedSeconds: this.learnedSeconds,
     };
     assert.ok(Object.values(result).every(Number.isFinite));
-    return result;
+    return { ...result, ...this.estimateReport(config.mode, seconds) };
+  }
+
+  private estimateReport(mode: Mode, seconds: number) {
+    const measured = mode === "estimated" || mode === "passive";
+    const scorable = this.phase.beijing !== "bj-race" && measured;
+    return {
+      meanRps: measured ? this.estimatedRequests / seconds : null,
+      meanTps: measured ? this.estimatedTokens / seconds : null,
+      rpsMae: scorable ? this.rpsError / seconds : null,
+      tpsMae: scorable ? this.tokenError / seconds : null,
+    };
   }
 }
 
 const round = (value: number) => Math.round(value * 100) / 100;
 type Item = { born: number; cost: number; cohort: Metrics };
 type Job = { lane: Lane; items: Item[]; retries: number };
-type Completion = { permit: Permit; job: Job; status: number };
-type Config = { scenario: Scenario; cap: number; mode: Mode; seed: number };
+type Completion = { permit: Permit; job: Job; status: number; ticket?: Ticket };
+export type Config = { scenario: Scenario; cap: number; mode: Mode; seed: number };
 
 class Trial {
   private config: Config;
@@ -194,14 +257,28 @@ class Trial {
   private deadline = Infinity;
   private lastArrival?: number;
   private arrivalsPerMs = 0;
+  private estimator?: EmbeddingCapacityEstimator;
+  private quota: BeijingQuota;
+  private noise: () => number;
+  private inFlight = 0;
+  private knees = 0;
+  private queryOffset: number;
 
-  constructor(config: Config) {
+  constructor(config: Config, quota = quotaFor(config.seed), queryOffset = 137) {
     this.config = config;
     this.policy =
       config.mode === "fixed"
         ? new Fixed(config.cap)
         : new EmbeddingAdmission(card, config.cap, { random: seededRandom(config.seed ^ 0xabcd) });
     this.provider = new Provider(config.seed);
+    this.quota = quota;
+    this.noise = seededRandom(config.seed ^ 0x1e417);
+    this.queryOffset = queryOffset;
+    if (config.mode === "estimated" || config.mode === "passive")
+      this.estimator = new EmbeddingCapacityEstimator(card, {
+        probes: config.mode === "estimated",
+        random: seededRandom(Math.imul(config.seed, 0x91a31539)),
+      });
     this.stats = phases(config.scenario).map((p) => new Metrics(p));
     this.current = this.stats[0]!;
     this.stop = this.stats.at(-1)!.phase.end;
@@ -214,8 +291,12 @@ class Trial {
   }
 
   private arrive(now: number) {
-    if (now % 1000 === 137)
-      this.queries.push({ lane: "query", items: [this.item(now, 40)], retries: 0 });
+    if (now % 1000 === this.queryOffset)
+      this.queries.push({
+        lane: "query",
+        items: [this.item(now, this.current.phase.beijing ? 14 : 40)],
+        retries: 0,
+      });
     if (this.config.scenario === "burst") {
       if (now % 80 < 10) this.enqueue(now);
     } else if (now === 0) {
@@ -242,8 +323,11 @@ class Trial {
     if (!completed) return;
     this.events.delete(now);
     this.wake = now;
-    for (const { permit, job, status } of completed) {
-      permit.finish(now, status, status === 429 ? 1000 : undefined);
+    for (const { permit, job, status, ticket } of completed) {
+      this.inFlight--;
+      const retry = status === 429 ? 1000 : undefined;
+      permit.finish(now, status, retry);
+      if (ticket) this.estimator!.finish(ticket, now, status, retry);
       if (status === 429 && job.retries < 2) {
         job.retries++;
         (job.lane === "query" ? this.queries : this.retries).push(job);
@@ -251,7 +335,10 @@ class Trial {
       }
       for (const item of job.items) {
         if (status === 200) item.cohort[job.lane].push(now - item.born);
-        else item.cohort.failures++;
+        else {
+          item.cohort.failures++;
+          if (job.lane === "query") item.cohort.failedQueries++;
+        }
       }
       if (job.lane === "background") this.replenish(now, job.items.length);
     }
@@ -282,6 +369,7 @@ class Trial {
     const bg = this.nextBatch(now);
     const query = this.queries[0];
     if (!query && !bg) return false;
+    this.applyEstimate(now, !!bg && !query);
     const heads = {
       query: query?.items[0]?.cost,
       background: bg?.items.reduce((s, i) => s + i.cost, 0),
@@ -291,7 +379,13 @@ class Trial {
       this.wake = Math.min(this.wake, now + next.waitMs);
       return false;
     }
-    const job = next.lane === "query" ? this.queries.shift()! : bg!;
+    const job = this.takeJob(now, next.lane, bg);
+    this.send(now, next, job, heads[job.lane]!);
+    return true;
+  }
+
+  private takeJob(now: number, lane: Lane, bg?: Job) {
+    const job = lane === "query" ? this.queries.shift()! : bg!;
     if (job.lane === "background") {
       if (job.retries) this.retries.shift();
       else {
@@ -302,13 +396,36 @@ class Trial {
       const item = job.items[0]!;
       item.cohort.queue.push(now - item.born);
     }
-    const cost = heads[job.lane]!;
-    const { end, status } = this.provider.send(now, this.current.phase, cost);
-    if (now < this.stop) this.current.dispatch(status, job, cost);
+    return job;
+  }
+
+  private send(now: number, permit: Permit, job: Job, cost: number) {
+    this.inFlight++;
+    const ticket = this.estimator?.start({
+      at: now,
+      lane: job.lane,
+      tokens: cost,
+      active: this.inFlight,
+    });
+    const phase = this.current.phase;
+    const { end, status } = phase.beijing
+      ? beijingResponse(this.quota, now, phase, job.lane, cost, this.inFlight, this.noise)
+      : this.provider.send(now, phase, cost);
+    if (now < this.stop) this.current.dispatch(status, job, cost, ticket?.probe ?? false);
     const list = this.events.get(end) ?? [];
-    list.push({ job, permit: next, status });
+    list.push({ job, permit, status, ticket });
     this.events.set(end, list);
-    return true;
+  }
+
+  private applyEstimate(now: number, backlog: boolean) {
+    if (!this.estimator || !(this.policy instanceof EmbeddingAdmission)) return;
+    const factor = RATE_LIMIT_SAFETY_FACTOR * this.policy.snapshot(now).share;
+    const sample = this.estimator.sample(
+      now,
+      { rps: rpm * factor, tokensPerSec: tpm * factor },
+      backlog && now < this.stop,
+    );
+    if (sample) this.policy.observeCapacity(now, sample);
   }
 
   private updateSignal(now: number) {
@@ -327,32 +444,72 @@ class Trial {
     this.wake = now;
   }
 
-  run() {
-    let phase = 0;
+  private phaseIndex = 0;
+  tick(now: number) {
+    if (now === this.stop && this.estimator) this.knees = this.estimator.snapshot(now).knees;
+    if (now === this.current.phase.end && now < this.stop)
+      this.current = this.stats[++this.phaseIndex]!;
+    this.updateSignal(now);
+    if (now < this.stop) this.arrive(now);
+    this.complete(now);
+    if (this.estimator && now < this.stop && now % 1000 === 500)
+      this.current.estimate(now, this.estimator, this.quota);
+    if (now >= this.wake)
+      while (this.dispatch(now)) {
+        /* fill all eligible slots */
+      }
+  }
+
+  done(now: number) {
+    return (
+      now >= this.stop &&
+      !this.events.size &&
+      !this.pending.length &&
+      !this.queries.length &&
+      !this.retries.length
+    );
+  }
+
+  result() {
+    assert.equal(this.inFlight, 0);
+    const fullQP95 = percentileNearestRank(
+      this.stats.flatMap((m) => m.query),
+      0.95,
+    );
+    return this.stats.map((m) => ({
+      ...this.config,
+      ...m.report(this.config),
+      fullQP95,
+      knees: this.knees,
+    }));
+  }
+
+  run(peer?: Trial) {
     for (let now = 0; now < this.stop + 900_000; now++) {
-      if (now === this.current.phase.end && now < this.stop) this.current = this.stats[++phase]!;
-      this.updateSignal(now);
-      if (now < this.stop) this.arrive(now);
-      this.complete(now);
-      if (now >= this.wake)
-        while (this.dispatch(now)) {
-          /* fill all eligible slots */
-        }
-      if (
-        now >= this.stop &&
-        !this.events.size &&
-        !this.pending.length &&
-        !this.queries.length &&
-        !this.retries.length
-      )
-        return this.stats.map((m) => ({ ...this.config, ...m.report(this.config) }));
+      if (peer && now % 2) peer.tick(now);
+      this.tick(now);
+      if (peer && !(now % 2)) peer.tick(now);
+      if (this.done(now) && (!peer || peer.done(now))) return this.result();
     }
     throw new Error("Unfinished work after 900 s of drain");
   }
 }
 
 export function simulate(config: Config) {
+  if (config.scenario === "bj-race") throw new Error("Use simulatePair for a shared key");
   return new Trial(config).run();
+}
+
+export function simulatePair(config: Config, peerMode = config.mode) {
+  assert.equal(config.scenario, "bj-race");
+  const quota = quotaFor(config.seed);
+  const first = new Trial(config, quota);
+  const second = new Trial(
+    { ...config, seed: (config.seed ^ 0x927359) >>> 0, mode: peerMode },
+    quota,
+    637,
+  );
+  return [first.run(second)[0]!, second.result()[0]!] as const;
 }
 
 function main() {
@@ -398,7 +555,25 @@ function main() {
   if (values.json) console.log(JSON.stringify({ meta, rows }));
   else {
     console.log(meta);
-    console.table(rows);
+    console.table(rows, [
+      "scenario",
+      "mode",
+      "cap",
+      "fromSec",
+      "tries",
+      "ok",
+      "rejects",
+      "utilPct",
+      "docsSec",
+      "fluidDocsSec",
+      "batch",
+      "qP95",
+      "qWaitP95",
+      "bgP95",
+      "pct429",
+      "queries",
+      "failedItems",
+    ]);
   }
 }
 
