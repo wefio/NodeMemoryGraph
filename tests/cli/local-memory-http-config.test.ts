@@ -107,6 +107,21 @@ test("HTTP config validates shortMemoryReferences boolean toggle", () => {
   );
 });
 
+test("HTTP config validates backendPoolSize", () => {
+  assert.equal(
+    parseLocalMemoryHttpConfig({ ...base, backendPoolSize: 16 }, path, {}).backendPoolSize,
+    16,
+  );
+  assert.throws(
+    () => parseLocalMemoryHttpConfig({ ...base, backendPoolSize: 0 }, path, {}),
+    /backendPoolSize/u,
+  );
+  assert.throws(
+    () => parseLocalMemoryHttpConfig({ ...base, backendPoolSize: 999 }, path, {}),
+    /backendPoolSize/u,
+  );
+});
+
 test("HTTP config validates asyncVectorBackfill and backendPoolIdleTtlMs", () => {
   const parsed = parseLocalMemoryHttpConfig(
     { ...base, asyncVectorBackfill: false, backendPoolIdleTtlMs: 30_000 },

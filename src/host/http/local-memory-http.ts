@@ -13,6 +13,7 @@ import { MemoryOperationConflict, type MemoryBackend } from "../../backends/back
 import { getRuntimeScheduler } from "../../compute/runtime/scheduler.ts";
 import { MemoryEngine } from "../../engine/engine.ts";
 import { openMemoryBackend } from "../../backends/open.ts";
+import { sharedSqliteHubStats } from "../../backends/sqlite/sqlite-connection-hub.ts";
 import { MemoryWriteRejected } from "../../engine/write-policy.ts";
 import { emitJson } from "../../surface/emitters/json.ts";
 import { emitText } from "../../surface/emitters/text/index.ts";
@@ -133,6 +134,7 @@ export class LocalBackendPool {
       misses: this.misses,
       idleEvictions: this.idleEvictions,
       pendingVectors,
+      sharedHub: sharedSqliteHubStats(this.databasePath),
     };
   }
 
@@ -174,6 +176,7 @@ export class LocalBackendPool {
       kind: "sqlite",
       path: this.databasePath,
       namespace,
+      sharedConnections: true,
     }).catch((error: unknown) => {
       if (this.entries.get(namespace) === entry) this.entries.delete(namespace);
       throw error;
@@ -230,7 +233,7 @@ export async function serveLocalMemoryHttp(
   const engineConfig = bindMemoryEngineConfig(capabilities);
   const pool = new LocalBackendPool(
     config.databasePath,
-    DEFAULT_BACKEND_POOL_SIZE,
+    config.backendPoolSize ?? DEFAULT_BACKEND_POOL_SIZE,
     (backend) =>
       new HttpMemoryService(new MemoryEngine(backend, undefined, engineConfig), embeddingClient, {
         preprocessMessages: config.preprocessMessages,

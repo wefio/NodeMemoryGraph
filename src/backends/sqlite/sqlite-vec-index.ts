@@ -12,19 +12,31 @@ const PRIMARY = "nmg_memory_vectors";
 const CHUNKS = "nmg_memory_vector_chunks";
 const AUTHORITATIVE_TABLES = [PRIMARY, CHUNKS] as const;
 const MAX_VEC_DIMENSIONS = 8192;
-const MMAP_BYTES = 256 * 1024 * 1024;
+
+function resolveMmapBytes(explicit?: number): number {
+  if (explicit !== undefined) return Math.max(0, Math.floor(explicit));
+  const raw = process.env.NMG_SQLITE_MMAP_BYTES?.trim();
+  if (!raw) return 0;
+  const parsed = Number(raw);
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : 0;
+}
 
 type Index = { model: string; dimensions: number; table: string };
 type IndexTarget = { namespace: string; idsJson?: string };
 type VecMetric = "cosine" | "l2";
 
-export function openVectorDatabase(path: string, readOnly = false): DatabaseSync {
+export function openVectorDatabase(
+  path: string,
+  readOnly = false,
+  options?: { mmapBytes?: number },
+): DatabaseSync {
   const db = new DatabaseSync(path, { readOnly, allowExtension: true });
   try {
     load(db);
     db.enableLoadExtension(false);
-    // Let SQLite map vec0's on-disk pages and share them between readers.
-    db.exec(`PRAGMA mmap_size=${MMAP_BYTES}`);
+    const mmapBytes = resolveMmapBytes(options?.mmapBytes);
+    if (mmapBytes > 0) db.exec(`PRAGMA mmap_size=${mmapBytes}`);
+    if (readOnly) db.exec("PRAGMA cache_size=-4000; PRAGMA temp_store=MEMORY;");
     return db;
   } catch (error) {
     db.close();
