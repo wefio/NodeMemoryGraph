@@ -1,3 +1,4 @@
+import { resolveEmbeddingModelCard } from "../embedding-model-cards.ts";
 import { OpenAIEmbeddingClient, type OpenAIEmbeddingClientOptions } from "../openai-embedding.ts";
 import type { EmbeddingProfileName } from "../openai-embedding.ts";
 import { optionalNumber, profile } from "./environment.ts";
@@ -21,6 +22,7 @@ export function commonOpenAiOptions(environment: NodeJS.ProcessEnv): OpenAIEmbed
     documentTemplate: environment.NMG_EMBED_DOCUMENT_TEMPLATE,
     dimensions: optionalNumber(environment.NMG_EMBED_DIMENSIONS),
     mrlPrefixDim: optionalNumber(environment.NMG_EMBED_MRL_PREFIX_DIM),
+    modelCard: resolveEmbeddingModelCard(model, environment),
     batchSize: optionalNumber(environment.NMG_EMBED_BATCH_SIZE),
     chunkConcurrency: optionalNumber(environment.NMG_EMBED_CHUNK_CONCURRENCY),
     timeoutMs: optionalNumber(environment.NMG_EMBED_TIMEOUT_MS),

@@ -2,6 +2,8 @@ import { readFile } from "node:fs/promises";
 import { getConnInfo } from "@hono/node-server/conninfo";
 import type { Hono } from "hono";
 import { getRuntimeScheduler } from "../../compute/runtime/scheduler.ts";
+import { resolveEmbeddingModelCard } from "../../providers/embedding-model-cards.ts";
+import { resolveEmbedChunkChars } from "../../providers/text-chunking.ts";
 import { jsonResponse } from "./json-utf8.ts";
 import { requireHttpApiKey } from "./memory-http-protocol.ts";
 import { isLoopbackHost, type LocalMemoryHttpConfig } from "./local-memory-http-config.ts";
@@ -47,6 +49,46 @@ class RequestStats {
   }
 }
 
+function summarizeModelCard(card: ReturnType<typeof resolveEmbeddingModelCard>) {
+  if (!card) return null;
+  return {
+    id: card.id,
+    contextTokens: card.contextTokens,
+    maxBatchSize: card.maxBatchSize,
+    rpmLimit: card.rpmLimit ?? null,
+    tpmLimit: card.tpmLimit ?? null,
+    defaultDimensions: card.defaultDimensions ?? null,
+  };
+}
+
+function envValue(name: string): string | null {
+  return process.env[name]?.trim() || null;
+}
+
+function resolveReportedBatchSize(
+  card: ReturnType<typeof resolveEmbeddingModelCard>,
+): number | null {
+  const rawBatch = Number(process.env.NMG_EMBED_BATCH_SIZE);
+  if (Number.isInteger(rawBatch) && rawBatch > 0) return rawBatch;
+  return card?.maxBatchSize ?? null;
+}
+
+function describeEmbeddingIntegration() {
+  const rawProvider = envValue("NMG_EMBED_PROVIDER");
+  const rawBaseUrl = envValue("NMG_EMBED_BASE_URL");
+  const rawModel = envValue("NMG_EMBED_MODEL");
+  const enabled = Boolean(rawProvider || rawBaseUrl);
+  const modelCard = enabled ? resolveEmbeddingModelCard(rawModel ?? undefined) : undefined;
+  return {
+    enabled,
+    provider: rawProvider ?? (rawBaseUrl ? "openai" : null),
+    model: rawModel,
+    batchSize: resolveReportedBatchSize(modelCard),
+    effectiveChunkChars: enabled ? resolveEmbedChunkChars() : null,
+    modelCard: summarizeModelCard(modelCard),
+  };
+}
+
 function describeIntegrations(config: LocalMemoryHttpConfig) {
   const tenantKeys = config.tenantKeys ?? [];
   const tenantCount = new Set(tenantKeys.map((entry) => entry.tenantId)).size;
@@ -58,11 +100,6 @@ function describeIntegrations(config: LocalMemoryHttpConfig) {
         : config.apiKey
           ? "single-key"
           : "none";
-  const rawProvider = process.env.NMG_EMBED_PROVIDER?.trim() || null;
-  const rawBaseUrl = process.env.NMG_EMBED_BASE_URL?.trim() || null;
-  const rawModel = process.env.NMG_EMBED_MODEL?.trim() || null;
-  const rawBatch = Number(process.env.NMG_EMBED_BATCH_SIZE);
-  const embeddingEnabled = Boolean(rawProvider || rawBaseUrl);
   return {
     auth: { mode: authMode, tenantCount, tenantKeyCount: tenantKeys.length },
     images: config.imageS3
@@ -72,12 +109,7 @@ function describeIntegrations(config: LocalMemoryHttpConfig) {
           region: config.imageS3.region,
         }
       : { storage: "local" as const },
-    embedding: {
-      enabled: embeddingEnabled,
-      provider: rawProvider ?? (rawBaseUrl ? "openai" : null),
-      model: rawModel,
-      batchSize: Number.isInteger(rawBatch) && rawBatch > 0 ? rawBatch : null,
-    },
+    embedding: describeEmbeddingIntegration(),
   };
 }
 
