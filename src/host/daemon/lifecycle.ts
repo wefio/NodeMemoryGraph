@@ -188,14 +188,27 @@ export async function stopServer(
   }
 
   process.kill(state.pid, "SIGTERM");
-  for (let attempt = 0; attempt < 50 && isProcessAlive(state.pid); attempt += 1) {
-    await new Promise((resolve) => setTimeout(resolve, 20));
-  }
-  if (isProcessAlive(state.pid)) {
-    throw new Error(`NMG server pid ${state.pid} did not stop`);
-  }
+  await waitForProcessExit(state.pid, { label: "NMG server" });
   rmSync(statePath, { force: true });
   return { stopped: true, pid: state.pid };
+}
+
+export const DEFAULT_PROCESS_EXIT_TIMEOUT_MS = 5_000;
+
+export async function waitForProcessExit(
+  pid: number,
+  options?: { readonly timeoutMs?: number; readonly label?: string },
+): Promise<void> {
+  const deadline = Date.now() + Math.max(0, options?.timeoutMs ?? DEFAULT_PROCESS_EXIT_TIMEOUT_MS);
+  let delay = 20;
+  while (isProcessAlive(pid) && Date.now() < deadline) {
+    const remaining = Math.max(1, deadline - Date.now());
+    await new Promise((resolve) => setTimeout(resolve, Math.min(delay, remaining)));
+    delay = Math.min(100, delay < 50 ? 50 : 100);
+  }
+  if (isProcessAlive(pid)) {
+    throw new Error(`${options?.label ?? "NMG daemon"} pid ${pid} did not stop`);
+  }
 }
 
 export function readServerState(statePath: string): ServerState | undefined {

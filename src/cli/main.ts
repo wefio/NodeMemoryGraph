@@ -38,6 +38,7 @@ import {
   readServerState,
   serverStatePath,
   stopServer,
+  waitForProcessExit,
   waitForReload,
 } from "../host/daemon/lifecycle.ts";
 import { reloadDaemon } from "../host/daemon/daemon-reload.ts";
@@ -403,13 +404,6 @@ async function waitForState(statePath: string) {
     await new Promise((resolveWait) => setTimeout(resolveWait, 25));
   }
   throw new Error(`NMG daemon did not become ready within ${DAEMON_READY_TIMEOUT_MS}ms`);
-}
-
-async function waitForProcessExit(pid: number): Promise<void> {
-  for (let attempt = 0; attempt < 100 && isProcessAlive(pid); attempt += 1) {
-    await new Promise((resolveWait) => setTimeout(resolveWait, 20));
-  }
-  if (isProcessAlive(pid)) throw new Error(`NMG daemon pid ${pid} did not stop`);
 }
 
 type DaemonCommand =
