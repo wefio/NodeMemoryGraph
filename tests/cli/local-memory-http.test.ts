@@ -1198,7 +1198,8 @@ test("single-flight async backfill makes /add return immediately and embeds pend
     const pool = new LocalBackendPool(
       join(dir, "memory.sqlite"),
       4,
-      (backend) => new HttpMemoryService(new MemoryEngine(backend), fakeClient),
+      (backend) =>
+        new HttpMemoryService(new MemoryEngine(backend), fakeClient, { asyncBackfill: true }),
     );
     t.after(async () => {
       releaseEmbed();

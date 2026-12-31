@@ -235,7 +235,7 @@ export async function serveLocalMemoryHttp(
       new HttpMemoryService(new MemoryEngine(backend, undefined, engineConfig), embeddingClient, {
         preprocessMessages: config.preprocessMessages,
         associativeTail: config.associativeTail,
-        asyncBackfill: config.asyncVectorBackfill,
+        asyncBackfill: config.asyncVectorBackfill ?? true,
         capabilities,
       }),
     config.backendPoolIdleTtlMs ?? DEFAULT_BACKEND_POOL_IDLE_TTL_MS,

@@ -374,7 +374,7 @@ test("HTTP backfill splits expanded windows at the BGE server cap and retains th
   }
 });
 
-test("HTTP single-clause search renders short ref keys by default without activeGraphId", async (t) => {
+test("HTTP single-clause search hides ref keys by default and supports shortReferences opt-in", async (t) => {
   const directory = mkdtempSync(join(tmpdir(), "nmg-http-short-refs-"));
   const backend = await openMemoryBackend({
     kind: "sqlite",
@@ -394,25 +394,28 @@ test("HTTP single-clause search renders short ref keys by default without active
     },
   ]);
 
-  const enabled = await service.searchSingleClause("Cobalt storage", 5);
+  const defaultResult = await service.searchSingleClause("Cobalt storage", 5);
+  const defaultRows = emitJson(defaultResult.frame).filter(
+    (row) => row.kind === "search_candidate",
+  );
+  const defaultText = emitText(defaultResult.frame);
+  assert.equal(defaultRows.length, 1);
+  assert.equal(defaultRows[0]!.refKey, undefined);
+  assert.ok(!defaultText.includes("`ref:"));
+  assert.ok(!defaultText.includes(defaultRows[0]!.id));
+  assert.ok(!defaultText.includes("activeGraphId="));
+
+  const enabled = await service.searchSingleClause("Cobalt storage", 5, {
+    shortReferences: true,
+  });
   const enabledRows = emitJson(enabled.frame).filter((row) => row.kind === "search_candidate");
   const enabledText = emitText(enabled.frame);
   assert.equal(enabledRows.length, 1);
+  assert.equal(enabledRows[0]!.id, defaultRows[0]!.id);
   assert.ok(enabledRows[0]!.refKey?.startsWith("ref:"));
   assert.ok(enabledText.includes(`\`${enabledRows[0]!.refKey}\``));
   assert.ok(!enabledText.includes(enabledRows[0]!.id));
   assert.ok(!enabledText.includes("activeGraphId="));
-
-  const disabled = await service.searchSingleClause("Cobalt storage", 5, {
-    shortReferences: false,
-  });
-  const disabledRows = emitJson(disabled.frame).filter((row) => row.kind === "search_candidate");
-  const disabledText = emitText(disabled.frame);
-  assert.equal(disabledRows.length, 1);
-  assert.equal(disabledRows[0]!.id, enabledRows[0]!.id);
-  assert.equal(disabledRows[0]!.refKey, undefined);
-  assert.ok(disabledText.includes(`\`${disabledRows[0]!.id}\``));
-  assert.ok(!disabledText.includes("activeGraphId="));
 });
 
 test("HTTP stablePromptPrefix keeps earlier rendered lines identical across Dynamic Update turns", async (t) => {

@@ -408,10 +408,10 @@ export class HttpMemoryService {
     // are already stored; leaving them vectorless costs lexical scoring until a later fold
     // backfills them, which is strictly better than failing the write.
     if (this.client) {
-      if (this.options.asyncBackfill === false || this.options.isDeferredEmbedding) {
-        await this.scheduleBackfill();
-      } else {
+      if (this.options.asyncBackfill === true && !this.options.isDeferredEmbedding) {
         void this.scheduleBackfill();
+      } else if (this.engine.backend.vectorIndex) {
+        await this.runSingleBackfillBatch(this.engine.backend.vectorIndex);
       }
     }
     return { added: messages.length };
