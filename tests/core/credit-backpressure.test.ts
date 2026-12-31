@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { CreditBackpressureGate } from "../../src/compute/runtime/backpressure.ts";
+import { HttpBackpressureController } from "../../src/host/http/http-backpressure.ts";
 
 test("CreditBackpressureGate enforces FIFO credit pacing and caps retained credits", async () => {
   const gate = new CreditBackpressureGate({ initialBurst: 4, maxCredits: 6 });
@@ -49,4 +50,51 @@ test("CreditBackpressureGate times out and aborts cleanly without throwing", asy
   assert.equal(aborted.acquired, false);
   assert.equal(gate.snapshot().totalTimeouts, 2);
   assert.equal(gate.snapshot().waiters, 0);
+});
+
+test("HttpBackpressureController applies RED linear early 429 between 50% and 100% of hard limit", async () => {
+  let sample = 0;
+  const controller = new HttpBackpressureController({
+    softGlobalPending: 1000,
+    softNamespacePending: 1000,
+    hardGlobalPending: 100,
+    earlyRejectRatio: 0.5,
+    random: () => sample,
+  });
+
+  // Below 50%: never rejects even with random() = 0.
+  sample = 0;
+  assert.equal(
+    (await controller.beforeAdd({ globalPending: 49, namespacePending: 0, messageCount: 1 }))
+      .action,
+    "allow",
+  );
+
+  // At 75% (midpoint of [50, 100)): probability = 0.5.
+  sample = 0.49;
+  const early = await controller.beforeAdd({
+    globalPending: 75,
+    namespacePending: 0,
+    messageCount: 1,
+  });
+  assert.deepEqual(early, { action: "reject", retryAfterSeconds: 5, early: true });
+
+  sample = 0.51;
+  assert.equal(
+    (await controller.beforeAdd({ globalPending: 75, namespacePending: 0, messageCount: 1 }))
+      .action,
+    "allow",
+  );
+
+  // At 100%: always rejects even with random() = 0.9999.
+  sample = 0.9999;
+  const hard = await controller.beforeAdd({
+    globalPending: 100,
+    namespacePending: 0,
+    messageCount: 1,
+  });
+  assert.deepEqual(hard, { action: "reject", retryAfterSeconds: 5 });
+
+  assert.equal(controller.snapshot().earlyRejectedCount, 1);
+  assert.equal(controller.snapshot().rejectedCount, 2);
 });

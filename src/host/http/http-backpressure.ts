@@ -9,37 +9,61 @@ export interface HttpBackpressureOptions {
   readonly softNamespacePending?: number;
   /** Optional hard reject watermark (0 disables 429 rejections). */
   readonly hardGlobalPending?: number;
+  /** RED early-429 onset fraction of hardGlobalPending (default 0.5). */
+  readonly earlyRejectRatio?: number;
+  /** Injectable RNG for deterministic RED tests (default Math.random). */
+  readonly random?: () => number;
   readonly acquireTimeoutMs?: number;
   readonly initialBurst?: number;
   readonly maxCredits?: number;
 }
 
 export type BeforeAddDecision =
-  | { readonly action: "reject"; readonly retryAfterSeconds: number }
+  | { readonly action: "reject"; readonly retryAfterSeconds: number; readonly early?: boolean }
   | { readonly action: "allow"; readonly backpressure: boolean; readonly waitedMs: number };
 
 export interface HttpBackpressureSnapshot extends CreditBackpressureSnapshot {
   readonly softGlobalPending: number;
   readonly softNamespacePending: number;
   readonly hardGlobalPending: number;
+  readonly earlyRejectRatio: number;
   readonly softHits: number;
+  readonly earlyRejectedCount: number;
   readonly rejectedCount: number;
   readonly egressDocsPerSec: number;
 }
 
 const EGRESS_WINDOW_MS = 60_000;
 const DEFAULT_SOFT_PENDING = 200;
+const DEFAULT_EARLY_REJECT_RATIO = 0.5;
 const DEFAULT_ACQUIRE_TIMEOUT_MS = 2_000;
 const DEFAULT_SWEEP_INTERVAL_MS = 30_000;
 
-/** Dual-layer watermark + credit-based backpressure controller for HTTP /add. */
+function shouldRejectRed(
+  globalPending: number,
+  hardGlobalPending: number,
+  earlyRejectRatio: number,
+  random: () => number,
+): "none" | "early" | "hard" {
+  if (hardGlobalPending <= 0) return "none";
+  if (globalPending >= hardGlobalPending) return "hard";
+  const earlyStart = Math.floor(hardGlobalPending * earlyRejectRatio);
+  if (globalPending < earlyStart || earlyStart >= hardGlobalPending) return "none";
+  const probability = (globalPending - earlyStart) / (hardGlobalPending - earlyStart);
+  return random() < probability ? "early" : "none";
+}
+
+/** Dual-layer watermark + credit-based backpressure controller with RED early 429 for HTTP /add. */
 export class HttpBackpressureController {
   private readonly gate: CreditBackpressureGate;
   private readonly softGlobalPending: number;
   private readonly softNamespacePending: number;
   private readonly hardGlobalPending: number;
+  private readonly earlyRejectRatio: number;
+  private readonly random: () => number;
   private readonly acquireTimeoutMs: number;
   private softHits = 0;
+  private earlyRejectedCount = 0;
   private rejectedCount = 0;
   private readonly egressLog: Array<{ at: number; count: number }> = [];
 
@@ -53,6 +77,9 @@ export class HttpBackpressureController {
       Math.floor(options.softNamespacePending ?? options.softGlobalPending ?? DEFAULT_SOFT_PENDING),
     );
     this.hardGlobalPending = Math.max(0, Math.floor(options.hardGlobalPending ?? 0));
+    const ratio = options.earlyRejectRatio ?? DEFAULT_EARLY_REJECT_RATIO;
+    this.earlyRejectRatio = Number.isFinite(ratio) ? Math.min(1, Math.max(0.01, ratio)) : 0.5;
+    this.random = options.random ?? Math.random;
     this.acquireTimeoutMs = Math.max(
       0,
       Math.floor(options.acquireTimeoutMs ?? DEFAULT_ACQUIRE_TIMEOUT_MS),
@@ -69,9 +96,20 @@ export class HttpBackpressureController {
     messageCount: number;
     signal?: AbortSignal;
   }): Promise<BeforeAddDecision> {
-    if (this.hardGlobalPending > 0 && params.globalPending >= this.hardGlobalPending) {
+    const red = shouldRejectRed(
+      params.globalPending,
+      this.hardGlobalPending,
+      this.earlyRejectRatio,
+      this.random,
+    );
+    if (red !== "none") {
       this.rejectedCount += 1;
-      return { action: "reject", retryAfterSeconds: 5 };
+      if (red === "early") this.earlyRejectedCount += 1;
+      return {
+        action: "reject",
+        retryAfterSeconds: 5,
+        ...(red === "early" ? { early: true } : {}),
+      };
     }
     const overSoftGlobal =
       this.softGlobalPending > 0 && params.globalPending >= this.softGlobalPending;
@@ -116,7 +154,9 @@ export class HttpBackpressureController {
       softGlobalPending: this.softGlobalPending,
       softNamespacePending: this.softNamespacePending,
       hardGlobalPending: this.hardGlobalPending,
+      earlyRejectRatio: this.earlyRejectRatio,
       softHits: this.softHits,
+      earlyRejectedCount: this.earlyRejectedCount,
       rejectedCount: this.rejectedCount,
       egressDocsPerSec: Number((total / (EGRESS_WINDOW_MS / 1000)).toFixed(2)),
     };
