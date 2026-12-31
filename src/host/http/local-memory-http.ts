@@ -5,6 +5,7 @@ import { dirname } from "node:path";
 import { getRequestListener } from "@hono/node-server";
 import { Hono } from "hono";
 import { jsonResponse as json } from "./json-utf8.ts";
+import { CrossNamespaceBackfillSweeper, HttpBackpressureController } from "./http-backpressure.ts";
 import { mountHttpPanels } from "./http-panels.ts";
 import { fileImages, prefixImageObjects, s3Images, type ImageObjects } from "./image-objects.ts";
 
@@ -231,6 +232,11 @@ export async function serveLocalMemoryHttp(
     dataDir: dirname(config.databasePath),
   });
   const engineConfig = bindMemoryEngineConfig(capabilities);
+  const backpressure = new HttpBackpressureController({
+    softGlobalPending: config.backpressureSoftPending,
+    softNamespacePending: config.backpressureSoftPending,
+    hardGlobalPending: config.backpressureHardPending,
+  });
   const pool = new LocalBackendPool(
     config.databasePath,
     config.backendPoolSize ?? DEFAULT_BACKEND_POOL_SIZE,
@@ -239,11 +245,28 @@ export async function serveLocalMemoryHttp(
         preprocessMessages: config.preprocessMessages,
         associativeTail: config.associativeTail,
         asyncBackfill: config.asyncVectorBackfill ?? true,
+        onVectorsEmbedded: (count) => backpressure.recordEgress(count),
         capabilities,
       }),
     config.backendPoolIdleTtlMs ?? DEFAULT_BACKEND_POOL_IDLE_TTL_MS,
   );
-  const server = createLocalMemoryHttpServer(config, pool, { overrideGlobalObjects: true });
+  const sweeper =
+    embeddingClient && config.backfillSweepIntervalMs !== 0
+      ? new CrossNamespaceBackfillSweeper({
+          databasePath: config.databasePath,
+          indexId: embeddingClient.indexId,
+          intervalMs: config.backfillSweepIntervalMs,
+          drainNamespace: (ns) =>
+            pool.withBackend(ns, async (_backend, service) => {
+              await service.scheduleBackfill();
+            }),
+        })
+      : undefined;
+  const server = createLocalMemoryHttpServer(config, pool, {
+    overrideGlobalObjects: true,
+    backpressure,
+    sweeper,
+  });
   const stop = () => server.close();
   process.once("SIGINT", stop);
   process.once("SIGTERM", stop);
@@ -259,6 +282,7 @@ export async function serveLocalMemoryHttp(
   } finally {
     process.off("SIGINT", stop);
     process.off("SIGTERM", stop);
+    sweeper?.close();
     if (server.listening) server.close();
     await pool.closeAll();
   }
@@ -267,9 +291,17 @@ export async function serveLocalMemoryHttp(
 export function createLocalMemoryHttpServer(
   config: LocalMemoryHttpConfig,
   pool: Pick<LocalBackendPool, "withBackend">,
-  { overrideGlobalObjects = false } = {},
+  {
+    overrideGlobalObjects = false,
+    backpressure,
+    sweeper,
+  }: {
+    overrideGlobalObjects?: boolean;
+    backpressure?: HttpBackpressureController;
+    sweeper?: CrossNamespaceBackfillSweeper;
+  } = {},
 ) {
-  const app = createLocalMemoryApp(config, pool);
+  const app = createLocalMemoryApp(config, pool, { backpressure, sweeper });
   return createServer(
     { requestTimeout: BODY_TIMEOUT_MS },
     getRequestListener(app.fetch, { overrideGlobalObjects }),
@@ -279,21 +311,33 @@ export function createLocalMemoryHttpServer(
 export function createLocalMemoryApp(
   config: LocalMemoryHttpConfig,
   pool: Pick<LocalBackendPool, "withBackend">,
+  options: {
+    backpressure?: HttpBackpressureController;
+    sweeper?: CrossNamespaceBackfillSweeper;
+  } = {},
 ) {
   const app = new Hono({
     // Match literal paths, allowing one trailing slash.
     getPath: (request) => new URL(request.url).pathname.replace(/\/$/u, "") || "/",
   });
+  const poolInstance = pool instanceof LocalBackendPool ? pool : undefined;
+  const backpressure = options.backpressure;
   app.onError(errorResponse);
   app.notFound(() => errorResponse(new HttpError(404, "not_found", "Unknown API route")));
-  mountHttpPanels(app, config, pool instanceof LocalBackendPool ? pool : undefined);
+  mountHttpPanels(app, config, poolInstance, { backpressure, sweeper: options.sweeper });
   app.get("/health", () => json({ status: "ok", storage: "sqlite" }));
   app.get("/auth/check", (c) => checkHttpAuth(c.req.raw, config));
   const images = config.imageS3
     ? s3Images(config.imageS3)
     : fileImages(config.databasePath + ".images");
   app.post("/add", (c) =>
-    execute(c.req.raw, (service, input, scopedImages) => addMemory(service, input, scopedImages)),
+    execute(c.req.raw, (service, input, scopedImages) =>
+      addMemory(service, input, scopedImages, {
+        backpressure,
+        globalPending: () => poolInstance?.snapshot().pendingVectors ?? 0,
+        signal: c.req.raw.signal,
+      }),
+    ),
   );
   app.post("/delete", (c) =>
     execute(c.req.raw, (service, input, scopedImages) =>
@@ -313,7 +357,7 @@ export function createLocalMemoryApp(
       service: HttpMemoryService,
       input: JsonObject,
       scopedImages: ImageObjects,
-    ) => Promise<object>,
+    ) => Promise<object | Response>,
   ) {
     let tenantId: string | undefined;
     if (config.apiKey || config.tenantKeys?.length) {
@@ -329,12 +373,49 @@ export function createLocalMemoryApp(
     const result = await pool.withBackend(namespace, (_backend, service) =>
       operation(service, input, scopedImages),
     );
-    return json(result);
+    return result instanceof Response ? result : json(result);
   }
 }
 
-async function addMemory(service: HttpMemoryService, input: JsonObject, images: ImageObjects) {
+async function addMemory(
+  service: HttpMemoryService,
+  input: JsonObject,
+  images: ImageObjects,
+  flow: {
+    backpressure?: HttpBackpressureController;
+    globalPending: () => number;
+    signal?: AbortSignal;
+  },
+) {
   const { userId, sessionId, requestId, requestHash, messages } = readHttpAdd(input, 128);
+  let backpressured = false;
+  let congestion: "none" | "soft" | "red" = "none";
+  const pendingSnapshot = flow.globalPending();
+  if (flow.backpressure) {
+    const decision = await flow.backpressure.beforeAdd({
+      globalPending: pendingSnapshot,
+      namespacePending: service.pendingVectorCount(),
+      messageCount: messages.length,
+      signal: flow.signal,
+    });
+    congestion = decision.congestion;
+    if (decision.action === "reject") {
+      const response = json(
+        {
+          error: {
+            code: "backpressure_limit_exceeded",
+            message: "Vector backfill queue exceeded hard watermark; retry later",
+          },
+        },
+        429,
+      );
+      response.headers.set("Retry-After", String(decision.retryAfterSeconds));
+      response.headers.set("X-NMG-Congestion", congestion);
+      response.headers.set("X-NMG-Pending", String(pendingSnapshot));
+      return response;
+    }
+    backpressured = decision.backpressure;
+  }
   const batch = await Promise.all(
     messages.map(async (message, index) => ({
       ...message,
@@ -351,7 +432,15 @@ async function addMemory(service: HttpMemoryService, input: JsonObject, images: 
     operationId,
     images,
   );
-  return httpAddReceipt({ userId, sessionId, requestId }, operationId, result.added);
+  const response = json({
+    ...httpAddReceipt({ userId, sessionId, requestId }, operationId, result.added),
+    ...(backpressured ? { backpressure: true } : {}),
+  });
+  if (flow.backpressure) {
+    response.headers.set("X-NMG-Congestion", congestion);
+    response.headers.set("X-NMG-Pending", String(pendingSnapshot));
+  }
+  return response;
 }
 
 function readPresentationOrder(input: JsonObject): SearchPresentationOrder | undefined {

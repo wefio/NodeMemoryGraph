@@ -210,6 +210,7 @@ export class HttpMemoryService {
     allowBackfill?: boolean;
     asyncBackfill?: boolean;
     backfillLimit?: number;
+    onVectorsEmbedded?: (count: number) => void;
     isDeferredEmbedding?: (error: unknown) => boolean;
     searchGraph?: ComputeGraphSpec;
     rerankGraph?: ComputeGraphSpec | false;
@@ -308,6 +309,7 @@ export class HttpMemoryService {
             const docs = vectorIndex.pending(this.client.indexId, this.backfillLimit);
             if (!docs.length) return;
             await saveEmbeddedDocuments(vectorIndex, this.client, docs, signal);
+            this.options.onVectorsEmbedded?.(docs.length);
             wrote = true;
           },
           { priority: "background", effect: "write", label: "http_vector_backfill" },

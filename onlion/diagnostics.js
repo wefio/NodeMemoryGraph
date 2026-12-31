@@ -92,7 +92,7 @@ function renderIntegrations(integrations) {
   metrics("integrations", rows);
 }
 
-function renderPool(pool) {
+function renderPool(pool, backpressure, sweeper) {
   if (!pool) {
     $("pool-usage").textContent = "—";
     setProgress("pool-bar", 0, 1);
@@ -120,6 +120,23 @@ function renderPool(pool) {
       tone: pool.pendingVectors > 0 ? "warn" : "ok",
     });
   }
+  if (backpressure) {
+    rows.push({
+      label: "出口速率",
+      value: backpressure.egressDocsPerSec + " doc/s",
+    });
+    rows.push({
+      label: "许可等待 / 超时",
+      value: backpressure.totalWaits + " / " + backpressure.totalTimeouts,
+      tone: backpressure.totalTimeouts > 0 ? "warn" : "",
+    });
+  }
+  if (sweeper) {
+    rows.push({
+      label: "巡检已补命名空间",
+      value: sweeper.drainedNamespaces,
+    });
+  }
   metrics("pool", rows);
 }
 
@@ -140,8 +157,19 @@ async function refresh() {
           : "读取失败 · HTTP " + response.status,
       );
     }
-    const { rss, heapUsed, scheduler, cache, pool, search, add, uptimeSeconds, integrations } =
-      await response.json();
+    const {
+      rss,
+      heapUsed,
+      scheduler,
+      cache,
+      pool,
+      search,
+      add,
+      backpressure,
+      sweeper,
+      uptimeSeconds,
+      integrations,
+    } = await response.json();
     metrics("runtime", [
       { label: "进程 RSS", value: mib(rss) },
       { label: "JS 堆已用", value: mib(heapUsed) },
@@ -166,7 +194,7 @@ async function refresh() {
         { label: "P95", value: ms(r.p95), tone: latencyClass(r.p95) },
       ]);
     }
-    renderPool(pool);
+    renderPool(pool, backpressure, sweeper);
     renderIntegrations(integrations);
     $("state").textContent =
       "更新于 " + new Date().toLocaleTimeString() + " · 已运行 " + uptimeSeconds + "s";

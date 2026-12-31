@@ -41,6 +41,12 @@ export interface LocalMemoryHttpConfig {
   backendPoolIdleTtlMs?: number;
   /** Maximum cached namespace backends in the HTTP pool (default 64). */
   backendPoolSize?: number;
+  /** Soft pending-vector watermark triggering credit backpressure on /add (0 disables). */
+  backpressureSoftPending?: number;
+  /** Hard pending-vector watermark returning 429 before commit on /add (0 disables). */
+  backpressureHardPending?: number;
+  /** Interval ms for cross-namespace background backfill sweeper (0 disables). */
+  backfillSweepIntervalMs?: number;
   /** Optional L2 adapter overrides layered over shared L1 config. */
   l2Overrides?: NmgLayerConfig;
   effectiveConfigIdentity?: string;
@@ -140,6 +146,9 @@ function parseHttpOptionalOptions(config: JsonObject): Partial<LocalMemoryHttpCo
     asyncVectorBackfill: optionalBooleanOption(config, "asyncVectorBackfill"),
     backendPoolIdleTtlMs: optionalIntegerOption(config, "backendPoolIdleTtlMs", 0, 86_400_000),
     backendPoolSize: optionalIntegerOption(config, "backendPoolSize", 1, 512),
+    backpressureSoftPending: optionalIntegerOption(config, "backpressureSoftPending", 0, 100_000),
+    backpressureHardPending: optionalIntegerOption(config, "backpressureHardPending", 0, 1_000_000),
+    backfillSweepIntervalMs: optionalIntegerOption(config, "backfillSweepIntervalMs", 0, 3_600_000),
   });
 }
 
@@ -209,6 +218,9 @@ export function parseLocalMemoryHttpConfig(
     "asyncVectorBackfill",
     "backendPoolIdleTtlMs",
     "backendPoolSize",
+    "backpressureSoftPending",
+    "backpressureHardPending",
+    "backfillSweepIntervalMs",
     "bindings",
     "runtime",
     "allowAlgorithmicOverrides",

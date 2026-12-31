@@ -13,6 +13,10 @@ import {
   withRuntimePolicy,
 } from "../../src/compute/runtime/index.ts";
 import { LocalBackendPool, createLocalMemoryApp } from "../../src/host/http/local-memory-http.ts";
+import {
+  CrossNamespaceBackfillSweeper,
+  HttpBackpressureController,
+} from "../../src/host/http/http-backpressure.ts";
 import { HttpMemoryService } from "../../src/host/http/memory-http-service.ts";
 import { MemoryEngine } from "../../src/engine/engine.ts";
 import { removeTempDirectory } from "../helpers/temp-directory.ts";
@@ -1410,4 +1414,120 @@ test("POST /search supports shortMemoryReferences opt-in and per-request preview
   ).json()) as { rendered: string; data: Array<{ preview: string }> };
   assert.ok(clipped.data[0]!.preview.length <= 256);
   assert.doesNotMatch(clipped.rendered, /FINAL_TOKEN_99\./u);
+});
+
+test("POST /add enforces credit backpressure soft timeout, hard 429, and sweeper drains cold namespaces", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "nmg-http-backpressure-"));
+  const dbPath = join(dir, "memory.sqlite");
+  let releaseGate!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    releaseGate = resolve;
+  });
+  let blockEmbed = true;
+  const fakeClient = {
+    indexId: "bp-v1",
+    providerIdentity: "bp-provider",
+    model: "bp-model",
+    profile: "plain" as const,
+    batchSize: 10,
+    async embed(texts: string[]) {
+      return texts.map(() => [1, 0]);
+    },
+    async embedDocuments(texts: string[]) {
+      if (blockEmbed) await gate;
+      return texts.map(() => [1, 0]);
+    },
+    async embedQueries(texts: string[]) {
+      return texts.map(() => [1, 0]);
+    },
+  };
+  const backpressure = new HttpBackpressureController({
+    softGlobalPending: 1,
+    softNamespacePending: 1,
+    hardGlobalPending: 2,
+    acquireTimeoutMs: 40,
+    initialBurst: 0,
+    maxCredits: 4,
+  });
+  const pool = new LocalBackendPool(
+    dbPath,
+    8,
+    (backend) =>
+      new HttpMemoryService(new MemoryEngine(backend), fakeClient, {
+        asyncBackfill: true,
+        onVectorsEmbedded: (n) => backpressure.recordEgress(n),
+      }),
+  );
+  const app = createLocalMemoryApp(
+    {
+      host: "127.0.0.1",
+      port: 0,
+      databasePath: dbPath,
+      defaultTopK: 5,
+      maxRequestBytes: 1024 * 1024,
+    },
+    pool,
+    { backpressure },
+  );
+  t.after(async () => {
+    blockEmbed = false;
+    releaseGate();
+    await pool.closeAll();
+    removeTempDirectory(dir);
+  });
+
+  const add = (request_id: string, text: string) =>
+    app.request("/add", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        user_id: "u1",
+        session_id: "s1",
+        request_id,
+        messages: [{ role: "user", content: text }],
+      }),
+    });
+
+  // First add proceeds cleanly (pending = 0), then background embed blocks on gate.
+  const first = await add("r1", "First pending vector item.");
+  assert.equal(first.status, 200);
+  assert.equal(first.headers.get("x-nmg-congestion"), "none");
+  assert.equal(first.headers.get("x-nmg-pending"), "0");
+  assert.equal((await first.json()).backpressure, undefined);
+
+  // Second add hits soft watermark (pending = 1), times out waiting for credit, preserves data.
+  const second = await add("r2", "Second pending vector item.");
+  assert.equal(second.status, 200);
+  assert.equal(second.headers.get("x-nmg-congestion"), "red");
+  assert.equal(second.headers.get("x-nmg-pending"), "1");
+  assert.equal((await second.json()).backpressure, true);
+
+  // Third add hits hard watermark (pending = 2) and is rejected BEFORE commit with 429 + Retry-After.
+  const third = await add("r3", "Should not be stored.");
+  assert.equal(third.status, 429);
+  assert.equal(third.headers.get("retry-after"), "5");
+  assert.equal(third.headers.get("x-nmg-congestion"), "red");
+  assert.equal(third.headers.get("x-nmg-pending"), "2");
+  assert.equal(pool.snapshot().pendingVectors, 2);
+
+  // Unblock embedding and verify sweeper drains remaining pending vectors & releases credits.
+  blockEmbed = false;
+  releaseGate();
+  await pool.withBackend(`http:${"0"}`, async () => {}); // no-op yield
+  const sweeper = new CrossNamespaceBackfillSweeper({
+    databasePath: dbPath,
+    indexId: fakeClient.indexId,
+    intervalMs: 0,
+    drainNamespace: (ns) =>
+      pool.withBackend(ns, async (_b, service) => {
+        await service.scheduleBackfill();
+      }),
+  });
+  // Wait for any in-flight pass started by r1/r2 to settle, then sweep if anything remains.
+  while (pool.snapshot().pendingVectors > 0) {
+    await sweeper.sweepOnce();
+    await new Promise((r) => setTimeout(r, 10));
+  }
+  assert.equal(await sweeper.sweepOnce(), 0);
+  assert.ok(backpressure.snapshot().totalReleased >= 2);
 });
