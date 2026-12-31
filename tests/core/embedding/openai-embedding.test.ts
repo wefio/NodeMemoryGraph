@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import test from "node:test";
 import { OpenAIEmbeddingClient } from "../../../src/providers/openai-embedding.ts";
+import { withQueryCache } from "../../../src/providers/embedding-providers/query-cache.ts";
 
 import { listenEmbeddingServer, recordEmbeddings } from "../../helpers/embedding-server.ts";
 
@@ -92,4 +93,59 @@ test("a dropped connection is still retried", async (t) => {
   const client = new OpenAIEmbeddingClient({ baseUrl });
   assert.deepEqual(await client.embed(["first", "second"]), [[0], [1]]);
   assert.equal(attempts, 2, "a reset says nothing about the endpoint being slow");
+});
+
+test("embedQueryWithDocuments packs query and documents in one request with distinct templates", async (t) => {
+  const { baseUrl, requests } = await recordEmbeddings(t);
+  const client = new OpenAIEmbeddingClient({
+    baseUrl,
+    queryInstruction: "Find memories",
+    batchSize: 4,
+  });
+  const result = await client.embedQueryWithDocuments("my query", [
+    "doc A",
+    "doc B",
+    "doc C",
+    "doc D",
+  ]);
+  assert.equal(requests.length, 1);
+  assert.deepEqual(requests[0]?.input, [
+    "Instruct: Find memories\nQuery:my query",
+    "doc A",
+    "doc B",
+    "doc C",
+  ]);
+  assert.deepEqual(result.query, [0]);
+  assert.deepEqual(result.documents, [[1], [2], [3]]);
+});
+
+test("embedQueryWithDocuments falls back to separate calls when queryBody differs from documentBody", async (t) => {
+  const { baseUrl, requests } = await recordEmbeddings(t);
+  const client = new OpenAIEmbeddingClient({
+    baseUrl,
+    profile: "plain",
+    queryBody: { input_type: "query" },
+    documentBody: { input_type: "passage" },
+  });
+  const result = await client.embedQueryWithDocuments("my query", ["doc A", "doc B"]);
+  assert.equal(requests.length, 2);
+  assert.deepEqual(requests[0]?.input, ["my query"]);
+  assert.deepEqual(requests[1]?.input, ["doc A", "doc B"]);
+  assert.deepEqual(result.query, [0]);
+  assert.deepEqual(result.documents, [[0], [1]]);
+});
+
+test("withQueryCache returns cached query without HTTP call for embedQueryWithDocuments", async (t) => {
+  const { baseUrl, requests } = await recordEmbeddings(t);
+  const cached = withQueryCache(
+    new OpenAIEmbeddingClient({ baseUrl, profile: "plain", batchSize: 4 }),
+  );
+  const first = await cached.embedQueryWithDocuments!("cached q", ["doc 1"]);
+  assert.equal(requests.length, 1);
+  assert.deepEqual(first.query, [0]);
+  assert.deepEqual(first.documents, [[1]]);
+  const second = await cached.embedQueryWithDocuments!("cached q", ["doc 2"]);
+  assert.equal(requests.length, 1);
+  assert.deepEqual(second.query, [0]);
+  assert.deepEqual(second.documents, []);
 });

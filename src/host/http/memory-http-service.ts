@@ -16,6 +16,7 @@ import { searchTerms } from "../../engine/operators/search-ranking.ts";
 import type { EmbeddingClient } from "../../providers/embedding-provider.ts";
 import {
   deriveBackfillLimitFromCard,
+  estimateEmbeddingTokens,
   type EmbeddingModelCard,
 } from "../../providers/embedding-model-cards.ts";
 import type { MemoryContext, MemorySearchResult } from "../../engine/types.ts";
@@ -104,9 +105,48 @@ function orderClauseResults(
 
 export const DEFAULT_BACKFILL_LIMIT = 32;
 export const DEFAULT_SEARCH_BACKFILL_WAIT_MS = 1_000;
+const MAX_FOREGROUND_PIGGYBACK_TOKENS = 600;
 const MAX_BACKFILL_LIMIT = 1024;
 const DEFAULT_HTTP_SEARCH_MAX_CHARACTERS = 16_000;
 const DEFAULT_HTTP_SEARCH_PREVIEW_CODE_POINTS = 1_200;
+
+async function raceWithTimeout(promise: Promise<void>, waitMs: number): Promise<void> {
+  if (waitMs <= 0) return;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      promise,
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, waitMs);
+        timer.unref?.();
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
+function selectForegroundPiggybackDocs(
+  vectorIndex: MemoryVectorIndex,
+  client: EmbeddingClient,
+  requireAtLeastOne: boolean,
+): MemoryVectorDocument[] {
+  const maxSlots = Math.max(0, (client.batchSize ?? 10) - 1);
+  if (maxSlots === 0) return [];
+  const pending = vectorIndex.pending(client.indexId, maxSlots);
+  const selected: MemoryVectorDocument[] = [];
+  let usedTokens = 0;
+  for (const doc of pending) {
+    const cost = estimateEmbeddingTokens([doc.text]);
+    if (usedTokens + cost > MAX_FOREGROUND_PIGGYBACK_TOKENS) continue;
+    selected.push(doc);
+    usedTokens += cost;
+  }
+  if (requireAtLeastOne && selected.length === 0 && pending.length > 0) {
+    selected.push(pending[0]!);
+  }
+  return selected;
+}
 
 function resolveBackfillLimit(explicit?: number, modelCard?: EmbeddingModelCard): number {
   const rawEnv =
@@ -350,32 +390,54 @@ export class HttpMemoryService {
     if (waitMs > 0) await sleep(waitMs, undefined, { signal });
   }
 
+  private async saveBackfillVectors(
+    vectorIndex: MemoryVectorIndex,
+    client: EmbeddingClient,
+    docs: readonly MemoryVectorDocument[],
+    signal: AbortSignal,
+  ): Promise<void> {
+    const texts = [...new Set(docs.map(({ text }) => text))];
+    const options = { signal };
+    const vectors = await (client.embedDocumentsForStorage?.(texts, options) ??
+      client.embedDocuments(texts, options));
+    signal.throwIfAborted();
+    await getRuntimeScheduler().runTask(
+      () => {
+        if (vectors.length !== texts.length) throw new Error("Invalid document vector batch");
+        const byText = new Map(texts.map((text, i) => [text, vectors[i]!]));
+        vectorIndex.save(
+          client.indexId,
+          docs,
+          docs.map(({ text }) => byText.get(text)!),
+        );
+      },
+      { priority: "background", effect: "write", label: "http_vector_backfill_save" },
+    );
+    this.options.onVectorsEmbedded?.(docs.length);
+  }
+
   /** Returns true when a batch was embedded and saved, false when idle or after a recorded error. */
   private async runSingleBackfillBatch(
     vectorIndex: NonNullable<MemoryEngine["backend"]["vectorIndex"]>,
   ): Promise<boolean> {
     try {
       let wrote = false;
-      await this.engine.withRuntime(() =>
-        getRuntimeScheduler().runTask(
-          async (signal) => {
-            if (!this.client || this.backfillClosed) return;
-            await this.maybeLingerBackfill(signal);
-            if (!this.client || this.backfillClosed) return;
-            const docs = vectorIndex.pending(this.client.indexId, this.backfillLimit);
-            if (!docs.length) return;
-            if (this.options.embedBatch) {
-              await this.options.embedBatch(vectorIndex, docs, signal);
-            } else {
-              await saveEmbeddedDocuments(vectorIndex, this.client, docs, signal);
-              this.options.onVectorsEmbedded?.(docs.length);
-            }
-            if (this.pendingVectorCount() === 0) this.oldestPendingAtMs = null;
-            wrote = true;
-          },
-          { priority: "background", effect: "write", label: "http_vector_backfill" },
-        ),
-      );
+      const client = this.client;
+      if (!client || this.backfillClosed) return false;
+      const signal = new AbortController().signal;
+      await this.engine.withRuntime(async () => {
+        await this.maybeLingerBackfill(signal);
+        if (!this.client || this.backfillClosed) return;
+        const docs = vectorIndex.pending(client.indexId, this.backfillLimit);
+        if (!docs.length) return;
+        if (this.options.embedBatch) {
+          await this.options.embedBatch(vectorIndex, docs, signal);
+        } else {
+          await this.saveBackfillVectors(vectorIndex, client, docs, signal);
+        }
+        if (this.pendingVectorCount() === 0) this.oldestPendingAtMs = null;
+        wrote = true;
+      });
       this.lastBackfillError = null;
       return wrote;
     } catch (error) {
@@ -390,34 +452,51 @@ export class HttpMemoryService {
     return this.lastBackfillError;
   }
 
+  private async seedColdNamespaceForeground(
+    vectorIndex: MemoryVectorIndex,
+    client: EmbeddingClient,
+  ): Promise<void> {
+    const docs = vectorIndex.pending(client.indexId, Math.max(1, client.batchSize ?? 10));
+    if (!docs.length) return;
+    const timeoutMs =
+      this.options.searchBackfillWaitMs !== undefined
+        ? Math.max(0, Math.floor(this.options.searchBackfillWaitMs))
+        : DEFAULT_SEARCH_BACKFILL_WAIT_MS;
+    const signal = timeoutMs > 0 ? AbortSignal.timeout(timeoutMs) : new AbortController().signal;
+    await saveEmbeddedDocuments(vectorIndex, client, docs, signal);
+    this.options.onVectorsEmbedded?.(docs.length);
+  }
+
   private async waitForSearchBackfill(): Promise<void> {
     if (this.options.allowBackfill === false || !this.client || !this.engine.backend.vectorIndex) {
       return;
     }
-    const promise = this.scheduleBackfill();
+    if (this.options.asyncBackfill !== true) {
+      const promise = this.scheduleBackfill();
+      if (this.options.searchBackfillWaitMs === undefined) {
+        await promise;
+        return;
+      }
+      await raceWithTimeout(promise, Math.max(0, Math.floor(this.options.searchBackfillWaitMs)));
+      return;
+    }
     const waitMs =
       this.options.searchBackfillWaitMs !== undefined
         ? Math.max(0, Math.floor(this.options.searchBackfillWaitMs))
-        : this.options.asyncBackfill === true
-          ? DEFAULT_SEARCH_BACKFILL_WAIT_MS
-          : undefined;
-    if (waitMs === undefined) {
-      await promise;
+        : DEFAULT_SEARCH_BACKFILL_WAIT_MS;
+    const pending = this.pendingVectorCount();
+    if (pending === 0) return;
+    const promise = this.scheduleBackfill();
+    if (waitMs <= 0) return;
+    const hasVectors = this.engine.backend.vectorIndex.has(this.client.indexId);
+    const canForegroundSeed = Boolean(this.client.embedQueryWithDocuments);
+    if (
+      (!hasVectors && canForegroundSeed) ||
+      (hasVectors && pending > (this.client.batchSize ?? 10))
+    ) {
       return;
     }
-    if (waitMs <= 0) return;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    try {
-      await Promise.race([
-        promise,
-        new Promise<void>((resolve) => {
-          timer = setTimeout(resolve, waitMs);
-          timer.unref?.();
-        }),
-      ]);
-    } finally {
-      if (timer !== undefined) clearTimeout(timer);
-    }
+    await raceWithTimeout(promise, waitMs);
   }
 
   async rememberBatch(
@@ -690,6 +769,33 @@ export class HttpMemoryService {
     }
   }
 
+  private async embedQueryForSearch(
+    vectorIndex: MemoryVectorIndex,
+    client: EmbeddingClient,
+    text: string,
+    hasVectors: boolean,
+  ): Promise<number[] | undefined> {
+    const shouldPiggyback =
+      !hasVectors || (this.options.asyncBackfill === true && this.pendingVectorCount() > 0);
+    if (shouldPiggyback && client.embedQueryWithDocuments) {
+      const piggybackDocs = selectForegroundPiggybackDocs(vectorIndex, client, !hasVectors);
+      const { query: vector, documents: docVectors } = await client.embedQueryWithDocuments(
+        text,
+        piggybackDocs.map((doc) => doc.text),
+      );
+      if (piggybackDocs.length > 0 && docVectors.length === piggybackDocs.length) {
+        vectorIndex.save(client.indexId, piggybackDocs, docVectors);
+        this.options.onVectorsEmbedded?.(piggybackDocs.length);
+      } else if (!hasVectors) {
+        await this.seedColdNamespaceForeground(vectorIndex, client);
+      }
+      return vector;
+    }
+    if (!hasVectors) return undefined;
+    const [vector] = await client.embedQueries([text]);
+    return vector;
+  }
+
   async searchFeature(
     text: string,
     limit: number,
@@ -709,11 +815,15 @@ export class HttpMemoryService {
     };
     const client = this.client;
     const vectorIndex = this.engine.backend.vectorIndex;
-    if (!this.engine.usesSearchEmbedding(options) || !client || !vectorIndex?.has(client.indexId)) {
+    if (!this.engine.usesSearchEmbedding(options) || !client || !vectorIndex) {
+      return this.engine.search(text, options);
+    }
+    const hasVectors = vectorIndex.has(client.indexId);
+    if (!hasVectors && this.pendingVectorCount() === 0) {
       return this.engine.search(text, options);
     }
     try {
-      const [vector] = await client.embedQueries([text]);
+      const vector = await this.embedQueryForSearch(vectorIndex, client, text, hasVectors);
       if (vector?.length && vectorIndex.has(client.indexId, vector.length))
         return this.engine.search(text, options, {
           indexId: client.indexId,

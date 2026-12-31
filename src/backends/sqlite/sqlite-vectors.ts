@@ -113,12 +113,50 @@ interface ProgressiveHotCache {
   readonly rowCount: number;
   readonly maxSlot: number;
   readonly epoch: number;
+  readonly deleteEpoch: number;
   readonly snapshot: ProgressiveHotSnapshot;
   readonly idToSlot: Map<string, number>;
   readonly reconstructedCache: Map<number, Float32Array>;
   reconstructedBytes: number;
   fullSoa?: SegmentedVectorSoa;
   sampleSoa?: SegmentedVectorSoa;
+}
+
+function carryOverProgressiveCache(
+  prev: ProgressiveHotCache | undefined,
+  snapshot: ProgressiveHotSnapshot,
+  idToSlot: Map<string, number>,
+  deleteEpoch: number,
+): {
+  reconstructedCache: Map<number, Float32Array>;
+  reconstructedBytes: number;
+  sampleSoa?: SegmentedVectorSoa;
+} {
+  if (
+    !prev ||
+    prev.snapshot.dimensions !== snapshot.dimensions ||
+    prev.deleteEpoch !== deleteEpoch
+  ) {
+    return { reconstructedCache: new Map(), reconstructedBytes: 0 };
+  }
+  const reconstructedCache = new Map<number, Float32Array>();
+  let reconstructedBytes = 0;
+  for (const [slot, vec] of prev.reconstructedCache) {
+    const oldRow = prev.snapshot.slotToRow.get(slot);
+    if (oldRow === undefined) continue;
+    const id = prev.snapshot.ids[oldRow];
+    if (id === undefined || idToSlot.get(id) !== slot) continue;
+    reconstructedCache.set(slot, vec);
+    reconstructedBytes += vec.byteLength;
+  }
+  const prevCount = prev.snapshot.ids.length;
+  const keepSample =
+    prev.sampleSoa && snapshot.ids.length <= Math.max(prevCount * 1.25, prevCount + 256);
+  return {
+    reconstructedCache,
+    reconstructedBytes,
+    ...(keepSample ? { sampleSoa: prev.sampleSoa } : {}),
+  };
 }
 
 function soaKey(db: DatabaseSync, model: string, dimensions: number): SoaKey {
@@ -154,9 +192,26 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
   private readonly progressiveStore?: SqliteProgressiveVectorStore;
   private progressiveHotCache?: ProgressiveHotCache;
   private progressiveEpoch = 0;
+  private progressiveDeleteEpoch = 0;
 
   private invalidateProgressiveHotCache(): void {
     this.progressiveHotCache = undefined;
+    this.progressiveEpoch += 1;
+    this.progressiveDeleteEpoch += 1;
+  }
+
+  private bumpProgressiveEpochForSave(documents: readonly MemoryVectorDocument[]): void {
+    const prev = this.progressiveHotCache;
+    if (prev) {
+      for (const doc of documents) {
+        const slot = prev.idToSlot.get(doc.id);
+        if (slot === undefined) continue;
+        const oldVec = prev.reconstructedCache.get(slot);
+        if (!oldVec) continue;
+        prev.reconstructedCache.delete(slot);
+        prev.reconstructedBytes -= oldVec.byteLength;
+      }
+    }
     this.progressiveEpoch += 1;
   }
 
@@ -326,7 +381,7 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
         this.upsertIndexableProgressive(indexId, documents, vectors);
       }
     });
-    this.invalidateProgressiveHotCache();
+    this.bumpProgressiveEpochForSave(documents);
     this.syncSoaAfterSave(indexId, dimensions, documents, vectors);
     this.datafusion.syncAfterSave(this.db, indexId, dimensions, documents, vectors);
   }
@@ -346,7 +401,7 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
       this.upsertIndexableProgressive(indexId, documents, vectors);
     });
     this.emptyPending = undefined;
-    this.invalidateProgressiveHotCache();
+    this.bumpProgressiveEpochForSave(documents);
   }
 
   private upsertIndexableProgressive(
@@ -755,6 +810,12 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
     const idToSlot = new Map<string, number>();
     for (let i = 0; i < snapshot.ids.length; i++)
       idToSlot.set(snapshot.ids[i]!, snapshot.slots[i]!);
+    const carried = carryOverProgressiveCache(
+      this.progressiveHotCache?.model === model ? this.progressiveHotCache : undefined,
+      snapshot,
+      idToSlot,
+      this.progressiveDeleteEpoch,
+    );
     const cache: ProgressiveHotCache = {
       db,
       version,
@@ -763,10 +824,12 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
       rowCount,
       maxSlot,
       epoch: this.progressiveEpoch,
+      deleteEpoch: this.progressiveDeleteEpoch,
       snapshot,
       idToSlot,
-      reconstructedCache: new Map(),
-      reconstructedBytes: 0,
+      reconstructedCache: carried.reconstructedCache,
+      reconstructedBytes: carried.reconstructedBytes,
+      ...(carried.sampleSoa ? { sampleSoa: carried.sampleSoa } : {}),
     };
     this.progressiveHotCache = cache;
     return cache;

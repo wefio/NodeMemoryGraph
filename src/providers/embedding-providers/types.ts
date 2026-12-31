@@ -50,6 +50,12 @@ export interface EmbeddingClient {
     options?: EmbeddingRequestOptions,
   ): Promise<EmbeddingStorageVector[]>;
   embedQueries(inputs: string[], options?: EmbeddingRequestOptions): Promise<number[][]>;
+  /** Embed one query and piggybacked documents in a single foreground request when supported. */
+  embedQueryWithDocuments?(
+    query: string,
+    documents: readonly string[],
+    options?: EmbeddingRequestOptions,
+  ): Promise<{ query: number[]; documents: EmbeddingStorageVector[] }>;
 }
 
 export interface EmbeddingProviderFactory {

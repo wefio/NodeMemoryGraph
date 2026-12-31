@@ -127,5 +127,23 @@ export function withQueryCache(
       }
       return inputs.map((text) => [...vectorsByText.get(text)!]);
     },
+    ...(client.embedQueryWithDocuments
+      ? {
+          async embedQueryWithDocuments(
+            query: string,
+            documents: readonly string[],
+            options?: EmbeddingRequestOptions,
+          ) {
+            options?.signal?.throwIfAborted();
+            const key = cacheKey(query);
+            const cached = cache.get(key);
+            if (cached) return { query: [...cached], documents: [] };
+            const result = await client.embedQueryWithDocuments!(query, documents, options);
+            options?.signal?.throwIfAborted();
+            cache.set(key, result.query);
+            return { query: [...result.query], documents: result.documents };
+          },
+        }
+      : {}),
   };
 }

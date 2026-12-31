@@ -185,6 +185,33 @@ export class OpenAIEmbeddingClient {
     return vectors.map(toNumberArray);
   }
 
+  private canMixQueryAndDocuments(): boolean {
+    return JSON.stringify(this.queryBody) === JSON.stringify(this.documentBody);
+  }
+
+  async embedQueryWithDocuments(
+    query: string,
+    documents: readonly string[],
+    options?: EmbeddingRequestOptions,
+  ): Promise<{ query: number[]; documents: EmbeddingStorageVector[] }> {
+    if (documents.length === 0 || !this.canMixQueryAndDocuments() || this.batchSize <= 1) {
+      const [q] = await this.embedQueries([query], options);
+      if (documents.length === 0) return { query: q!, documents: [] };
+      const docs = await this.embedDocumentsForStorage([...documents], options);
+      return { query: q!, documents: docs };
+    }
+    const cappedDocs = documents.slice(0, this.batchSize - 1);
+    const inputs = [
+      this.render(this.queryTemplate, query),
+      ...cappedDocs.map((doc) => this.render(this.documentTemplate, doc)),
+    ];
+    const vectors = await this.request(inputs, this.queryBody, false, options);
+    if (vectors.length !== inputs.length) {
+      throw new Error("Invalid combined query-document vector batch");
+    }
+    return { query: toNumberArray(vectors[0]!), documents: vectors.slice(1) };
+  }
+
   embedDocuments(inputs: string[], options?: EmbeddingRequestOptions): Promise<number[][]> {
     return this.embed(inputs, options);
   }
