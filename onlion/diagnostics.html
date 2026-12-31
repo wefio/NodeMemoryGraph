@@ -10,57 +10,81 @@
   <body>
     <header>
       <div class="bar wrap">
-        <div class="brand">NMG</div>
+        <div class="brand">
+          <svg viewBox="0 0 36 36" aria-hidden="true">
+            <path d="M6 26V9l24 17V9L6 26" />
+            <circle cx="6" cy="9" r="3.5" fill="currentColor" />
+            <circle cx="30" cy="26" r="3.5" fill="currentColor" />
+            <circle cx="30" cy="9" r="3.5" fill="currentColor" />
+            <circle cx="6" cy="26" r="3.5" fill="currentColor" /></svg
+          >NMG
+        </div>
         <h1>服务诊断</h1>
-        <a class="push" href="/">API 调试台 ↗</a>
+        <div class="header-right">
+          <a class="header-link" href="/">API 控制台 ↗</a>
+        </div>
       </div>
     </header>
     <main class="wrap admin">
-      <div class="connection">
-        <div>
-          <label for="key">管理密钥</label
-          ><input id="key" type="password" autocomplete="off" placeholder="输入独立的管理密钥" />
+      <div class="admin-bar">
+        <div class="field">
+          <label for="key">管理密钥</label>
+          <input id="key" type="password" autocomplete="off" placeholder="输入独立的管理密钥" />
         </div>
-        <button class="primary" id="refresh">读取诊断</button>
-        <button class="link" id="auto" aria-pressed="false" hidden>自动刷新：关</button>
+        <button class="btn-primary" id="refresh" type="button">读取诊断</button>
+        <button class="btn" id="auto" type="button" aria-pressed="false" hidden>
+          自动刷新：关
+        </button>
       </div>
-      <p id="state" role="status">
-        仅按需读取当前 HTTP 进程的汇总数据。管理密钥与 API 密钥分开使用。
-      </p>
+      <p id="state" role="status">仅按需读取当前 HTTP 进程汇总数据，管理密钥与 API 密钥分离。</p>
       <div id="report" hidden>
         <section>
-          <h2>进程与调度</h2>
+          <div class="section-head">
+            <h2>进程与调度</h2>
+          </div>
           <div class="metrics" id="runtime"></div>
-          <p>活跃读取是调度器已准入的读取数，HTTP 在途请求还包括等待和处理中的请求。</p>
+          <p class="hint">活跃读取是调度器准入读取数；HTTP 在途含排队与执行中请求。</p>
         </section>
-        <section>
-          <h2>常驻缓存预算</h2>
-          <p id="usage"></p>
-          <progress id="bar" aria-label="已用缓存预算"></progress>
-          <div class="metrics" id="cache"></div>
-          <p>预算仅覆盖常驻缓存。固定中的字节已包含在已用量里，不能与进程 RSS 相加。</p>
-        </section>
+
         <div class="grid">
           <section>
-            <h2>检索 · POST /search</h2>
+            <div class="section-head">
+              <h2>检索 · POST /search</h2>
+            </div>
             <div class="metrics" id="search"></div>
           </section>
           <section>
-            <h2>写入 · POST /add</h2>
+            <div class="section-head">
+              <h2>写入 · POST /add</h2>
+            </div>
             <div class="metrics" id="add"></div>
           </section>
         </div>
-        <p>
-          请求数从服务启动时累计。耗时取各接口最近 128
-          次已完成请求，包含错误响应和排队时间，不含网络传输。
-        </p>
+
         <section>
-          <h2>SQLite 后端池</h2>
-          <div class="metrics" id="pool"></div>
-          <p>命中表示复用已存在的用户后端，与查询结果缓存无关。</p>
+          <div class="section-head">
+            <h2>常驻缓存预算</h2>
+            <span class="pill" id="usage"></span>
+          </div>
+          <progress id="bar" aria-label="已用缓存预算"></progress>
+          <div class="metrics" id="cache"></div>
+          <p class="hint">固定中的字节已计入已用量，不能与进程 RSS 相加。</p>
         </section>
+
         <section>
-          <h2>集成与配置状态</h2>
+          <div class="section-head">
+            <h2>SQLite 后端池</h2>
+            <span class="pill" id="pool-usage"></span>
+          </div>
+          <progress id="pool-bar" aria-label="后端池水位"></progress>
+          <div class="metrics" id="pool"></div>
+          <p class="hint">命中率反映连接句柄复用情况，与查询结果缓存无关。</p>
+        </section>
+
+        <section>
+          <div class="section-head">
+            <h2>集成与模型卡</h2>
+          </div>
           <div class="metrics" id="integrations"></div>
         </section>
       </div>

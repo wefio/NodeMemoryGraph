@@ -4,6 +4,7 @@ const $ = (id) => document.getElementById(id);
 const mib = (value) => (value / 1048576).toFixed(1) + " MiB";
 const ms = (value) => (value === null ? "—" : value.toFixed(1) + " ms");
 let autoTimer = null;
+
 function stopAuto() {
   if (autoTimer !== null) {
     clearInterval(autoTimer);
@@ -13,23 +14,118 @@ function stopAuto() {
   btn.setAttribute("aria-pressed", "false");
   btn.textContent = "自动刷新：关";
 }
+
+function latencyClass(value) {
+  if (value === null) return "";
+  if (value < 300) return "ok";
+  if (value <= 1000) return "warn";
+  return "bad";
+}
+
+function setProgress(barId, used, limit) {
+  const bar = $(barId);
+  const max = limit || 1;
+  bar.max = max;
+  bar.value = Math.min(used, max);
+  const ratio = used / max;
+  bar.className = ratio >= 0.9 ? "is-bad" : ratio >= 0.7 ? "is-warn" : "";
+}
+
 function metrics(id, items) {
   $(id).replaceChildren(
-    ...Object.entries(items).map(([name, value]) => {
-      const tile = document.createElement("div"),
-        number = document.createElement("strong");
+    ...items.map((item) => {
+      const tile = document.createElement("div");
+      const label = document.createElement("span");
+      const number = document.createElement("strong");
       tile.className = "metric";
-      number.className = "value";
-      number.textContent = value;
-      tile.append(name, number);
+      label.textContent = item.label;
+      number.className = "value" + (item.tone ? " " + item.tone : "");
+      number.textContent = String(item.value);
+      tile.append(label, number);
       return tile;
     }),
   );
 }
+
+function renderIntegrations(integrations) {
+  if (!integrations) return;
+  const authLabels = {
+    mixed: "单 Key + 多租户",
+    "multi-tenant": "多租户",
+    "single-key": "单 Key",
+    none: "未启用",
+  };
+  const imageText =
+    integrations.images.storage === "s3"
+      ? "S3 (" + integrations.images.addressingStyle + ", " + integrations.images.region + ")"
+      : "本地磁盘";
+  const embed = integrations.embedding;
+  const embedText = embed.enabled
+    ? [embed.provider, embed.model, embed.batchSize ? "batch=" + embed.batchSize : null]
+        .filter(Boolean)
+        .join(" · ")
+    : "未启用";
+  const rows = [
+    { label: "鉴权模式", value: authLabels[integrations.auth.mode] ?? integrations.auth.mode },
+    {
+      label: "租户 / 密钥数",
+      value: integrations.auth.tenantCount + " / " + integrations.auth.tenantKeyCount,
+    },
+    { label: "图片存储", value: imageText },
+    { label: "Embedding", value: embedText },
+  ];
+  if (embed.enabled && embed.effectiveChunkChars !== undefined && embed.effectiveChunkChars !== null) {
+    rows.push({
+      label: "切片阈值",
+      value: embed.effectiveChunkChars === 0 ? "关闭 (0)" : embed.effectiveChunkChars + " 字",
+    });
+  }
+  const card = embed.modelCard;
+  if (card) {
+    rows.push({ label: "模型上下文", value: card.contextTokens + " tok" });
+    if (card.rpmLimit || card.tpmLimit) {
+      const rpm = card.rpmLimit ? card.rpmLimit : "—";
+      const tpm = card.tpmLimit ? Math.round(card.tpmLimit / 1000) + "k" : "—";
+      rows.push({ label: "限流 RPM / TPM", value: rpm + " / " + tpm });
+    }
+  }
+  metrics("integrations", rows);
+}
+
+function renderPool(pool) {
+  if (!pool) {
+    $("pool-usage").textContent = "—";
+    setProgress("pool-bar", 0, 1);
+    $("pool").textContent = "当前后端未提供统计。";
+    return;
+  }
+  const total = pool.hits + pool.misses;
+  const hitRate = total ? ((100 * pool.hits) / total).toFixed(1) + "%" : "—";
+  $("pool-usage").textContent = pool.size + " / " + pool.limit;
+  setProgress("pool-bar", pool.size, pool.limit);
+  const rows = [
+    { label: "已用 / 上限", value: pool.size + " / " + pool.limit },
+    { label: "命中率", value: hitRate },
+    { label: "复用", value: pool.hits },
+    { label: "新建尝试", value: pool.misses },
+  ];
+  if (pool.active !== undefined) rows.push({ label: "活跃槽位", value: pool.active });
+  if (pool.idleEvictions !== undefined) {
+    rows.push({ label: "空闲回收", value: pool.idleEvictions });
+  }
+  if (pool.pendingVectors !== undefined) {
+    rows.push({
+      label: "待回填向量",
+      value: pool.pendingVectors,
+      tone: pool.pendingVectors > 0 ? "warn" : "ok",
+    });
+  }
+  metrics("pool", rows);
+}
+
 async function refresh() {
   if ($("refresh").disabled) return;
   $("refresh").disabled = true;
-  $("report").hidden = true;
   $("state").textContent = "正在读取…";
   try {
     const response = await fetch("/admin/status", {
@@ -37,84 +133,56 @@ async function refresh() {
       redirect: "error",
       signal: AbortSignal.timeout(10000),
     });
-    if (!response.ok)
+    if (!response.ok) {
       throw new Error(
         response.status === 401
           ? "管理密钥无效，请检查后重试。"
           : "读取失败 · HTTP " + response.status,
       );
+    }
     const { rss, heapUsed, scheduler, cache, pool, search, add, uptimeSeconds, integrations } =
       await response.json();
-    metrics("runtime", {
-      "进程 RSS": mib(rss),
-      "JS 堆已用": mib(heapUsed),
-      活跃读取: scheduler.activeReads,
-      前台任务: scheduler.foreground,
-      后台排队: scheduler.queuedBackground,
-      "HTTP 在途": add.active + search.active,
-    });
+    metrics("runtime", [
+      { label: "进程 RSS", value: mib(rss) },
+      { label: "JS 堆已用", value: mib(heapUsed) },
+      { label: "活跃读取", value: scheduler.activeReads },
+      { label: "前台任务", value: scheduler.foreground },
+      { label: "后台排队", value: scheduler.queuedBackground },
+      { label: "HTTP 在途", value: add.active + search.active },
+    ]);
     $("usage").textContent = mib(cache.total) + " / " + mib(cache.limit);
-    $("bar").max = cache.limit || 1;
-    $("bar").value = cache.total;
-    metrics("cache", {
-      向量: mib(cache.vectors),
-      候选: mib(cache.candidates),
-      原生打包: mib(cache.packing),
-      固定中: mib(cache.pinned),
-    });
+    setProgress("bar", cache.total, cache.limit);
+    metrics("cache", [
+      { label: "向量", value: mib(cache.vectors) },
+      { label: "候选", value: mib(cache.candidates) },
+      { label: "原生打包", value: mib(cache.packing) },
+      { label: "固定中", value: mib(cache.pinned) },
+    ]);
     for (const [id, r] of Object.entries({ search, add })) {
-      metrics(id, { 已完成: r.completed, 错误: r.errors, P50: ms(r.p50), P95: ms(r.p95) });
+      metrics(id, [
+        { label: "已完成", value: r.completed },
+        { label: "错误", value: r.errors, tone: r.errors > 0 ? "bad" : "" },
+        { label: "P50", value: ms(r.p50), tone: latencyClass(r.p50) },
+        { label: "P95", value: ms(r.p95), tone: latencyClass(r.p95) },
+      ]);
     }
-    if (pool) {
-      const total = pool.hits + pool.misses;
-      metrics("pool", {
-        "已用 / 上限": pool.size + " / " + pool.limit,
-        复用: pool.hits,
-        新建尝试: pool.misses,
-        命中率: total ? ((100 * pool.hits) / total).toFixed(1) + "%" : "—",
-      });
-    } else $("pool").textContent = "当前后端未提供统计。";
-    if (integrations) {
-      const authLabels = {
-        mixed: "单 Key + 多租户",
-        "multi-tenant": "多租户",
-        "single-key": "单 Key",
-        none: "未启用",
-      };
-      const imageText =
-        integrations.images.storage === "s3"
-          ? "S3 (" + integrations.images.addressingStyle + ", " + integrations.images.region + ")"
-          : "本地磁盘";
-      const embedText = integrations.embedding.enabled
-        ? [
-            integrations.embedding.provider,
-            integrations.embedding.model,
-            integrations.embedding.batchSize ? "batch=" + integrations.embedding.batchSize : null,
-          ]
-            .filter(Boolean)
-            .join(" · ")
-        : "未启用";
-      metrics("integrations", {
-        鉴权模式: authLabels[integrations.auth.mode] ?? integrations.auth.mode,
-        "租户 / 密钥数":
-          integrations.auth.tenantCount + " / " + integrations.auth.tenantKeyCount,
-        图片存储: imageText,
-        Embedding: embedText,
-      });
-    }
+    renderPool(pool);
+    renderIntegrations(integrations);
     $("state").textContent =
-      "更新于 " + new Date().toLocaleTimeString() + " · 已运行 " + uptimeSeconds + " 秒";
+      "更新于 " + new Date().toLocaleTimeString() + " · 已运行 " + uptimeSeconds + "s";
     $("report").hidden = false;
     $("auto").hidden = false;
     $("refresh").textContent = "刷新诊断";
   } catch (error) {
     stopAuto();
+    $("report").hidden = true;
     $("state").textContent = error.message;
   } finally {
     $("refresh").disabled = false;
   }
 }
-$("refresh").onclick = refresh;
+
+$("refresh").onclick = () => void refresh();
 $("auto").onclick = () => {
   if (autoTimer !== null) {
     stopAuto();

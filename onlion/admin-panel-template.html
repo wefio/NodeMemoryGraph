@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>NMG · 记忆 API 调试台</title>
+    <title>NMG · API 控制台</title>
     <link rel="stylesheet" href="/panel.css" />
     <script defer src="/api-panel.js"></script>
   </head>
@@ -13,48 +13,62 @@
         <div class="brand">
           <svg viewBox="0 0 36 36" aria-hidden="true">
             <path d="M6 26V9l24 17V9L6 26" />
-            <circle cx="6" cy="9" r="4" />
-            <circle cx="30" cy="26" r="4" />
-            <circle cx="30" cy="9" r="4" />
-            <circle cx="6" cy="26" r="4" /></svg
+            <circle cx="6" cy="9" r="3.5" fill="currentColor" />
+            <circle cx="30" cy="26" r="3.5" fill="currentColor" />
+            <circle cx="30" cy="9" r="3.5" fill="currentColor" />
+            <circle cx="6" cy="26" r="3.5" fill="currentColor" /></svg
           >NMG
         </div>
-        <h1>记忆 API 调试台</h1>
-        <button id="health" class="status" title="重新检查服务">
-          <i></i><span>连接中</span> ↻
-        </button>
+        <h1>API 控制台</h1>
+        <div class="header-right">
+          <button id="health" class="status" title="重新检查服务状态">
+            <i></i><span>连接中</span>
+          </button>
+        </div>
       </div>
     </header>
     <main class="wrap">
       <div class="connection">
-        <div><label>服务地址</label><code id="base"></code></div>
-        <div>
-          <label for="key">API 密钥</label
-          ><input
-            type="password"
-            id="key"
-            autocomplete="off"
-            placeholder="已启用鉴权时填写密钥，无需 Bearer 前缀"
-          />
+        <div class="field field-base">
+          <label>服务地址</label>
+          <div class="base-box" id="base"></div>
         </div>
+        <div class="field field-key">
+          <label for="key">API 密钥</label>
+          <div class="inline-group">
+            <input
+              type="password"
+              id="key"
+              autocomplete="off"
+              placeholder="填写密钥（无需 Bearer 前缀）"
+            />
+            <button id="check-auth" class="btn" type="button">验证密钥</button>
+          </div>
+        </div>
+        <span id="auth-state" class="pill" hidden></span>
       </div>
-      <p id="http-warn" class="bad" hidden>
-        当前页面通过非加密 HTTP 访问，输入的 API 密钥会明文传输；建议改用 SSH 隧道或 HTTPS。
+      <p id="http-warn" class="warn-banner" hidden>
+        当前页面通过非加密 HTTP 访问，API 密钥会明文传输；建议改用 SSH 隧道或 HTTPS。
       </p>
       <nav aria-label="接口">
-        <button data-path="/search" aria-pressed="true">检索记忆</button>
-        <button data-path="/add" aria-pressed="false">写入记忆</button>
-        <button data-path="/health" aria-pressed="false">健康检查</button>
+        <button data-path="/search" aria-pressed="true">检索 /search</button>
+        <button data-path="/add" aria-pressed="false">写入 /add</button>
+        <button data-path="/delete" aria-pressed="false">删除 /delete</button>
+        <button data-path="/health" aria-pressed="false">健康 /health</button>
       </nav>
       <div class="endpoint">
-        <b id="method">POST</b><code id="path">/search</code><span id="help"></span>
+        <b id="method" class="method-badge">POST</b>
+        <code id="path">/search</code>
+        <span id="help"></span>
       </div>
       <div class="grid">
-        <section>
-          <div class="row">
+        <section class="panel">
+          <div class="panel-head">
             <h2>请求正文</h2>
-            <small>JSON</small><button id="format" class="link">格式化</button
-            ><button id="reset" class="link">重置示例</button>
+            <span class="pill">JSON</span>
+            <span class="spacer"></span>
+            <button id="format" class="link" type="button">格式化</button>
+            <button id="reset" class="link" type="button">重置示例</button>
           </div>
           <textarea
             id="payload"
@@ -62,45 +76,36 @@
             spellcheck="false"
             autocomplete="off"
           ></textarea>
-          <div class="row bottom">
-            <button id="run" class="primary">发送请求 <span>↗</span></button
-            ><button class="link" id="curl">复制 cURL</button>
+          <div class="panel-foot">
+            <button id="run" class="btn-primary" type="button">发送请求 <span>↗</span></button>
+            <button class="link" id="curl" type="button">复制 cURL</button>
           </div>
         </section>
-        <section>
-          <div class="row">
+        <section class="panel">
+          <div class="panel-head">
             <h2>响应</h2>
-            <output id="meta"></output><button id="view" class="link" hidden>查看渲染文本</button
-            ><button id="copy" class="link" disabled>复制响应</button>
+            <output id="meta" class="pill" hidden></output>
+            <span class="spacer"></span>
+            <div class="segmented" id="view-switch" hidden>
+              <button id="mode-json" type="button" aria-pressed="true">JSON</button>
+              <button id="mode-rendered" type="button" aria-pressed="false">渲染文本</button>
+            </div>
+            <button id="undo-add" class="btn btn-sm btn-danger" type="button" hidden>
+              撤销本次写入
+            </button>
+            <button id="copy" class="link" type="button" disabled>复制</button>
           </div>
           <div class="empty" id="empty">
-            <svg viewBox="0 0 176 96" aria-hidden="true">
-              <g stroke="currentColor" fill="none">
-                <path
-                  d="M12 50 51 18 90 46 47 79 12 50M51 18 47 79M90 46 131 15 162 47 133 81 90 46M131 15 133 81M12 50 162 47"
-                />
-                <circle cx="90" cy="46" r="18" stroke-dasharray="3 4" />
-              </g>
-              <g fill="currentColor">
-                <circle cx="12" cy="50" r="4" />
-                <circle cx="51" cy="18" r="5" />
-                <circle cx="47" cy="79" r="4" />
-                <circle cx="131" cy="15" r="4" />
-                <circle cx="162" cy="47" r="4" />
-                <circle cx="133" cy="81" r="5" />
-              </g>
-              <circle cx="90" cy="46" r="8" fill="#88baff" />
-            </svg>
             <strong>等待请求</strong>
-            <p>发送后在这里查看结果和耗时</p>
+            <p>发送后在此查看状态码、耗时与响应内容</p>
           </div>
           <pre hidden id="result" tabindex="0"></pre>
         </section>
       </div>
       <p id="notice" role="status"></p>
       <footer>
-        按 Ctrl / ⌘ + Enter 发送请求。密钥只用于当前页面的同源请求，复制的 cURL
-        使用环境变量代替密钥。
+        快捷键 Ctrl / ⌘ + Enter 发送。密钥仅用于当前页面的同源请求，复制的 cURL 使用
+        <code>${NMG_API_KEY}</code> 占位。
       </footer>
     </main>
   </body>
