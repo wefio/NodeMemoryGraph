@@ -10,7 +10,7 @@ Queries and durable backfill share requests, tokens and in-flight slots within a
 
 ## Proposal
 
-The [pure planner](../../../evals/concurrency/embedding-plan.ts) consumes numbers. The [controller](../../../evals/concurrency/embedding-control.ts) estimates state from starts and completions, accepts optional external capacity samples and handles admission, feedback and backoff. Probes run outside the request path. Per domain there are fixed scalar counters and three RTT bands. Each decision and observation takes O(1) work, excluding queues, active permits and input encoding.
+The [pure planner](../../../src/providers/embedding-providers/admission-plan.ts) consumes numbers. The [controller](../../../src/providers/embedding-providers/admission-control.ts) estimates state from starts and completions, accepts optional external capacity samples and handles admission, feedback and backoff. Per domain there are fixed scalar counters and three RTT bands. Each decision and observation takes O(1) work, excluding queues, active permits and input encoding.
 
 ### Conditional optimum for known capacity
 
@@ -73,7 +73,7 @@ Assume waiting precedes one equivalent service interval, equally spaced arrivals
 
 1. The [HTTP backfill loop](../../../src/host/http/memory-http-service.ts) retains the oldest ready time, arrival estimate and compatible count outside the task. Reread pending entries on wake and use the [cross-namespace batcher](../../../src/host/http/embedding-piggyback-batcher.ts). Hold no SQLite transaction, scheduler slot or frozen input list while waiting. Preserve namespace writes and cancellation. Queries skip linger.
 2. The [client](../../../src/providers/openai-embedding.ts) supplies costs after splitting, templating and deduplication. Split individual inputs by contextTokens. Respect card and learned batch limits, request token ceilings and payable bucket charges. Retries rejoin the queue.
-3. The current pool key includes origin, credential and concurrency. Share admission and a hard bucket at the actual provider quota boundary to avoid duplicate budgets across concurrency settings. Producer parallelism also limits H. The simulated 24 is experimental. One process cannot enforce a peer's behavior.
+3. The transport shares a pool by origin and API key across concurrency settings. It configures an admission cap of at least 24. Producer parallelism can still limit actual occupancy. One process cannot enforce a peer's behavior.
 4. The [transport](../../../src/providers/embedding-providers/http.ts) supplies attempt status, cancellation, network errors and parsed Retry-After. Success/failure telemetry alone is insufficient. Use one interruptible timer per domain. Reevaluate on head cancellation, completion, a new query, external samples and deadlines. Preserve caller fallback when the delay exceeds its budget and leave unfinished backfill durable.
 
 ```ts
@@ -95,7 +95,9 @@ Fixed width misses changes in cost and RTT. Raw Vegas can mistake network jitter
 
 ## Acceptance criteria
 
-The [run record](../../experiments/runtime/embedding-admission-2026-12-31.md) and [independent enumeration and state tests](../../../evals/concurrency/embedding-control.test.ts) cover model solutions, single-slot rotation, cooldown, drift and the three main loads. Production use still needs real queueing, encoding, cancellation, deadline, cross-namespace and resource checks. This proposal validates the algorithm only.
+The [run record](../../experiments/runtime/embedding-admission-2026-12-31.md) and [independent enumeration and state tests](../../../evals/concurrency/embedding-control.test.ts) cover model solutions, single-slot rotation, cooldown, drift and the three main loads.
+
+Keep the [external capacity estimator](../../../evals/concurrency/embedding-capacity.ts) in evaluation. The [paired study](../../experiments/runtime/embedding-capacity-2026-12-31.md) found lower aggregate throughput when two clients adapted to the same bucket. Reconsider feeding samples to the transport once observations can distinguish the limiting resource and shared-key replay shows a repeatable net benefit including recovery, retries and query tail latency.
 
 ## Risks
 
