@@ -4,6 +4,7 @@ import { getRuntimeScheduler } from "../../compute/runtime/scheduler.ts";
 import type { MemoryEngine } from "../../engine/engine.ts";
 import type { MemoryQueryOptions } from "../../engine/hydration.ts";
 import type { MemoryInput } from "../../engine/model.ts";
+import type { MemoryVectorDocument, MemoryVectorIndex } from "../../backends/backend.ts";
 import { saveEmbeddedDocuments } from "../../backends/vector-backfill.ts";
 import {
   sortResultsBySessionRelevance,
@@ -211,6 +212,11 @@ export class HttpMemoryService {
     asyncBackfill?: boolean;
     backfillLimit?: number;
     onVectorsEmbedded?: (count: number) => void;
+    embedBatch?: (
+      vectorIndex: MemoryVectorIndex,
+      docs: readonly MemoryVectorDocument[],
+      signal: AbortSignal,
+    ) => Promise<void>;
     isDeferredEmbedding?: (error: unknown) => boolean;
     searchGraph?: ComputeGraphSpec;
     rerankGraph?: ComputeGraphSpec | false;
@@ -308,8 +314,12 @@ export class HttpMemoryService {
             if (!this.client || this.backfillClosed) return;
             const docs = vectorIndex.pending(this.client.indexId, this.backfillLimit);
             if (!docs.length) return;
-            await saveEmbeddedDocuments(vectorIndex, this.client, docs, signal);
-            this.options.onVectorsEmbedded?.(docs.length);
+            if (this.options.embedBatch) {
+              await this.options.embedBatch(vectorIndex, docs, signal);
+            } else {
+              await saveEmbeddedDocuments(vectorIndex, this.client, docs, signal);
+              this.options.onVectorsEmbedded?.(docs.length);
+            }
             wrote = true;
           },
           { priority: "background", effect: "write", label: "http_vector_backfill" },
