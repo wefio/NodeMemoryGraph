@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { setTimeout as sleep } from "node:timers/promises";
 import type { ComputeGraphSpec } from "../../compute/compute-graph.ts";
 import { getRuntimeScheduler } from "../../compute/runtime/scheduler.ts";
 import type { MemoryEngine } from "../../engine/engine.ts";
@@ -258,6 +259,10 @@ export class HttpMemoryService {
   private backfillInFlight: Promise<void> | null = null;
   private backfillReschedule = false;
   private backfillClosed = false;
+  private oldestPendingAtMs: number | null = null;
+  private arrivalRatePerMs = 0;
+  private lastArrivalAtMs: number | null = null;
+  private avgDocTokens = 100;
 
   get isBackfilling(): boolean {
     return this.backfillInFlight !== null;
@@ -306,6 +311,43 @@ export class HttpMemoryService {
     }
   }
 
+  private recordBackfillArrival(inputs: readonly MemoryInput[]): void {
+    const now = Date.now();
+    this.oldestPendingAtMs ??= now;
+    if (this.lastArrivalAtMs !== null) {
+      const elapsed = Math.max(1, now - this.lastArrivalAtMs);
+      const instant = inputs.length / elapsed;
+      this.arrivalRatePerMs =
+        this.arrivalRatePerMs > 0 ? this.arrivalRatePerMs * 0.7 + instant * 0.3 : instant;
+    }
+    this.lastArrivalAtMs = now;
+    let totalTokens = 0;
+    for (const input of inputs) {
+      totalTokens += Math.max(1, Math.ceil(input.statement.length / 2.2));
+    }
+    const batchMean = inputs.length > 0 ? totalTokens / inputs.length : this.avgDocTokens;
+    this.avgDocTokens = this.avgDocTokens * 0.8 + batchMean * 0.2;
+  }
+
+  private async maybeLingerBackfill(signal: AbortSignal): Promise<void> {
+    if (this.options.asyncBackfill !== true || !this.client?.backgroundLingerMs) return;
+    const depth = this.pendingVectorCount();
+    const batchSize = this.client.batchSize ?? 10;
+    if (depth <= 0 || depth >= batchSize || !(this.arrivalRatePerMs > 0)) return;
+    const ageMs = Math.max(0, Date.now() - (this.oldestPendingAtMs ?? Date.now()));
+    const waitMs = Math.min(
+      30,
+      this.client.backgroundLingerMs({
+        depth,
+        ageMs,
+        itemTokens: this.avgDocTokens,
+        arrivalsPerMs: this.arrivalRatePerMs,
+        batchSize,
+      }),
+    );
+    if (waitMs > 0) await sleep(waitMs, undefined, { signal });
+  }
+
   /** Returns true when a batch was embedded and saved, false when idle or after a recorded error. */
   private async runSingleBackfillBatch(
     vectorIndex: NonNullable<MemoryEngine["backend"]["vectorIndex"]>,
@@ -316,6 +358,8 @@ export class HttpMemoryService {
         getRuntimeScheduler().runTask(
           async (signal) => {
             if (!this.client || this.backfillClosed) return;
+            await this.maybeLingerBackfill(signal);
+            if (!this.client || this.backfillClosed) return;
             const docs = vectorIndex.pending(this.client.indexId, this.backfillLimit);
             if (!docs.length) return;
             if (this.options.embedBatch) {
@@ -324,6 +368,7 @@ export class HttpMemoryService {
               await saveEmbeddedDocuments(vectorIndex, this.client, docs, signal);
               this.options.onVectorsEmbedded?.(docs.length);
             }
+            if (this.pendingVectorCount() === 0) this.oldestPendingAtMs = null;
             wrote = true;
           },
           { priority: "background", effect: "write", label: "http_vector_backfill" },
@@ -425,6 +470,7 @@ export class HttpMemoryService {
     // backfills them, which is strictly better than failing the write.
     if (this.client) {
       if (this.options.asyncBackfill === true && !this.options.isDeferredEmbedding) {
+        this.recordBackfillArrival(inputs);
         void this.scheduleBackfill();
       } else if (this.engine.backend.vectorIndex) {
         await this.runSingleBackfillBatch(this.engine.backend.vectorIndex);

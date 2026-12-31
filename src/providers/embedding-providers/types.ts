@@ -18,6 +18,14 @@ export interface QueryCacheSnapshot {
   readonly misses: number;
 }
 
+export interface BackgroundLingerInput {
+  readonly depth: number;
+  readonly ageMs: number;
+  readonly itemTokens: number;
+  readonly arrivalsPerMs: number;
+  readonly batchSize?: number;
+}
+
 export interface EmbeddingClient {
   readonly indexId: string;
   readonly model: string;
@@ -32,6 +40,8 @@ export interface EmbeddingClient {
   readonly mrlPrefixDim?: number;
   /** Resolved embedding model card metadata, when available. */
   readonly modelCard?: EmbeddingModelCard;
+  /** Optional adaptive background microbatch linger duration in ms. */
+  backgroundLingerMs?(input: BackgroundLingerInput): number;
   queryCacheSnapshot?(): QueryCacheSnapshot;
   embed(inputs: string[], options?: EmbeddingRequestOptions): Promise<number[][]>;
   embedDocuments(inputs: string[], options?: EmbeddingRequestOptions): Promise<number[][]>;

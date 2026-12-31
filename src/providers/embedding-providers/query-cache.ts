@@ -96,6 +96,7 @@ export function withQueryCache(
     get modelCard() {
       return client.modelCard;
     },
+    backgroundLingerMs: client.backgroundLingerMs?.bind(client),
     embed: client.embed.bind(client),
     queryCacheSnapshot: () => cache.snapshot(),
     embedDocuments: client.embedDocuments.bind(client),

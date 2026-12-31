@@ -202,7 +202,7 @@ export function deriveBackfillLimitFromCard(card: EmbeddingModelCard): number {
 
 /** Derive parallel split-chunk HTTP concurrency from model RPM/TPM limits. */
 export function deriveChunkConcurrencyFromCard(card: EmbeddingModelCard): number {
-  if ((card.tpmLimit ?? 0) >= 1_000_000 && (card.rpmLimit ?? 0) >= 1_000) return 6;
+  if ((card.tpmLimit ?? 0) >= 1_000_000 && (card.rpmLimit ?? 0) >= 1_000) return 16;
   if (
     (card.rpmLimit !== undefined && card.rpmLimit < 300) ||
     (card.tpmLimit !== undefined && card.tpmLimit < 200_000)
