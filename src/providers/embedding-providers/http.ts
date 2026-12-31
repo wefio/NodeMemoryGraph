@@ -14,11 +14,88 @@ export function embeddingHttpTransport(url: string, key: string | undefined, con
   return transport;
 }
 
+export interface EmbeddingRateLimit {
+  readonly rpmLimit?: number;
+  readonly tpmLimit?: number;
+  readonly estimatedTokens?: number;
+}
+
+const RATE_LIMIT_SAFETY_FACTOR = 0.85;
+
+function hasRateLimit(rateLimit: EmbeddingRateLimit | undefined): rateLimit is EmbeddingRateLimit {
+  if (!rateLimit) return false;
+  return Boolean(
+    (rateLimit.rpmLimit && rateLimit.rpmLimit > 0) ||
+    (rateLimit.tpmLimit && rateLimit.tpmLimit > 0),
+  );
+}
+
+function bucketWaitMs(remaining: number, cost: number, capacity: number): number {
+  if (capacity <= 0 || remaining >= cost) return 0;
+  return ((cost - remaining) / capacity) * 60_000;
+}
+
+/** Lightweight RPM + TPM token-bucket pacer with safety margin. */
+export class EmbeddingRateLimiter {
+  private requestTokens = 0;
+  private tokenTokens = 0;
+  private lastRefillMs: number | undefined;
+  private rpmCapacity = 0;
+  private tpmCapacity = 0;
+
+  private refill(rateLimit: EmbeddingRateLimit, nowMs: number): void {
+    const effectiveRpm =
+      rateLimit.rpmLimit && rateLimit.rpmLimit > 0
+        ? rateLimit.rpmLimit * RATE_LIMIT_SAFETY_FACTOR
+        : 0;
+    const effectiveTpm =
+      rateLimit.tpmLimit && rateLimit.tpmLimit > 0
+        ? rateLimit.tpmLimit * RATE_LIMIT_SAFETY_FACTOR
+        : 0;
+    if (this.lastRefillMs === undefined) {
+      this.rpmCapacity = effectiveRpm;
+      this.tpmCapacity = effectiveTpm;
+      this.requestTokens = effectiveRpm;
+      this.tokenTokens = effectiveTpm;
+      this.lastRefillMs = nowMs;
+      return;
+    }
+    const elapsedMin = Math.max(0, nowMs - this.lastRefillMs) / 60_000;
+    this.lastRefillMs = nowMs;
+    this.rpmCapacity = effectiveRpm;
+    this.tpmCapacity = effectiveTpm;
+    if (effectiveRpm > 0) {
+      this.requestTokens = Math.min(effectiveRpm, this.requestTokens + elapsedMin * effectiveRpm);
+    }
+    if (effectiveTpm > 0) {
+      this.tokenTokens = Math.min(effectiveTpm, this.tokenTokens + elapsedMin * effectiveTpm);
+    }
+  }
+
+  /** Returns wait time in ms before dispatching; reserves quota immediately when 0. */
+  reserve(rateLimit: EmbeddingRateLimit | undefined, nowMs = Date.now()): number {
+    if (!hasRateLimit(rateLimit)) return 0;
+    this.refill(rateLimit, nowMs);
+    const tokenCost = Math.min(
+      this.tpmCapacity || Infinity,
+      Math.max(1, rateLimit.estimatedTokens ?? 1),
+    );
+    const rpmWait = bucketWaitMs(this.requestTokens, 1, this.rpmCapacity);
+    const tpmWait = bucketWaitMs(this.tokenTokens, tokenCost, this.tpmCapacity);
+    const waitMs = Math.ceil(Math.max(rpmWait, tpmWait));
+    if (waitMs > 0) return waitMs;
+    if (this.rpmCapacity > 0) this.requestTokens -= 1;
+    if (this.tpmCapacity > 0) this.tokenTokens -= tokenCost;
+    return 0;
+  }
+}
+
 type RequestOptions = {
   timeoutMs: number;
   signal?: AbortSignal;
   background: boolean;
   retry?: boolean;
+  rateLimit?: EmbeddingRateLimit;
   observation?: { model: string; observe: EmbeddingAttemptObserver };
 };
 
@@ -45,6 +122,7 @@ class EmbeddingHttpTransport {
   private active = 0;
   private background = 0;
   private throttleUntil = 0;
+  private readonly rateLimiter = new EmbeddingRateLimiter();
   private readonly queries = new Set<Waiter>();
   private readonly documents = new Set<Waiter>();
 
@@ -85,7 +163,8 @@ class EmbeddingHttpTransport {
       let backoff: number;
       try {
         signal.throwIfAborted();
-        backoff = this.throttleUntil - Date.now();
+        const rateWait = this.rateLimiter.reserve(options.rateLimit);
+        backoff = Math.max(this.throttleUntil - Date.now(), rateWait);
         if (backoff <= 0) {
           const run = () => abortable(this.fetchJson<T>(url, init, signal, retryDelay), signal);
           return await (options.observation

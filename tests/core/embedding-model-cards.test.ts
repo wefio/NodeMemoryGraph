@@ -1,0 +1,96 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  deriveChunkCharsFromCard,
+  estimateEmbeddingTokens,
+  resolveEmbeddingModelCard,
+} from "../../src/providers/embedding-model-cards.ts";
+import { EmbeddingRateLimiter } from "../../src/providers/embedding-providers/http.ts";
+import { OpenAIEmbeddingClient } from "../../src/providers/openai-embedding.ts";
+import { resolveEmbedChunkChars } from "../../src/providers/text-chunking.ts";
+
+test("resolveEmbeddingModelCard normalizes names and applies env overrides", () => {
+  const v4 = resolveEmbeddingModelCard("text-embedding-v4", {});
+  assert.ok(v4);
+  assert.equal(v4.contextTokens, 8192);
+  assert.equal(v4.maxBatchSize, 10);
+  assert.equal(v4.rpmLimit, 1800);
+  assert.equal(v4.tpmLimit, 1_200_000);
+  assert.equal(v4.defaultDimensions, 1024);
+
+  const qwen = resolveEmbeddingModelCard("Qwen/Qwen3-Embedding-0.6B", {});
+  assert.ok(qwen);
+  assert.equal(qwen.contextTokens, 32768);
+  assert.equal(qwen.maxBatchSize, 32);
+
+  const bge = resolveEmbeddingModelCard("BAAI/bge-small-en-v1.5", {});
+  assert.ok(bge);
+  assert.equal(bge.contextTokens, 512);
+  assert.equal(bge.maxBatchSize, 32);
+
+  assert.equal(resolveEmbeddingModelCard("unknown-local-model", {}), undefined);
+
+  const overridden = resolveEmbeddingModelCard("unknown-local-model", {
+    NMG_EMBED_CONTEXT_TOKENS: "4096",
+    NMG_EMBED_MAX_BATCH_SIZE: "16",
+    NMG_EMBED_RPM_LIMIT: "600",
+    NMG_EMBED_TPM_LIMIT: "200000",
+  });
+  assert.ok(overridden);
+  assert.equal(overridden.contextTokens, 4096);
+  assert.equal(overridden.maxBatchSize, 16);
+  assert.equal(overridden.rpmLimit, 600);
+  assert.equal(overridden.tpmLimit, 200_000);
+});
+
+test("resolveEmbedChunkChars derives from model card and honors explicit env override", () => {
+  assert.equal(deriveChunkCharsFromCard({ id: "long", contextTokens: 8192, maxBatchSize: 10 }), 0);
+  assert.equal(
+    deriveChunkCharsFromCard({ id: "short", contextTokens: 512, maxBatchSize: 32 }),
+    1536,
+  );
+  assert.equal(
+    deriveChunkCharsFromCard({ id: "mid", contextTokens: 2048, maxBatchSize: 25 }),
+    2000,
+  );
+
+  assert.equal(resolveEmbedChunkChars({ NMG_EMBED_MODEL: "text-embedding-v4" }), 0);
+  assert.equal(resolveEmbedChunkChars({ NMG_EMBED_MODEL: "BAAI/bge-small-en-v1.5" }), 1536);
+  assert.equal(
+    resolveEmbedChunkChars({ NMG_EMBED_MODEL: "text-embedding-v4", NMG_EMBED_CHUNK_CHARS: "256" }),
+    256,
+  );
+  assert.equal(resolveEmbedChunkChars({}), 2000);
+});
+
+test("OpenAIEmbeddingClient defaults batchSize from resolved model card", () => {
+  const v4 = new OpenAIEmbeddingClient({ model: "text-embedding-v4", profile: "plain" });
+  assert.equal(v4.batchSize, 10);
+  assert.equal(v4.modelCard?.rpmLimit, 1800);
+
+  const openaiSmall = new OpenAIEmbeddingClient({
+    model: "text-embedding-3-small",
+    profile: "plain",
+  });
+  assert.equal(openaiSmall.batchSize, 2048);
+
+  const explicit = new OpenAIEmbeddingClient({
+    model: "text-embedding-3-small",
+    profile: "plain",
+    batchSize: 64,
+  });
+  assert.equal(explicit.batchSize, 64);
+});
+
+test("EmbeddingRateLimiter paces RPM and TPM bursts with safety margin and refills over time", () => {
+  const limiter = new EmbeddingRateLimiter();
+  const limit = { rpmLimit: 10, tpmLimit: 1000, estimatedTokens: 500 };
+  // Effective capacity = 8.5 requests, 850 tokens.
+  assert.equal(limiter.reserve(limit, 0), 0); // consumes 500 tokens -> 350 left
+  const waitMs = limiter.reserve(limit, 0); // needs 500 tokens, only 350 left -> wait > 0
+  assert.ok(waitMs > 0);
+  // After 15 seconds (25% of 1 min -> +212.5 tokens), 562.5 >= 500 -> allowed immediately.
+  assert.equal(limiter.reserve(limit, 15_000), 0);
+
+  assert.equal(estimateEmbeddingTokens(["a".repeat(22), "hi"]), 11);
+});

@@ -10,12 +10,30 @@ import {
   type OpenAIEmbeddingRow,
 } from "./embedding-providers/formats.ts";
 import { EmbeddingHttpError, embeddingHttpTransport } from "./embedding-providers/http.ts";
+import {
+  estimateEmbeddingTokens,
+  resolveEmbeddingModelCard,
+  type EmbeddingModelCard,
+} from "./embedding-model-cards.ts";
 import type {
   EmbeddingAttemptObserver,
   EmbeddingRequestOptions,
 } from "./embedding-providers/types.ts";
 
 export type EmbeddingProfileName = "bge-en" | "plain" | "qwen3";
+
+function buildCardRateLimit(card: EmbeddingModelCard | undefined, inputs: readonly string[]) {
+  if (!card || (!card.rpmLimit && !card.tpmLimit)) return undefined;
+  return {
+    rpmLimit: card.rpmLimit,
+    tpmLimit: card.tpmLimit,
+    estimatedTokens: estimateEmbeddingTokens(inputs),
+  };
+}
+
+function initialBatchSize(explicit: number | undefined, card: EmbeddingModelCard | undefined) {
+  return Math.max(1, Math.floor(explicit ?? card?.maxBatchSize ?? 10));
+}
 
 function normalizeMrlPrefixDim(value?: number): number | undefined {
   return value !== undefined && Number.isInteger(value) && value > 0 ? value : undefined;
@@ -36,6 +54,8 @@ export interface OpenAIEmbeddingClientOptions {
   queryBody?: Record<string, unknown>;
   /** Maximum inputs per HTTP request; the client splits larger calls. */
   batchSize?: number;
+  /** Optional model card providing context window, batch cap, and RPM/TPM limits. */
+  modelCard?: EmbeddingModelCard;
   /** How many split requests may be in flight at once (default 4). */
   chunkConcurrency?: number;
   documentBody?: Record<string, unknown>;
@@ -79,6 +99,7 @@ export class OpenAIEmbeddingClient {
   readonly providerIdentity: string;
   readonly dimensions?: number;
   readonly mrlPrefixDim?: number;
+  readonly modelCard?: EmbeddingModelCard;
   private requestBatchSize: number;
   readonly chunkConcurrency: number;
   readonly profile: EmbeddingProfileName;
@@ -100,7 +121,8 @@ export class OpenAIEmbeddingClient {
     this.model = rawModel.replace(/^BAAI\//i, "");
     this.dimensions = options.dimensions;
     this.mrlPrefixDim = normalizeMrlPrefixDim(options.mrlPrefixDim);
-    this.requestBatchSize = Math.max(1, Math.floor(options.batchSize ?? 10));
+    this.modelCard = options.modelCard ?? resolveEmbeddingModelCard(rawModel);
+    this.requestBatchSize = initialBatchSize(options.batchSize, this.modelCard);
     this.chunkConcurrency = Math.max(1, Math.floor(options.chunkConcurrency ?? 4));
     this.profile = options.profile ?? "qwen3";
     this.queryInstruction =
@@ -307,6 +329,7 @@ export class OpenAIEmbeddingClient {
         background,
         timeoutMs: this.timeoutMs,
         signal,
+        rateLimit: buildCardRateLimit(this.modelCard, inputs),
         observation: this.observeAttempt && {
           model: typeof extraBody.model === "string" ? extraBody.model : this.#apiModel,
           observe: this.observeAttempt,

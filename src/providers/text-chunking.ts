@@ -1,3 +1,5 @@
+import { deriveChunkCharsFromCard, resolveEmbeddingModelCard } from "./embedding-model-cards.ts";
+
 export const DEFAULT_EMBED_CHUNK_CHARS = 2000;
 export const MAX_EMBED_WINDOWS = 10;
 
@@ -8,17 +10,20 @@ const SNAP_BOUNDARIES = ["\n", ". ", "? ", "! ", "。", "；", "，"];
 /** Resolves the configured character window for blind-spot sub-chunking (`0` disables splitting). */
 export function resolveEmbedChunkChars(env: NodeJS.ProcessEnv = process.env): number {
   const raw = env.NMG_EMBED_CHUNK_CHARS?.trim();
-  if (!raw) return DEFAULT_EMBED_CHUNK_CHARS;
-  const parsed = Number(raw);
-  if (parsed === 0) return 0;
-  if (
-    Number.isInteger(parsed) &&
-    parsed >= MIN_EMBED_CHUNK_CHARS &&
-    parsed <= MAX_EMBED_CHUNK_CHARS
-  ) {
-    return parsed;
+  if (raw) {
+    const parsed = Number(raw);
+    if (parsed === 0) return 0;
+    if (
+      Number.isInteger(parsed) &&
+      parsed >= MIN_EMBED_CHUNK_CHARS &&
+      parsed <= MAX_EMBED_CHUNK_CHARS
+    ) {
+      return parsed;
+    }
+    return DEFAULT_EMBED_CHUNK_CHARS;
   }
-  return DEFAULT_EMBED_CHUNK_CHARS;
+  const card = resolveEmbeddingModelCard(env.NMG_EMBED_MODEL, env);
+  return card ? deriveChunkCharsFromCard(card) : DEFAULT_EMBED_CHUNK_CHARS;
 }
 
 /** Splits English and CJK text into normalized non-empty sentence units in order. */
