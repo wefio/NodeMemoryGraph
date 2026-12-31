@@ -43,6 +43,7 @@ import {
   ftsTermExpressions,
   surfaceTrigramExpression,
 } from "../../engine/operators/search-ranking.ts";
+import { acquireSharedSqliteHub, type SharedSqliteHub } from "./sqlite-connection-hub.ts";
 import {
   deleteSqliteMemories,
   findSqliteMemoryIdsByMarker,
@@ -157,6 +158,7 @@ export function activatedLocalMemory(path: string): string | undefined {
 export class SqliteMemoryBackend implements MemoryBackend {
   readonly kind = "sqlite" as const;
   private readonly writer: DatabaseSync;
+  private readonly sharedHub?: SharedSqliteHub;
   private readonly readers = new Map<MemoryReadView, DatabaseSync>();
   private readonly idleReaders: DatabaseSync[] = [];
   private closed = false;
@@ -182,6 +184,7 @@ export class SqliteMemoryBackend implements MemoryBackend {
     namespace: string,
     requestScoped = false,
     vectorOptions?: SqliteMemoryVectorsOptions,
+    sharedConnections = false,
   ) {
     this.path = path;
     this.requestScoped = requestScoped;
@@ -190,7 +193,8 @@ export class SqliteMemoryBackend implements MemoryBackend {
     if (path === ":memory:")
       throw new Error("Snapshot reads require a file-backed memory database");
     mkdirSync(dirname(path), { recursive: true });
-    this.writer = openVectorDatabase(path);
+    this.sharedHub = sharedConnections ? acquireSharedSqliteHub(path) : undefined;
+    this.writer = this.sharedHub ? this.sharedHub.writer : openVectorDatabase(path);
     try {
       this.initializeSchema();
       this.vectorIndex = new SqliteMemoryVectors(
@@ -202,21 +206,27 @@ export class SqliteMemoryBackend implements MemoryBackend {
       );
       this.secretStore = new SqliteSecretStore(this.writer, namespace);
     } catch (error) {
-      this.writer.close();
+      if (this.sharedHub) this.sharedHub.release();
+      else this.writer.close();
       throw error;
     }
   }
 
   private initializeSchema(): void {
-    this.writer.exec(`PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=5000;
-      PRAGMA wal_autocheckpoint=4000; PRAGMA cache_size=-16000; PRAGMA temp_store=MEMORY;`);
-    ensureAuthoritativeRelationalSchema(this.writer, this.namespace);
-    ensureSqliteTextIndexes(this.writer);
-    ensureSqliteLeafGroups(this.writer);
+    if (!this.sharedHub || !this.sharedHub.schemaInitialized) {
+      this.writer
+        .exec(`PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=5000;
+        PRAGMA wal_autocheckpoint=1000; PRAGMA cache_size=-4000;
+        PRAGMA journal_size_limit=67108864; PRAGMA temp_store=MEMORY;`);
+      ensureAuthoritativeRelationalSchema(this.writer, this.namespace);
+      ensureSqliteTextIndexes(this.writer);
+      ensureSqliteLeafGroups(this.writer);
+      ensureSqliteMemoryChains(this.writer);
+      ensureSqliteMemoryAssociations(this.writer);
+      ensureSqliteImplicitCf(this.writer);
+      if (this.sharedHub) this.sharedHub.schemaInitialized = true;
+    }
     this.writer.prepare("INSERT OR IGNORE INTO nmg_memory_head VALUES (?, 0)").run(this.namespace);
-    ensureSqliteMemoryChains(this.writer);
-    ensureSqliteMemoryAssociations(this.writer);
-    ensureSqliteImplicitCf(this.writer);
   }
 
   cfNeighbors(view: MemoryReadView, seedIds: readonly string[], limit?: number) {
@@ -240,7 +250,9 @@ export class SqliteMemoryBackend implements MemoryBackend {
       this.readers.set(view, this.writer);
       return view;
     }
-    const db = this.idleReaders.pop() ?? openVectorDatabase(this.path, true);
+    const db = this.sharedHub
+      ? this.sharedHub.acquireReader()
+      : (this.idleReaders.pop() ?? openVectorDatabase(this.path, true));
     try {
       db.exec("PRAGMA query_only=ON; BEGIN");
       const revision = this.revision(db);
@@ -1020,7 +1032,9 @@ export class SqliteMemoryBackend implements MemoryBackend {
       db.close();
       return;
     }
-    if (!this.closed && this.idleReaders.length < MAX_IDLE_READERS) {
+    if (this.sharedHub) {
+      this.sharedHub.releaseReader(db);
+    } else if (!this.closed && this.idleReaders.length < MAX_IDLE_READERS) {
       this.idleReaders.push(db);
     } else {
       db.close();
@@ -1208,7 +1222,8 @@ export class SqliteMemoryBackend implements MemoryBackend {
     if (this.closed) return;
     for (const view of [...this.readers.keys()]) await this.closeRead(view);
     while (this.idleReaders.length > 0) this.idleReaders.pop()?.close();
-    this.writer.close();
+    if (this.sharedHub) this.sharedHub.release();
+    else this.writer.close();
     this.closed = true;
     this.snapshot = undefined;
     this.liveCandidates = undefined;

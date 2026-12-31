@@ -39,6 +39,8 @@ export interface LocalMemoryHttpConfig {
   asyncVectorBackfill?: boolean;
   /** Evict idle SQLite backends after this many ms (default 10 minutes; 0 disables). */
   backendPoolIdleTtlMs?: number;
+  /** Maximum cached namespace backends in the HTTP pool (default 64). */
+  backendPoolSize?: number;
   /** Optional L2 adapter overrides layered over shared L1 config. */
   l2Overrides?: NmgLayerConfig;
   effectiveConfigIdentity?: string;
@@ -137,6 +139,7 @@ function parseHttpOptionalOptions(config: JsonObject): Partial<LocalMemoryHttpCo
     associativeTail: optionalBooleanOption(config, "associativeTail"),
     asyncVectorBackfill: optionalBooleanOption(config, "asyncVectorBackfill"),
     backendPoolIdleTtlMs: optionalIntegerOption(config, "backendPoolIdleTtlMs", 0, 86_400_000),
+    backendPoolSize: optionalIntegerOption(config, "backendPoolSize", 1, 512),
   });
 }
 
@@ -205,6 +208,7 @@ export function parseLocalMemoryHttpConfig(
     "associativeTail",
     "asyncVectorBackfill",
     "backendPoolIdleTtlMs",
+    "backendPoolSize",
     "bindings",
     "runtime",
     "allowAlgorithmicOverrides",

@@ -1274,6 +1274,61 @@ test("single-flight async backfill makes /add return immediately and embeds pend
   assert.equal(pool.snapshot().pendingVectors, 0);
 });
 
+test("LocalBackendPool shares one SQLite hub across 16 namespaces with strict isolation", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "nmg-shared-hub-"));
+  const pool = new LocalBackendPool(join(dir, "memory.sqlite"), 32);
+  t.after(async () => {
+    await pool.closeAll();
+    removeTempDirectory(dir);
+  });
+
+  const markers = [
+    "amberkite",
+    "birchvault",
+    "cedarflint",
+    "driftplume",
+    "emberquill",
+    "frostanvil",
+    "graniteowl",
+    "harbormoss",
+    "ivorylatch",
+    "jasperloom",
+    "kelpbeacon",
+    "lindenarch",
+    "marblewren",
+    "nettlecove",
+    "ochrespare",
+    "pebblehelm",
+  ];
+  await Promise.all(
+    markers.map((marker, i) =>
+      pool.withBackend(`ns-${i}`, async (_backend, service) => {
+        await service.rememberBatch(`u-${i}`, "s1", `req-${i}`, [
+          { role: "user", content: `Exclusive note ${marker}.`, source_message_id: `m-${i}` },
+        ]);
+      }),
+    ),
+  );
+
+  const snap = pool.snapshot();
+  assert.equal(snap.size, 16);
+  assert.equal(snap.sharedHub.hubs, 1);
+  assert.equal(snap.sharedHub.refs, 16);
+  assert.ok(snap.sharedHub.idleReaders <= 8);
+
+  const hit = await pool.withBackend("ns-3", (_b, service) =>
+    service.searchSingleClause(markers[3]!, 5),
+  );
+  assert.equal(hit.raw.results.length, 1);
+  const miss = await pool.withBackend("ns-3", (_b, service) =>
+    service.searchSingleClause(markers[7]!, 5),
+  );
+  assert.equal(miss.raw.results.length, 0);
+
+  await pool.closeAll();
+  assert.equal(pool.snapshot().sharedHub.hubs, 0);
+});
+
 test("LocalBackendPool evicts idle entries after TTL while keeping hot entries", async (t) => {
   const dir = await mkdtemp(join(tmpdir(), "nmg-pool-idle-"));
   const pool = new LocalBackendPool(join(dir, "memory.sqlite"), 8, undefined, 80);
