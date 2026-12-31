@@ -266,7 +266,7 @@ jobs:
   deploy:
     name: Deploy NMG HTTP
     needs: [all-checks-passed]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: ${{ always() && needs.all-checks-passed.result == 'success' && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
     uses: ./.github/workflows/deploy.yml
     secrets:
       DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
