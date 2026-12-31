@@ -110,6 +110,18 @@ function renderPool(pool, backpressure, sweeper) {
     { label: "新建尝试", value: pool.misses },
   ];
   if (pool.active !== undefined) rows.push({ label: "活跃槽位", value: pool.active });
+  if (pool.protected !== undefined && pool.probation !== undefined) {
+    rows.push({
+      label: "热区 / 试用区",
+      value: pool.protected + " / " + pool.probation,
+    });
+  }
+  if (pool.sharedHub) {
+    rows.push({
+      label: "共享连接",
+      value: pool.sharedHub.hubs + " 写 / " + pool.sharedHub.idleReaders + " 闲读",
+    });
+  }
   if (pool.idleEvictions !== undefined) {
     rows.push({ label: "空闲回收", value: pool.idleEvictions });
   }

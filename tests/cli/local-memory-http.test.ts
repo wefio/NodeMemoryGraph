@@ -1315,11 +1315,14 @@ test("LocalBackendPool shares one SQLite hub across 16 namespaces with strict is
   );
 
   const snap = pool.snapshot();
-  assert.equal(snap.size, 16);
+  // 2Q scan resistance keeps one-shot namespaces capped in probation (<= 4).
+  assert.ok(snap.size <= 4, `expected <= 4 probationary entries, got ${snap.size}`);
+  assert.equal(snap.protected, 0);
   assert.equal(snap.sharedHub.hubs, 1);
-  assert.equal(snap.sharedHub.refs, 16);
   assert.ok(snap.sharedHub.idleReaders <= 8);
 
+  // Visiting ns-3 twice promotes it to protected, surviving subsequent one-shot scans.
+  await pool.withBackend("ns-3", (_b, service) => service.searchSingleClause(markers[3]!, 5));
   const hit = await pool.withBackend("ns-3", (_b, service) =>
     service.searchSingleClause(markers[3]!, 5),
   );
@@ -1328,6 +1331,12 @@ test("LocalBackendPool shares one SQLite hub across 16 namespaces with strict is
     service.searchSingleClause(markers[7]!, 5),
   );
   assert.equal(miss.raw.results.length, 0);
+  for (let i = 0; i < 8; i++) {
+    await pool.withBackend(`scan-${i}`, async () => {});
+  }
+  const afterScan = pool.snapshot();
+  assert.ok(afterScan.protected >= 1);
+  assert.ok(afterScan.probation <= 4);
 
   await pool.closeAll();
   assert.equal(pool.snapshot().sharedHub.hubs, 0);
