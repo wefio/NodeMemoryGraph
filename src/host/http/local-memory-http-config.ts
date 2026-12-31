@@ -48,7 +48,7 @@ export interface LocalMemoryHttpConfig {
   backpressureSoftPending?: number;
   /** Hard pending-vector watermark returning 429 before commit on /add (0 disables). */
   backpressureHardPending?: number;
-  /** Validated for the standalone controller. HTTP routes do not enforce it yet. */
+  /** Per-tenant/user request rate and embedding token budget limits enforced on HTTP routes (disabled when unset). */
   tenantPolicer?: TenantPolicerOptions;
   /** Interval ms for cross-namespace background backfill sweeper (0 disables). */
   backfillSweepIntervalMs?: number;

@@ -12,7 +12,12 @@ import {
   UnifiedRuntimeScheduler,
   withRuntimePolicy,
 } from "../../src/compute/runtime/index.ts";
-import { LocalBackendPool, createLocalMemoryApp } from "../../src/host/http/local-memory-http.ts";
+import {
+  LocalBackendPool,
+  createLocalMemoryApp,
+  createLocalMemoryHttpServer,
+} from "../../src/host/http/local-memory-http.ts";
+import { createTenantPolicer } from "../../src/host/http/tenant-policer.ts";
 import {
   CrossNamespaceBackfillSweeper,
   HttpBackpressureController,
@@ -1685,4 +1690,133 @@ test("HTTP /search respects bounded searchBackfillWaitMs and reports pending_emb
   } finally {
     await immediatePool.closeAll();
   }
+});
+
+test("HTTP routes enforce tenantPolicer rate and token budgets before commit and expose /admin/status", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "nmg-http-tenant-policer-"));
+  const dbPath = join(dir, "memory.sqlite");
+  const pool = new LocalBackendPool(dbPath, 4);
+  const adminKey = "fixture-admin-key";
+  let nowMs = 1_700_000_000_000;
+  const tenantPolicer = createTenantPolicer(
+    {
+      tenantRpm: 3,
+      tenantBurst: 3,
+      embeddingTokensPerWindow: 20,
+      embeddingWindowMs: 60_000,
+    },
+    () => nowMs,
+  )!;
+  const server = createLocalMemoryHttpServer(
+    {
+      host: "127.0.0.1",
+      port: 0,
+      databasePath: dbPath,
+      defaultTopK: 5,
+      maxRequestBytes: 1024 * 1024,
+      adminKey,
+      tenantKeys: [
+        { tenantId: "tenant-a", key: "key-a" },
+        { tenantId: "tenant-b", key: "key-b" },
+      ],
+    },
+    pool,
+    { tenantPolicer },
+  );
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  assert.ok(address && typeof address !== "string");
+  const base = `http://127.0.0.1:${address.port}`;
+  t.after(async () => {
+    server.close();
+    await once(server, "close");
+    await pool.closeAll();
+    removeTempDirectory(dir);
+  });
+
+  const post = (path: string, key: string, body: object) =>
+    fetch(base + path, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${key}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify(body),
+    });
+
+  // 1. Tenant A stores one small message (4 chars -> 1 token).
+  const aAdd1 = await post("/add", "key-a", {
+    user_id: "u1",
+    session_id: "s1",
+    request_id: "r1",
+    messages: [{ role: "user", content: "kept" }],
+  });
+  assert.equal(aAdd1.status, 200);
+
+  // 2. Tenant A exceeds rolling embedding token budget (100 chars -> 25 > 20 tokens).
+  const aTooLarge = await post("/add", "key-a", {
+    user_id: "u1",
+    session_id: "s1",
+    request_id: "r-big",
+    messages: [{ role: "user", content: "x".repeat(100) }],
+  });
+  assert.equal(aTooLarge.status, 429);
+  assert.ok(Number(aTooLarge.headers.get("retry-after")) >= 1);
+  assert.equal((await aTooLarge.json()).error.code, "embedding_request_too_large");
+
+  // 3. Tenant A spends remaining 2 request credits with /search (4 chars -> 1 token) and /delete (0 tokens).
+  const aSearch = await post("/search", "key-a", { user_id: "u1", query: "kept", top_k: 5 });
+  assert.equal(aSearch.status, 200);
+  const aSearchBody = (await aSearch.json()) as { data: unknown[] };
+  assert.equal(aSearchBody.data.length, 1);
+
+  const aDelete = await post("/delete", "key-a", { user_id: "u1", request_id: "r-missing" });
+  assert.equal(aDelete.status, 200);
+
+  // 4. Tenant A's 4th request hits tenant_rate_limit_exceeded before commit.
+  const aRateLimited = await post("/add", "key-a", {
+    user_id: "u1",
+    session_id: "s1",
+    request_id: "r-blocked",
+    messages: [{ role: "user", content: "nope" }],
+  });
+  assert.equal(aRateLimited.status, 429);
+  assert.ok(Number(aRateLimited.headers.get("retry-after")) >= 1);
+  assert.equal((await aRateLimited.json()).error.code, "tenant_rate_limit_exceeded");
+
+  // 5. Tenant B is completely unaffected by Tenant A's exhaustion.
+  const bAdd = await post("/add", "key-b", {
+    user_id: "u1",
+    session_id: "s1",
+    request_id: "r1",
+    messages: [{ role: "user", content: "ok-b" }],
+  });
+  assert.equal(bAdd.status, 200);
+
+  // 6. Snapshot and /admin/status expose detached counters.
+  const snap = tenantPolicer.snapshot();
+  assert.equal(snap.allowedCount, 4);
+  assert.equal(snap.rejectedCount, 2);
+  assert.deepEqual(snap.rejectedByCode, {
+    embedding_request_too_large: 1,
+    tenant_rate_limit_exceeded: 1,
+  });
+
+  const statusRes = await fetch(base + "/admin/status", {
+    headers: { authorization: `Bearer ${adminKey}` },
+  });
+  assert.equal(statusRes.status, 200);
+  const statusBody = (await statusRes.json()) as {
+    tenantPolicer: ReturnType<typeof tenantPolicer.snapshot>;
+  };
+  assert.equal(statusBody.tenantPolicer.allowedCount, 4);
+  assert.equal(statusBody.tenantPolicer.rejectedCount, 2);
+
+  // 7. After refilling, verify neither rejected /add was committed to Tenant A's store.
+  nowMs += 60_000;
+  const verifyA = await post("/search", "key-a", { user_id: "u1", query: "nope", top_k: 10 });
+  assert.equal(verifyA.status, 200);
+  const verifyABody = (await verifyA.json()) as { data: unknown[] };
+  assert.equal(verifyABody.data.length, 0);
 });
