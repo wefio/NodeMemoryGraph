@@ -187,9 +187,11 @@ export class HttpBackpressureController {
 
 export interface SweeperSnapshot {
   readonly intervalMs: number;
+  readonly paused: boolean;
   readonly sweeps: number;
   readonly drainedNamespaces: number;
   readonly lastPendingNamespaces: number;
+  readonly pendingTotalDocs: number;
   readonly lastSweepAt: string | null;
 }
 
@@ -219,7 +221,7 @@ function queryPendingNamespaces(
         )
         ${missingProgressive}
       GROUP BY m.namespace
-      LIMIT 64`;
+      LIMIT 512`;
     const params = hasProgressive ? [indexId, indexId] : [indexId];
     const rows = db.prepare(sql).all(...params) as Array<{ namespace: string; pending: number }>;
     return rows.map((row) => ({ namespace: String(row.namespace), pending: Number(row.pending) }));
@@ -239,10 +241,12 @@ export class CrossNamespaceBackfillSweeper {
   private readonly lastServedAt = new Map<string, number>();
   private timer?: ReturnType<typeof setInterval>;
   private readonly draining = new Set<string>();
+  private paused = false;
   private closed = false;
   private sweeps = 0;
   private drainedNamespaces = 0;
   private lastPendingNamespaces = 0;
+  private pendingTotalDocs = 0;
   private lastSweepAt: string | null = null;
 
   constructor(options: {
@@ -265,12 +269,30 @@ export class CrossNamespaceBackfillSweeper {
     }
   }
 
+  setPaused(paused: boolean): void {
+    this.paused = paused;
+  }
+
+  isPaused(): boolean {
+    return this.paused;
+  }
+
+  refreshPendingSummary(): { namespaces: number; totalDocs: number } {
+    const pending = queryPendingNamespaces(this.databasePath, this.indexId);
+    const totalDocs = pending.reduce((sum, item) => sum + item.pending, 0);
+    this.lastPendingNamespaces = pending.length;
+    this.pendingTotalDocs = totalDocs;
+    return { namespaces: pending.length, totalDocs };
+  }
+
   async sweepOnce(): Promise<number> {
     if (this.closed) return 0;
     const pending = queryPendingNamespaces(this.databasePath, this.indexId);
     this.sweeps += 1;
     this.lastPendingNamespaces = pending.length;
+    this.pendingTotalDocs = pending.reduce((sum, item) => sum + item.pending, 0);
     this.lastSweepAt = new Date().toISOString();
+    if (this.paused || pending.length === 0) return 0;
     pending.sort((a, b) => {
       const servedA = this.lastServedAt.get(a.namespace) ?? 0;
       const servedB = this.lastServedAt.get(b.namespace) ?? 0;
@@ -293,9 +315,11 @@ export class CrossNamespaceBackfillSweeper {
   snapshot(): SweeperSnapshot {
     return {
       intervalMs: this.intervalMs,
+      paused: this.paused,
       sweeps: this.sweeps,
       drainedNamespaces: this.drainedNamespaces,
       lastPendingNamespaces: this.lastPendingNamespaces,
+      pendingTotalDocs: this.pendingTotalDocs,
       lastSweepAt: this.lastSweepAt,
     };
   }

@@ -1,4 +1,4 @@
-/* global document, navigator */
+/* global document, navigator, window */
 "use strict";
 const $ = (id) => document.getElementById(id);
 const mib = (value) => (value / 1048576).toFixed(1) + " MiB";
@@ -128,7 +128,50 @@ function renderIntegrations(integrations, queryCache) {
   metrics("integrations", rows);
 }
 
-function renderPool(pool, backpressure, sweeper) {
+function pushSweeperRows(rows, sweeper) {
+  if (!sweeper) return;
+  rows.push({
+    label: "巡检状态",
+    value: sweeper.paused ? "已暂停" : "运行中",
+    tone: sweeper.paused ? "warn" : "ok",
+  });
+  rows.push({
+    label: "未补命名空间",
+    value: sweeper.lastPendingNamespaces + " 个 (" + (sweeper.pendingTotalDocs ?? 0) + " 条)",
+    tone: sweeper.lastPendingNamespaces > 0 ? "warn" : "ok",
+  });
+  rows.push({ label: "巡检已补命名空间", value: sweeper.drainedNamespaces });
+}
+
+function pushBatchBackfillRows(rows, batchBackfill) {
+  if (!batchBackfill) return;
+  const failed = batchBackfill.state === "failed";
+  const label =
+    failed && batchBackfill.error
+      ? "failed · " + batchBackfill.error
+      : batchBackfill.state +
+        " · " +
+        batchBackfill.completedRequests +
+        "/" +
+        batchBackfill.requestCount +
+        " (已导入 " +
+        batchBackfill.importedDocs +
+        ")";
+  const tone = failed ? "bad" : batchBackfill.state === "running" ? "warn" : "";
+  rows.push({ label: "半价批处理", value: label, tone });
+}
+
+function pushBackpressureRows(rows, backpressure) {
+  if (!backpressure) return;
+  rows.push({ label: "出口速率", value: backpressure.egressDocsPerSec + " doc/s" });
+  rows.push({
+    label: "许可等待 / 超时",
+    value: backpressure.totalWaits + " / " + backpressure.totalTimeouts,
+    tone: backpressure.totalTimeouts > 0 ? "warn" : "",
+  });
+}
+
+function renderPool(pool, backpressure, sweeper, batchBackfill) {
   if (!pool) {
     $("pool-usage").textContent = "—";
     setProgress("pool-bar", 0, 1);
@@ -147,10 +190,7 @@ function renderPool(pool, backpressure, sweeper) {
   ];
   if (pool.active !== undefined) rows.push({ label: "活跃槽位", value: pool.active });
   if (pool.protected !== undefined && pool.probation !== undefined) {
-    rows.push({
-      label: "热区 / 试用区",
-      value: pool.protected + " / " + pool.probation,
-    });
+    rows.push({ label: "热区 / 试用区", value: pool.protected + " / " + pool.probation });
   }
   if (pool.sharedHub) {
     rows.push({
@@ -158,9 +198,7 @@ function renderPool(pool, backpressure, sweeper) {
       value: pool.sharedHub.hubs + " 写 / " + pool.sharedHub.idleReaders + " 闲读",
     });
   }
-  if (pool.idleEvictions !== undefined) {
-    rows.push({ label: "空闲回收", value: pool.idleEvictions });
-  }
+  if (pool.idleEvictions !== undefined) rows.push({ label: "空闲回收", value: pool.idleEvictions });
   if (pool.pendingVectors !== undefined) {
     rows.push({
       label: "待回填向量",
@@ -169,30 +207,41 @@ function renderPool(pool, backpressure, sweeper) {
     });
   }
   if (pool.lastBackfillError) {
-    rows.push({
-      label: "最近回填错误",
-      value: pool.lastBackfillError,
-      tone: "bad",
-    });
+    rows.push({ label: "最近回填错误", value: pool.lastBackfillError, tone: "bad" });
   }
-  if (backpressure) {
-    rows.push({
-      label: "出口速率",
-      value: backpressure.egressDocsPerSec + " doc/s",
-    });
-    rows.push({
-      label: "许可等待 / 超时",
-      value: backpressure.totalWaits + " / " + backpressure.totalTimeouts,
-      tone: backpressure.totalTimeouts > 0 ? "warn" : "",
-    });
-  }
-  if (sweeper) {
-    rows.push({
-      label: "巡检已补命名空间",
-      value: sweeper.drainedNamespaces,
-    });
-  }
+  pushBackpressureRows(rows, backpressure);
+  pushSweeperRows(rows, sweeper);
+  pushBatchBackfillRows(rows, batchBackfill);
   metrics("pool", rows);
+}
+
+function syncBackfillButtons(sweeper, batchBackfill) {
+  const pauseBtn = $("pause-sweeper");
+  const batchBtn = $("start-batch");
+  if (sweeper) {
+    pauseBtn.hidden = false;
+    pauseBtn.textContent = sweeper.paused ? "恢复自动回填" : "暂停自动回填";
+    pauseBtn.setAttribute("aria-pressed", sweeper.paused ? "true" : "false");
+  } else {
+    pauseBtn.hidden = true;
+  }
+  if (batchBackfill) {
+    const busy =
+      batchBackfill.state === "submitting" ||
+      batchBackfill.state === "running" ||
+      batchBackfill.state === "importing";
+    batchBtn.hidden = false;
+    batchBtn.disabled = busy;
+    batchBtn.textContent = busy ? "批处理进行中…" : "半价批处理清欠账";
+  } else {
+    batchBtn.hidden = true;
+  }
+}
+
+function hideActionButtons() {
+  $("copy").hidden = true;
+  $("pause-sweeper").hidden = true;
+  $("start-batch").hidden = true;
 }
 
 function formatPoolLine(pool) {
@@ -231,7 +280,7 @@ function formatPoolLine(pool) {
   );
 }
 
-function formatFlowLine(backpressure, sweeper, piggyback, queryCache) {
+function formatFlowLine(backpressure, sweeper, piggyback, batchBackfill, queryCache) {
   const bp = backpressure
     ? "egress=" +
       backpressure.egressDocsPerSec +
@@ -246,7 +295,24 @@ function formatFlowLine(backpressure, sweeper, piggyback, queryCache) {
       "/" +
       backpressure.rejectedCount
     : "egress=—";
-  const sw = sweeper ? sweeper.drainedNamespaces : "—";
+  const sw = sweeper
+    ? sweeper.drainedNamespaces +
+      " pendingNs=" +
+      sweeper.lastPendingNamespaces +
+      "(" +
+      (sweeper.pendingTotalDocs ?? 0) +
+      ") paused=" +
+      (sweeper.paused ? 1 : 0)
+    : "—";
+  const bt = batchBackfill
+    ? " batch=" +
+      batchBackfill.state +
+      "(" +
+      batchBackfill.importedDocs +
+      "/" +
+      batchBackfill.docCount +
+      ")"
+    : "";
   const pg = piggyback ? piggyback.totalPiggybacked + "/" + piggyback.batchesAugmented : "—";
   let qc = "—";
   if (queryCache) {
@@ -264,7 +330,7 @@ function formatFlowLine(backpressure, sweeper, piggyback, queryCache) {
       queryCache.misses +
       ")";
   }
-  return "flow: " + bp + " sweep=" + sw + " piggy=" + pg + " qcache=" + qc;
+  return "flow: " + bp + " sweep=" + sw + bt + " piggy=" + pg + " qcache=" + qc;
 }
 
 function formatPolicerAndEmbedLine(tenantPolicer, integrations) {
@@ -313,6 +379,7 @@ function formatSnapshot(data, capturedAt) {
     backpressure,
     sweeper,
     piggyback,
+    batchBackfill,
     tenantPolicer,
     queryCache,
     uptimeSeconds,
@@ -362,7 +429,7 @@ function formatSnapshot(data, capturedAt) {
       mibNum(cache.pinned) +
       ")",
     formatPoolLine(pool),
-    formatFlowLine(backpressure, sweeper, piggyback, queryCache),
+    formatFlowLine(backpressure, sweeper, piggyback, batchBackfill, queryCache),
     formatPolicerAndEmbedLine(tenantPolicer, integrations),
   ].join("\n");
 }
@@ -426,6 +493,7 @@ async function refresh() {
       add,
       backpressure,
       sweeper,
+      batchBackfill,
       queryCache,
       uptimeSeconds,
       integrations,
@@ -455,8 +523,9 @@ async function refresh() {
         { label: "P95", value: ms(r.p95), tone: latencyClass(r.p95) },
       ]);
     }
-    renderPool(pool, backpressure, sweeper);
+    renderPool(pool, backpressure, sweeper, batchBackfill);
     renderIntegrations(integrations, queryCache);
+    syncBackfillButtons(sweeper, batchBackfill);
     $("state").textContent =
       "更新于 " + new Date().toLocaleTimeString() + " · 已运行 " + formatUptime(uptimeSeconds);
     $("report").hidden = false;
@@ -466,7 +535,7 @@ async function refresh() {
   } catch (error) {
     stopAuto();
     lastSnapshot = null;
-    $("copy").hidden = true;
+    hideActionButtons();
     $("report").hidden = true;
     $("state").textContent = error.message;
   } finally {
@@ -474,7 +543,57 @@ async function refresh() {
   }
 }
 
+async function postAdminAction(path, body) {
+  const response = await fetch(path, {
+    method: "POST",
+    headers: {
+      Authorization: "Bearer " + $("key").value.trim(),
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(body ?? {}),
+    redirect: "error",
+    signal: AbortSignal.timeout(15000),
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(payload?.error?.message || "操作失败 · HTTP " + response.status);
+  }
+  return payload;
+}
+
 $("refresh").onclick = () => void refresh();
+$("pause-sweeper").onclick = () => {
+  if (!lastSnapshot?.data?.sweeper) return;
+  const targetPaused = !lastSnapshot.data.sweeper.paused;
+  $("pause-sweeper").disabled = true;
+  void postAdminAction("/admin/backfill/pause", { paused: targetPaused })
+    .then(() => refresh())
+    .catch((error) => {
+      $("state").textContent = error.message;
+    })
+    .finally(() => {
+      $("pause-sweeper").disabled = false;
+    });
+};
+$("start-batch").onclick = () => {
+  if (
+    !window.confirm("将自动暂停实时巡检，并提交半价 Batch API 任务回填所有未补向量，是否继续？")
+  ) {
+    return;
+  }
+  $("start-batch").disabled = true;
+  void postAdminAction("/admin/backfill/batch", {})
+    .then((result) => {
+      if (!result.started && result.reason === "no_pending_vectors") {
+        $("state").textContent = "当前没有待回填向量。";
+      }
+      return refresh();
+    })
+    .catch((error) => {
+      $("state").textContent = error.message;
+      $("start-batch").disabled = false;
+    });
+};
 $("copy").onclick = () => {
   if (!lastSnapshot) return;
   const text = formatSnapshot(lastSnapshot.data, lastSnapshot.capturedAt);
@@ -497,6 +616,6 @@ $("key").onkeydown = (e) => {
 $("key").oninput = () => {
   stopAuto();
   lastSnapshot = null;
-  $("copy").hidden = true;
+  hideActionButtons();
   $("report").hidden = true;
 };
