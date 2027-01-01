@@ -568,14 +568,47 @@ test("HTTP cold namespace stays hybrid via foreground OFDMA piggyback and large 
   assert.equal(combinedCalls[0]!.docs.length, 3);
   assert.equal(backend.vectorIndex!.stats(client.indexId).indexed, 3);
 
-  // Already indexed with pending (5) > batchSize (4): skips searchBackfillWaitMs and piggybacks.
+  // Already indexed with pending (5) > batchSize (4): skips searchBackfillWaitMs and does not
+  // duplicate-embed docs currently held in-flight by the background backfill.
   const t1 = performance.now();
   const warmLarge = await service.searchSingleClause("Cobalt memo", 5);
   const warmLargeMs = performance.now() - t1;
   assert.equal(warmLarge.raw.retrieval?.mode, "hybrid");
   assert.ok(warmLargeMs < 350, `expected 0ms backlog wait, got ${warmLargeMs.toFixed(1)}ms`);
   assert.equal(combinedCalls.length, 2);
-  assert.equal(combinedCalls[1]!.docs.length, 3);
+  assert.equal(combinedCalls[1]!.docs.length, 0);
+
+  // Release background to finish the 5 in-flight docs, then add 2 more so pending <= batchSize.
+  blockBackground = false;
+  releaseBackground();
+  await service.scheduleBackfill();
+  assert.deepEqual(backend.vectorIndex!.stats(client.indexId), { indexed: 8, pending: 0 });
+  assert.ok(docCalls.length >= 1);
+
+  await writer.rememberBatch(
+    "u1",
+    "s1",
+    "req-small",
+    Array.from({ length: 2 }, (_, index) => ({
+      role: "user" as const,
+      content: `Cobalt follow-up ${index} for bounded wait`,
+      source_message_id: sourceHttpMessageId("ofdma-small", index),
+    })),
+  );
+  blockBackground = true;
+  let releaseSecond!: () => void;
+  const secondGate = new Promise<void>((resolve) => {
+    releaseSecond = resolve;
+  });
+  client.embedDocuments = async (inputs) => {
+    docCalls.push(inputs);
+    if (blockBackground) await secondGate;
+    return inputs.map(() => [1, 0]);
+  };
+  t.after(() => {
+    blockBackground = false;
+    releaseSecond();
+  });
 
   // Now pending (2) <= batchSize (4): search waits boundedly up to searchBackfillWaitMs.
   assert.equal(backend.vectorIndex!.stats(client.indexId).pending, 2);
@@ -589,7 +622,170 @@ test("HTTP cold namespace stays hybrid via foreground OFDMA piggyback and large 
   );
 
   blockBackground = false;
-  releaseBackground();
+  releaseSecond();
   await service.scheduleBackfill();
-  assert.ok(docCalls.length >= 1);
+  assert.deepEqual(backend.vectorIndex!.stats(client.indexId), { indexed: 10, pending: 0 });
+});
+
+test("HTTP cold QueryCache hit respects preselected 600-token seed budget instead of full batchSize", async (t) => {
+  const directory = mkdtempSync(join(tmpdir(), "nmg-http-cached-seed-"));
+  const backend = await openMemoryBackend({
+    kind: "sqlite",
+    path: join(directory, "memory.sqlite"),
+    namespace: "http:cached-seed",
+  });
+  t.after(async () => {
+    await backend.close();
+    removeTempDirectory(directory);
+  });
+
+  const seededDocCounts: number[] = [];
+  const client: EmbeddingClient = {
+    indexId: "test-cached-seed-v1",
+    model: "test-cached-seed",
+    profile: "plain",
+    batchSize: 10,
+    embed: async (texts) => texts.map(() => [1, 0]),
+    embedQueries: async (texts) => texts.map(() => [1, 0]),
+    embedDocuments: async (texts) => {
+      seededDocCounts.push(texts.length);
+      return texts.map(() => [1, 0]);
+    },
+    embedQueryWithDocuments: async () => ({
+      // Simulate QueryCache hit: query vector returned with empty document vectors.
+      query: [1, 0],
+      documents: [],
+    }),
+  };
+
+  const engine = new MemoryEngine(backend);
+  // Ingest 10 long docs (~500 tokens each) without embedding client so the namespace stays cold.
+  await new HttpMemoryService(engine).rememberBatch(
+    "u1",
+    "s1",
+    "req-long",
+    Array.from({ length: 10 }, (_, index) => ({
+      role: "user" as const,
+      content: `long document ${index} ` + "cobalt memory token ".repeat(90),
+      source_message_id: sourceHttpMessageId("cached-seed", index),
+    })),
+  );
+
+  const coldService = new HttpMemoryService(engine, client, {
+    allowBackfill: false,
+    asyncBackfill: true,
+    searchBackfillWaitMs: 0,
+  });
+  t.after(async () => {
+    await coldService.close();
+  });
+  const res = await coldService.searchSingleClause("cobalt memory", 5);
+  assert.equal(res.raw.retrieval?.mode, "hybrid");
+  assert.deepEqual(seededDocCounts, [1]);
+});
+
+test("HTTP foreground and background backfill deduplicate in-flight docs and quarantine 400 poison pills", async (t) => {
+  const directory = mkdtempSync(join(tmpdir(), "nmg-http-inflight-poison-"));
+  const backend = await openMemoryBackend({
+    kind: "sqlite",
+    path: join(directory, "memory.sqlite"),
+    namespace: "http:inflight-poison",
+  });
+  t.after(async () => {
+    await backend.close();
+    removeTempDirectory(directory);
+  });
+
+  const engine = new MemoryEngine(backend);
+  await new HttpMemoryService(engine).rememberBatch("u1", "s1", "req-poison", [
+    {
+      role: "user",
+      content: "anchor cobalt document already indexed",
+      source_message_id: sourceHttpMessageId("poison", 99),
+    },
+    {
+      role: "user",
+      content: "POISON_DOC_400 oversized payload",
+      source_message_id: sourceHttpMessageId("poison", 0),
+    },
+    {
+      role: "user",
+      content: "healthy cobalt document one",
+      source_message_id: sourceHttpMessageId("poison", 1),
+    },
+    {
+      role: "user",
+      content: "healthy cobalt document two",
+      source_message_id: sourceHttpMessageId("poison", 2),
+    },
+  ]);
+  const anchorDoc = backend
+    .vectorIndex!.pending("test-poison-v1", 10)
+    .find((doc) => doc.text.includes("anchor cobalt document already indexed"));
+  assert.ok(anchorDoc);
+  backend.vectorIndex!.save("test-poison-v1", [anchorDoc], [[1, 0]]);
+
+  let releaseBg!: () => void;
+  const bgGate = new Promise<void>((resolve) => {
+    releaseBg = resolve;
+  });
+  const embeddedDocTexts: string[] = [];
+  let releasedCredits = 0;
+  let sawBgStart!: () => void;
+  const bgStarted = new Promise<void>((resolve) => {
+    sawBgStart = resolve;
+  });
+
+  const client: EmbeddingClient = {
+    indexId: "test-poison-v1",
+    model: "test-poison",
+    profile: "plain",
+    batchSize: 10,
+    embed: async (texts) => texts.map(() => [1, 0]),
+    embedQueries: async (texts) => texts.map(() => [1, 0]),
+    embedDocuments: async (texts) => {
+      if (texts.some((text) => text.includes("POISON_DOC_400"))) {
+        if (texts.length > 1) {
+          sawBgStart();
+          await bgGate;
+        }
+        const error = new Error("Embedding HTTP 400: InvalidParameter input length exceeded");
+        (error as { status?: number }).status = 400;
+        throw error;
+      }
+      embeddedDocTexts.push(...texts);
+      return texts.map(() => [1, 0]);
+    },
+    embedQueryWithDocuments: async (_query, docs) => {
+      embeddedDocTexts.push(...docs);
+      return { query: [1, 0], documents: docs.map(() => [1, 0]) };
+    },
+  };
+
+  const service = new HttpMemoryService(engine, client, {
+    asyncBackfill: true,
+    searchBackfillWaitMs: 0,
+    onVectorsEmbedded: (count) => {
+      releasedCredits += count;
+    },
+  });
+  t.after(async () => {
+    releaseBg();
+    await service.close();
+  });
+
+  const bgPromise = service.scheduleBackfill();
+  await bgStarted;
+  // While background holds all 3 docs in-flight, foreground must not re-embed them.
+  await service.searchSingleClause("healthy cobalt", 5);
+  assert.equal(embeddedDocTexts.length, 0);
+
+  releaseBg();
+  await bgPromise;
+
+  // Poison doc quarantined, both healthy docs embedded exactly once with exact credit release.
+  assert.equal(embeddedDocTexts.length, 2);
+  assert.equal(releasedCredits, 2);
+  assert.deepEqual(backend.vectorIndex!.stats(client.indexId), { indexed: 3, pending: 1 });
+  assert.match(service.backfillStatus ?? "", /400/u);
 });

@@ -367,6 +367,22 @@ export function writeTesseraTextIndex(
   upsertTextIndexRow(db, namespace, "tessera", `tessera:${tessera.id}`, payload);
 }
 
+function runFtsDelete(db: DatabaseSync, sql: string, rowid: unknown): void {
+  const statement = textWrite(db, sql);
+  (statement as { setReadBigInts?: (enabled: boolean) => void }).setReadBigInts?.(true);
+  statement.run(rowid as never);
+}
+
+function resetConnectionLastInsertRowid(db: DatabaseSync): void {
+  db.exec("CREATE TEMP TABLE IF NOT EXISTS _nmg_rowid_reset(x INTEGER)");
+  const reset = textWrite(
+    db,
+    "INSERT OR REPLACE INTO temp._nmg_rowid_reset(rowid, x) VALUES (1, 0)",
+  );
+  (reset as { setReadBigInts?: (enabled: boolean) => void }).setReadBigInts?.(true);
+  reset.run();
+}
+
 /** Remove lexical, trigram, and mapping FTS5 rows for a deleted MemoryRecord. */
 export function deleteMemoryTextIndex(db: DatabaseSync, namespace: string, memoryId: string): void {
   const key = `memory:${memoryId}`;
@@ -376,8 +392,9 @@ export function deleteMemoryTextIndex(db: DatabaseSync, namespace: string, memor
   ).get(namespace, key);
   if (!row) return;
   const spec = specFor("memory");
-  textWrite(db, `DELETE FROM ${spec.lexicalTable} WHERE rowid=?`).run(row.fts_rowid);
-  textWrite(db, `DELETE FROM ${spec.surfaceTable} WHERE rowid=?`).run(row.fts_rowid);
+  runFtsDelete(db, `DELETE FROM ${spec.lexicalTable} WHERE rowid=?`, row.fts_rowid);
+  runFtsDelete(db, `DELETE FROM ${spec.surfaceTable} WHERE rowid=?`, row.fts_rowid);
+  resetConnectionLastInsertRowid(db);
   textWrite(db, "DELETE FROM nmg_memory_fts_rows WHERE namespace=? AND key=?").run(namespace, key);
 }
 
