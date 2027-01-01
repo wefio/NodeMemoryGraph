@@ -7,6 +7,8 @@ export type MemoryBackendOptions = {
   namespace: string;
   vectorOptions?: SqliteMemoryVectorsOptions;
   sharedConnections?: boolean;
+  /** Skip building full JS-heap LiveCandidateProjection (progressive search still uses FtsRowidFilter). */
+  disableCandidateProjection?: boolean;
 };
 
 export async function openMemoryBackend(options: MemoryBackendOptions): Promise<MemoryBackend> {
@@ -18,5 +20,6 @@ export async function openMemoryBackend(options: MemoryBackendOptions): Promise<
     false,
     options.vectorOptions,
     options.sharedConnections === true,
+    options.disableCandidateProjection === true,
   );
 }
