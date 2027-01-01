@@ -6,7 +6,10 @@ import { getRequestListener } from "@hono/node-server";
 import { Hono } from "hono";
 import { jsonResponse as json } from "./json-utf8.ts";
 import { CrossNamespaceBackfillSweeper, HttpBackpressureController } from "./http-backpressure.ts";
-import { PiggybackBackfillCoordinator } from "./embedding-piggyback-batcher.ts";
+import {
+  InFlightEmbeddingRegistry,
+  PiggybackBackfillCoordinator,
+} from "./embedding-piggyback-batcher.ts";
 import { createTenantPolicer, type TenantPolicer } from "./tenant-policer.ts";
 import { mountHttpPanels } from "./http-panels.ts";
 import { fileImages, prefixImageObjects, s3Images, type ImageObjects } from "./image-objects.ts";
@@ -133,11 +136,15 @@ export class LocalBackendPool {
     let pendingVectors = 0;
     let probation = 0;
     let protectedCount = 0;
+    let lastBackfillError: string | null = null;
     for (const entry of this.entries.values()) {
       if (entry.active > 0) active++;
       if (entry.tier === "protected") protectedCount++;
       else probation++;
       pendingVectors += entry.service?.pendingVectorCount() ?? 0;
+      if (!lastBackfillError && entry.service?.backfillStatus) {
+        lastBackfillError = entry.service.backfillStatus;
+      }
     }
     return {
       size: this.entries.size,
@@ -149,6 +156,7 @@ export class LocalBackendPool {
       misses: this.misses,
       idleEvictions: this.idleEvictions,
       pendingVectors,
+      lastBackfillError,
       sharedHub: sharedSqliteHubStats(this.databasePath),
     };
   }
@@ -299,12 +307,15 @@ export async function serveLocalMemoryHttp(
     hardGlobalPending: config.backpressureHardPending,
   });
   const tenantPolicer = createTenantPolicer(config.tenantPolicer);
+  const inFlightRegistry = new InFlightEmbeddingRegistry();
   let piggyback: PiggybackBackfillCoordinator | undefined;
   const pool = new LocalBackendPool(
     config.databasePath,
     config.backendPoolSize ?? DEFAULT_BACKEND_POOL_SIZE,
     (backend) =>
       new HttpMemoryService(new MemoryEngine(backend, undefined, engineConfig), embeddingClient, {
+        namespace: backend.namespace,
+        inFlightRegistry,
         preprocessMessages: config.preprocessMessages,
         associativeTail: config.associativeTail,
         asyncBackfill: config.asyncVectorBackfill ?? true,
@@ -324,6 +335,7 @@ export async function serveLocalMemoryHttp(
     piggyback = new PiggybackBackfillCoordinator({
       databasePath: config.databasePath,
       client: embeddingClient,
+      inFlightRegistry,
       withBackend: (namespace, fn) => pool.withBackend(namespace, (backend) => fn(backend)),
       onVectorsEmbedded: (count) => backpressure.recordEgress(count),
     });

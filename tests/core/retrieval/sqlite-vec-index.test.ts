@@ -10,6 +10,11 @@ import type {
   MemoryReadView,
   MemoryVectorDocument,
 } from "../../../src/backends/backend.ts";
+import {
+  deleteMemoryTextIndex,
+  ensureSqliteTextIndexes,
+  writeMemoryTextIndex,
+} from "../../../src/backends/sqlite/sqlite-text-index.ts";
 import { SqliteMemoryBackend } from "../../../src/backends/sqlite/sqlite-backend.ts";
 import { SqliteMemoryVectors } from "../../../src/backends/sqlite/sqlite-vectors.ts";
 import {
@@ -1144,4 +1149,71 @@ test("SoA caches rejected builds by SQLite stamp, retries after deletion and rem
   assert.equal(read().scores.get(memory.id), 1);
   assert.equal(scans(), 5);
   await backend.closeRead(view);
+});
+
+test("deleteMemoryTextIndex clears FTS5 contentless_delete rowid overflow across consecutive deletes", () => {
+  const db = new DatabaseSync(":memory:");
+  try {
+    db.exec(`
+      CREATE TABLE nmg_memories (id TEXT, namespace TEXT, statement TEXT, event_time TEXT, status TEXT, storage_state TEXT, has_forget INTEGER);
+      CREATE TABLE nmg_memory_markers (namespace TEXT, memory_id TEXT, kind TEXT, ordinal INTEGER, attr_json TEXT);
+      CREATE TABLE nmg_tesserae (id TEXT, namespace TEXT, path TEXT, snippet TEXT, label TEXT);
+    `);
+    ensureSqliteTextIndexes(db);
+    const makeMemory = (id: string, statement: string): MemoryRecord => ({
+      id,
+      nodeId: "node-1",
+      evidenceId: `ev-${id}`,
+      evidenceIds: [`ev-${id}`],
+      statement,
+      memoryType: "fact",
+      stateKey: null,
+      eventTime: null,
+      sourceActor: "user",
+      truthStatus: "asserted",
+      confidence: 1,
+      polarity: null,
+      predicateKey: null,
+      extractMethod: null,
+      claims: null,
+      markers: [],
+      scope: { group: "one" },
+      validFrom: null,
+      validUntil: null,
+      status: "active",
+      resolution: "open",
+      openedAt: null,
+      relatedMemoryIds: [],
+      residence: "ltg",
+      promotedAt: null,
+      expiresAt: null,
+      evidenceRole: "support",
+      supersedesId: null,
+      sessionId: null,
+      tier: 1,
+      importance: 0.5,
+      accessCount: 0,
+      lastAccessedAt: null,
+      writeReason: "test",
+      writeSource: "user",
+      createdAt: "2026-12-31T00:00:00.000Z",
+    });
+    db.exec("BEGIN IMMEDIATE");
+    writeMemoryTextIndex(db, "ns:fts", makeMemory("m1", "first distinct cobalt message"));
+    writeMemoryTextIndex(db, "ns:fts", makeMemory("m2", "second distinct amber message"));
+    db.exec("COMMIT");
+
+    db.exec("BEGIN IMMEDIATE");
+    deleteMemoryTextIndex(db, "ns:fts", "m1");
+    deleteMemoryTextIndex(db, "ns:fts", "m2");
+    db.prepare("DELETE FROM nmg_memories WHERE id = ?").run("m2");
+    db.exec("COMMIT");
+
+    const remaining = db
+      .prepare("SELECT count(*) AS n FROM nmg_memory_fts_rows WHERE namespace = ?")
+      .get("ns:fts")?.n;
+    assert.equal(remaining, 0);
+  } finally {
+    db.close();
+  }
 });

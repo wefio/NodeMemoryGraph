@@ -160,6 +160,68 @@ export interface PiggybackSnapshot {
   readonly batchesAugmented: number;
 }
 
+/** Tracks document IDs currently being embedded across foreground, background, and piggyback paths. */
+export class InFlightEmbeddingRegistry {
+  private readonly inFlight = new Set<string>();
+
+  private key(namespace: string, docId: string): string {
+    return `${namespace}\0${docId}`;
+  }
+
+  has(namespace: string, docId: string): boolean {
+    return this.inFlight.has(this.key(namespace, docId));
+  }
+
+  claim(namespace: string, docs: readonly MemoryVectorDocument[]): MemoryVectorDocument[] {
+    const newlyClaimed = new Set<string>();
+    const claimed: MemoryVectorDocument[] = [];
+    for (const doc of docs) {
+      const k = this.key(namespace, doc.id);
+      if (this.inFlight.has(k) && !newlyClaimed.has(k)) continue;
+      this.inFlight.add(k);
+      newlyClaimed.add(k);
+      claimed.push(doc);
+    }
+    return claimed;
+  }
+
+  release(namespace: string, docs: readonly MemoryVectorDocument[]): void {
+    for (const doc of docs) {
+      this.inFlight.delete(this.key(namespace, doc.id));
+    }
+  }
+}
+
+function claimPiggybackItems(
+  registry: InFlightEmbeddingRegistry | undefined,
+  primaryNamespace: string,
+  batch: readonly PiggybackDoc[],
+): { claimed: PiggybackDoc[]; kept: PiggybackDoc[] } {
+  const claimed: PiggybackDoc[] = [];
+  const kept: PiggybackDoc[] = [];
+  for (const item of batch) {
+    if (item.namespace === primaryNamespace || !registry) {
+      kept.push(item);
+      continue;
+    }
+    if (registry.claim(item.namespace, [item.doc]).length > 0) {
+      claimed.push(item);
+      kept.push(item);
+    }
+  }
+  return { claimed, kept };
+}
+
+function releasePiggybackItems(
+  registry: InFlightEmbeddingRegistry | undefined,
+  items: readonly PiggybackDoc[],
+): void {
+  if (!registry) return;
+  for (const item of items) {
+    registry.release(item.namespace, [item.doc]);
+  }
+}
+
 /**
  * Shares spare embedding batch slots across namespaces without relaxing isolation:
  * vectors are computed in one transport request, then written strictly into each owning namespace.
@@ -172,6 +234,7 @@ export class PiggybackBackfillCoordinator {
     fn: (backend: MemoryBackend) => Promise<T>,
   ) => Promise<T>;
   private readonly onVectorsEmbedded?: (count: number) => void;
+  private readonly inFlightRegistry?: InFlightEmbeddingRegistry;
   private totalPiggybacked = 0;
   private batchesAugmented = 0;
 
@@ -180,11 +243,13 @@ export class PiggybackBackfillCoordinator {
     client: EmbeddingClient;
     withBackend: <T>(namespace: string, fn: (backend: MemoryBackend) => Promise<T>) => Promise<T>;
     onVectorsEmbedded?: (count: number) => void;
+    inFlightRegistry?: InFlightEmbeddingRegistry;
   }) {
     this.databasePath = options.databasePath;
     this.client = options.client;
     this.withBackend = options.withBackend;
     this.onVectorsEmbedded = options.onVectorsEmbedded;
+    this.inFlightRegistry = options.inFlightRegistry;
   }
 
   async embedBatch(
@@ -200,12 +265,15 @@ export class PiggybackBackfillCoordinator {
       this.onVectorsEmbedded?.(primaryDocs.length);
       return;
     }
-    const candidates = queryShortOtherPendingDocs(
+    const rawCandidates = queryShortOtherPendingDocs(
       this.databasePath,
       this.client.indexId,
       primaryNamespace,
       (batchSize - primaryDocs.length) * 2,
     );
+    const candidates = this.inFlightRegistry
+      ? rawCandidates.filter((item) => !this.inFlightRegistry!.has(item.namespace, item.doc.id))
+      : rawCandidates;
     const primaryItems: PiggybackDoc[] = primaryDocs.map((doc) => ({
       namespace: primaryNamespace,
       doc,
@@ -216,15 +284,26 @@ export class PiggybackBackfillCoordinator {
       this.onVectorsEmbedded?.(primaryDocs.length);
       return;
     }
-    await this.executeCombinedBatch(
-      primaryNamespace,
-      primaryVectorIndex,
-      primaryDocs,
-      batch,
-      signal,
-    );
-    this.totalPiggybacked += piggybackedCount;
-    this.batchesAugmented += 1;
+    const { claimed, kept } = claimPiggybackItems(this.inFlightRegistry, primaryNamespace, batch);
+    const finalPiggybacked = kept.length - primaryItems.length;
+    if (finalPiggybacked === 0) {
+      await saveEmbeddedDocuments(primaryVectorIndex, this.client, primaryDocs, signal);
+      this.onVectorsEmbedded?.(primaryDocs.length);
+      return;
+    }
+    try {
+      await this.executeCombinedBatch(
+        primaryNamespace,
+        primaryVectorIndex,
+        primaryDocs,
+        kept,
+        signal,
+      );
+      this.totalPiggybacked += finalPiggybacked;
+      this.batchesAugmented += 1;
+    } finally {
+      releasePiggybackItems(this.inFlightRegistry, claimed);
+    }
   }
 
   private async executeCombinedBatch(
