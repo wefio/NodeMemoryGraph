@@ -73,7 +73,7 @@ const statementsByConnection = new WeakMap<
   Map<string, ReturnType<DatabaseSync["prepare"]>>
 >();
 
-function prepareCached(db: DatabaseSync, sql: string): ReturnType<DatabaseSync["prepare"]> {
+export function prepareCached(db: DatabaseSync, sql: string): ReturnType<DatabaseSync["prepare"]> {
   let cache = statementsByConnection.get(db);
   if (!cache) {
     cache = new Map();
