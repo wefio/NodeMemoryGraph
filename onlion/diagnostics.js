@@ -4,6 +4,20 @@ const $ = (id) => document.getElementById(id);
 const mib = (value) => (value / 1048576).toFixed(1) + " MiB";
 const mibNum = (value) => (value / 1048576).toFixed(1);
 const ms = (value) => (value === null ? "—" : value.toFixed(1) + " ms");
+
+function formatUptime(totalSeconds) {
+  let rem = Math.max(0, Math.floor(totalSeconds || 0));
+  const days = Math.floor(rem / 86400);
+  rem %= 86400;
+  const hours = Math.floor(rem / 3600);
+  rem %= 3600;
+  const minutes = Math.floor(rem / 60);
+  const seconds = rem % 60;
+  if (days > 0) return days + "d " + hours + "h " + minutes + "m " + seconds + "s";
+  if (hours > 0) return hours + "h " + minutes + "m " + seconds + "s";
+  if (minutes > 0) return minutes + "m " + seconds + "s";
+  return seconds + "s";
+}
 let autoTimer = null;
 let lastSnapshot = null;
 let copyResetTimer = null;
@@ -305,7 +319,7 @@ function formatSnapshot(data, capturedAt) {
     integrations,
   } = data;
   return [
-    "[NMG Admin Snapshot] " + capturedAt + " · uptime=" + uptimeSeconds + "s",
+    "[NMG Admin Snapshot] " + capturedAt + " · uptime=" + formatUptime(uptimeSeconds),
     "runtime: rss=" +
       mibNum(rss) +
       "MiB heap=" +
@@ -444,7 +458,7 @@ async function refresh() {
     renderPool(pool, backpressure, sweeper);
     renderIntegrations(integrations, queryCache);
     $("state").textContent =
-      "更新于 " + new Date().toLocaleTimeString() + " · 已运行 " + uptimeSeconds + "s";
+      "更新于 " + new Date().toLocaleTimeString() + " · 已运行 " + formatUptime(uptimeSeconds);
     $("report").hidden = false;
     $("auto").hidden = false;
     $("copy").hidden = false;
