@@ -28,3 +28,15 @@
 
 - 当多租户 API Key 对外开放给外部用户时，按 `tenant_id` 增设独立的 TPM 速率限制与每日 Token 预算熔断器，防止单个租户的异常死循环或噪声流量拖垮共享出口或刷爆 Embedding 账单。
 - 超限时在 SQLite commit 之前返回 `429` + `Retry-After`，并在 `/admin/status` 按租户展示当日 Token 消耗水位。
+
+## 6. 一户一库与多用户横向扩容（Per-Tenant SQLite）
+
+- **触发时机**：单库 `memory.sqlite` 膨胀至数 GB 或同时活跃租户过百、写锁竞争/文件备份迁移动作变重时启动；当前单用户体量小、用户数少阶段保持单库运行即可。
+- **三层隔离模型**：以 `Tenant`（账号/租户）作为物理分库边界（按哈希前两位分两级目录：`/var/lib/nmg/tenants/<hash[:2]>/<tenant_id>.sqlite`）：
+  - 向上挂 `1..N` 个可独立轮换与吊销的 API Key（统一指向同一 `tenant_id`），多 Key 或轮换 Key 零数据迁移；
+  - 向下沿用库内 `namespace` 逻辑隔离多个空间、项目或 `user_id`，避免多空间碎片化并保留同一租户内跨空间检索能力。
+- **复用现有池化与全局巡检**：
+  - 继续复用 `LocalBackendPool` 的有界 LRU 句柄上限（避免同时打开海量文件描述符），冷租户被换出关闭前执行轻量 checkpoint 清理 `-wal` / `-shm`；
+  - 保留极轻的 `meta.sqlite` 脏表（`dirty_tenants`），`/add` 时标脏、回填归零时清除，供后台巡检与半价批处理毫秒级拉取待回填租户，避免遍历磁盘文件。
+- **横向扩容路径**：在网关/Nginx 层按 `API Key → tenant_id` 做一致性哈希路由，将目标租户的 `.sqlite` 文件直接 `rsync` 迁至新节点，无需拆表或停全服；多节点共享上游 Embedding API Key 时按节点拆分限额或增加共享代理。
+- **平滑过渡**：未来实现时提供可选布局 `storageLayout: "shared" | "per-tenant"`，并与第 3 节租户两阶段删除的物理删文件能力对齐。
