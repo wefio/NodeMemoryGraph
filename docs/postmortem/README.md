@@ -162,3 +162,4 @@ one place to read the whole taxonomy.
 | 0006 | [The submission fails before the first question](0006-concurrency-ceiling-on-the-live-endpoint.md)                              | submission concurrency ceiling |
 | 0007 | [I deployed into a scored run, and a refactor dropped a field no test watched](0007-deployed-into-a-run-and-dropped-a-field.md) | rule not on the action path    |
 | 0008 | [Private Codex home with a shared NMG daemon](0008-codex-private-home-shared-daemon.md) | child environment isolation |
+| 0009 | [Two messages in one write can break HTTP deletion](0009-fts-delete-rowid.md) | SQLite integer conversion |
