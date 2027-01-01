@@ -1,0 +1,12 @@
+version: 2
+terms:
+  - term: FTS5 cursor rows
+    aliases: [FTS5 游标行数]
+    definition: >-
+      The number of rows the FTS5 virtual table returns after MATCH and any
+      rowid bounds, before an external mapping join or membership test.
+      FTS5 虚拟表执行 MATCH 和 rowid 区间约束后、外部映射关联或成员判断前返回的行数。
+    owner: docs/experiments/runtime/multitenant-fts5-isolation-2026-12-31.md
+    anchor: Measurement boundary
+    status: canonical
+references: []
