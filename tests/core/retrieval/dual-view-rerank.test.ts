@@ -507,3 +507,56 @@ test("Rocchio merges unordered and tied feedback probes without excluding any sc
   assert.deepEqual(probed, expected);
   assert.equal(scored, candidates.length);
 });
+
+test("computeWhitenedScores matches explicit residual norm and invalidates cached invNorm on mutation", () => {
+  const { candidates, queryVector, soa } = makeFixture();
+  const dim = queryVector.length;
+  // Build reference scores via explicit residual vector subtraction.
+  const vecs = candidates.map((c) => soa.getNormalizedRow(c.id)!);
+  const basis = computeWhiteningBasis(vecs, dim);
+  const mu = basis.mu;
+  const pcs = basis.pcs;
+  const qCentered = new Float64Array(dim);
+  for (let d = 0; d < dim; d++) qCentered[d] = queryVector[d]! - mu[d]!;
+  for (const u of pcs) {
+    let p = 0;
+    for (let d = 0; d < dim; d++) p += qCentered[d]! * u[d]!;
+    for (let d = 0; d < dim; d++) qCentered[d] = qCentered[d]! - p * u[d]!;
+  }
+  let qNorm = 0;
+  for (let d = 0; d < dim; d++) qNorm += qCentered[d]! * qCentered[d]!;
+  qNorm = Math.sqrt(qNorm);
+  const rawRef = vecs.map((v) => {
+    const res = new Float64Array(dim);
+    for (let d = 0; d < dim; d++) res[d] = v[d]! - mu[d]!;
+    for (const u of pcs) {
+      let p = 0;
+      for (let d = 0; d < dim; d++) p += res[d]! * u[d]!;
+      for (let d = 0; d < dim; d++) res[d] = res[d]! - p * u[d]!;
+    }
+    let dotProd = 0;
+    let rNorm = 0;
+    for (let d = 0; d < dim; d++) {
+      dotProd += qCentered[d]! * res[d]!;
+      rNorm += res[d]! * res[d]!;
+    }
+    return dotProd / (qNorm * Math.sqrt(rNorm));
+  });
+  const mean = rawRef.reduce((a, b) => a + b, 0) / rawRef.length;
+  const std = Math.sqrt(rawRef.reduce((a, b) => a + (b - mean) ** 2, 0) / rawRef.length);
+  const expected = rawRef.map((s) => (s - mean) / std);
+
+  const ctx: RerankContext = { candidates, queryText: "kyoto", queryVector, vectorSoa: soa };
+  const first = computeWhitenedScores(ctx);
+  const second = computeWhitenedScores(ctx);
+  for (let i = 0; i < candidates.length; i++) {
+    assert.ok(Math.abs(first[i]! - expected[i]!) < 1e-4, `mismatch at ${i}`);
+    assert.equal(second[i], first[i]);
+  }
+
+  // Mutating one row invalidates cached invNorms even when basis is reused (below drift refit).
+  const flipped = makeUnitVec([0.9, -0.8, 0.2, 0.1, 0.0, 0.0, 0.0, 0.0]);
+  assert.equal(soa.upsert("c0", flipped), true);
+  const afterMutate = computeWhitenedScores(ctx);
+  assert.ok(Math.abs(afterMutate[0]! - first[0]!) > 0.1);
+});

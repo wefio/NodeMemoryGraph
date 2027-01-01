@@ -246,6 +246,10 @@ interface CachedSoaBasis {
   readonly basisVersion: number;
   readonly basisAliveCount: number;
   readonly basis: WhiteningBasis;
+  readonly muNormSq: number;
+  readonly muPcDots: readonly number[];
+  invNormVersion: number;
+  readonly invNorms: Map<string, number>;
 }
 
 const SOA_WHITEN_CACHE = new WeakMap<SegmentedVectorSoa, CachedSoaBasis>();
@@ -535,9 +539,15 @@ export function computeWhiteningBasis(
   return fitBasisFromSamples(samples, dim, r, iters);
 }
 
-function getSoaWhiteningBasis(soa: SegmentedVectorSoa): WhiteningBasis {
+function getSoaWhiteningEntry(soa: SegmentedVectorSoa): CachedSoaBasis {
   const cached = SOA_WHITEN_CACHE.get(soa);
-  if (cached && !shouldRefitSoaBasis(cached, soa)) return cached.basis;
+  if (cached && !shouldRefitSoaBasis(cached, soa)) {
+    if (cached.invNormVersion !== soa.mutationVersion) {
+      cached.invNorms.clear();
+      cached.invNormVersion = soa.mutationVersion;
+    }
+    return cached;
+  }
   const n = soa.aliveCount;
   const dim = soa.dimensions;
   let basis: WhiteningBasis;
@@ -547,12 +557,17 @@ function getSoaWhiteningBasis(soa: SegmentedVectorSoa): WhiteningBasis {
     const samples = sampleSoaVectors(soa, WHITEN_MAX_SAMPLES);
     basis = fitBasisFromSamples(samples, dim, WHITEN_COMPONENTS, WHITEN_SUBSPACE_ITERS);
   }
-  SOA_WHITEN_CACHE.set(soa, {
+  const entry: CachedSoaBasis = {
     basisVersion: soa.mutationVersion,
     basisAliveCount: n,
     basis,
-  });
-  return basis;
+    muNormSq: dot(basis.mu, basis.mu, dim),
+    muPcDots: basis.pcs.map((u) => dot(basis.mu, u, dim)),
+    invNormVersion: soa.mutationVersion,
+    invNorms: new Map(),
+  };
+  SOA_WHITEN_CACHE.set(soa, entry);
+  return entry;
 }
 
 function whitenVector(v: Float32Array, basis: WhiteningBasis, dim: number): Float32Array {
@@ -569,23 +584,25 @@ function whitenVector(v: Float32Array, basis: WhiteningBasis, dim: number): Floa
 function whitenInvNorm(
   v: Float32Array,
   basis: WhiteningBasis,
+  muNormSq: number,
   muPcDots: readonly number[],
-  projScratch: Float64Array,
   dim: number,
 ): number {
   const { mu, pcs } = basis;
+  let projSq = 0;
   for (let j = 0; j < pcs.length; j++) {
-    projScratch[j] = dot(v, pcs[j]!, dim) - muPcDots[j]!;
+    const p = dot(v, pcs[j]!, dim) - muPcDots[j]!;
+    projSq += p * p;
   }
-  let resSq = 0;
+  let vNormSq = 0;
+  let vDotMu = 0;
   for (let d = 0; d < dim; d++) {
-    let r = v[d]! - mu[d]!;
-    for (let j = 0; j < pcs.length; j++) {
-      r -= projScratch[j]! * pcs[j]![d]!;
-    }
-    resSq += r * r;
+    const x = v[d]!;
+    vNormSq += x * x;
+    vDotMu += x * mu[d]!;
   }
-  const res = Math.sqrt(resSq);
+  const resSq = vNormSq - 2 * vDotMu + muNormSq - projSq;
+  const res = resSq > 1e-12 ? Math.sqrt(resSq) : 0;
   return res > 1e-6 ? 1 / res : 0;
 }
 
@@ -609,19 +626,31 @@ function collectCandidateVectors(
   return out;
 }
 
-function resolveWhiteningBasis(
+interface ResolvedWhitening {
+  readonly basis: WhiteningBasis;
+  readonly muNormSq: number;
+  readonly muPcDots: readonly number[];
+  readonly invNorms?: Map<string, number>;
+}
+
+function resolveWhitening(
   context: RerankContext,
   vecs: readonly (Float32Array | undefined)[],
   dim: number,
-): WhiteningBasis | undefined {
+): ResolvedWhitening | undefined {
   const basisSoa = context.whiteningSoa ?? context.vectorSoa;
   if (basisSoa && basisSoa.dimensions === dim) {
-    return getSoaWhiteningBasis(basisSoa);
+    return getSoaWhiteningEntry(basisSoa);
   }
   const present: Float32Array[] = [];
   for (const v of vecs) if (v) present.push(v);
   if (present.length <= WHITEN_COMPONENTS + 1) return undefined;
-  return computeWhiteningBasis(present, dim, WHITEN_COMPONENTS, WHITEN_SUBSPACE_ITERS);
+  const basis = computeWhiteningBasis(present, dim, WHITEN_COMPONENTS, WHITEN_SUBSPACE_ITERS);
+  return {
+    basis,
+    muNormSq: dot(basis.mu, basis.mu, dim),
+    muPcDots: basis.pcs.map((u) => dot(basis.mu, u, dim)),
+  };
 }
 
 function standardizePrecomputedWhite(
@@ -659,20 +688,24 @@ export function computeWhitenedScores(
   const dim = qRaw.length;
   if (dim <= WHITEN_COMPONENTS) return new Float64Array(n);
   const vecs = preloaded ?? collectCandidateVectors(context, dim);
-  const basis = resolveWhiteningBasis(context, vecs, dim);
-  if (!basis || basis.pcs.length === 0) return new Float64Array(n);
+  const resolved = resolveWhitening(context, vecs, dim);
+  if (!resolved || resolved.basis.pcs.length === 0) return new Float64Array(n);
+  const { basis, muNormSq, muPcDots, invNorms } = resolved;
   const qWhite = whitenVector(normalizeVec(qRaw, dim), basis, dim);
   const qWhiteDotMu = dot(qWhite, basis.mu, dim);
-  const muPcDots = basis.pcs.map((u) => dot(basis.mu, u, dim));
-  const projScratch = new Float64Array(basis.pcs.length);
   const valid = new Uint8Array(n);
   const scores = new Float64Array(n);
   for (let i = 0; i < n; i++) {
     const v = vecs[i];
     if (!v) continue;
+    const id = context.candidates[i]!.id;
+    let invNorm = invNorms?.get(id);
+    if (invNorm === undefined) {
+      invNorm = whitenInvNorm(v, basis, muNormSq, muPcDots, dim);
+      invNorms?.set(id, invNorm);
+    }
     valid[i] = 1;
-    scores[i] =
-      (dot(qWhite, v, dim) - qWhiteDotMu) * whitenInvNorm(v, basis, muPcDots, projScratch, dim);
+    scores[i] = (dot(qWhite, v, dim) - qWhiteDotMu) * invNorm;
   }
   return standardizeValid(scores, valid);
 }

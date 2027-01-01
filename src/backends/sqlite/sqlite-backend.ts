@@ -100,6 +100,7 @@ import { writeRelationalCommit } from "./sqlite-relational-writes.ts";
 import {
   buildMemoryQueryFilter,
   MEMORY_SELECT_COLUMNS,
+  prepareCached,
   projectRelationalMemories,
   projectRelationalMemoriesWithTopology,
   readRelationalCounts,
@@ -1605,7 +1606,6 @@ function readCrossBm25Large(
   return scores;
 }
 
-const PROGRESSIVE_FETCH_BATCH = 500;
 const PROGRESSIVE_PROJECTION_MAX_ROWS = 50_000;
 
 function pickProjectedMemories(
@@ -2178,23 +2178,14 @@ function loadFilteredMemoriesByIds(
   ids: readonly string[],
 ): MemoryRecord[] {
   if (ids.length === 0) return [];
-  const rows: Record<string, unknown>[] = [];
-  for (let start = 0; start < ids.length; start += PROGRESSIVE_FETCH_BATCH) {
-    const batch = ids.slice(start, start + PROGRESSIVE_FETCH_BATCH);
-    const placeholders = batch.map(() => "?").join(",");
-    const part = db
-      .prepare(
-        `SELECT ${MEMORY_SELECT_COLUMNS} FROM nmg_memories m
-         WHERE ${filter.sql} AND ${INDEXABLE_MEMORY} AND m.id IN (${placeholders})`,
-      )
-      .all(...filter.bind, ...batch) as Record<string, unknown>[];
-    for (const row of part) rows.push(row);
-  }
-  rows.sort((a, b) => {
-    const left = String(a.id);
-    const right = String(b.id);
-    return left < right ? -1 : Number(left > right);
-  });
+  const rows = prepareCached(
+    db,
+    `SELECT ${MEMORY_SELECT_COLUMNS}
+     FROM json_each(?) wanted
+     CROSS JOIN nmg_memories m ON m.id = wanted.value
+     WHERE ${filter.sql} AND ${INDEXABLE_MEMORY}
+     ORDER BY m.id ASC`,
+  ).all(JSON.stringify(ids), ...filter.bind) as Record<string, unknown>[];
   return hydrateMemoriesFromRows(db, namespace, rows).memories;
 }
 
