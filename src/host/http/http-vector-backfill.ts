@@ -41,6 +41,7 @@ const MAX_SEED_TOKENS = 600;
 const MAX_LINGER_MS = 30;
 const INITIAL_RETRY_MS = 100;
 const MAX_RETRY_MS = 30_000;
+const DOUBLE_BUFFER_LANES = 2;
 
 function resolveBackfillLimit(explicit?: number, modelCard?: EmbeddingModelCard): number {
   const rawEnv =
@@ -210,22 +211,83 @@ export class HttpVectorBackfill {
     this.registry.clearQuarantine(this.namespace);
   }
 
+  private canDoubleBuffer(background: boolean, delay: number): boolean {
+    return (
+      background &&
+      delay === INITIAL_RETRY_MS &&
+      this.index.has(this.client.indexId) &&
+      this.pendingVectorCount() > this.limit
+    );
+  }
+
+  private launchLane(
+    background: boolean,
+  ): Promise<{ lane: Promise<unknown>; result: BatchResult }> {
+    const lane: Promise<{ lane: Promise<unknown>; result: BatchResult }> = this.runBatch(
+      background,
+    ).then((result) => ({ lane, result }));
+    return lane;
+  }
+
+  private async settleAndBackoff(
+    inFlight: Set<Promise<{ lane: Promise<unknown>; result: BatchResult }>>,
+    delay: number,
+    retryAfterMs: number,
+    signal: AbortSignal,
+  ): Promise<number> {
+    if (inFlight.size > 0) {
+      await Promise.allSettled(inFlight);
+      inFlight.clear();
+    }
+    // Release claims and scheduler slots before sleeping. Reread on wake.
+    await sleep(Math.max(delay, retryAfterMs), undefined, { signal }).catch(() => {});
+    return Math.min(MAX_RETRY_MS, delay * 2);
+  }
+
+  private fillLanes(
+    inFlight: Set<Promise<{ lane: Promise<unknown>; result: BatchResult }>>,
+    background: boolean,
+    delay: number,
+    sawIdle: boolean,
+    signal: AbortSignal,
+  ): boolean {
+    const allowParallel = this.canDoubleBuffer(background, delay);
+    const target = allowParallel ? DOUBLE_BUFFER_LANES : 1;
+    let idle = sawIdle;
+    while (inFlight.size < target && !signal.aborted && (!idle || this.reschedule)) {
+      this.reschedule = false;
+      idle = false;
+      inFlight.add(this.launchLane(background));
+      if (!allowParallel) break;
+    }
+    return idle;
+  }
+
   private async drain(background: boolean): Promise<void> {
     const { signal } = this.lifetime;
+    const inFlight = new Set<Promise<{ lane: Promise<unknown>; result: BatchResult }>>();
     let delay = INITIAL_RETRY_MS;
-    while (!signal.aborted) {
-      this.reschedule = false;
-      const result = await this.runBatch(background);
-      if (result === "idle") {
-        if (!this.reschedule) return;
-      } else if (result === "progress") {
-        delay = INITIAL_RETRY_MS;
-      } else {
-        if (!background) return;
-        // Release claims and scheduler slots before sleeping. Reread on wake.
-        await sleep(Math.max(delay, result.retryAfterMs), undefined, { signal }).catch(() => {});
-        delay = Math.min(MAX_RETRY_MS, delay * 2);
+    let sawIdle = false;
+    try {
+      while (!signal.aborted) {
+        sawIdle = this.fillLanes(inFlight, background, delay, sawIdle, signal);
+        if (inFlight.size === 0) return;
+        const { lane, result } = await Promise.race(inFlight);
+        inFlight.delete(lane as Promise<{ lane: Promise<unknown>; result: BatchResult }>);
+        if (result === "idle") {
+          sawIdle = true;
+          if (inFlight.size === 0 && !this.reschedule) return;
+        } else if (result === "progress") {
+          delay = INITIAL_RETRY_MS;
+          sawIdle = false;
+        } else {
+          if (!background) return;
+          delay = await this.settleAndBackoff(inFlight, delay, result.retryAfterMs, signal);
+          sawIdle = false;
+        }
       }
+    } finally {
+      if (inFlight.size > 0) await Promise.allSettled(inFlight);
     }
   }
 
