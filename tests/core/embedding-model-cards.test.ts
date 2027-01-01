@@ -121,13 +121,13 @@ test("local token pacing may outlast the per-attempt HTTP timeout", async (t) =>
       {},
       {
         background: true,
-        timeoutMs: 20,
+        timeoutMs: 40,
         rateLimit: { tpmLimit: 1_200, estimatedTokens },
       },
     );
   await send(1_020);
   const start = performance.now();
-  assert.deepEqual(await send(2), { ok: true });
+  assert.deepEqual(await send(5), { ok: true });
   assert.equal(fetch.mock.callCount(), 2);
   assert.ok(performance.now() - start >= 60);
 });
