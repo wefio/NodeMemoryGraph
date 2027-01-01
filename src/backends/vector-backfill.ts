@@ -8,13 +8,14 @@ export async function saveEmbeddedDocuments(
   client: Pick<EmbeddingClient, "indexId" | "embedDocuments" | "embedDocumentsForStorage">,
   documents: readonly MemoryVectorDocument[],
   signal: AbortSignal,
+  background = false,
 ): Promise<void> {
   const texts = [...new Set(documents.map(({ text }) => text))];
   const options = { signal };
   const vectors = await (client.embedDocumentsForStorage?.(texts, options) ??
     client.embedDocuments(texts, options));
   signal.throwIfAborted();
-  getRuntimeScheduler().runCpuSlice(() => {
+  const save = () => {
     if (vectors.length !== texts.length) throw new Error("Invalid document vector batch");
     const byText = new Map(texts.map((text, i) => [text, vectors[i]!]));
     index.save(
@@ -22,5 +23,16 @@ export async function saveEmbeddedDocuments(
       documents,
       documents.map(({ text }) => byText.get(text)!),
     );
-  });
+  };
+  const scheduler = getRuntimeScheduler();
+  if (background) {
+    await scheduler.runTask(save, {
+      priority: "background",
+      effect: "write",
+      label: "http_vector_backfill_save",
+      signal,
+    });
+  } else {
+    scheduler.runCpuSlice(save);
+  }
 }

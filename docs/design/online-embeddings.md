@@ -4,16 +4,7 @@
 
 NMG can keep its memory database and ANN index local while sending only the
 text that needs embedding to a hosted provider. The Pi extension, index
-commands, and benchmark bridge share one provider registry:
-
-```text
-src/core/embedding-providers/
-├── cloudflare.ts
-├── gemini.ts
-├── jina.ts
-├── openai.ts
-└── types.ts
-```
+commands, and benchmark bridge share the [provider registry](../../src/providers/embedding-provider.ts).
 
 Set `NMG_EMBED_PROVIDER` to enable a provider. After changing provider, model,
 dimensions, or preprocessing, run `npm run index:embeddings`; the resulting
@@ -100,7 +91,7 @@ For backward compatibility, setting `NMG_EMBED_BASE_URL` without
 | `NMG_EMBED_DIMENSIONS` | Requested output dimensions when supported                                  |
 | `NMG_EMBED_BATCH_SIZE` | Maximum inputs per OpenAI-compatible HTTP request                             |
 | `NMG_EMBED_CHUNK_CONCURRENCY` | Concurrent requests per configured provider connection in one process (default 4) |
-| `NMG_EMBED_TIMEOUT_MS` | Per-attempt timeout, including the transport queue                            |
+| `NMG_EMBED_TIMEOUT_MS` | HTTP attempt timeout from dispatch through response decoding               |
 | `NMG_EMBED_PROFILE`    | `plain`, `bge-en`, or `qwen3` preprocessing for OpenAI-compatible providers |
 | `NMG_EMBED_TARGETS`    | `records` by default; optional `nodes,leaves,records`                       |
 
@@ -111,13 +102,39 @@ Local search embeds distinct query texts in provider-sized batches. Query and
 document traffic share the concurrency limit. A provider that allows concurrent
 requests has one slot reserved for queries. HTTP 429 applies the provider's
 `Retry-After` to both kinds of work in the same process. A recall deadline or a
-disconnected search cancels queued work, HTTP reads and retries.
+disconnected search cancels queued work, HTTP reads and retries. The caller's
+signal covers the whole operation. The [transport](../../src/providers/embedding-providers/http.ts)
+starts a fresh attempt timer after acquiring concurrency and rate permits.
 
 Document backfill counts embedding windows after long memories are split. The
 OpenAI-compatible client limits each request to its configured batch size. A
 BGE response that declares a smaller maximum lowers the client limit and
 triggers one retry with smaller batches. The vector index publishes the page
 after all its embedding batches succeed.
+
+## Local HTTP backfill and cold search
+
+The [namespace worker](../../src/host/http/http-vector-backfill.ts) runs one
+asynchronous drain per service. While the index is empty, it selects at most
+one provider batch and limits the estimated document tokens. An oversized
+record can run alone in the background so all its windows stay together.
+Once vectors exist, the worker uses the full backfill limit.
+
+Search, background work and [cross-namespace batches](../../src/host/http/embedding-piggyback-batcher.ts)
+share claims by namespace and record ID. Each saved record releases one
+credit regardless of window count. A query can take unclaimed records past
+the occupied prefix, subject to its remaining slots and a 600-token document
+budget. A query cache hit can seed only that selection. If another batch
+owns all eligible records, cold search waits for the next release in that
+namespace and checks the index again. This also applies when the optional
+backlog wait is zero. Hybrid retrieval requires a matching vector dimension.
+
+Timeouts, network failures, HTTP 429 and server errors release claims before
+the worker backs off exponentially and rereads pending records. Closing the
+service cancels the wait. HTTP 400, 413 and 422 trigger record-level isolation.
+Rejected records remain pending and are skipped for the service lifetime.
+Other failures stop the pass. Inspect stderr or `pool.lastBackfillError` in
+`/admin/status` for the error name and message.
 
 ## Local response format negotiation
 

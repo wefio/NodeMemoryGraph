@@ -102,6 +102,36 @@ test("EmbeddingRateLimiter paces RPM and TPM bursts with safety margin and refil
   assert.equal(estimateEmbeddingTokens(["a".repeat(22), "hi"]), 11);
 });
 
+test("a one-request-per-minute quota can eventually grant one whole permit", () => {
+  const limiter = new EmbeddingRateLimiter();
+  const limit = { rpmLimit: 1 };
+  assert.equal(limiter.reserve(limit, 0), 0);
+  const wait = limiter.reserve(limit, 0);
+  assert.ok(wait >= 60_000 && wait <= 71_000);
+  assert.equal(limiter.reserve(limit, wait), 0);
+});
+
+test("local token pacing may outlast the per-attempt HTTP timeout", async (t) => {
+  const endpoint = "https://local-pacing.test/v1/embeddings";
+  const transport = embeddingHttpTransport(endpoint, undefined, 1);
+  const fetch = t.mock.method(globalThis, "fetch", async () => Response.json({ ok: true }));
+  const send = (estimatedTokens: number) =>
+    transport.json(
+      endpoint,
+      {},
+      {
+        background: true,
+        timeoutMs: 20,
+        rateLimit: { tpmLimit: 1_200, estimatedTokens },
+      },
+    );
+  await send(1_020);
+  const start = performance.now();
+  assert.deepEqual(await send(2), { ok: true });
+  assert.equal(fetch.mock.callCount(), 2);
+  assert.ok(performance.now() - start >= 60);
+});
+
 test("withQueryCache exposes hit/miss and size telemetry via queryCacheSnapshot", async () => {
   let providerCalls = 0;
   const cached = withQueryCache({

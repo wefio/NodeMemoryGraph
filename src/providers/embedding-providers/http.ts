@@ -69,7 +69,8 @@ export class EmbeddingRateLimiter {
     if (this.lastRefillMs === undefined) {
       this.rpmCapacity = effectiveRpm;
       this.tpmCapacity = effectiveTpm;
-      this.requestTokens = effectiveRpm;
+      // The safety factor can reduce the refill rate below one whole request per minute.
+      this.requestTokens = Math.max(1, effectiveRpm);
       this.tokenTokens = effectiveTpm;
       this.lastRefillMs = nowMs;
       return;
@@ -79,7 +80,10 @@ export class EmbeddingRateLimiter {
     this.rpmCapacity = effectiveRpm;
     this.tpmCapacity = effectiveTpm;
     if (effectiveRpm > 0) {
-      this.requestTokens = Math.min(effectiveRpm, this.requestTokens + elapsedMin * effectiveRpm);
+      this.requestTokens = Math.min(
+        Math.max(1, effectiveRpm),
+        this.requestTokens + elapsedMin * effectiveRpm,
+      );
     }
     if (effectiveTpm > 0) {
       this.tokenTokens = Math.min(effectiveTpm, this.tokenTokens + elapsedMin * effectiveTpm);
@@ -225,39 +229,14 @@ class EmbeddingHttpTransport {
     options: RequestOptions,
     retryDelay: number,
   ): Promise<T> {
-    const timeout = AbortSignal.timeout(options.timeoutMs);
-    const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
+    const { background, signal } = options;
     const tokens = this.clampTokens(options.rateLimit?.estimatedTokens);
     for (;;) {
-      const { release, permit } = await this.acquire(options.background, signal, tokens);
+      const { release, permit } = await this.acquire(background, signal, tokens);
       let backoff: number;
       try {
-        signal.throwIfAborted();
-        if (permit) {
-          return await this.executeWithPermit<T>(
-            url,
-            init,
-            options,
-            signal,
-            timeout,
-            retryDelay,
-            permit,
-          );
-        }
-        const rateWait = this.rateLimiter.reserve(options.rateLimit);
-        backoff = Math.max(this.throttleUntil - Date.now(), rateWait);
-        if (backoff <= 0) {
-          const run = () => abortable(this.fetchJson<T>(url, init, signal, retryDelay), signal);
-          return await (options.observation
-            ? observeAttempt(run, options.observation, options.signal)
-            : run());
-        }
-        if (backoff >= options.timeoutMs)
-          throw new EmbeddingHttpError(
-            429,
-            "provider Retry-After exceeds the request timeout",
-            false,
-          );
+        backoff = permit ? 0 : this.localWait(options);
+        if (backoff <= 0) return await this.send<T>(url, init, options, retryDelay, permit);
       } finally {
         release();
       }
@@ -265,30 +244,43 @@ class EmbeddingHttpTransport {
     }
   }
 
-  private async executeWithPermit<T>(
+  private localWait(options: RequestOptions): number {
+    options.signal?.throwIfAborted();
+    const hold = this.throttleUntil - Date.now();
+    if (hold >= options.timeoutMs) {
+      throw new EmbeddingHttpError(
+        429,
+        "provider Retry-After exceeds the request timeout",
+        false,
+        hold,
+      );
+    }
+    return hold > 0 ? hold : this.rateLimiter.reserve(options.rateLimit);
+  }
+
+  private async send<T>(
     url: string,
     init: RequestInit,
     options: RequestOptions,
-    signal: AbortSignal,
-    timeout: AbortSignal,
     retryDelay: number,
-    permit: Permit,
+    permit?: Permit,
   ): Promise<T> {
-    const run = () => abortable(this.fetchJson<T>(url, init, signal, retryDelay), signal);
-    let finished = false;
+    // Only the caller's signal covers queueing. Each admitted network attempt gets a fresh clock.
+    let timeout: AbortSignal | undefined;
+    let outcome: ReturnType<typeof classifyAdmissionOutcome> = { status: 200 };
     try {
-      const result = await (options.observation
+      options.signal?.throwIfAborted();
+      timeout = AbortSignal.timeout(options.timeoutMs);
+      const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
+      const run = () => abortable(this.fetchJson<T>(url, init, signal, retryDelay), signal);
+      return await (options.observation
         ? observeAttempt(run, options.observation, options.signal)
         : run());
-      finished = true;
-      permit.finish(Date.now(), 200);
-      return result;
     } catch (error) {
-      if (!finished) {
-        const outcome = classifyAdmissionOutcome(error, options.signal, timeout);
-        permit.finish(Date.now(), outcome.status, outcome.retryAfterMs);
-      }
+      outcome = classifyAdmissionOutcome(error, options.signal, timeout);
       throw error;
+    } finally {
+      permit?.finish(Date.now(), outcome.status, outcome.retryAfterMs);
     }
   }
 
@@ -312,21 +304,21 @@ class EmbeddingHttpTransport {
 
   private acquire(
     background: boolean,
-    signal: AbortSignal,
+    signal: AbortSignal | undefined,
     tokens: number,
   ): Promise<{ release: () => void; permit?: Permit }> {
-    signal.throwIfAborted();
+    signal?.throwIfAborted();
     const queue = background ? this.documents : this.queries;
     return new Promise((resolve, reject) => {
       const abort = () => {
         queue.delete(waiter);
-        reject(signal.reason);
+        reject(signal?.reason);
         this.dispatch();
       };
       const waiter: Waiter = {
         tokens,
         start: (permit) => {
-          signal.removeEventListener("abort", abort);
+          signal?.removeEventListener("abort", abort);
           this.active++;
           if (background) this.background++;
           resolve({
@@ -340,7 +332,7 @@ class EmbeddingHttpTransport {
         },
       };
       queue.add(waiter);
-      signal.addEventListener("abort", abort, { once: true });
+      signal?.addEventListener("abort", abort, { once: true });
       this.dispatch();
     });
   }

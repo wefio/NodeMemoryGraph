@@ -303,6 +303,7 @@ async function launch(root: string, dir: string, baseUrl: string, scenario: stri
       NMG_EMBED_DIMENSIONS: String(dimensions),
     },
     root,
+    "bin/nmg.mjs",
   );
   return { ...server, observe };
 }
