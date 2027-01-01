@@ -10,6 +10,10 @@ import {
   InFlightEmbeddingRegistry,
   PiggybackBackfillCoordinator,
 } from "./embedding-piggyback-batcher.ts";
+import {
+  HttpBatchBackfillManager,
+  resolveBatchBackfillConfigFromEnv,
+} from "./http-batch-backfill.ts";
 import { createTenantPolicer, type TenantPolicer } from "./tenant-policer.ts";
 import { mountHttpPanels } from "./http-panels.ts";
 import { fileImages, prefixImageObjects, s3Images, type ImageObjects } from "./image-objects.ts";
@@ -361,11 +365,27 @@ export async function serveLocalMemoryHttp(
           },
         })
       : undefined;
+  const batchConfig = embeddingClient
+    ? resolveBatchBackfillConfigFromEnv(
+        config.databasePath,
+        embeddingClient.indexId,
+        embeddingClient.batchSize,
+      )
+    : undefined;
+  const batchBackfill = batchConfig
+    ? new HttpBatchBackfillManager({
+        config: batchConfig,
+        withBackend: (namespace, fn) => pool.withBackend(namespace, (backend) => fn(backend)),
+        onVectorsEmbedded: (count) => backpressure.recordEgress(count),
+        onStartPauseSweeper: () => sweeper?.setPaused(true),
+      })
+    : undefined;
   const server = createLocalMemoryHttpServer(config, pool, {
     overrideGlobalObjects: true,
     backpressure,
     sweeper,
     piggyback,
+    batchBackfill,
     tenantPolicer,
     queryCache: () => embeddingClient?.queryCacheSnapshot?.() ?? null,
   });
@@ -385,6 +405,7 @@ export async function serveLocalMemoryHttp(
     process.off("SIGINT", stop);
     process.off("SIGTERM", stop);
     sweeper?.close();
+    batchBackfill?.close();
     if (server.listening) server.close();
     await pool.closeAll();
   }
@@ -398,6 +419,7 @@ export function createLocalMemoryHttpServer(
     backpressure,
     sweeper,
     piggyback,
+    batchBackfill,
     tenantPolicer,
     queryCache,
   }: {
@@ -405,6 +427,7 @@ export function createLocalMemoryHttpServer(
     backpressure?: HttpBackpressureController;
     sweeper?: CrossNamespaceBackfillSweeper;
     piggyback?: PiggybackBackfillCoordinator;
+    batchBackfill?: HttpBatchBackfillManager;
     tenantPolicer?: TenantPolicer;
     queryCache?: () => ReturnType<
       NonNullable<
@@ -417,6 +440,7 @@ export function createLocalMemoryHttpServer(
     backpressure,
     sweeper,
     piggyback,
+    batchBackfill,
     tenantPolicer,
     queryCache,
   });
@@ -433,6 +457,7 @@ export function createLocalMemoryApp(
     backpressure?: HttpBackpressureController;
     sweeper?: CrossNamespaceBackfillSweeper;
     piggyback?: PiggybackBackfillCoordinator;
+    batchBackfill?: HttpBatchBackfillManager;
     tenantPolicer?: TenantPolicer;
     queryCache?: () => ReturnType<
       NonNullable<
@@ -454,6 +479,7 @@ export function createLocalMemoryApp(
     backpressure,
     sweeper: options.sweeper,
     piggyback: options.piggyback,
+    batchBackfill: options.batchBackfill,
     tenantPolicer,
     queryCache: options.queryCache,
   });

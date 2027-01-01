@@ -13,6 +13,7 @@ import type {
   HttpBackpressureController,
 } from "./http-backpressure.ts";
 import type { PiggybackBackfillCoordinator } from "./embedding-piggyback-batcher.ts";
+import type { HttpBatchBackfillManager } from "./http-batch-backfill.ts";
 import type { TenantPolicer } from "./tenant-policer.ts";
 
 // Only filenames registered below are served, in both source and packaged builds.
@@ -123,6 +124,7 @@ type AdminPanelTelemetry = {
   backpressure?: HttpBackpressureController;
   sweeper?: CrossNamespaceBackfillSweeper;
   piggyback?: PiggybackBackfillCoordinator;
+  batchBackfill?: HttpBatchBackfillManager;
   tenantPolicer?: TenantPolicer;
   queryCache?: () => ReturnType<
     NonNullable<
@@ -140,9 +142,54 @@ function collectAdminTelemetry(telemetry?: AdminPanelTelemetry) {
     backpressure: snapshotOrNull(telemetry?.backpressure),
     sweeper: snapshotOrNull(telemetry?.sweeper),
     piggyback: snapshotOrNull(telemetry?.piggyback),
+    batchBackfill: snapshotOrNull(telemetry?.batchBackfill),
     tenantPolicer: snapshotOrNull(telemetry?.tenantPolicer),
     queryCache: telemetry?.queryCache?.() ?? null,
   };
+}
+
+function mountAdminBackfillRoutes(app: Hono, key: string, telemetry?: AdminPanelTelemetry): void {
+  app.post("/admin/backfill/pause", async (c) => {
+    requireHttpApiKey(c.req.raw, key);
+    const sweeper = telemetry?.sweeper;
+    if (!sweeper) {
+      return jsonResponse({ error: { code: "unavailable", message: "Sweeper disabled" } }, 404);
+    }
+    let nextPaused = !sweeper.isPaused();
+    try {
+      const body = (await c.req.json()) as { paused?: unknown };
+      if (typeof body?.paused === "boolean") nextPaused = body.paused;
+    } catch {
+      // Empty body toggles pause state.
+    }
+    sweeper.setPaused(nextPaused);
+    sweeper.refreshPendingSummary();
+    return jsonResponse({ sweeper: sweeper.snapshot() });
+  });
+
+  app.post("/admin/backfill/batch", async (c) => {
+    requireHttpApiKey(c.req.raw, key);
+    const manager = telemetry?.batchBackfill;
+    if (!manager) {
+      return jsonResponse(
+        { error: { code: "unavailable", message: "Batch backfill unavailable" } },
+        400,
+      );
+    }
+    try {
+      return jsonResponse(await manager.start());
+    } catch (error) {
+      return jsonResponse(
+        {
+          error: {
+            code: "batch_backfill_error",
+            message: error instanceof Error ? error.message : String(error),
+          },
+        },
+        400,
+      );
+    }
+  });
 }
 
 export function mountHttpPanels(
@@ -199,4 +246,5 @@ export function mountHttpPanels(
       integrations: describeIntegrations(config),
     });
   });
+  mountAdminBackfillRoutes(app, key, telemetry);
 }
