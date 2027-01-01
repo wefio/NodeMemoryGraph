@@ -1,9 +1,26 @@
-/* global document */
+/* global document, navigator */
 "use strict";
 const $ = (id) => document.getElementById(id);
 const mib = (value) => (value / 1048576).toFixed(1) + " MiB";
+const mibNum = (value) => (value / 1048576).toFixed(1);
 const ms = (value) => (value === null ? "—" : value.toFixed(1) + " ms");
+
+function formatUptime(totalSeconds) {
+  let rem = Math.max(0, Math.floor(totalSeconds || 0));
+  const days = Math.floor(rem / 86400);
+  rem %= 86400;
+  const hours = Math.floor(rem / 3600);
+  rem %= 3600;
+  const minutes = Math.floor(rem / 60);
+  const seconds = rem % 60;
+  if (days > 0) return days + "d " + hours + "h " + minutes + "m " + seconds + "s";
+  if (hours > 0) return hours + "h " + minutes + "m " + seconds + "s";
+  if (minutes > 0) return minutes + "m " + seconds + "s";
+  return seconds + "s";
+}
 let autoTimer = null;
+let lastSnapshot = null;
+let copyResetTimer = null;
 
 function stopAuto() {
   if (autoTimer !== null) {
@@ -88,7 +105,11 @@ function renderIntegrations(integrations, queryCache) {
     { label: "图片存储", value: imageText },
     { label: "Embedding", value: embedText },
   ];
-  if (embed.enabled && embed.effectiveChunkChars !== undefined && embed.effectiveChunkChars !== null) {
+  if (
+    embed.enabled &&
+    embed.effectiveChunkChars !== undefined &&
+    embed.effectiveChunkChars !== null
+  ) {
     rows.push({
       label: "切片阈值",
       value: embed.effectiveChunkChars === 0 ? "关闭 (0)" : embed.effectiveChunkChars + " 字",
@@ -147,6 +168,13 @@ function renderPool(pool, backpressure, sweeper) {
       tone: pool.pendingVectors > 0 ? "warn" : "ok",
     });
   }
+  if (pool.lastBackfillError) {
+    rows.push({
+      label: "最近回填错误",
+      value: pool.lastBackfillError,
+      tone: "bad",
+    });
+  }
   if (backpressure) {
     rows.push({
       label: "出口速率",
@@ -167,6 +195,209 @@ function renderPool(pool, backpressure, sweeper) {
   metrics("pool", rows);
 }
 
+function formatPoolLine(pool) {
+  if (!pool) return "pool: none";
+  const total = pool.hits + pool.misses;
+  const hitRate = total ? ((100 * pool.hits) / total).toFixed(1) + "%" : "—";
+  const prot = pool.protected ?? "—";
+  const prob = pool.probation ?? "—";
+  const hub = pool.sharedHub ? pool.sharedHub.hubs + "w/" + pool.sharedHub.idleReaders + "r" : "—";
+  const lastErr = pool.lastBackfillError ?? "none";
+  return (
+    "pool: " +
+    pool.size +
+    "/" +
+    pool.limit +
+    " hit=" +
+    hitRate +
+    "(" +
+    pool.hits +
+    "/" +
+    pool.misses +
+    ") active=" +
+    (pool.active ?? "—") +
+    " prot/prob=" +
+    prot +
+    "/" +
+    prob +
+    " hub=" +
+    hub +
+    " evict=" +
+    (pool.idleEvictions ?? "—") +
+    " pending=" +
+    (pool.pendingVectors ?? "—") +
+    " lastErr=" +
+    lastErr
+  );
+}
+
+function formatFlowLine(backpressure, sweeper, piggyback, queryCache) {
+  const bp = backpressure
+    ? "egress=" +
+      backpressure.egressDocsPerSec +
+      "doc/s wait/to=" +
+      backpressure.totalWaits +
+      "/" +
+      backpressure.totalTimeouts +
+      " soft=" +
+      backpressure.softHits +
+      " red=" +
+      backpressure.earlyRejectedCount +
+      "/" +
+      backpressure.rejectedCount
+    : "egress=—";
+  const sw = sweeper ? sweeper.drainedNamespaces : "—";
+  const pg = piggyback ? piggyback.totalPiggybacked + "/" + piggyback.batchesAugmented : "—";
+  let qc = "—";
+  if (queryCache) {
+    const total = queryCache.hits + queryCache.misses;
+    const rate = total ? ((100 * queryCache.hits) / total).toFixed(1) + "%" : "—";
+    qc =
+      queryCache.size +
+      "/" +
+      queryCache.maxEntries +
+      "(" +
+      rate +
+      " " +
+      queryCache.hits +
+      "/" +
+      queryCache.misses +
+      ")";
+  }
+  return "flow: " + bp + " sweep=" + sw + " piggy=" + pg + " qcache=" + qc;
+}
+
+function formatPolicerAndEmbedLine(tenantPolicer, integrations) {
+  const policer = tenantPolicer
+    ? "allow=" + tenantPolicer.allowedCount + " rej=" + tenantPolicer.rejectedCount
+    : "off";
+  const embed = integrations?.embedding;
+  if (!embed || !embed.enabled) return "policer: " + policer + " | embed: off";
+  const card = embed.modelCard;
+  const chunk =
+    embed.effectiveChunkChars === undefined || embed.effectiveChunkChars === null
+      ? "—"
+      : embed.effectiveChunkChars;
+  const ctx = card ? card.contextTokens : "—";
+  const rpm = card?.rpmLimit ?? "—";
+  const tpm = card?.tpmLimit ? Math.round(card.tpmLimit / 1000) + "k" : "—";
+  return (
+    "policer: " +
+    policer +
+    " | embed: " +
+    embed.provider +
+    "/" +
+    embed.model +
+    " batch=" +
+    (embed.batchSize ?? "—") +
+    " chunk=" +
+    chunk +
+    " ctx=" +
+    ctx +
+    " rpm=" +
+    rpm +
+    " tpm=" +
+    tpm
+  );
+}
+
+function formatSnapshot(data, capturedAt) {
+  const {
+    rss,
+    heapUsed,
+    scheduler,
+    cache,
+    pool,
+    search,
+    add,
+    backpressure,
+    sweeper,
+    piggyback,
+    tenantPolicer,
+    queryCache,
+    uptimeSeconds,
+    integrations,
+  } = data;
+  return [
+    "[NMG Admin Snapshot] " + capturedAt + " · uptime=" + formatUptime(uptimeSeconds),
+    "runtime: rss=" +
+      mibNum(rss) +
+      "MiB heap=" +
+      mibNum(heapUsed) +
+      "MiB activeReads=" +
+      scheduler.activeReads +
+      " fg=" +
+      scheduler.foreground +
+      " queuedBg=" +
+      scheduler.queuedBackground +
+      " httpActive=" +
+      (add.active + search.active),
+    "search: n=" +
+      search.completed +
+      " err=" +
+      search.errors +
+      " p50=" +
+      ms(search.p50) +
+      " p95=" +
+      ms(search.p95) +
+      " | add: n=" +
+      add.completed +
+      " err=" +
+      add.errors +
+      " p50=" +
+      ms(add.p50) +
+      " p95=" +
+      ms(add.p95),
+    "cache: " +
+      mibNum(cache.total) +
+      "/" +
+      mibNum(cache.limit) +
+      "MiB (vec=" +
+      mibNum(cache.vectors) +
+      " cand=" +
+      mibNum(cache.candidates) +
+      " pack=" +
+      mibNum(cache.packing) +
+      " pin=" +
+      mibNum(cache.pinned) +
+      ")",
+    formatPoolLine(pool),
+    formatFlowLine(backpressure, sweeper, piggyback, queryCache),
+    formatPolicerAndEmbedLine(tenantPolicer, integrations),
+  ].join("\n");
+}
+
+function resetCopyButtonSoon(label) {
+  const btn = $("copy");
+  btn.textContent = label;
+  if (copyResetTimer !== null) clearTimeout(copyResetTimer);
+  copyResetTimer = setTimeout(() => {
+    btn.textContent = "复制诊断";
+    copyResetTimer = null;
+  }, 1500);
+}
+
+async function copyText(text) {
+  if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+    try {
+      await navigator.clipboard.writeText(text);
+      return;
+    } catch {
+      // Fall through to execCommand on non-HTTPS origins or restricted permissions.
+    }
+  }
+  const area = document.createElement("textarea");
+  area.value = text;
+  area.setAttribute("readonly", "");
+  area.style.position = "fixed";
+  area.style.opacity = "0";
+  document.body.appendChild(area);
+  area.select();
+  const ok = document.execCommand("copy");
+  area.remove();
+  if (!ok) throw new Error("Copy command failed");
+}
+
 async function refresh() {
   if ($("refresh").disabled) return;
   $("refresh").disabled = true;
@@ -184,6 +415,7 @@ async function refresh() {
           : "读取失败 · HTTP " + response.status,
       );
     }
+    const data = await response.json();
     const {
       rss,
       heapUsed,
@@ -197,7 +429,8 @@ async function refresh() {
       queryCache,
       uptimeSeconds,
       integrations,
-    } = await response.json();
+    } = data;
+    lastSnapshot = { data, capturedAt: new Date().toISOString() };
     metrics("runtime", [
       { label: "进程 RSS", value: mib(rss) },
       { label: "JS 堆已用", value: mib(heapUsed) },
@@ -225,12 +458,15 @@ async function refresh() {
     renderPool(pool, backpressure, sweeper);
     renderIntegrations(integrations, queryCache);
     $("state").textContent =
-      "更新于 " + new Date().toLocaleTimeString() + " · 已运行 " + uptimeSeconds + "s";
+      "更新于 " + new Date().toLocaleTimeString() + " · 已运行 " + formatUptime(uptimeSeconds);
     $("report").hidden = false;
     $("auto").hidden = false;
+    $("copy").hidden = false;
     $("refresh").textContent = "刷新诊断";
   } catch (error) {
     stopAuto();
+    lastSnapshot = null;
+    $("copy").hidden = true;
     $("report").hidden = true;
     $("state").textContent = error.message;
   } finally {
@@ -239,6 +475,13 @@ async function refresh() {
 }
 
 $("refresh").onclick = () => void refresh();
+$("copy").onclick = () => {
+  if (!lastSnapshot) return;
+  const text = formatSnapshot(lastSnapshot.data, lastSnapshot.capturedAt);
+  void copyText(text)
+    .then(() => resetCopyButtonSoon("已复制 ✓"))
+    .catch(() => resetCopyButtonSoon("复制失败"));
+};
 $("auto").onclick = () => {
   if (autoTimer !== null) {
     stopAuto();
@@ -253,5 +496,7 @@ $("key").onkeydown = (e) => {
 };
 $("key").oninput = () => {
   stopAuto();
+  lastSnapshot = null;
+  $("copy").hidden = true;
   $("report").hidden = true;
 };
