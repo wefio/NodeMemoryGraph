@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { startLocalHttp } from "../helpers/local-memory-http.ts";
 import { startObjectServer } from "../helpers/s3-object-server.ts";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import test from "node:test";
 import {
   ResidentMemoryBudget,
@@ -26,78 +26,17 @@ import { HttpMemoryService } from "../../src/host/http/memory-http-service.ts";
 import { MemoryEngine } from "../../src/engine/engine.ts";
 import { removeTempDirectory } from "../helpers/temp-directory.ts";
 
-const cli = resolve(import.meta.dirname, "../../src/cli/main.ts");
 const apiKey = "fixture-http-key";
 
-async function startHttp(
-  configPath: string,
-  sharedConfigPath?: string,
-  environment?: NodeJS.ProcessEnv,
-) {
-  // Windows can assign a dynamic port forbidden by fetch.
-  for (let attempt = 0; attempt < 8; attempt++) {
-    const server = await launchHttp(configPath, sharedConfigPath, environment);
-    try {
-      await fetch(server.endpoint + "/health", {
-        method: "HEAD",
-        signal: AbortSignal.timeout(5000),
-      });
-      return server;
-    } catch (error) {
-      await server.stop();
-      if (!(
-        error instanceof TypeError &&
-        error.cause instanceof Error &&
-        error.cause.message === "bad port"
-      ))
-        throw error;
-    }
-  }
-  throw new Error("No usable HTTP fixture port");
-}
-
-async function launchHttp(
-  configPath: string,
-  sharedConfigPath?: string,
-  environment?: NodeJS.ProcessEnv,
-) {
-  const child = spawn(
-    process.execPath,
-    ["--experimental-strip-types", cli, "http", "--config", configPath],
-    {
-      env: {
-        ...process.env,
-        NMG_TEST_LOCAL_HTTP_KEY: apiKey,
-        NMG_EMBED_PROVIDER: "",
-        NMG_EMBED_BASE_URL: "",
-        ...(sharedConfigPath ? { NMG_CONFIG_PATH: sharedConfigPath } : {}),
-        ...environment,
-      },
-      stdio: ["ignore", "pipe", "pipe"],
-      windowsHide: true,
-    },
-  );
-  const exited = once(child, "exit");
-  let errors = "";
-  child.stderr.setEncoding("utf8").on("data", (data: string) => (errors += data));
-  async function stop() {
-    if (child.exitCode === null && child.signalCode === null) child.kill();
-    await exited;
-  }
-  try {
-    const [line] = await Promise.race([
-      once(child.stdout, "data", { signal: AbortSignal.timeout(10_000) }),
-      exited.then(() => {
-        throw new Error(`HTTP listener exited before startup: ${errors}`);
-      }),
-    ]);
-    const endpoint = /NMG HTTP listening at (http:\/\/127\.0\.0\.1:\d+)/u.exec(String(line))?.[1];
-    assert.ok(endpoint, String(line));
-    return { endpoint, stop };
-  } catch (error) {
-    await stop();
-    throw error;
-  }
+function startHttp(configPath: string, sharedConfigPath?: string, environment?: NodeJS.ProcessEnv) {
+  return startLocalHttp(configPath, {
+    ...process.env,
+    NMG_TEST_LOCAL_HTTP_KEY: apiKey,
+    NMG_EMBED_PROVIDER: "",
+    NMG_EMBED_BASE_URL: "",
+    ...(sharedConfigPath ? { NMG_CONFIG_PATH: sharedConfigPath } : {}),
+    ...environment,
+  });
 }
 
 function post(endpoint: string, path: string, body: object, key = apiKey) {
