@@ -1293,6 +1293,57 @@ test("LocalBackendPool shares one SQLite hub across 16 namespaces with strict is
   assert.equal(pool.snapshot().sharedHub.hubs, 0);
 });
 
+test("LocalBackendPool S3-FIFO promotes round-robin active namespaces via ghost queue and retains high-frequency hot entries", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "nmg-s3-fifo-"));
+  const pool = new LocalBackendPool(join(dir, "memory.sqlite"), 16);
+  t.after(async () => {
+    await pool.closeAll();
+    removeTempDirectory(dir);
+  });
+
+  // Pass 1 populates small (limit 4) and records evicted rr-* keys in ghost.
+  for (let i = 0; i < 10; i++) {
+    await pool.withBackend(`rr-${i}`, async () => {});
+  }
+  // Pass 2 hits ghost and promotes evicted rr-* namespaces directly into main (protected).
+  for (let i = 0; i < 10; i++) {
+    await pool.withBackend(`rr-${i}`, async () => {});
+  }
+  // Pass 3 hits all 10 active namespaces without a single miss.
+  const beforePass3 = pool.snapshot();
+  for (let i = 0; i < 10; i++) {
+    await pool.withBackend(`rr-${i}`, async () => {});
+  }
+  const afterPass3 = pool.snapshot();
+  assert.equal(afterPass3.hits - beforePass3.hits, 10);
+  assert.equal(afterPass3.misses - beforePass3.misses, 0);
+  assert.ok(afterPass3.protected >= 6);
+
+  // One-shot scanners stay bounded in small and do not evict promoted rr-* namespaces.
+  for (let i = 0; i < 20; i++) {
+    await pool.withBackend(`oneshot-${i}`, async () => {});
+  }
+  const afterScan = pool.snapshot();
+  assert.ok(afterScan.protected >= 6);
+  assert.ok(afterScan.probation <= 4);
+
+  // Frequency protection when full (maxSize = 6).
+  const fullPool = new LocalBackendPool(join(dir, "full.sqlite"), 6);
+  try {
+    const hotHandle = await fullPool.withBackend("hot-0", async (b) => b);
+    for (let i = 0; i < 3; i++) {
+      await fullPool.withBackend("hot-0", async () => {});
+    }
+    for (let i = 1; i <= 6; i++) {
+      await fullPool.withBackend(`warm-${i}`, async () => {});
+    }
+    const afterChurn = await fullPool.withBackend("hot-0", async (b) => b);
+    assert.equal(afterChurn, hotHandle);
+  } finally {
+    await fullPool.closeAll();
+  }
+});
+
 test("LocalBackendPool evicts idle entries after TTL while keeping hot entries", async (t) => {
   const dir = await mkdtemp(join(tmpdir(), "nmg-pool-idle-"));
   const pool = new LocalBackendPool(join(dir, "memory.sqlite"), 8, undefined, 80);

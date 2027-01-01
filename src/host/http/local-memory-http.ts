@@ -53,27 +53,33 @@ import {
 const BODY_TIMEOUT_MS = 30_000;
 const DEFAULT_BACKEND_POOL_SIZE = 64;
 const DEFAULT_BACKEND_POOL_IDLE_TTL_MS = 10 * 60 * 1000;
-const DEFAULT_PROBATION_LIMIT = 4;
+const DEFAULT_SMALL_LIMIT = 4;
+const MAX_SMALL_LIMIT = 8;
+const MAX_S3_FREQ = 3;
 
 type PoolEntry = {
   promise: Promise<MemoryBackend>;
   service?: HttpMemoryService;
   tier: "probation" | "protected";
+  freq: number;
   active: number;
   lastUsedAt: number;
   closing: boolean;
   closed: boolean;
 };
 
-/** Bounded per-namespace SQLite backend pool with 2Q scan-resistant admission and idle TTL eviction. */
+/** Bounded per-namespace SQLite backend pool with S3-FIFO admission and idle TTL eviction. */
 export class LocalBackendPool {
   private readonly databasePath: string;
   private readonly maxSize: number;
-  private readonly probationLimit: number;
+  private readonly smallLimit: number;
+  private readonly ghostLimit: number;
   private readonly idleTtlMs: number;
   private readonly disableCandidateProjection: boolean;
   private readonly createService: (backend: MemoryBackend) => HttpMemoryService;
-  private readonly entries = new Map<string, PoolEntry>();
+  private readonly small = new Map<string, PoolEntry>();
+  private readonly main = new Map<string, PoolEntry>();
+  private readonly ghost = new Set<string>();
   private hits = 0;
   private misses = 0;
   private idleEvictions = 0;
@@ -89,7 +95,11 @@ export class LocalBackendPool {
   ) {
     this.databasePath = databasePath;
     this.maxSize = Math.max(1, Math.floor(maxSize));
-    this.probationLimit = Math.min(DEFAULT_PROBATION_LIMIT, this.maxSize);
+    this.smallLimit = Math.min(
+      this.maxSize,
+      Math.min(MAX_SMALL_LIMIT, Math.max(DEFAULT_SMALL_LIMIT, Math.round(this.maxSize * 0.1))),
+    );
+    this.ghostLimit = Math.max(64, this.maxSize * 4);
     this.idleTtlMs = Math.max(0, Math.floor(idleTtlMs));
     this.disableCandidateProjection = disableCandidateProjection;
     this.createService = createService;
@@ -126,38 +136,40 @@ export class LocalBackendPool {
   evictIdle(now = Date.now()): number {
     if (this.idleTtlMs <= 0) return 0;
     let evicted = 0;
-    for (const [key, entry] of this.entries) {
-      if (entry.active > 0 || entry.service?.isBackfilling) continue;
-      if (now - entry.lastUsedAt < this.idleTtlMs) continue;
-      this.entries.delete(key);
-      entry.closing = true;
-      this.idleEvictions++;
-      evicted++;
-      void this.trackClose(entry);
+    for (const queue of [this.small, this.main]) {
+      for (const [key, entry] of queue) {
+        if (entry.active > 0 || entry.service?.isBackfilling) continue;
+        if (now - entry.lastUsedAt < this.idleTtlMs) continue;
+        queue.delete(key);
+        this.markEvicted(entry);
+        this.idleEvictions++;
+        evicted++;
+      }
     }
     return evicted;
+  }
+
+  private *allEntries(): Iterable<PoolEntry> {
+    yield* this.small.values();
+    yield* this.main.values();
   }
 
   snapshot() {
     let active = 0;
     let pendingVectors = 0;
-    let probation = 0;
-    let protectedCount = 0;
     let lastBackfillError: string | null = null;
-    for (const entry of this.entries.values()) {
+    for (const entry of this.allEntries()) {
       if (entry.active > 0) active++;
-      if (entry.tier === "protected") protectedCount++;
-      else probation++;
       pendingVectors += entry.service?.pendingVectorCount() ?? 0;
       if (!lastBackfillError && entry.service?.backfillStatus) {
         lastBackfillError = entry.service.backfillStatus;
       }
     }
     return {
-      size: this.entries.size,
+      size: this.small.size + this.main.size,
       limit: this.maxSize,
-      probation,
-      protected: protectedCount,
+      probation: this.small.size,
+      protected: this.main.size,
       active,
       hits: this.hits,
       misses: this.misses,
@@ -173,8 +185,10 @@ export class LocalBackendPool {
       clearInterval(this.sweepTimer);
       this.sweepTimer = undefined;
     }
-    const all = [...this.entries.values()];
-    this.entries.clear();
+    const all = [...this.allEntries()];
+    this.small.clear();
+    this.main.clear();
+    this.ghost.clear();
     await Promise.all(
       all.map(async (entry) => {
         entry.closing = true;
@@ -186,19 +200,20 @@ export class LocalBackendPool {
 
   private acquire(namespace: string): PoolEntry {
     const now = Date.now();
-    const existing = this.entries.get(namespace);
+    const existing = this.main.get(namespace) ?? this.small.get(namespace);
     if (existing) {
       this.hits++;
-      existing.tier = "protected";
+      existing.freq = Math.min(MAX_S3_FREQ, existing.freq + 1);
       existing.lastUsedAt = now;
-      this.entries.delete(namespace);
-      this.entries.set(namespace, existing);
       return existing;
     }
     this.misses++;
+    const inGhost = this.ghost.delete(namespace);
+    const queue = inGhost ? this.main : this.small;
     const entry: PoolEntry = {
       promise: Promise.resolve(undefined as unknown as MemoryBackend),
-      tier: "probation",
+      tier: inGhost ? "protected" : "probation",
+      freq: 0,
       active: 0,
       lastUsedAt: now,
       closing: false,
@@ -211,47 +226,83 @@ export class LocalBackendPool {
       sharedConnections: true,
       disableCandidateProjection: this.disableCandidateProjection,
     }).catch((error: unknown) => {
-      if (this.entries.get(namespace) === entry) this.entries.delete(namespace);
+      if (queue.get(namespace) === entry) queue.delete(namespace);
       throw error;
     });
-    this.entries.set(namespace, entry);
+    queue.set(namespace, entry);
     this.evictOverflow(namespace);
     return entry;
   }
 
-  private evictEntry(key: string, entry: PoolEntry): void {
-    this.entries.delete(key);
+  private markEvicted(entry: PoolEntry): void {
     entry.closing = true;
     if (entry.active === 0) void this.trackClose(entry);
   }
 
-  private probationCount(): number {
-    let count = 0;
-    for (const entry of this.entries.values()) {
-      if (entry.tier === "probation") count++;
+  private addGhost(key: string): void {
+    this.ghost.delete(key);
+    this.ghost.add(key);
+    while (this.ghost.size > this.ghostLimit) {
+      const oldest = this.ghost.values().next().value;
+      if (oldest === undefined) break;
+      this.ghost.delete(oldest);
     }
-    return count;
+  }
+
+  private promoteToMain(key: string, entry: PoolEntry): void {
+    this.small.delete(key);
+    entry.tier = "protected";
+    entry.freq = Math.max(0, entry.freq - 1);
+    this.main.set(key, entry);
+  }
+
+  private evictOneFromSmall(keepKey: string | undefined, allowActive: boolean): boolean {
+    for (const [key, entry] of this.small) {
+      if (key === keepKey) continue;
+      if (!allowActive && (entry.active > 0 || entry.service?.isBackfilling)) continue;
+      if (entry.freq > 0) {
+        this.promoteToMain(key, entry);
+        return true;
+      }
+      this.small.delete(key);
+      this.addGhost(key);
+      this.markEvicted(entry);
+      return true;
+    }
+    return false;
+  }
+
+  private evictOneFromMain(keepKey: string | undefined): boolean {
+    while (this.main.size > 0) {
+      let candidate: [string, PoolEntry] | undefined;
+      for (const pair of this.main) {
+        if (pair[0] !== keepKey) {
+          candidate = pair;
+          break;
+        }
+      }
+      if (!candidate) return false;
+      const [key, entry] = candidate;
+      if (entry.freq > 0) {
+        this.main.delete(key);
+        entry.freq -= 1;
+        this.main.set(key, entry);
+        continue;
+      }
+      this.main.delete(key);
+      this.markEvicted(entry);
+      return true;
+    }
+    return false;
   }
 
   private evictOverflow(keepKey?: string): void {
-    let probation = this.probationCount();
-    if (probation > this.probationLimit) {
-      for (const [key, entry] of this.entries) {
-        if (probation <= this.probationLimit) break;
-        if (key === keepKey || entry.tier !== "probation") continue;
-        if (entry.active > 0 || entry.service?.isBackfilling) continue;
-        this.evictEntry(key, entry);
-        probation--;
-      }
+    while (this.small.size > this.smallLimit) {
+      if (!this.evictOneFromSmall(keepKey, false)) break;
     }
-    if (this.entries.size <= this.maxSize) return;
-    // Prefer evicting probationary entries before protected hot entries.
-    for (const targetTier of ["probation", "protected"] as const) {
-      for (const [key, entry] of this.entries) {
-        if (this.entries.size <= this.maxSize) return;
-        if (key === keepKey || entry.tier !== targetTier) continue;
-        this.evictEntry(key, entry);
-      }
+    while (this.small.size + this.main.size > this.maxSize) {
+      if (this.small.size > 0 && this.evictOneFromSmall(keepKey, true)) continue;
+      if (!this.evictOneFromMain(keepKey)) break;
     }
   }
 
