@@ -994,3 +994,93 @@ test("HTTP foreground and background backfill deduplicate in-flight docs and qua
   assert.deepEqual(backend.vectorIndex!.stats(client.indexId), { indexed: 3, pending: 1 });
   assert.match(service.backfillStatus ?? "", /400/u);
 });
+
+test("HTTP warm async backfill double-buffers two overlapping batches without duplicate claims", async (t) => {
+  const directory = mkdtempSync(join(tmpdir(), "nmg-http-double-buffer-"));
+  const backend = await openMemoryBackend({
+    kind: "sqlite",
+    path: join(directory, "memory.sqlite"),
+    namespace: "http:double-buffer",
+  });
+  t.after(async () => {
+    await backend.close();
+    removeTempDirectory(directory);
+  });
+
+  const engine = new MemoryEngine(backend);
+  await new HttpMemoryService(engine).rememberBatch(
+    "u1",
+    "s1",
+    "req-dbuf",
+    Array.from({ length: 7 }, (_, i) => ({
+      role: "user" as const,
+      content: `double buffer doc ${i}`,
+      source_message_id: sourceHttpMessageId("dbuf", i),
+    })),
+  );
+  const allPending = backend.vectorIndex!.pending("test-dbuf-v1", 10);
+  const anchor = allPending.find((doc) => doc.text.includes("double buffer doc 0"))!;
+  backend.vectorIndex!.save("test-dbuf-v1", [anchor], [[1, 0]]);
+
+  let activeCalls = 0;
+  let peakCalls = 0;
+  const embeddedTexts: string[] = [];
+  let releaseBoth!: () => void;
+  const bothGate = new Promise<void>((resolve) => {
+    releaseBoth = resolve;
+  });
+  let sawTwoConcurrent = false;
+  let markTwoConcurrent!: () => void;
+  const twoConcurrent = new Promise<void>((resolve) => {
+    markTwoConcurrent = resolve;
+  });
+
+  const client: EmbeddingClient = {
+    indexId: "test-dbuf-v1",
+    model: "test-dbuf",
+    profile: "plain",
+    batchSize: 2,
+    embed: async (texts) => texts.map(() => [1, 0]),
+    embedQueries: async (texts) => texts.map(() => [1, 0]),
+    embedDocuments: async (texts) => {
+      activeCalls += 1;
+      peakCalls = Math.max(peakCalls, activeCalls);
+      if (activeCalls === 2 && !sawTwoConcurrent) {
+        sawTwoConcurrent = true;
+        markTwoConcurrent();
+      }
+      embeddedTexts.push(...texts);
+      try {
+        if (!sawTwoConcurrent || activeCalls === 2) await bothGate;
+        else await new Promise((resolve) => setTimeout(resolve, 5));
+        return texts.map(() => [1, 0]);
+      } finally {
+        activeCalls -= 1;
+      }
+    },
+  };
+
+  const service = new HttpMemoryService(engine, client, {
+    asyncBackfill: true,
+    backfillLimit: 2,
+  });
+  t.after(async () => {
+    releaseBoth();
+    await service.close();
+  });
+
+  const bgPromise = service.scheduleBackfill();
+  await Promise.race([
+    twoConcurrent,
+    new Promise((_, reject) =>
+      setTimeout(() => reject(new Error("timed out waiting for two concurrent batches")), 2000),
+    ),
+  ]);
+  releaseBoth();
+  await bgPromise;
+
+  assert.equal(peakCalls, 2);
+  assert.equal(embeddedTexts.length, 6);
+  assert.equal(new Set(embeddedTexts).size, 6);
+  assert.equal(service.pendingVectorCount(), 0);
+});
