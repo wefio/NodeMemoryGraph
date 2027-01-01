@@ -7,10 +7,11 @@ export async function startLocalHttp(
   configPath: string,
   env: NodeJS.ProcessEnv,
   root = resolve(import.meta.dirname, "../.."),
+  entrypoint: "src/cli/main.ts" | "bin/nmg.mjs" = "src/cli/main.ts",
 ) {
   // Windows can assign a dynamic port forbidden by fetch.
   for (let attempt = 0; attempt < 8; attempt++) {
-    const server = await launchHttp(configPath, env, root);
+    const server = await launchHttp(configPath, env, root, resolve(root, entrypoint));
     try {
       await fetch(server.endpoint + "/health", {
         method: "HEAD",
@@ -30,16 +31,15 @@ export async function startLocalHttp(
   throw new Error("No usable HTTP fixture port");
 }
 
-async function launchHttp(configPath: string, env: NodeJS.ProcessEnv, root: string) {
+async function launchHttp(
+  configPath: string,
+  env: NodeJS.ProcessEnv,
+  root: string,
+  entrypoint: string,
+) {
   const child = spawn(
     process.execPath,
-    [
-      "--experimental-strip-types",
-      resolve(root, "src/cli/main.ts"),
-      "http",
-      "--config",
-      configPath,
-    ],
+    ["--experimental-strip-types", entrypoint, "http", "--config", configPath],
     {
       env,
       cwd: root,

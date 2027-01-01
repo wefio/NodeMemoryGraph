@@ -4,7 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
 import type { EmbeddingClient } from "../../src/providers/embedding-provider.ts";
+import { estimateEmbeddingTokens } from "../../src/providers/embedding-model-cards.ts";
 import { MemoryEngine } from "../../src/engine/engine.ts";
 import { openMemoryBackend } from "../../src/backends/open.ts";
 import { OpenAIEmbeddingClient } from "../../src/providers/openai-embedding.ts";
@@ -13,6 +15,7 @@ import { HttpMemoryService } from "../../src/host/http/memory-http-service.ts";
 import { emitJson } from "../../src/surface/emitters/json.ts";
 import { emitText } from "../../src/surface/emitters/text/index.ts";
 import { removeTempDirectory } from "../helpers/temp-directory.ts";
+import { latch } from "../helpers/latch.ts";
 
 function createStubEmbeddingClient(): EmbeddingClient {
   const vectorFor = (text: string): number[] => {
@@ -639,7 +642,7 @@ test("HTTP cold QueryCache hit respects preselected 600-token seed budget instea
     removeTempDirectory(directory);
   });
 
-  const seededDocCounts: number[] = [];
+  const seededDocTokens: number[] = [];
   const client: EmbeddingClient = {
     indexId: "test-cached-seed-v1",
     model: "test-cached-seed",
@@ -648,7 +651,7 @@ test("HTTP cold QueryCache hit respects preselected 600-token seed budget instea
     embed: async (texts) => texts.map(() => [1, 0]),
     embedQueries: async (texts) => texts.map(() => [1, 0]),
     embedDocuments: async (texts) => {
-      seededDocCounts.push(texts.length);
+      seededDocTokens.push(estimateEmbeddingTokens(texts));
       return texts.map(() => [1, 0]);
     },
     embedQueryWithDocuments: async () => ({
@@ -659,14 +662,14 @@ test("HTTP cold QueryCache hit respects preselected 600-token seed budget instea
   };
 
   const engine = new MemoryEngine(backend);
-  // Ingest 10 long docs (~500 tokens each) without embedding client so the namespace stays cold.
+  // Ten 500-token records would cost 5,000 tokens if a cache hit widened the seed.
   await new HttpMemoryService(engine).rememberBatch(
     "u1",
     "s1",
     "req-long",
     Array.from({ length: 10 }, (_, index) => ({
       role: "user" as const,
-      content: `long document ${index} ` + "cobalt memory token ".repeat(90),
+      content: (`long document ${index} ` + "cobalt memory token ".repeat(90)).slice(0, 1100),
       source_message_id: sourceHttpMessageId("cached-seed", index),
     })),
   );
@@ -681,7 +684,209 @@ test("HTTP cold QueryCache hit respects preselected 600-token seed budget instea
   });
   const res = await coldService.searchSingleClause("cobalt memory", 5);
   assert.equal(res.raw.retrieval?.mode, "hybrid");
-  assert.deepEqual(seededDocCounts, [1]);
+  assert.deepEqual(seededDocTokens, [500]);
+});
+
+test("HTTP cold foreground leaves an oversized document to the background owner", async (t) => {
+  const directory = mkdtempSync(join(tmpdir(), "nmg-http-over-budget-"));
+  const backend = await openMemoryBackend({
+    kind: "sqlite",
+    path: join(directory, "memory.sqlite"),
+    namespace: "http:oversized",
+  });
+  const engine = new MemoryEngine(backend);
+  const client = createStubEmbeddingClient();
+  const foreground: string[] = [];
+  const background: string[] = [];
+  client.embedQueryWithDocuments = async (_query, docs) => {
+    foreground.push(...docs);
+    return { query: [1, 0], documents: docs.map(() => [1, 0]) };
+  };
+  client.embedDocuments = async (docs) => {
+    background.push(...docs);
+    await sleep(20);
+    return client.embed(docs);
+  };
+  const service = new HttpMemoryService(engine, client, {
+    asyncBackfill: true,
+    searchBackfillWaitMs: 0,
+  });
+  t.after(async () => {
+    await service.close();
+    removeTempDirectory(directory);
+  });
+  const content = "cobalt ".repeat(200).slice(0, 1322);
+  assert.equal(estimateEmbeddingTokens([content]), 601);
+  await new HttpMemoryService(engine).rememberBatch("u", "s", "oversized", [
+    {
+      role: "user",
+      content,
+      source_message_id: sourceHttpMessageId("oversized", 1),
+    },
+  ]);
+  const result = await service.searchSingleClause("cobalt", 5);
+  assert.equal(result.raw.retrieval?.mode, "hybrid");
+  assert.deepEqual(foreground, []);
+  assert.deepEqual(background, [content]);
+});
+
+test("HTTP async backfill retries timeouts, throttling, server and network errors until empty", async (t) => {
+  const directory = mkdtempSync(join(tmpdir(), "nmg-http-retry-"));
+  const backend = await openMemoryBackend({
+    kind: "sqlite",
+    path: join(directory, "memory.sqlite"),
+    namespace: "http:retry",
+  });
+  const errors = [
+    new DOMException("provider took too long", "TimeoutError"),
+    Object.assign(new Error("HTTP 429 throttled"), { status: 429 }),
+    Object.assign(new Error("HTTP 503 unavailable"), { statusCode: 503 }),
+    new TypeError("fetch failed"),
+  ];
+  const attempts: number[] = [];
+  const seen: (string | null)[] = [];
+  let credits = 0;
+  const client = createStubEmbeddingClient();
+  client.embedDocuments = async (texts) => {
+    seen.push(service.backfillStatus);
+    attempts.push(performance.now());
+    const error = errors.shift();
+    if (error) throw error;
+    return client.embed(texts);
+  };
+  const service = new HttpMemoryService(new MemoryEngine(backend), client, {
+    asyncBackfill: true,
+    backfillLimit: 2,
+    onVectorsEmbedded: (count) => {
+      credits += count;
+    },
+  });
+  t.after(async () => {
+    await service.close();
+    removeTempDirectory(directory);
+  });
+  await service.rememberBatch(
+    "u",
+    "s",
+    "retry",
+    Array.from({ length: 5 }, (_, i) => ({
+      role: "user" as const,
+      content: `cobalt document ${i}`,
+      source_message_id: sourceHttpMessageId("retry", i),
+    })),
+  );
+  await service.scheduleBackfill();
+  assert.deepEqual(backend.vectorIndex!.stats(client.indexId), { indexed: 5, pending: 0 });
+  assert.equal(credits, 5);
+  assert.equal(attempts.length, 7);
+  assert.match(seen[1] ?? "", /TimeoutError: provider took too long/u);
+  assert.match(seen[2] ?? "", /Error: HTTP 429/u);
+  assert.match(seen[3] ?? "", /Error: HTTP 503/u);
+  assert.match(seen[4] ?? "", /TypeError: fetch failed/u);
+  const delays = attempts.slice(1, 5).map((at, i) => at - attempts[i]!);
+  t.diagnostic(`backfill retry intervals (ms): ${delays.map(Math.round).join(", ")}`);
+  assert.ok(delays[0]! >= 20 && delays[3]! > delays[0]! * 2, JSON.stringify(delays));
+  assert.equal(service.backfillStatus, null);
+});
+
+test("HTTP close interrupts async backoff without waiting on an unavailable provider", async (t) => {
+  const directory = mkdtempSync(join(tmpdir(), "nmg-http-close-"));
+  const backend = await openMemoryBackend({
+    kind: "sqlite",
+    path: join(directory, "memory.sqlite"),
+    namespace: "http:close",
+  });
+  const failed = latch();
+  const client = createStubEmbeddingClient();
+  let attempts = 0;
+  client.embedDocuments = async () => {
+    attempts++;
+    failed.resolve();
+    throw Object.assign(new Error("HTTP 429 throttled"), { status: 429, retryAfterMs: 30_000 });
+  };
+  const service = new HttpMemoryService(new MemoryEngine(backend), client, { asyncBackfill: true });
+  t.after(() => removeTempDirectory(directory));
+  await service.rememberBatch("u", "s", "close", [
+    {
+      role: "user",
+      content: "pending during shutdown",
+      source_message_id: sourceHttpMessageId("close", 1),
+    },
+  ]);
+  await failed.promise;
+  await sleep(10);
+  const retrying = service.isBackfilling;
+  const start = performance.now();
+  await service.close();
+  assert.ok(performance.now() - start < 400);
+  assert.ok(retrying);
+  assert.equal(attempts, 1);
+  assert.equal(service.isBackfilling, false);
+});
+
+test("HTTP isolates 413 and 422 by id, retries a transient isolation failure and credits all windows once", async (t) => {
+  const directory = mkdtempSync(join(tmpdir(), "nmg-http-windows-"));
+  const backend = await openMemoryBackend({
+    kind: "sqlite",
+    path: join(directory, "memory.sqlite"),
+    namespace: "http:windows",
+  });
+  const engine = new MemoryEngine(backend);
+  const client = createStubEmbeddingClient();
+  const previous = process.env.NMG_EMBED_CHUNK_CHARS;
+  process.env.NMG_EMBED_CHUNK_CHARS = "128";
+  const confirmed = new Set<number>();
+  const sent: string[] = [];
+  let credits = 0;
+  let interrupted = false;
+  const service = new HttpMemoryService(engine, client, {
+    asyncBackfill: true,
+    onVectorsEmbedded: (n) => {
+      credits += n;
+    },
+  });
+  t.after(async () => {
+    if (previous === undefined) delete process.env.NMG_EMBED_CHUNK_CHARS;
+    else process.env.NMG_EMBED_CHUNK_CHARS = previous;
+    await service.close();
+    removeTempDirectory(directory);
+  });
+  const texts = ["poison413", "poison422", "cobalt ".repeat(30), "healthy"];
+  await new HttpMemoryService(engine).rememberBatch(
+    "u",
+    "s",
+    "bad",
+    texts.map((content, i) => ({
+      role: "user" as const,
+      content,
+      source_message_id: sourceHttpMessageId("bad", i),
+    })),
+  );
+  const pending = backend.vectorIndex!.pending(client.indexId, 4);
+  const windows = pending.filter((doc) => doc.text.includes("cobalt"));
+  assert.equal(windows.length, 2);
+  client.embedDocuments = async (inputs) => {
+    if (!interrupted && inputs.length === 1) {
+      interrupted = true;
+      throw Object.assign(new Error("socket closed"), { code: "ECONNRESET" });
+    }
+    const poison = inputs.find((text) => text.startsWith("poison"));
+    if (poison) {
+      const status = Number(poison.slice(6));
+      if (inputs.length === 1) confirmed.add(status);
+      throw Object.assign(new Error(`HTTP ${status} invalid input`), { status });
+    }
+    sent.push(...inputs);
+    return client.embed(inputs);
+  };
+  await service.scheduleBackfill();
+  await service.scheduleBackfill();
+  assert.ok(interrupted);
+  assert.deepEqual(confirmed, new Set([413, 422]));
+  assert.deepEqual(sent.toSorted(), ["healthy", ...windows.map((doc) => doc.text)].toSorted());
+  assert.equal(credits, 2);
+  assert.deepEqual(backend.vectorIndex!.stats(client.indexId), { indexed: 2, pending: 2 });
+  assert.match(service.backfillStatus ?? "", /Error: HTTP (413|422) invalid input/u);
 });
 
 test("HTTP foreground and background backfill deduplicate in-flight docs and quarantine 400 poison pills", async (t) => {

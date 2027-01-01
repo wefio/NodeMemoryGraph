@@ -238,7 +238,7 @@ export class CrossNamespaceBackfillSweeper {
   private readonly drainNamespace: (namespace: string) => Promise<void>;
   private readonly lastServedAt = new Map<string, number>();
   private timer?: ReturnType<typeof setInterval>;
-  private sweeping = false;
+  private readonly draining = new Set<string>();
   private closed = false;
   private sweeps = 0;
   private drainedNamespaces = 0;
@@ -256,32 +256,37 @@ export class CrossNamespaceBackfillSweeper {
     this.intervalMs = Math.max(0, Math.floor(options.intervalMs ?? DEFAULT_SWEEP_INTERVAL_MS));
     this.drainNamespace = options.drainNamespace;
     if (this.intervalMs > 0) {
-      this.timer = setInterval(() => void this.sweepOnce(), this.intervalMs);
+      this.timer = setInterval(() => {
+        void this.sweepOnce().catch((error) => {
+          process.stderr.write(`[nmg:backfill] sweep failed: ${String(error)}\n`);
+        });
+      }, this.intervalMs);
       this.timer.unref?.();
     }
   }
 
   async sweepOnce(): Promise<number> {
-    if (this.closed || this.sweeping) return 0;
-    this.sweeping = true;
+    if (this.closed) return 0;
+    const pending = queryPendingNamespaces(this.databasePath, this.indexId);
+    this.sweeps += 1;
+    this.lastPendingNamespaces = pending.length;
+    this.lastSweepAt = new Date().toISOString();
+    pending.sort((a, b) => {
+      const servedA = this.lastServedAt.get(a.namespace) ?? 0;
+      const servedB = this.lastServedAt.get(b.namespace) ?? 0;
+      return servedA !== servedB ? servedA - servedB : b.pending - a.pending;
+    });
+    // A retrying drain can span many ticks. Keep other namespaces eligible.
+    const target = pending.find(({ namespace }) => !this.draining.has(namespace));
+    if (!target) return 0;
+    this.lastServedAt.set(target.namespace, Date.now());
+    this.draining.add(target.namespace);
     try {
-      const pending = queryPendingNamespaces(this.databasePath, this.indexId);
-      this.sweeps += 1;
-      this.lastPendingNamespaces = pending.length;
-      this.lastSweepAt = new Date().toISOString();
-      if (pending.length === 0) return 0;
-      pending.sort((a, b) => {
-        const servedA = this.lastServedAt.get(a.namespace) ?? 0;
-        const servedB = this.lastServedAt.get(b.namespace) ?? 0;
-        return servedA !== servedB ? servedA - servedB : b.pending - a.pending;
-      });
-      const target = pending[0]!;
-      this.lastServedAt.set(target.namespace, Date.now());
       await this.drainNamespace(target.namespace);
       this.drainedNamespaces += 1;
       return 1;
     } finally {
-      this.sweeping = false;
+      this.draining.delete(target.namespace);
     }
   }
 

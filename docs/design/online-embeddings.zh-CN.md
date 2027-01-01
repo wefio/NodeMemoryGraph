@@ -2,16 +2,7 @@
 
 [English](online-embeddings.md) | [简体中文](online-embeddings.zh-CN.md) · [术语](online-embeddings.terms.yaml)
 
-NMG 可将 memory database 与 ANN index 保留在本地，只把需要生成 embedding 的文本发送给托管 provider。Pi extension、索引命令与 benchmark bridge 共用 provider registry：
-
-```text
-src/core/embedding-providers/
-├── cloudflare.ts
-├── gemini.ts
-├── jina.ts
-├── openai.ts
-└── types.ts
-```
+NMG 可将记忆数据库与 ANN 索引保留在本地，只把需要生成向量的文本发送给托管服务。Pi 扩展、索引命令与基准适配器共用[服务商注册表](../../src/providers/embedding-provider.ts)。
 
 设置 `NMG_EMBED_PROVIDER` 以启用 provider。更改 provider、model、dimensions 或 preprocessing 后，运行 `npm run index:embeddings`；生成的 index identity 会阻止混用不兼容配置的向量。所选 record index 尚未就绪时，Pi 继续使用 FTS5；在线请求失败时也回退到 FTS5。
 
@@ -78,15 +69,23 @@ npm run index:embeddings
 | `NMG_EMBED_DIMENSIONS` | provider 支持时请求的输出维度 |
 | `NMG_EMBED_BATCH_SIZE` | OpenAI 兼容接口每个 HTTP 请求最多接收的文本数 |
 | `NMG_EMBED_CHUNK_CONCURRENCY` | 单个进程对同一服务商连接配置的请求并发上限，默认 4 |
-| `NMG_EMBED_TIMEOUT_MS` | 每次尝试的超时，包含等候 HTTP 请求名额的时间 |
+| `NMG_EMBED_TIMEOUT_MS` | 单次 HTTP 请求从发出到响应解码完成的超时时间 |
 | `NMG_EMBED_PROFILE` | OpenAI-compatible provider 的 `plain`、`bge-en` 或 `qwen3` preprocessing |
 | `NMG_EMBED_TARGETS` | 默认 `records`；可选 `nodes,leaves,records` |
 
 API key 只从环境变量读取，不写入 benchmark 参数快照、index ID 或 memory database。
 
-本地检索对查询文本去重，按服务商允许的大小合批。查询和文档共用并发上限，上限大于 1 时给查询预留一个名额。收到 HTTP 429 后，同一进程的两类请求都遵守服务商的 `Retry-After`。自动召回超时或搜索连接断开时会取消排队、HTTP 读取和重试。
+本地检索对查询文本去重，按服务商允许的大小合批。查询和文档共用并发上限，上限大于 1 时给查询预留一个名额。收到 HTTP 429 后，同一进程的两类请求都遵守服务商的 `Retry-After`。调用方的取消信号覆盖排队、HTTP 读取和重试。[传输层](../../src/providers/embedding-providers/http.ts)取得并发和限流许可后，才为每次尝试启动独立计时器。
 
 文档补齐按长记忆切分后的文本窗口计数。OpenAI 兼容客户端按配置限制每个请求的文本数。BGE 响应如果声明更低的上限，客户端会更新上限并按较小的批次重试一次。该页全部批次成功后，向量索引才写入整页结果。
+
+## 本地 HTTP 回填与冷启动检索
+
+每个命名空间的[回填服务](../../src/host/http/http-vector-backfill.ts)同时只运行一个异步排空任务。索引为空时，首批最多取一个服务商批次，并限制预估文档 token 数。超限的单条记录可由后台独立处理，保留全部窗口。索引已有向量后，后台恢复使用完整回填上限。
+
+查询、后台回填和[跨命名空间合批](../../src/host/http/embedding-piggyback-batcher.ts)按命名空间和记录 ID 共享认领状态。每条记录写入后释放一份额度，与窗口数无关。查询可以越过已认领的前缀，按剩余槽位和 600 token 的文档预算选取尚未认领的记录。查询缓存命中时只能为已选记录补算向量。若其他批次已认领全部合格记录，冷查询等到本命名空间下一次释放认领后重新检查索引。即使可选的积压等待时间设为零，这条规则仍适用。混合检索要求索引与查询向量的维度匹配。
+
+遇到超时、网络故障、HTTP 429 或服务端错误时，后台释放认领，指数退避后重新读取待处理记录。关闭服务会取消等待。遇到 HTTP 400、413 或 422 时，后台按记录逐条隔离。确认被拒的记录仍计入待处理数，当前服务实例会跳过它们。其他错误会停止本轮回填。可在 stderr 或 `/admin/status` 的 `pool.lastBackfillError` 查看错误名称和消息。
 
 ## 本地响应格式协商
 

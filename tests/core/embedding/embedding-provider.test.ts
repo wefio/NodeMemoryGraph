@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
 import { latch } from "../../helpers/latch.ts";
 import { OpenAIEmbeddingClient } from "../../../src/providers/openai-embedding.ts";
 
@@ -285,6 +286,30 @@ test("embedding respects Retry-After across calls to the same provider", async (
   await assert.rejects(client.embedQueries(["query"]), /returned 429/);
   await assert.rejects(client.embedDocuments(["document"]), /returned 429/);
   assert.equal(attempts, 1);
+});
+
+test("local permit waits do not consume an embedding HTTP attempt timeout", async (t) => {
+  const started = latch();
+  const release = latch();
+  let calls = 0;
+  t.mock.method(globalThis, "fetch", async () => {
+    if (++calls === 1) {
+      started.resolve();
+      await release.promise;
+    }
+    return Response.json({ data: [{ index: 0, embedding: [1] }] });
+  });
+  const config = { baseUrl: "https://queue-time.test/v1", chunkConcurrency: 1 };
+  const first = new OpenAIEmbeddingClient(config).embedDocuments(["first"]);
+  await started.promise;
+  const second = new OpenAIEmbeddingClient({ ...config, timeoutMs: 20 }).embedDocuments(["second"]);
+  const unblock = sleep(80).then(() => {
+    release.resolve();
+    assert.equal(calls, 1);
+  });
+  const [, vectors] = await Promise.all([first, second, unblock]);
+  assert.deepEqual(vectors, [[1]]);
+  assert.equal(calls, 2);
 });
 
 test("queries share the provider limit with documents and queued cancellation skips HTTP", async (t) => {

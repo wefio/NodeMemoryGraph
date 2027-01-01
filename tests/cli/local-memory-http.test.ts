@@ -7,6 +7,12 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
+import { latch } from "../helpers/latch.ts";
+import { InFlightEmbeddingRegistry } from "../../src/host/http/embedding-piggyback-batcher.ts";
+import { httpHash } from "../../src/host/http/memory-http-protocol.ts";
+import { estimateEmbeddingTokens } from "../../src/providers/embedding-model-cards.ts";
+import type { EmbeddingClient } from "../../src/providers/embedding-provider.ts";
 import {
   ResidentMemoryBudget,
   UnifiedRuntimeScheduler,
@@ -1485,6 +1491,161 @@ test("POST /add enforces credit backpressure soft timeout, hard 429, and sweeper
   assert.equal(await sweeper.sweepOnce(), 0);
   assert.ok(backpressure.snapshot().totalReleased >= 2);
 });
+
+test("a retrying namespace does not block the next HTTP sweep", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "nmg-sweep-"));
+  const databasePath = join(dir, "memory.sqlite");
+  const pool = new LocalBackendPool(databasePath, 4);
+  const release = latch();
+  const visited: string[] = [];
+  const sweeper = new CrossNamespaceBackfillSweeper({
+    databasePath,
+    indexId: "sweep",
+    intervalMs: 0,
+    drainNamespace: async (ns) => {
+      visited.push(ns);
+      if (ns === "blocked") await release.promise;
+    },
+  });
+  t.after(async () => {
+    release.resolve();
+    sweeper.close();
+    await pool.closeAll();
+    removeTempDirectory(dir);
+  });
+  for (const namespace of ["blocked", "ready"]) {
+    await pool.withBackend(namespace, async (backend) => {
+      const engine = new MemoryEngine(backend);
+      await engine.remember({ statement: "pending" });
+      if (namespace === "blocked") await engine.remember({ statement: "also pending" });
+    });
+  }
+  const first = sweeper.sweepOnce();
+  assert.equal(await sweeper.sweepOnce(), 1);
+  assert.deepEqual(visited, ["blocked", "ready"]);
+  release.resolve();
+  assert.equal(await first, 1);
+});
+
+for (const prefix of [10, 64, 3]) {
+  test(
+    `cold HTTP /search stays hybrid with ${prefix} documents in flight`,
+    { timeout: 10_000 },
+    async (t) => {
+      const dir = await mkdtemp(join(tmpdir(), "nmg-search-prefix-"));
+      const databasePath = join(dir, "memory.sqlite");
+      const started = latch();
+      const release = latch();
+      const registry = new InFlightEmbeddingRegistry();
+      const background: string[][] = [];
+      const foreground: string[] = [];
+      let credits = 0;
+      const vector = () => [1, 0];
+      const client: EmbeddingClient = {
+        indexId: "cold-prefix",
+        model: "stub",
+        profile: "plain",
+        batchSize: 10,
+        embed: async (texts) => texts.map(vector),
+        embedQueries: async (texts) => texts.map(vector),
+        async embedDocuments(texts) {
+          background.push(texts);
+          started.resolve();
+          await release.promise;
+          return texts.map(vector);
+        },
+        async embedQueryWithDocuments(_query, docs) {
+          foreground.push(...docs);
+          return { query: vector(), documents: docs.map(vector) };
+        },
+      };
+      const options = {
+        asyncBackfill: true,
+        searchBackfillWaitMs: 0,
+        backfillLimit: 64,
+        inFlightRegistry: registry,
+        onVectorsEmbedded: (count: number) => {
+          credits += count;
+        },
+      };
+      const pool = new LocalBackendPool(
+        databasePath,
+        2,
+        (backend) => new HttpMemoryService(new MemoryEngine(backend), client, options),
+      );
+      t.after(async () => {
+        release.resolve();
+        await pool.closeAll();
+        removeTempDirectory(dir);
+      });
+      const app = createLocalMemoryApp(
+        {
+          host: "127.0.0.1",
+          port: 0,
+          databasePath,
+          defaultTopK: 5,
+          maxRequestBytes: 1024 * 1024,
+        },
+        pool,
+      );
+      const send = (path: string, body: object) =>
+        app.request(path, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ user_id: "u", ...body }),
+        });
+      const count = prefix === 3 ? 3 : 83;
+      const messages = Array.from({ length: count }, (_, i) => ({
+        role: "user" as const,
+        content: `cobalt ${i}`,
+      }));
+      const namespace = `http:${httpHash("u")}`;
+      // A separate owner can already hold a wider page in the shared registry.
+      const drain =
+        prefix === 64
+          ? pool.withBackend(namespace, async (backend) => {
+              const engine = new MemoryEngine(backend);
+              await engine.rememberMany(
+                messages.map(({ content }) => ({ statement: content })),
+                "bulk",
+              );
+              await new HttpMemoryService(
+                engine,
+                { ...client, batchSize: 64 },
+                options,
+              ).scheduleBackfill();
+            })
+          : undefined;
+      if (!drain) {
+        const write = await send("/add", { session_id: "s", request_id: "r", messages });
+        assert.equal(write.status, 200);
+      }
+      await started.promise;
+      if (prefix === 3) void sleep(80).then(release.resolve);
+      const start = performance.now();
+      const response = await send("/search", { query: "cobalt", top_k: 5 });
+      const result = (await response.json()) as { retrieval_mode: string };
+      const elapsed = performance.now() - start;
+      release.resolve();
+      await drain;
+      await pool.withBackend(namespace, async (_backend, service) => service.scheduleBackfill());
+      t.diagnostic(
+        `prefix=${prefix}, mode=${result.retrieval_mode}, elapsed=${elapsed.toFixed(1)}ms`,
+      );
+      assert.equal(response.status, 200);
+      assert.equal(result.retrieval_mode, "hybrid");
+      assert.ok(elapsed < 400, `cold request took ${elapsed} ms`);
+      assert.equal(background[0]!.length, prefix);
+      assert.equal(foreground.length, prefix === 3 ? 0 : 9);
+      assert.ok(estimateEmbeddingTokens(foreground) <= 600);
+      const inputs = [...background.flat(), ...foreground];
+      assert.equal(inputs.length - new Set(inputs).size, 0);
+      assert.equal(inputs.length, count);
+      assert.equal(credits, count);
+      assert.equal(pool.snapshot().pendingVectors, 0);
+    },
+  );
+}
 
 test("HTTP /search respects bounded searchBackfillWaitMs and reports pending_embeddings", async (t) => {
   const dir = await mkdtemp(join(tmpdir(), "nmg-search-wait-"));

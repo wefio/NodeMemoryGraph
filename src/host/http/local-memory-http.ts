@@ -351,10 +351,14 @@ export async function serveLocalMemoryHttp(
           databasePath: config.databasePath,
           indexId: embeddingClient.indexId,
           intervalMs: config.backfillSweepIntervalMs,
-          drainNamespace: (ns) =>
-            pool.withBackend(ns, async (_backend, service) => {
-              await service.scheduleBackfill();
-            }),
+          drainNamespace: async (ns) => {
+            // The service owns the drain. Return the pool lease before waiting so shutdown
+            // can cancel even an indefinitely throttled namespace.
+            const { done } = await pool.withBackend(ns, async (_backend, service) => ({
+              done: service.scheduleBackfill(),
+            }));
+            await done;
+          },
         })
       : undefined;
   const server = createLocalMemoryHttpServer(config, pool, {
@@ -474,7 +478,7 @@ export function createLocalMemoryApp(
   );
   app.post("/search", (c) =>
     execute(c.req.raw, "search", (service, input, scopedImages) =>
-      searchMemory(service, input, config, scopedImages),
+      searchMemory(service, input, config, scopedImages, c.req.raw.signal),
     ),
   );
   return app;
@@ -734,6 +738,7 @@ async function searchMemory(
   input: JsonObject,
   config: LocalMemoryHttpConfig,
   images: ImageObjects,
+  signal: AbortSignal,
 ) {
   const limit = readHttpTopK(input, config.defaultTopK);
   const now = readHttpNow(input);
@@ -755,6 +760,7 @@ async function searchMemory(
     const query = clauses[0]!.text;
     const { raw, frame } = await service.searchSingleClause(query, limit, {
       now,
+      signal,
       sortResultsByTime: config.sortResultsByTime,
       presentationOrder,
       focusPreview: config.focusSearchPreview,
@@ -781,7 +787,7 @@ async function searchMemory(
     limit,
     clauses.map((clause) => clause.appendOnly === true),
     undefined,
-    { now, images },
+    { now, images, signal },
   );
   return {
     data: searchResult.memories,
