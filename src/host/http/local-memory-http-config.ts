@@ -44,6 +44,8 @@ export interface LocalMemoryHttpConfig {
   backendPoolIdleTtlMs?: number;
   /** Maximum cached namespace backends in the HTTP pool (default 64). */
   backendPoolSize?: number;
+  /** Disable full JS-heap LiveCandidateProjection on HTTP backends (default true; progressive search uses lightweight FtsRowidFilter). */
+  disableCandidateProjection?: boolean;
   /** Soft pending-vector watermark triggering credit backpressure on /add (0 disables). */
   backpressureSoftPending?: number;
   /** Hard pending-vector watermark returning 429 before commit on /add (0 disables). */
@@ -130,6 +132,18 @@ function parseSearchBackfillWaitMs(config: JsonObject, env: NodeJS.ProcessEnv): 
   return Number.isInteger(parsed) && parsed >= 0 && parsed <= 60_000 ? parsed : undefined;
 }
 
+function parseDisableCandidateProjection(
+  config: JsonObject,
+  env: NodeJS.ProcessEnv,
+): boolean | undefined {
+  const configured = optionalBooleanOption(config, "disableCandidateProjection");
+  if (configured !== undefined) return configured;
+  const rawEnv = env.NMG_HTTP_CANDIDATE_PROJECTION?.trim();
+  if (rawEnv === "1" || rawEnv?.toLowerCase() === "true") return false;
+  if (rawEnv === "0" || rawEnv?.toLowerCase() === "false") return true;
+  return undefined;
+}
+
 function parseHttpOptionalOptions(
   config: JsonObject,
   env: NodeJS.ProcessEnv = process.env,
@@ -164,6 +178,7 @@ function parseHttpOptionalOptions(
     searchBackfillWaitMs: parseSearchBackfillWaitMs(config, env),
     backendPoolIdleTtlMs: optionalIntegerOption(config, "backendPoolIdleTtlMs", 0, 86_400_000),
     backendPoolSize: optionalIntegerOption(config, "backendPoolSize", 1, 512),
+    disableCandidateProjection: parseDisableCandidateProjection(config, env),
     backpressureSoftPending: optionalIntegerOption(config, "backpressureSoftPending", 0, 100_000),
     backpressureHardPending: optionalIntegerOption(config, "backpressureHardPending", 0, 1_000_000),
     tenantPolicer: parseTenantPolicerOptions(config.tenantPolicer),
@@ -238,6 +253,7 @@ export function parseLocalMemoryHttpConfig(
     "searchBackfillWaitMs",
     "backendPoolIdleTtlMs",
     "backendPoolSize",
+    "disableCandidateProjection",
     "backpressureSoftPending",
     "backpressureHardPending",
     "tenantPolicer",

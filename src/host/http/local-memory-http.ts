@@ -67,6 +67,7 @@ export class LocalBackendPool {
   private readonly maxSize: number;
   private readonly probationLimit: number;
   private readonly idleTtlMs: number;
+  private readonly disableCandidateProjection: boolean;
   private readonly createService: (backend: MemoryBackend) => HttpMemoryService;
   private readonly entries = new Map<string, PoolEntry>();
   private hits = 0;
@@ -80,11 +81,13 @@ export class LocalBackendPool {
     maxSize = DEFAULT_BACKEND_POOL_SIZE,
     createService = (backend: MemoryBackend) => new HttpMemoryService(new MemoryEngine(backend)),
     idleTtlMs = DEFAULT_BACKEND_POOL_IDLE_TTL_MS,
+    disableCandidateProjection = false,
   ) {
     this.databasePath = databasePath;
     this.maxSize = Math.max(1, Math.floor(maxSize));
     this.probationLimit = Math.min(DEFAULT_PROBATION_LIMIT, this.maxSize);
     this.idleTtlMs = Math.max(0, Math.floor(idleTtlMs));
+    this.disableCandidateProjection = disableCandidateProjection;
     this.createService = createService;
     if (this.idleTtlMs > 0) {
       const intervalMs = Math.min(60_000, Math.max(50, Math.floor(this.idleTtlMs / 2)));
@@ -202,6 +205,7 @@ export class LocalBackendPool {
       path: this.databasePath,
       namespace,
       sharedConnections: true,
+      disableCandidateProjection: this.disableCandidateProjection,
     }).catch((error: unknown) => {
       if (this.entries.get(namespace) === entry) this.entries.delete(namespace);
       throw error;
@@ -330,6 +334,7 @@ export async function serveLocalMemoryHttp(
         capabilities,
       }),
     config.backendPoolIdleTtlMs ?? DEFAULT_BACKEND_POOL_IDLE_TTL_MS,
+    config.disableCandidateProjection ?? true,
   );
   if (embeddingClient) {
     piggyback = new PiggybackBackfillCoordinator({

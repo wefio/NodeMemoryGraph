@@ -70,6 +70,11 @@ import {
   resolveCandidateProjectionLimits,
   type LiveCandidateProjection,
 } from "./sqlite-candidate-projection.ts";
+import {
+  buildFtsRowidFilter,
+  isFtsRowidFilterFresh,
+  type FtsRowidFilter,
+} from "./sqlite-fts-rowid-map.ts";
 import { SqliteMemoryVectors, type SqliteMemoryVectorsOptions } from "./sqlite-vectors.ts";
 import { INDEXABLE_MEMORY, openVectorDatabase } from "./sqlite-vec-index.ts";
 import { SqliteSecretStore } from "./sqlite-secrets.ts";
@@ -167,6 +172,7 @@ export class SqliteMemoryBackend implements MemoryBackend {
   readonly vectorIndex: SqliteMemoryVectors;
   readonly secretStore: SqliteSecretStore;
   private readonly requestScoped: boolean;
+  private readonly disableCandidateProjection: boolean;
   private headRevisionWrite?: ReturnType<DatabaseSync["prepare"]>;
   private snapshot?: {
     estimatedBytes: number;
@@ -178,6 +184,7 @@ export class SqliteMemoryBackend implements MemoryBackend {
     turns: ReturnType<typeof readSourceTurnMetadata>;
   };
   private liveCandidates?: LiveCandidateProjection;
+  private ftsRowidFilter?: FtsRowidFilter;
 
   constructor(
     path: string,
@@ -185,9 +192,11 @@ export class SqliteMemoryBackend implements MemoryBackend {
     requestScoped = false,
     vectorOptions?: SqliteMemoryVectorsOptions,
     sharedConnections = false,
+    disableCandidateProjection = false,
   ) {
     this.path = path;
     this.requestScoped = requestScoped;
+    this.disableCandidateProjection = disableCandidateProjection;
     this.namespace = namespace;
     if (!namespace.trim()) throw new Error("Memory namespace is required");
     if (path === ":memory:")
@@ -290,9 +299,27 @@ export class SqliteMemoryBackend implements MemoryBackend {
         }));
       }
     }
-    return scanRelational(db, this.namespace, query).filter(
-      (entity): entity is Extract<MemoryEntity, { kind: "memory" }> => entity.kind === "memory",
-    );
+    const totalLimit = query.limit ?? 100;
+    const startOffset = query.offset ?? 0;
+    if (totalLimit <= 512) {
+      return scanRelational(db, this.namespace, query).filter(
+        (entity): entity is Extract<MemoryEntity, { kind: "memory" }> => entity.kind === "memory",
+      );
+    }
+    const results: Extract<MemoryEntity, { kind: "memory" }>[] = [];
+    for (let pulled = 0; pulled < totalLimit; pulled += 512) {
+      const pageLimit = Math.min(512, totalLimit - pulled);
+      const page = scanRelational(db, this.namespace, {
+        ...query,
+        offset: startOffset + pulled,
+        limit: pageLimit,
+      });
+      for (const entity of page) {
+        if (entity.kind === "memory") results.push(entity);
+      }
+      if (page.length < pageLimit) break;
+    }
+    return results;
   }
 
   adjacentSources(
@@ -564,11 +591,24 @@ export class SqliteMemoryBackend implements MemoryBackend {
     return { hit, key, version };
   }
 
+  private ensureFtsRowidFilter(db: DatabaseSync, view: MemoryReadView): FtsRowidFilter | undefined {
+    if (db === this.writer && db.isTransaction !== false) return undefined;
+    const version = Number(db.prepare("PRAGMA data_version").get()!.data_version);
+    const changes = Number(db.prepare("SELECT total_changes() AS n").get()!.n);
+    if (isFtsRowidFilterFresh(this.ftsRowidFilter, db, view.revision, version, changes)) {
+      return this.ftsRowidFilter;
+    }
+    const built = buildFtsRowidFilter(db, this.namespace, view.revision, version, changes);
+    this.ftsRowidFilter = built;
+    return built;
+  }
+
   private ensureLiveCandidates(
     db: DatabaseSync,
     view: MemoryReadView,
     trace: SnapshotResponseExecution["trace"],
   ): LiveCandidateProjection | undefined {
+    if (this.disableCandidateProjection) return undefined;
     const cur = this.liveCandidates;
     if (db !== this.writer) {
       if (cur && cur.revision === view.revision) return cur;
@@ -724,6 +764,7 @@ export class SqliteMemoryBackend implements MemoryBackend {
     const maxLexicalIds = this.vectorIndex.getProgressiveCoarseK();
     const unfiltered = isUnfilteredLexicalQuery(query, filter);
     const allowedIds = loadAllowedMemoryIds(db, filter, unfiltered);
+    const ftsFilter = unfiltered ? this.ensureFtsRowidFilter(db, view) : undefined;
     const screened = runProgressiveLexicalAndScreen(
       this.vectorIndex,
       view,
@@ -736,6 +777,7 @@ export class SqliteMemoryBackend implements MemoryBackend {
       unfiltered,
       allowedIds,
       trace,
+      ftsFilter,
     );
     if (!screened) return undefined;
     const { lexical, screen } = screened;
@@ -1021,6 +1063,7 @@ export class SqliteMemoryBackend implements MemoryBackend {
     rebuildSqliteTextIndexes(this.writer);
     this.vectorIndex.rebuildDerivedIndex();
     this.liveCandidates = undefined;
+    this.ftsRowidFilter = undefined;
   }
 
   async closeRead(view: MemoryReadView): Promise<void> {
@@ -1195,6 +1238,7 @@ export class SqliteMemoryBackend implements MemoryBackend {
     if (result.deletedIds.length > 0) {
       this.snapshot = undefined;
       this.liveCandidates = undefined;
+      this.ftsRowidFilter = undefined;
     }
     return result;
   }
@@ -1209,7 +1253,9 @@ export class SqliteMemoryBackend implements MemoryBackend {
 
   residentBytes() {
     const candidates =
-      (this.liveCandidates?.estimatedBytes ?? 0) + (this.snapshot?.estimatedBytes ?? 0);
+      (this.liveCandidates?.estimatedBytes ?? 0) +
+      (this.ftsRowidFilter?.estimatedBytes ?? 0) +
+      (this.snapshot?.estimatedBytes ?? 0);
     return { ...this.vectorIndex.residentBytes(), candidates };
   }
 
@@ -1218,6 +1264,7 @@ export class SqliteMemoryBackend implements MemoryBackend {
     else if (tier === "candidates") {
       this.snapshot = undefined;
       this.liveCandidates = undefined;
+      this.ftsRowidFilter = undefined;
     } else this.vectorIndex.clearSnapshot();
   }
 
@@ -1230,6 +1277,7 @@ export class SqliteMemoryBackend implements MemoryBackend {
     this.closed = true;
     this.snapshot = undefined;
     this.liveCandidates = undefined;
+    this.ftsRowidFilter = undefined;
     this.vectorIndex.clearSnapshot();
   }
 
@@ -1691,11 +1739,17 @@ function finalizeSinglePassTopIds(
   heapLen: number,
   weight: number,
   scores: Map<string, number>,
+  preloadedRowidToId?: ReadonlyMap<number, string>,
 ): string[] {
   if (heapLen === 0) return [];
-  const rowids = new Array<number>(heapLen);
-  for (let i = 0; i < heapLen; i++) rowids[i] = heapRowid[i]!;
-  const rowidToId = mapFtsRowidsToIds(db, namespace, rowids);
+  let rowidToId: ReadonlyMap<number, string>;
+  if (preloadedRowidToId) {
+    rowidToId = preloadedRowidToId;
+  } else {
+    const rowids = new Array<number>(heapLen);
+    for (let i = 0; i < heapLen; i++) rowids[i] = heapRowid[i]!;
+    rowidToId = mapFtsRowidsToIds(db, namespace, rowids);
+  }
   const items: { id: string; score: number }[] = [];
   for (let i = 0; i < heapLen; i++) {
     const id = rowidToId.get(heapRowid[i]!);
@@ -1769,12 +1823,52 @@ export function pruneHighDfFtsExpression(
   return (informative.length > 0 ? informative : terms).join(" OR ");
 }
 
+function openMaskedLexicalCursor(
+  db: DatabaseSync,
+  primaryTable: FtsMemoryTable,
+  primaryExpr: string,
+  vectorCandidateIds: readonly string[],
+  ftsFilter: FtsRowidFilter,
+): {
+  iter: IterableIterator<unknown[]>;
+  recordExtra: (
+    row: unknown[],
+    rowid: number,
+    weightedScore: number,
+    scores: Map<string, number>,
+  ) => void;
+} {
+  const extraIdSet = new Set(vectorCandidateIds);
+  const stmt =
+    ftsFilter.mask === null
+      ? db.prepare(
+          `SELECT rowid, -rank FROM ${primaryTable} WHERE ${primaryTable} MATCH ? AND rowid BETWEEN ? AND ?`,
+        )
+      : db.prepare(
+          `SELECT rowid, -rank FROM ${primaryTable} WHERE ${primaryTable} MATCH ? AND rowid BETWEEN ? AND ? AND substr(?, rowid - ? + 1, 1) = x'01'`,
+        );
+  stmt.setReturnArrays(true);
+  const iter = (
+    ftsFilter.mask === null
+      ? stmt.iterate(primaryExpr, ftsFilter.lo, ftsFilter.hi)
+      : stmt.iterate(primaryExpr, ftsFilter.lo, ftsFilter.hi, ftsFilter.mask, ftsFilter.lo)
+  ) as IterableIterator<unknown[]>;
+  return {
+    iter,
+    recordExtra: (_row, rowid, weightedScore, scores) => {
+      const id = ftsFilter.ftsRowidToId.get(rowid);
+      if (id !== undefined && extraIdSet.has(id)) scores.set(id, weightedScore);
+    },
+  };
+}
+
 function openSinglePassLexicalCursor(
   db: DatabaseSync,
   namespace: string,
   primaryTable: FtsMemoryTable,
   primaryExpr: string,
   vectorCandidateIds: readonly string[],
+  ftsFilter?: FtsRowidFilter,
 ): {
   iter: IterableIterator<unknown[]>;
   recordExtra: (
@@ -1797,6 +1891,9 @@ function openSinglePassLexicalCursor(
         if (extraId !== undefined) scores.set(extraId, weightedScore);
       },
     };
+  }
+  if (ftsFilter) {
+    return openMaskedLexicalCursor(db, primaryTable, primaryExpr, vectorCandidateIds, ftsFilter);
   }
   const extraIdSet = new Set(vectorCandidateIds);
   const stmt = db.prepare(
@@ -1822,6 +1919,7 @@ function readProgressiveLexicalSinglePass(
   queryText: string,
   maxLexicalIds: number,
   vectorCandidateIds: readonly string[],
+  ftsFilter?: FtsRowidFilter,
 ): ProgressiveLexicalResult {
   const expression = pruneHighDfFtsExpression(db, queryText);
   const surfaceExpr = surfaceTrigramExpression(queryText);
@@ -1844,6 +1942,7 @@ function readProgressiveLexicalSinglePass(
     primaryTable,
     primaryExpr,
     vectorCandidateIds,
+    ftsFilter,
   );
   for (const row of iter) {
     const rowid = Number(row[0]);
@@ -1866,6 +1965,7 @@ function readProgressiveLexicalSinglePass(
     heapLen,
     weight,
     scores,
+    ftsFilter?.ftsRowidToId,
   );
   const globalLexicalMoments =
     totalMatched > cap && positiveCount > 0
@@ -1903,6 +2003,7 @@ function runProgressiveLexicalAndScreen(
   unfiltered: boolean,
   allowedIds: ReadonlySet<string> | undefined,
   trace?: EvaluationTrace,
+  ftsFilter?: FtsRowidFilter,
 ): {
   lexical: ProgressiveLexicalResult;
   screen: import("./sqlite-vectors.ts").ProgressiveCoarseScreenResult;
@@ -1919,6 +2020,7 @@ function runProgressiveLexicalAndScreen(
         query.text,
         maxLexicalIds,
         stage.topCandidateIds,
+        ftsFilter,
       ),
     );
     const screen = measureEvaluation(trace, "sqliteVectorResponses", () =>
