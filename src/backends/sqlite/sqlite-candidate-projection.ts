@@ -475,3 +475,63 @@ export function filterLiveCandidateProjection(
   }
   return out;
 }
+
+function gatherSparseProjectionRows(
+  proj: LiveCandidateProjection,
+  idToProjRow: ReadonlyMap<string, number>,
+  wanted: ReadonlySet<string>,
+  spec: ProjectionFilterSpec,
+  borrowFrozen: boolean,
+): MemoryRecord[] | undefined {
+  const { records } = proj;
+  const rows = new Uint32Array(wanted.size);
+  let count = 0;
+  for (const id of wanted) {
+    const row = idToProjRow.get(id);
+    if (row === undefined) continue;
+    if (row < 0 || row >= records.length || records[row]!.id !== id) return undefined;
+    if (matchesProjectionRow(proj, row, spec)) rows[count++] = row;
+  }
+  const matched = rows.subarray(0, count);
+  if (count > 1) matched.sort();
+  const picked: MemoryRecord[] = new Array(count);
+  for (let i = 0; i < count; i++) {
+    const rec = records[matched[i]!]!;
+    picked[i] = borrowFrozen ? rec : structuredClone(rec);
+  }
+  return picked;
+}
+
+function scanFilteredProjectionRows(
+  proj: LiveCandidateProjection,
+  wanted: ReadonlySet<string>,
+  spec: ProjectionFilterSpec,
+  borrowFrozen: boolean,
+): MemoryRecord[] {
+  const { records } = proj;
+  const picked: MemoryRecord[] = [];
+  for (let i = 0; i < records.length; i++) {
+    const rec = records[i]!;
+    if (!wanted.has(rec.id) || !matchesProjectionRow(proj, i, spec)) continue;
+    picked.push(borrowFrozen ? rec : structuredClone(rec));
+  }
+  return picked;
+}
+
+/** Pick wanted rows matching `query` in physical projection order without intermediate arrays. */
+export function pickLiveCandidateProjection(
+  proj: LiveCandidateProjection,
+  query: Partial<MemoryEntityQuery>,
+  wantedIds: readonly string[],
+  borrowFrozen: boolean,
+): MemoryRecord[] {
+  if (wantedIds.length === 0) return [];
+  const spec = buildFilterSpec(query);
+  const wanted = new Set(wantedIds);
+  const idToProjRow = proj.cjkPostings?.idToProjRow;
+  if (idToProjRow && wanted.size <= proj.records.length / 4) {
+    const gathered = gatherSparseProjectionRows(proj, idToProjRow, wanted, spec, borrowFrozen);
+    if (gathered) return gathered;
+  }
+  return scanFilteredProjectionRows(proj, wanted, spec, borrowFrozen);
+}

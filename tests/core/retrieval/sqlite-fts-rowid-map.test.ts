@@ -68,6 +68,10 @@ test("FtsRowidFilter uses contiguous range when grouped and byte mask when inter
     assert.ok(contiguous);
     assert.equal(contiguous.mask, null);
     assert.equal(contiguous.ftsRowidToId.size, 2);
+    assert.equal(contiguous.idToFtsRowid.size, 2);
+    for (const [rowid, id] of contiguous.ftsRowidToId) {
+      assert.equal(contiguous.idToFtsRowid.get(id), rowid);
+    }
 
     // Interleave tenant B and another tenant A row -> holes in tenant A's range.
     b1Id = (await rememberWithVector(engineB, backendB, "cobalt FOREIGN tenant b secret")).id;
@@ -79,6 +83,10 @@ test("FtsRowidFilter uses contiguous range when grouped and byte mask when inter
     assert.ok(interleaved);
     assert.ok(interleaved.mask instanceof Uint8Array);
     assert.equal(interleaved.ftsRowidToId.size, 3);
+    assert.equal(interleaved.idToFtsRowid.size, 3);
+    for (const [rowid, id] of interleaved.ftsRowidToId) {
+      assert.equal(interleaved.idToFtsRowid.get(id), rowid);
+    }
     assert.equal(interleaved.hi - interleaved.lo + 1, 5);
     assert.equal(isFtsRowidFilterFresh(interleaved, inspector, 2, 2, 0), true);
     assert.equal(isFtsRowidFilterFresh(interleaved, inspector, 2, 3, 0), false);

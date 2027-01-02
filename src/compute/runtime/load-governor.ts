@@ -184,8 +184,9 @@ export class HostLoadGovernor {
 
   sampleHost(nowMs = Date.now()): AdaptiveDispatchBudget {
     if (this.lastBudget && nowMs - this.lastSampleMs < 250) return this.lastBudget;
-    const currentElu = performance.eventLoopUtilization(this.lastElu);
-    this.lastElu = performance.eventLoopUtilization();
+    const nextElu = performance.eventLoopUtilization();
+    const currentElu = performance.eventLoopUtilization(nextElu, this.lastElu);
+    this.lastElu = nextElu;
     const p99DelayMs = this.delayMonitor?.count ? this.delayMonitor.percentile(99) / 1e6 : 0;
     this.delayMonitor?.reset();
     const cpu = readCpuTimes();

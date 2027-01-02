@@ -15,6 +15,7 @@ export interface FtsRowidFilter {
   readonly changes: number;
   readonly revision: number;
   readonly ftsRowidToId: ReadonlyMap<number, string>;
+  readonly idToFtsRowid: ReadonlyMap<string, number>;
   readonly lo: number;
   readonly hi: number;
   readonly mask: Uint8Array | null;
@@ -49,6 +50,7 @@ export function buildFtsRowidFilter(
   changes: number,
 ): FtsRowidFilter | undefined {
   const ftsRowidToId = new Map<number, string>();
+  const idToFtsRowid = new Map<string, number>();
   let lo = Infinity;
   let hi = -Infinity;
   const rows = db
@@ -60,7 +62,9 @@ export function buildFtsRowidFilter(
   for (const row of rows) {
     const rowid = Number(row.fts_rowid);
     if (!Number.isSafeInteger(rowid) || rowid < 1) return undefined;
-    ftsRowidToId.set(rowid, String(row.id));
+    const id = String(row.id);
+    ftsRowidToId.set(rowid, id);
+    idToFtsRowid.set(id, rowid);
     if (ftsRowidToId.size > MAX_FTS_ROWID_MAP_ROWS) return undefined;
     if (rowid < lo) lo = rowid;
     if (rowid > hi) hi = rowid;
@@ -79,9 +83,10 @@ export function buildFtsRowidFilter(
     changes,
     revision,
     ftsRowidToId,
+    idToFtsRowid,
     lo,
     hi,
     mask,
-    estimatedBytes: ftsRowidToId.size * 96 + (mask ? mask.byteLength : 0),
+    estimatedBytes: ftsRowidToId.size * 144 + (mask ? mask.byteLength : 0),
   };
 }
