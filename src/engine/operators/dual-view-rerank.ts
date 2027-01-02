@@ -11,7 +11,7 @@
 
 import type { SegmentedVectorSoa } from "../../compute/segmented-vector-soa.ts";
 import { CONVERGED_FEATURE_DIM, type ConvergedInput } from "./converged-features.ts";
-import type { RerankCandidate, RerankContext } from "./rerank-types.ts";
+import type { RerankCandidate, RerankContext, WhiteningFrame } from "./rerank-types.ts";
 
 export const CONVERGED_MLP_V3_VERSION = "converged-mlp-bounded-21x24-rocchio-white5-v3" as const;
 
@@ -626,11 +626,49 @@ function collectCandidateVectors(
   return out;
 }
 
+/** Snapshot a cached SoA whitening basis and per-candidate invNorms for zero-copy worker offload. */
+export function snapshotWhiteningFrame(
+  soa: SegmentedVectorSoa,
+  candidates: readonly RerankCandidate[],
+  dim: number,
+): { readonly frame: WhiteningFrame; readonly transferables: ArrayBuffer[] } | undefined {
+  if (soa.dimensions !== dim || candidates.length <= WHITEN_COMPONENTS + 1) return undefined;
+  const entry = getSoaWhiteningEntry(soa);
+  const pcCount = entry.basis.pcs.length;
+  if (pcCount === 0) return undefined;
+  const mu = new Float32Array(entry.basis.mu);
+  const pcsFlat = new Float32Array(pcCount * dim);
+  for (let k = 0; k < pcCount; k++) pcsFlat.set(entry.basis.pcs[k]!, k * dim);
+  const muPcDots = Float64Array.from(entry.muPcDots);
+  const invNorms = new Float64Array(candidates.length);
+  for (let i = 0; i < candidates.length; i++) {
+    const cached = entry.invNorms.get(candidates[i]!.id);
+    invNorms[i] = cached === undefined ? Number.NaN : cached;
+  }
+  return {
+    frame: { dim, pcCount, mu, pcsFlat, muPcDots, invNorms },
+    transferables: [mu.buffer, pcsFlat.buffer, muPcDots.buffer, invNorms.buffer],
+  };
+}
+
 interface ResolvedWhitening {
   readonly basis: WhiteningBasis;
   readonly muNormSq: number;
   readonly muPcDots: readonly number[];
   readonly invNorms?: Map<string, number>;
+  readonly invNormArray?: Float64Array;
+}
+
+function resolveWhiteningFrame(frame: WhiteningFrame): ResolvedWhitening {
+  const { dim, pcCount, mu, pcsFlat, muPcDots, invNorms } = frame;
+  const pcs = new Array<Float32Array>(pcCount);
+  for (let k = 0; k < pcCount; k++) pcs[k] = pcsFlat.subarray(k * dim, (k + 1) * dim);
+  return {
+    basis: { mu, pcs },
+    muNormSq: dot(mu, mu, dim),
+    muPcDots: Array.from(muPcDots),
+    invNormArray: invNorms,
+  };
 }
 
 function resolveWhitening(
@@ -638,6 +676,9 @@ function resolveWhitening(
   vecs: readonly (Float32Array | undefined)[],
   dim: number,
 ): ResolvedWhitening | undefined {
+  if (context.whiteningFrame && context.whiteningFrame.dim === dim) {
+    return resolveWhiteningFrame(context.whiteningFrame);
+  }
   const basisSoa = context.whiteningSoa ?? context.vectorSoa;
   if (basisSoa && basisSoa.dimensions === dim) {
     return getSoaWhiteningEntry(basisSoa);
@@ -670,6 +711,22 @@ function standardizePrecomputedWhite(
   return standardizeValid(scores, valid);
 }
 
+function lookupOrComputeInvNorm(
+  v: Float32Array,
+  id: string,
+  index: number,
+  resolved: ResolvedWhitening,
+  dim: number,
+): number {
+  const pre = resolved.invNormArray ? resolved.invNormArray[index]! : Number.NaN;
+  let invNorm = Number.isNaN(pre) ? resolved.invNorms?.get(id) : pre;
+  if (invNorm === undefined) {
+    invNorm = whitenInvNorm(v, resolved.basis, resolved.muNormSq, resolved.muPcDots, dim);
+    resolved.invNorms?.set(id, invNorm);
+  }
+  return invNorm;
+}
+
 /**
  * Compute z-scored All-but-the-Top (r = 5) corpus PCA whitened cosine scores.
  * Uses precomputed DataFusion scores when available, otherwise evaluates via the exact
@@ -690,20 +747,14 @@ export function computeWhitenedScores(
   const vecs = preloaded ?? collectCandidateVectors(context, dim);
   const resolved = resolveWhitening(context, vecs, dim);
   if (!resolved || resolved.basis.pcs.length === 0) return new Float64Array(n);
-  const { basis, muNormSq, muPcDots, invNorms } = resolved;
-  const qWhite = whitenVector(normalizeVec(qRaw, dim), basis, dim);
-  const qWhiteDotMu = dot(qWhite, basis.mu, dim);
+  const qWhite = whitenVector(normalizeVec(qRaw, dim), resolved.basis, dim);
+  const qWhiteDotMu = dot(qWhite, resolved.basis.mu, dim);
   const valid = new Uint8Array(n);
   const scores = new Float64Array(n);
   for (let i = 0; i < n; i++) {
     const v = vecs[i];
     if (!v) continue;
-    const id = context.candidates[i]!.id;
-    let invNorm = invNorms?.get(id);
-    if (invNorm === undefined) {
-      invNorm = whitenInvNorm(v, basis, muNormSq, muPcDots, dim);
-      invNorms?.set(id, invNorm);
-    }
+    const invNorm = lookupOrComputeInvNorm(v, context.candidates[i]!.id, i, resolved, dim);
     valid[i] = 1;
     scores[i] = (dot(qWhite, v, dim) - qWhiteDotMu) * invNorm;
   }

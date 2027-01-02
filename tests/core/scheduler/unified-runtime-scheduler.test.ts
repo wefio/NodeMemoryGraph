@@ -13,7 +13,11 @@ import {
   executeComputeGraph,
   evaluateSyncComputeGraph,
 } from "../../../src/compute/compute-graph.ts";
-import { localWorkerOperator } from "../../../src/compute/runtime/worker-pool.ts";
+import {
+  estimateWorkerPayloadBytes,
+  localWorkerOperator,
+  withWorkerTransferables,
+} from "../../../src/compute/runtime/worker-pool.ts";
 import {
   ComputeCostModel,
   HostLoadGovernor,
@@ -1003,6 +1007,126 @@ test("a profiled Converged subgraph can occupy one worker and preserves score an
       ),
     );
     assert.equal(counts.has("ranking.workerNodes"), false);
+  } finally {
+    await scheduler.close();
+  }
+});
+
+test("estimateWorkerPayloadBytes prices transferred buffers O(1) and rejects non-transferables", () => {
+  const cloned = new Float32Array(1024);
+  const clonedBytes = estimateWorkerPayloadBytes({
+    op: "x",
+    inputs: { default: { data: cloned } },
+    context: {},
+    params: {},
+  });
+  assert.ok(clonedBytes !== undefined && clonedBytes >= cloned.byteLength);
+
+  const transferred = new Float32Array(1024 * 1024);
+  const carried = withWorkerTransferables({ data: transferred }, [transferred.buffer]);
+  const transferredBytes = estimateWorkerPayloadBytes({
+    op: "x",
+    inputs: { default: carried },
+    context: {},
+    params: {},
+    transferables: [transferred.buffer],
+  });
+  assert.ok(transferredBytes !== undefined && transferredBytes < 256);
+
+  const shared = new Float32Array(new SharedArrayBuffer(1024 * 1024));
+  const sharedBytes = estimateWorkerPayloadBytes({
+    op: "x",
+    inputs: { default: { data: shared } },
+    context: {},
+    params: {},
+  });
+  assert.ok(sharedBytes !== undefined && sharedBytes < 256);
+
+  assert.equal(
+    estimateWorkerPayloadBytes({
+      op: "x",
+      inputs: { default: new Map() },
+      context: {},
+      params: {},
+    }),
+    undefined,
+  );
+  assert.equal(
+    estimateWorkerPayloadBytes({
+      op: "x",
+      inputs: { default: () => 1 },
+      context: {},
+      params: {},
+    }),
+    undefined,
+  );
+});
+
+test("LocalWorkerThreadPool warmup reaches idle readiness and throughput offload survives main-thread heavy ELU", async () => {
+  const pool = new LocalWorkerThreadPool({ maxWorkers: 1 });
+  pool.warmup(1);
+  try {
+    const deadline = Date.now() + 5000;
+    while (!pool.hasIdleReadySlot() && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    assert.equal(pool.hasIdleReadySlot(), true);
+    assert.equal(pool.estimatedQueueWaitMs(0), 0);
+  } finally {
+    await pool.close();
+  }
+
+  const governor = new HostLoadGovernor();
+  governor.sampleHost = () => ({
+    ...governor.evaluateSample({
+      eventLoopUtilization: 0.96,
+      p99DelayMs: 120,
+      hostCpuUtilization: 0.52,
+      nowMs: Date.now() + 10_000,
+    }),
+    loadState: "heavy",
+    preferWorkerOffload: false,
+    recommendedWorkers: 0,
+  });
+  const offloadPool = new LocalWorkerThreadPool({ maxWorkers: 1 });
+  offloadPool.estimatedQueueWaitMs = () => 0;
+  const scheduler = new UnifiedRuntimeScheduler({
+    domain: new SchedulingDomain("heavy-elu", [offloadPool]),
+    governor,
+    objective: "throughput",
+    minOffloadCpuMs: 0.1,
+  });
+  const candidates = Array.from({ length: 160 }, (_, i) => ({
+    id: String(i),
+    statement: "Database migration " + i,
+    combinedScore: i % 13,
+    vectorScore: i % 7,
+    bm25: i % 3,
+    eventTime: null,
+    sessionId: "s",
+    turnOrdinal: i,
+    nodeId: String(i),
+  }));
+  const graph = createConvergedRerankGraph({
+    id: "converged-columns-v1",
+    execution: "bounded",
+    columnar: true,
+  });
+  const counts = new Map<string, number>();
+  const trace = Object.assign(() => {}, {
+    count: (key: string, n: number) => counts.set(key, n),
+  });
+  const policy = resolveEffectiveNmgConfig({
+    l1: { runtime: { objective: "throughput", minOffloadCpuMs: 0.1, maxWorkers: 1 } },
+  }).runtime;
+  try {
+    scheduler.costModel.observe("converged_rank_batch", { cpuMs: 200, itemCount: 160 });
+    await withRuntimePolicy(
+      policy,
+      () => rankCandidatesForSearch(candidates, "migration", graph, trace, undefined, 10),
+      scheduler,
+    );
+    assert.equal(counts.get("ranking.workerNodes"), 1);
   } finally {
     await scheduler.close();
   }

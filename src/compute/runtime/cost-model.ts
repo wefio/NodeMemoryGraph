@@ -35,7 +35,7 @@ export interface PlacementDecision {
 const DEFAULT_BASE_MS = 0.08;
 const DEFAULT_PER_ITEM_US = 2.0;
 const WORKER_SWITCH_OVERHEAD_MS = 0.35;
-const IPC_BYTES_PER_MS = 32_768;
+const IPC_BYTES_PER_MS = 131_072;
 
 /**
  * Rolling ring-buffer median estimator (inspired by DeepInfer SamplerRuntimeEstimator).
@@ -389,7 +389,7 @@ export function evaluatePlacementCost(options: {
   };
 }
 
-function estimateTransferMs(stats: OpCostStats | undefined, bytes: number): number {
+export function estimateTransferMs(stats: OpCostStats | undefined, bytes: number): number {
   const measured = stats?.emaSerializedBytes
     ? (stats.emaCommunicationMs * bytes) / stats.emaSerializedBytes
     : 0;

@@ -33,7 +33,12 @@ import {
   ResourceUnavailableError,
   type ResourceAcquireResult,
 } from "../resource-locks.ts";
-import { ComputeCostModel, computeUpwardRanks, evaluatePlacementCost } from "./cost-model.ts";
+import {
+  ComputeCostModel,
+  computeUpwardRanks,
+  estimateTransferMs,
+  evaluatePlacementCost,
+} from "./cost-model.ts";
 export {
   ResourceLockManager,
   ResourceUnavailableError,
@@ -47,6 +52,7 @@ import {
 } from "./load-governor.ts";
 import {
   estimateWorkerPayloadBytes,
+  extractWorkerTransferables,
   LocalWorkerThreadPool,
   SchedulingDomain,
   type RuntimeWorker,
@@ -309,6 +315,132 @@ export class UnifiedRuntimeScheduler {
           maxWorkers: options.maxWorkers || Math.min(64, availableHostCores()),
         }),
       ]);
+  }
+
+  /** Pre-spawn and retain warm worker threads for pipeline parallelism. */
+  warmupWorkers(count?: number): void {
+    for (const leaf of this.domain.leaves()) {
+      if (leaf instanceof LocalWorkerThreadPool) leaf.warmup(count);
+    }
+  }
+
+  /** True when at least one worker pool holds pre-warmed slots. */
+  hasWarmWorkers(): boolean {
+    for (const leaf of this.domain.leaves()) {
+      if (leaf instanceof LocalWorkerThreadPool && leaf.hasWarmWorkers()) return true;
+    }
+    return false;
+  }
+
+  /** True when foreground throughput pipelining should stream requests through warm workers. */
+  isThroughputPipelineActive(): boolean {
+    return (
+      (scope.getStore()?.policy ?? this.policy).objective === "throughput" && this.hasWarmWorkers()
+    );
+  }
+
+  /** True when another foreground or normal request is competing on the main thread. */
+  hasConcurrentForegroundWork(): boolean {
+    const activePeers = this.active.foreground + this.active.normal - 1;
+    return activePeers > 0 || Boolean(scope.getStore()?.scan);
+  }
+
+  private effectiveLocalQueueDepth(policy: RuntimePolicy, isBackground: boolean): number {
+    const base = readyCpuCount(this.queues);
+    if (isBackground || policy.objective !== "throughput") return base;
+    const scanPeers = scope.getStore()?.scan ? 2 : 0;
+    const activePeers = Math.max(0, this.active.foreground + this.active.normal - 1);
+    return base + Math.max(activePeers, scanPeers);
+  }
+
+  private pipelinePrefetchAllowance(limit: number): number {
+    if (limit <= 0 || !scope.getStore()?.readPermit?.active) return 0;
+    return this.isThroughputPipelineActive() ? 1 : 0;
+  }
+
+  private workerLimitForPolicy(
+    policy: RuntimePolicy,
+    budget: AdaptiveDispatchBudget,
+    isBackground: boolean,
+  ): { preferOffload: boolean; limit: number } {
+    const { rawWorkers, preferOffload } = resolveWorkerPlacementBudget(
+      policy,
+      budget,
+      isBackground,
+    );
+    const limit = Math.min(
+      policy.maxWorkers || Infinity,
+      Math.floor(rawWorkers / (policy.hostPartitions ?? 1)),
+    );
+    return { preferOffload, limit };
+  }
+
+  /** Check offload eligibility and EFT before packing a large zero-copy CandidateFrame. */
+  canOffloadBatch(
+    op: string,
+    costHint: ComputeCostHint | undefined,
+    itemCount: number,
+    approxPayloadBytes: number,
+  ): boolean {
+    const current = scope.getStore();
+    if (current?.admission?.locked || this.domain.capacity <= 0) return false;
+    // An isolated single-request snapshot read runs fastest inline with zero pack/IPC cost.
+    if (current?.readPermit?.active && !this.hasConcurrentForegroundWork()) return false;
+    const policy = current?.policy ?? this.policy;
+    const isBackground = current?.priority === "background";
+    const { preferOffload, limit } = this.workerLimitForPolicy(
+      policy,
+      this.budget(policy),
+      isBackground,
+    );
+    const prefetch = this.pipelinePrefetchAllowance(limit);
+    if (!preferOffload || this.domain.activeLoad >= limit + prefetch) return false;
+    if (!this.exceedsOffloadFloor(op, costHint, itemCount)) return false;
+    return this.hasAdvantageousWorker(
+      op,
+      costHint,
+      itemCount,
+      approxPayloadBytes,
+      policy,
+      isBackground,
+      prefetch,
+    );
+  }
+
+  private hasAdvantageousWorker(
+    op: string,
+    costHint: ComputeCostHint | undefined,
+    itemCount: number,
+    approxPayloadBytes: number,
+    policy: RuntimePolicy,
+    isBackground: boolean,
+    prefetch: number,
+  ): boolean {
+    const candidates = this.domain
+      .leaves()
+      .filter((worker) => worker.activeLoad < worker.capacity + prefetch && worker.supports(op));
+    if (candidates.length === 0) return false;
+    const est = this.costModel.estimate(op, costHint, itemCount);
+    const localDepth = this.effectiveLocalQueueDepth(policy, isBackground);
+    const localEft = (1 + localDepth) * est.cpuMs + est.waitMs;
+    const transferMs = estimateTransferMs(this.costModel.getStats(op), approxPayloadBytes);
+    const queueMs = Math.min(...candidates.map((w) => w.estimatedQueueWaitMs(approxPayloadBytes)));
+    const targetEft = queueMs + transferMs + est.cpuMs;
+    return targetEft < localEft * (policy.objective === "throughput" ? 1.05 : 0.92);
+  }
+
+  /** True when at least one worker capable of `op` is ready and idle with capacity. */
+  hasIdleWorker(op: string): boolean {
+    for (const leaf of this.domain.leaves()) {
+      if (
+        leaf.supports(op) &&
+        leaf.activeLoad < leaf.capacity &&
+        leaf.estimatedQueueWaitMs(0) === 0
+      ) {
+        return true;
+      }
+    }
+    return false;
   }
 
   get activeCounts() {
@@ -871,20 +1003,30 @@ export class UnifiedRuntimeScheduler {
     const current = scope.getStore()!;
     const policy = current.policy;
     const budget = this.budget(policy);
+    const { rawWorkers, preferOffload } = resolveWorkerPlacementBudget(
+      policy,
+      budget,
+      current.priority === "background",
+    );
     const limit = Math.min(
       policy.maxWorkers || Infinity,
-      Math.floor(budget.recommendedWorkers / (policy.hostPartitions ?? 1)),
+      Math.floor(rawWorkers / (policy.hostPartitions ?? 1)),
     );
-    if (this.domain.activeLoad >= limit || current.admission?.locked) return;
+    const prefetch = this.pipelinePrefetchAllowance(limit);
+    if (this.domain.activeLoad >= limit + prefetch || current.admission?.locked) return;
     if (!this.exceedsOffloadFloor(node.op, node.capabilities.costHint, itemCount)) return;
     const fn = state.registry.get(node.op);
     const candidates = this.domain
       .leaves()
       .filter(
-        (worker) => worker.activeLoad < worker.capacity && worker.supportsOperator?.(node.op, fn),
+        (worker) =>
+          worker.activeLoad < worker.capacity + prefetch && worker.supportsOperator?.(node.op, fn),
       );
     if (candidates.length === 0 || state.options.invokeNodeAsync) return;
-    const request = { op: node.op, inputs, context: state.context, params: node.params };
+    const transferables = extractWorkerTransferables(inputs.default);
+    const request: WorkerTaskRequest = transferables?.length
+      ? { op: node.op, inputs, context: state.context, params: node.params, transferables }
+      : { op: node.op, inputs, context: state.context, params: node.params };
     const payloadBytes = estimateWorkerPayloadBytes(request);
     if (payloadBytes === undefined) return;
     const decision = evaluatePlacementCost({
@@ -894,9 +1036,9 @@ export class UnifiedRuntimeScheduler {
       payloadBytes,
       minOffloadCpuMs: policy.minOffloadCpuMs,
       objective: policy.objective,
-      localQueueDepth: readyCpuCount(this.queues),
+      localQueueDepth: this.effectiveLocalQueueDepth(policy, current.priority === "background"),
       candidates,
-      preferOffload: budget.preferWorkerOffload,
+      preferOffload,
     });
     const target = candidates.find((candidate) => candidate.id === decision.targetId);
     return target ? { target, request, payloadBytes } : undefined;
@@ -996,6 +1138,30 @@ function compareReady(a: QueuedEntry, b: QueuedEntry, now: number): number {
     return a.enqueuedAt - b.enqueuedAt;
   }
   return (b.options.upwardRankMs ?? 0) - (a.options.upwardRankMs ?? 0);
+}
+
+function resolveWorkerPlacementBudget(
+  policy: RuntimePolicy,
+  budget: AdaptiveDispatchBudget,
+  isBackground: boolean,
+): { rawWorkers: number; preferOffload: boolean } {
+  // On multi-core hosts under foreground throughput mode, main-thread ELU can
+  // reach "heavy" while the worker core is still idle. Keep pipeline offload alive.
+  if (
+    !isBackground &&
+    policy.objective === "throughput" &&
+    !budget.thermalThrottled &&
+    budget.loadState === "heavy" &&
+    (budget.hostCpuUtilization ?? 0) < 0.95 &&
+    availableHostCores() > 1
+  ) {
+    const rawWorkers =
+      budget.recommendedWorkers > 0
+        ? budget.recommendedWorkers
+        : Math.max(1, availableHostCores() - 1);
+    return { rawWorkers, preferOffload: budget.preferWorkerOffload || rawWorkers > 0 };
+  }
+  return { rawWorkers: budget.recommendedWorkers, preferOffload: budget.preferWorkerOffload };
 }
 
 function readyCpuCount(queues: Record<TaskPriority, QueuedEntry[]>): number {

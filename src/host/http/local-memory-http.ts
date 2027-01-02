@@ -21,6 +21,7 @@ import { fileImages, prefixImageObjects, s3Images, type ImageObjects } from "./i
 import { createEmbeddingClientFromEnv } from "../../providers/embedding-provider.ts";
 import { deriveBackgroundConcurrencyFromCard } from "../../providers/embedding-model-cards.ts";
 import { MemoryOperationConflict, type MemoryBackend } from "../../backends/backend.ts";
+import { availableHostCores } from "../../compute/runtime/load-governor.ts";
 import { getRuntimeScheduler } from "../../compute/runtime/scheduler.ts";
 import { MemoryEngine } from "../../engine/engine.ts";
 import { openMemoryBackend } from "../../backends/open.ts";
@@ -336,16 +337,39 @@ function resolveHttpL2Overrides(
   const autoBackground = embeddingClient?.modelCard
     ? deriveBackgroundConcurrencyFromCard(embeddingClient.modelCard)
     : undefined;
+  const userRuntime = config.l2Overrides?.runtime;
+  const cores = availableHostCores();
+  const pipelineDefaults =
+    cores >= 2
+      ? {
+          profile: "performance" as const,
+          objective: "throughput" as const,
+          maxWorkers: Math.max(1, cores - 1),
+        }
+      : undefined;
   if (
-    autoBackground === undefined ||
-    config.l2Overrides?.runtime?.maxConcurrentBackground !== undefined
+    !pipelineDefaults &&
+    (autoBackground === undefined || userRuntime?.maxConcurrentBackground !== undefined)
   ) {
     return config.l2Overrides;
   }
   return {
     ...config.l2Overrides,
-    runtime: { ...config.l2Overrides?.runtime, maxConcurrentBackground: autoBackground },
+    runtime: {
+      ...pipelineDefaults,
+      ...userRuntime,
+      ...(autoBackground !== undefined && userRuntime?.maxConcurrentBackground === undefined
+        ? { maxConcurrentBackground: autoBackground }
+        : {}),
+    },
   };
+}
+
+function maybeWarmupHttpPipelineWorkers(objective: string, maxWorkers: number): void {
+  const cores = availableHostCores();
+  if (cores >= 2 && objective === "throughput") {
+    getRuntimeScheduler().warmupWorkers(maxWorkers || Math.max(1, cores - 1));
+  }
 }
 
 export async function serveLocalMemoryHttp(
@@ -359,6 +383,7 @@ export async function serveLocalMemoryHttp(
     l2Source: "http-config",
     dataDir: dirname(config.databasePath),
   });
+  maybeWarmupHttpPipelineWorkers(capabilities.runtime.objective, capabilities.runtime.maxWorkers);
   const engineConfig = bindMemoryEngineConfig(capabilities);
   const backpressure = new HttpBackpressureController({
     softGlobalPending: config.backpressureSoftPending,
