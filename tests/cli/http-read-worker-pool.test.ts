@@ -1,0 +1,181 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { SqliteMemoryBackend } from "../../src/backends/sqlite/sqlite-backend.ts";
+import { MemoryEngine } from "../../src/engine/engine.ts";
+import { HttpReadWorkerPool } from "../../src/host/http/http-read-worker-pool.ts";
+import { HttpMemoryService } from "../../src/host/http/memory-http-service.ts";
+import type { EmbeddingClient } from "../../src/providers/embedding-provider.ts";
+
+const DIMS = 128;
+const INDEX_ID = "test-embed-128";
+
+function makeVec(seed: number): number[] {
+  const vec = new Array<number>(DIMS);
+  let sum = 0;
+  for (let d = 0; d < DIMS; d++) {
+    const x = Math.sin(seed * 0.19 + d * 0.27) + Math.cos(seed * 0.05 - d * 0.13);
+    vec[d] = x;
+    sum += x * x;
+  }
+  const inv = 1 / Math.sqrt(sum);
+  for (let d = 0; d < DIMS; d++) vec[d] = vec[d]! * inv;
+  return vec;
+}
+
+function makeFakeClient(querySeed: number, warmQueries: readonly string[] = []): EmbeddingClient {
+  const seen = new Set<string>(warmQueries);
+  return {
+    model: INDEX_ID,
+    indexId: INDEX_ID,
+    profile: "test",
+    batchSize: 16,
+    async embed(texts: string[]) {
+      return texts.map((_, i) => makeVec(querySeed + i));
+    },
+    async embedDocuments(texts: string[]) {
+      return texts.map((_, i) => makeVec(querySeed + i));
+    },
+    async embedQueries(texts: string[], options) {
+      if (texts.every((t) => seen.has(t))) options?.onQueryCacheHit?.();
+      for (const t of texts) seen.add(t);
+      return texts.map(() => makeVec(querySeed));
+    },
+  };
+}
+
+test("HttpReadWorkerPool matches inline search and handles writes on progressive vectors", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nmg-rw-progressive-"));
+  const dbPath = join(dir, "memory.sqlite");
+  const namespace = "http:tenant-a";
+  const backend = new SqliteMemoryBackend(
+    dbPath,
+    namespace,
+    false,
+    { storageMode: "progressive", sharedVectors: true },
+    true,
+    true,
+  );
+  const engine = new MemoryEngine(backend);
+  const pool = new HttpReadWorkerPool({
+    databasePath: dbPath,
+    workerCount: 2,
+    disableCandidateProjection: true,
+  });
+  const client = makeFakeClient(42, ["coffee meeting tokyo", "quantum-zeppelin milestone"]);
+  const inlineService = new HttpMemoryService(engine, client, {
+    namespace,
+    asyncBackfill: false,
+  });
+  const workerService = new HttpMemoryService(engine, client, {
+    namespace,
+    asyncBackfill: false,
+    readWorkerPool: pool,
+  });
+
+  try {
+    const docs = Array.from({ length: 40 }, (_, i) => ({
+      statement: `Topic alpha-${i % 5} note ${i}: coffee meeting tokyo design latency cache`,
+      sourceActor: "user" as const,
+      memoryType: "event" as const,
+      sessionId: `s${i % 4}`,
+    }));
+    const saved = await engine.rememberMany(docs);
+    backend.vectorIndex.save(
+      INDEX_ID,
+      saved.map((rec) => ({
+        id: rec.memory.id,
+        statement: rec.memory.statement,
+        text: rec.memory.statement,
+      })),
+      saved.map((_, i) => makeVec(i + 1)),
+    );
+
+    const inlineRes = await inlineService.searchSingleClause("coffee meeting tokyo", 10);
+    const [w1, w2] = await Promise.all([
+      workerService.searchSingleClause("coffee meeting tokyo", 10),
+      workerService.searchSingleClause("coffee meeting tokyo", 10),
+    ]);
+
+    assert.equal(w1.raw.retrieval?.mode, inlineRes.raw.retrieval?.mode);
+    assert.deepEqual(
+      w1.raw.results.map((r) => r.memory.id),
+      inlineRes.raw.results.map((r) => r.memory.id),
+    );
+    assert.deepEqual(
+      w2.raw.results.map((r) => r.memory.id),
+      inlineRes.raw.results.map((r) => r.memory.id),
+    );
+    for (let i = 0; i < inlineRes.raw.results.length; i++) {
+      assert.ok(
+        Math.abs(w1.raw.results[i]!.combinedScore - inlineRes.raw.results[i]!.combinedScore) < 1e-6,
+      );
+    }
+
+    const syncsBefore = pool.stats().sharedSyncs;
+    assert.ok(syncsBefore >= 1 && syncsBefore <= 2, `Expected 1..2 syncs, got ${syncsBefore}`);
+
+    // Repeated searches reuse the already-synced SharedArrayBuffer snapshot without resending.
+    await workerService.searchSingleClause("coffee meeting tokyo", 10);
+    await workerService.searchSingleClause("coffee meeting tokyo", 10);
+    assert.ok(pool.stats().sharedSyncs <= 2);
+
+    // Writing a new vector invalidates the old snapshot and publishes a new immutable version.
+    const added = await engine.remember({
+      statement: "Unique quantum-zeppelin milestone recorded after warmup",
+      sourceActor: "user",
+      memoryType: "event",
+      sessionId: "s-new",
+    });
+    backend.vectorIndex.save(
+      INDEX_ID,
+      [
+        {
+          id: added.memory.id,
+          statement: added.memory.statement,
+          text: added.memory.statement,
+        },
+      ],
+      [makeVec(42)],
+    );
+
+    const beforeWriteSyncs = pool.stats().sharedSyncs;
+    const after = await workerService.searchSingleClause("quantum-zeppelin milestone", 10);
+    assert.ok(after.raw.results.some((r) => r.memory.id === added.memory.id));
+    assert.ok(pool.stats().sharedSyncs > beforeWriteSyncs);
+  } finally {
+    await pool.close();
+    await backend.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("HttpReadWorkerPool handles AbortSignal for queued requests", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nmg-rw-abort-"));
+  const dbPath = join(dir, "memory.sqlite");
+  const backend = new SqliteMemoryBackend(dbPath, "http:abort", false, { sharedVectors: true });
+  const pool = new HttpReadWorkerPool({
+    databasePath: dbPath,
+    workerCount: 1,
+    disableCandidateProjection: true,
+  });
+  try {
+    const controller = new AbortController();
+    controller.abort();
+    await assert.rejects(
+      pool.search({
+        namespace: "http:abort",
+        text: "hello",
+        options: { limit: 5 },
+        signal: controller.signal,
+      }),
+      (err: Error) => err.name === "AbortError",
+    );
+  } finally {
+    await pool.close();
+    await backend.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

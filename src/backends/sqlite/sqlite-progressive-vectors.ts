@@ -357,6 +357,7 @@ export class SqliteProgressiveVectorStore implements ProgressiveVectorStore {
     model: string,
     maxBytes = Infinity,
     db: DatabaseSync = this.#db,
+    shared = false,
   ): ProgressiveHotSnapshot | null {
     const rows = db
       .prepare(
@@ -400,6 +401,7 @@ export class SqliteProgressiveVectorStore implements ProgressiveVectorStore {
       paddedDims,
       slots,
       maxBytes,
+      shared,
     );
     return { model, matrix, ids, slots, slotToRow, dimensions, paddedDims, totalBits };
   }

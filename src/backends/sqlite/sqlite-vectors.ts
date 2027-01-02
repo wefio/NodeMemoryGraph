@@ -2,8 +2,16 @@ import { currentResidentMemoryLimit, currentScan } from "../../compute/runtime/s
 import type { EvaluationTrace } from "../../compute/evaluation-timing.ts";
 import type { DatabaseSync } from "node:sqlite";
 import { cosineScorerWithNorm } from "../../compute/vector.ts";
-import { SegmentedVectorSoa } from "../../compute/segmented-vector-soa.ts";
-import type { ProgressiveBitWidth, ProgressiveMoments } from "../../compute/progressive-vectors.ts";
+import {
+  SegmentedVectorSoa,
+  type SharedVectorSoaSnapshot,
+} from "../../compute/segmented-vector-soa.ts";
+import {
+  ProgressiveBinaryMatrix,
+  type ProgressiveBitWidth,
+  type ProgressiveMoments,
+  type SharedProgressiveMatrixSnapshot,
+} from "../../compute/progressive-vectors.ts";
 import { MIN_REGISTER_SHIFT_DOCS } from "../../engine/operators/query-register-shift.ts";
 import {
   dotF32,
@@ -77,6 +85,30 @@ export interface SqliteMemoryVectorsOptions {
   readonly storageMode?: SqliteVectorStorageMode;
   readonly progressiveCoarseK?: number;
   readonly progressiveTotalBits?: ProgressiveBitWidth;
+  readonly sharedVectors?: boolean;
+}
+
+export interface SharedProgressiveReadState {
+  readonly rowCount: number;
+  readonly maxSlot: number;
+  readonly epoch: number;
+  readonly deleteEpoch: number;
+  readonly model: string;
+  readonly dimensions: number;
+  readonly paddedDims: number;
+  readonly totalBits: ProgressiveBitWidth;
+  readonly ids: string[];
+  readonly slots: Int32Array;
+  readonly matrix: SharedProgressiveMatrixSnapshot;
+  readonly fullSoa?: SharedVectorSoaSnapshot;
+  readonly sampleSoa?: SharedVectorSoaSnapshot;
+}
+
+export interface SharedVectorReadState {
+  readonly key: string;
+  readonly model: string;
+  readonly dimensions: number;
+  readonly progressive: SharedProgressiveReadState;
 }
 
 export interface ProgressiveCoarseScreenResult {
@@ -120,6 +152,9 @@ interface ProgressiveHotCache {
   reconstructedBytes: number;
   fullSoa?: SegmentedVectorSoa;
   sampleSoa?: SegmentedVectorSoa;
+  sharedSeq?: number;
+  readonly shared?: boolean;
+  readonly attachedShared?: boolean;
 }
 
 function carryOverProgressiveCache(
@@ -185,6 +220,10 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
   private emptyPending?: { indexId: string; version: number; changes: number };
   private soaState?: SoaState;
   private readonly soaMaxBytes?: number;
+  private readonly sharedVectors: boolean;
+  private nextSharedSeq = 1;
+  private attachedSharedKey?: string;
+  private cachedSharedState?: SharedVectorReadState;
   private readonly datafusion: SqliteDataFusionCoordinator;
   private readonly storageMode: Exclude<SqliteVectorStorageMode, "auto">;
   private readonly progressiveCoarseK: number;
@@ -196,12 +235,20 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
 
   private invalidateProgressiveHotCache(): void {
     this.progressiveHotCache = undefined;
+    this.cachedSharedState = undefined;
     this.progressiveEpoch += 1;
     this.progressiveDeleteEpoch += 1;
   }
 
   private bumpProgressiveEpochForSave(documents: readonly MemoryVectorDocument[]): void {
     const prev = this.progressiveHotCache;
+    if (this.sharedVectors) {
+      // Never mutate a published SharedArrayBuffer snapshot in place while workers may read it.
+      this.progressiveHotCache = undefined;
+      this.cachedSharedState = undefined;
+      this.progressiveEpoch += 1;
+      return;
+    }
     if (prev) {
       for (const doc of documents) {
         const slot = prev.idToSlot.get(doc.id);
@@ -223,6 +270,7 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
     options?: SqliteMemoryVectorsOptions,
   ) {
     this.soaMaxBytes = soaMaxBytes;
+    this.sharedVectors = options?.sharedVectors === true;
     this.db = db;
     this.namespace = namespace;
     this.reader = reader;
@@ -752,6 +800,9 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
   }
 
   canScoreProgressive(view: MemoryReadView, model: string): boolean {
+    if (this.progressiveHotCache?.attachedShared && this.progressiveHotCache.model === model) {
+      return true;
+    }
     return !!this.progressiveStore && this.progressiveStore.count(model, this.reader(view)) > 0;
   }
 
@@ -787,39 +838,28 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
     );
   }
 
-  private ensureProgressiveHot(db: DatabaseSync, model: string): ProgressiveHotCache | null {
-    const store = this.progressiveStore;
-    if (!store) return null;
-    const stats = db
-      .prepare(
-        "SELECT COUNT(*) AS n, COALESCE(MAX(slot), -1) AS max_slot FROM nmg_progressive_vectors_hot WHERE namespace=? AND model=?",
-      )
-      .get(this.namespace, model) as { n: number; max_slot: number };
-    const rowCount = Number(stats.n);
-    const maxSlot = Number(stats.max_slot);
-    const cur = this.progressiveHotCache;
-    if (this.isProgressiveCacheFresh(cur, db, model, rowCount, maxSlot)) return cur;
-    const version = Number(db.prepare("PRAGMA data_version").get()!.data_version);
-    const changes = Number(db.prepare("SELECT total_changes() AS n").get()!.n);
-    if (this.isWriterProgressiveCacheFresh(cur, db, model, version, changes)) return cur;
-    const limit = currentResidentMemoryLimit();
-    const maxBytes =
-      typeof limit === "number" && Number.isFinite(limit) && limit > 0 ? limit : Infinity;
-    const snapshot = store.loadHotMatrix(model, maxBytes, db);
-    if (!snapshot) {
-      this.invalidateProgressiveHotCache();
-      return null;
-    }
+  private buildProgressiveHotCache(
+    db: DatabaseSync,
+    model: string,
+    version: number,
+    changes: number,
+    rowCount: number,
+    maxSlot: number,
+    snapshot: ProgressiveHotSnapshot,
+  ): ProgressiveHotCache {
     const idToSlot = new Map<string, number>();
-    for (let i = 0; i < snapshot.ids.length; i++)
+    for (let i = 0; i < snapshot.ids.length; i++) {
       idToSlot.set(snapshot.ids[i]!, snapshot.slots[i]!);
-    const carried = carryOverProgressiveCache(
-      this.progressiveHotCache?.model === model ? this.progressiveHotCache : undefined,
-      snapshot,
-      idToSlot,
-      this.progressiveDeleteEpoch,
-    );
-    const cache: ProgressiveHotCache = {
+    }
+    const carried = this.sharedVectors
+      ? { reconstructedCache: new Map<number, Float32Array>(), reconstructedBytes: 0 }
+      : carryOverProgressiveCache(
+          this.progressiveHotCache?.model === model ? this.progressiveHotCache : undefined,
+          snapshot,
+          idToSlot,
+          this.progressiveDeleteEpoch,
+        );
+    return {
       db,
       version,
       changes,
@@ -833,9 +873,133 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
       reconstructedCache: carried.reconstructedCache,
       reconstructedBytes: carried.reconstructedBytes,
       ...(carried.sampleSoa ? { sampleSoa: carried.sampleSoa } : {}),
+      shared: this.sharedVectors,
+      sharedSeq: this.nextSharedSeq++,
     };
+  }
+
+  private ensureProgressiveHot(db: DatabaseSync, model: string): ProgressiveHotCache | null {
+    const store = this.progressiveStore;
+    if (!store) return null;
+    const cur = this.progressiveHotCache;
+    if (cur?.attachedShared && cur.model === model) return cur;
+    const version = Number(db.prepare("PRAGMA data_version").get()!.data_version);
+    const changes = Number(db.prepare("SELECT total_changes() AS n").get()!.n);
+    if (db === this.db && this.isWriterProgressiveCacheFresh(cur, db, model, version, changes)) {
+      return cur;
+    }
+    const stats = db
+      .prepare(
+        "SELECT COUNT(*) AS n, COALESCE(MAX(slot), -1) AS max_slot FROM nmg_progressive_vectors_hot WHERE namespace=? AND model=?",
+      )
+      .get(this.namespace, model) as { n: number; max_slot: number };
+    const rowCount = Number(stats.n);
+    const maxSlot = Number(stats.max_slot);
+    if (this.isProgressiveCacheFresh(cur, db, model, rowCount, maxSlot)) return cur;
+    const limit = currentResidentMemoryLimit();
+    const maxBytes =
+      typeof limit === "number" && Number.isFinite(limit) && limit > 0 ? limit : Infinity;
+    const snapshot = store.loadHotMatrix(model, maxBytes, db, this.sharedVectors);
+    if (!snapshot) {
+      this.invalidateProgressiveHotCache();
+      return null;
+    }
+    const cache = this.buildProgressiveHotCache(
+      db,
+      model,
+      version,
+      changes,
+      rowCount,
+      maxSlot,
+      snapshot,
+    );
     this.progressiveHotCache = cache;
+    this.cachedSharedState = undefined;
     return cache;
+  }
+
+  private buildSharedProgressiveState(cache: ProgressiveHotCache): SharedVectorReadState {
+    const { snapshot } = cache;
+    const seq = cache.sharedSeq ?? (cache.sharedSeq = this.nextSharedSeq++);
+    const key = `p:${seq}:${snapshot.model}:${cache.fullSoa ? 1 : 0}:${cache.sampleSoa ? 1 : 0}`;
+    if (this.cachedSharedState?.key === key) return this.cachedSharedState;
+    const state: SharedVectorReadState = {
+      key,
+      model: snapshot.model,
+      dimensions: snapshot.dimensions,
+      progressive: {
+        rowCount: cache.rowCount,
+        maxSlot: cache.maxSlot,
+        epoch: cache.epoch,
+        deleteEpoch: cache.deleteEpoch,
+        model: snapshot.model,
+        dimensions: snapshot.dimensions,
+        paddedDims: snapshot.paddedDims,
+        totalBits: snapshot.totalBits,
+        ids: snapshot.ids,
+        slots: snapshot.slots,
+        matrix: snapshot.matrix.exportSharedSnapshot(),
+        ...(cache.fullSoa ? { fullSoa: cache.fullSoa.exportSharedSnapshot() } : {}),
+        ...(cache.sampleSoa ? { sampleSoa: cache.sampleSoa.exportSharedSnapshot() } : {}),
+      },
+    };
+    this.cachedSharedState = state;
+    return state;
+  }
+
+  /** Export an immutable SharedArrayBuffer-backed progressive vector snapshot for read workers. */
+  exportSharedReadState(
+    view: MemoryReadView,
+    model: string,
+    _dimensions: number,
+  ): SharedVectorReadState | undefined {
+    if (!this.progressiveStore) return undefined;
+    // Use the coordinator connection when not in a write transaction so pooled
+    // reader rotation never churns the cached SharedArrayBuffer snapshot key.
+    const db = this.db.isTransaction ? this.reader(view) : this.db;
+    const cache = this.ensureProgressiveHot(db, model);
+    return cache ? this.buildSharedProgressiveState(cache) : undefined;
+  }
+
+  /** Attach an immutable SharedArrayBuffer progressive vector snapshot produced by the coordinator thread. */
+  attachSharedReadState(state: SharedVectorReadState): void {
+    if (this.attachedSharedKey === state.key) return;
+    const p = state.progressive;
+    const slotToRow = new Map<number, number>();
+    const idToSlot = new Map<string, number>();
+    for (let i = 0; i < p.ids.length; i++) {
+      const slot = p.slots[i]!;
+      slotToRow.set(slot, i);
+      idToSlot.set(p.ids[i]!, slot);
+    }
+    const snapshot: ProgressiveHotSnapshot = {
+      model: p.model,
+      matrix: ProgressiveBinaryMatrix.fromSharedSnapshot(p.matrix),
+      ids: p.ids,
+      slots: p.slots,
+      slotToRow,
+      dimensions: p.dimensions,
+      paddedDims: p.paddedDims,
+      totalBits: p.totalBits,
+    };
+    this.progressiveHotCache = {
+      db: this.db,
+      version: 0,
+      changes: 0,
+      model: p.model,
+      rowCount: p.rowCount,
+      maxSlot: p.maxSlot,
+      epoch: p.epoch,
+      deleteEpoch: p.deleteEpoch,
+      snapshot,
+      idToSlot,
+      reconstructedCache: new Map(),
+      reconstructedBytes: 0,
+      ...(p.fullSoa ? { fullSoa: SegmentedVectorSoa.fromSharedSnapshot(p.fullSoa) } : {}),
+      ...(p.sampleSoa ? { sampleSoa: SegmentedVectorSoa.fromSharedSnapshot(p.sampleSoa) } : {}),
+      attachedShared: true,
+    };
+    this.attachedSharedKey = state.key;
   }
 
   screenProgressiveTopSlots(
@@ -1913,7 +2077,7 @@ function ensureLargeCorpusSampleSoa(
     slots[i] = snapshot.slots[Math.min(n - 1, Math.floor(i * step))]!;
   }
   const reconstructed = store.reconstructSlots(model, snapshot, slots, db);
-  const soa = new SegmentedVectorSoa({ dimensions: snapshot.dimensions });
+  const soa = new SegmentedVectorSoa({ dimensions: snapshot.dimensions, shared: cache.shared });
   for (const slot of slots) {
     const row = snapshot.slotToRow.get(slot);
     const vec = reconstructed.get(slot);
@@ -1933,7 +2097,7 @@ function ensureSmallCorpusFullSoa(
   if (cache.fullSoa) return cache.fullSoa;
   const { snapshot } = cache;
   const reconstructed = fetchWithReconstructedCache(cache, store, model, snapshot.slots, db);
-  cache.fullSoa = buildFullProgressiveSoa(snapshot, reconstructed);
+  cache.fullSoa = buildFullProgressiveSoa(snapshot, reconstructed, cache.shared);
   return cache.fullSoa;
 }
 
@@ -1968,8 +2132,9 @@ function materializeShortlistVectors(
 function buildFullProgressiveSoa(
   snapshot: ProgressiveHotSnapshot,
   reconstructed: ReadonlyMap<number, Float32Array>,
+  shared = false,
 ): SegmentedVectorSoa {
-  const soa = new SegmentedVectorSoa({ dimensions: snapshot.dimensions });
+  const soa = new SegmentedVectorSoa({ dimensions: snapshot.dimensions, shared });
   for (let r = 0; r < snapshot.ids.length; r++) {
     const vec = reconstructed.get(snapshot.slots[r]!);
     if (vec) soa.upsert(snapshot.ids[r]!, vec);

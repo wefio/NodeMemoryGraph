@@ -1,5 +1,6 @@
 import {
   binaryPackingSizeU1,
+  fromSharedBinaryRowsU1,
   normalizeF32,
   packBinaryRowsU1,
   type PackedBinaryRowsU1,
@@ -473,6 +474,25 @@ function extractTopK(
   return { slots: outSlots, scores: outScores };
 }
 
+export interface SharedProgressiveMatrixSnapshot {
+  readonly dimensions: number;
+  readonly paddedDims: number;
+  readonly rows: number;
+  readonly signBits: Uint8Array;
+  readonly scales: Float32Array;
+  readonly l1Norms: Float32Array;
+  readonly slots: Int32Array;
+  readonly docPopcounts: Uint16Array;
+  readonly packedBuffer?: ArrayBufferLike;
+  readonly reservedPackingBytes: number;
+}
+
+function allocBuffer(byteLength: number, shared: boolean): ArrayBufferLike {
+  return shared && typeof SharedArrayBuffer !== "undefined"
+    ? new SharedArrayBuffer(byteLength)
+    : new ArrayBuffer(byteLength);
+}
+
 export class ProgressiveBinaryMatrix {
   readonly rows: number;
   readonly dimensions: number;
@@ -485,6 +505,7 @@ export class ProgressiveBinaryMatrix {
   readonly #scales: Float32Array;
   readonly #l1Norms: Float32Array;
   readonly #docPopcounts: Uint16Array;
+  readonly #shared: boolean;
   #packed?: PackedBinaryRowsU1 | null;
   #andScratch?: Uint32Array;
   #scoreScratch?: Float32Array;
@@ -497,6 +518,12 @@ export class ProgressiveBinaryMatrix {
     l1Norms: Float32Array,
     slots: Int32Array,
     maxBytes: number,
+    shared = false,
+    prebuilt?: {
+      docPopcounts: Uint16Array;
+      packed?: PackedBinaryRowsU1;
+      reservedPackingBytes: number;
+    },
   ) {
     this.rows = scales.length;
     this.dimensions = dimensions;
@@ -506,45 +533,60 @@ export class ProgressiveBinaryMatrix {
     this.#scales = scales;
     this.#l1Norms = l1Norms;
     this.slots = slots;
-    this.#docPopcounts = new Uint16Array(this.rows);
-    for (let r = 0; r < this.rows; r++) {
-      this.#docPopcounts[r] = rowPopcount(signBits, r * this.#rowBytes, this.#rowBytes);
+    this.#shared = shared;
+    if (prebuilt) {
+      this.#docPopcounts = prebuilt.docPopcounts;
+      this.#packed = prebuilt.packed;
+      this.reservedPackingBytes = prebuilt.reservedPackingBytes;
+    } else {
+      this.#docPopcounts = new Uint16Array(allocBuffer(this.rows * 2, shared));
+      for (let r = 0; r < this.rows; r++) {
+        this.#docPopcounts[r] = rowPopcount(signBits, r * this.#rowBytes, this.#rowBytes);
+      }
+      const baseBytes =
+        signBits.byteLength +
+        scales.byteLength +
+        l1Norms.byteLength +
+        slots.byteLength +
+        this.#docPopcounts.byteLength;
+      const packBytes =
+        this.rows >= MIN_SIMD_BINARY_ROWS ? binaryPackingSizeU1(this.rows, paddedDims) : 0;
+      this.reservedPackingBytes = baseBytes + packBytes <= maxBytes ? packBytes : 0;
+      if (this.reservedPackingBytes) this.#packed = null;
     }
-    const baseBytes =
+    this.byteLength =
       signBits.byteLength +
       scales.byteLength +
       l1Norms.byteLength +
       slots.byteLength +
-      this.#docPopcounts.byteLength;
-    const packBytes =
-      this.rows >= MIN_SIMD_BINARY_ROWS ? binaryPackingSizeU1(this.rows, paddedDims) : 0;
-    this.reservedPackingBytes = baseBytes + packBytes <= maxBytes ? packBytes : 0;
-    if (this.reservedPackingBytes) this.#packed = null;
-    this.byteLength = baseBytes + this.reservedPackingBytes;
+      this.#docPopcounts.byteLength +
+      this.reservedPackingBytes;
   }
 
   static fromHotCodes(
     codes: readonly ProgressiveHotCode[],
     slots?: Int32Array,
     maxBytes = Infinity,
+    shared = false,
   ): ProgressiveBinaryMatrix {
     if (codes.length === 0) {
       return new ProgressiveBinaryMatrix(
         0,
         MIN_PADDED_DIMS,
-        new Uint8Array(0),
-        new Float32Array(0),
-        new Float32Array(0),
-        new Int32Array(0),
+        new Uint8Array(allocBuffer(0, shared)),
+        new Float32Array(allocBuffer(0, shared)),
+        new Float32Array(allocBuffer(0, shared)),
+        new Int32Array(allocBuffer(0, shared)),
         maxBytes,
+        shared,
       );
     }
     const { dimensions, paddedDims } = codes[0]!;
     const rowBytes = paddedDims >> 3;
-    const signBits = new Uint8Array(codes.length * rowBytes);
-    const scales = new Float32Array(codes.length);
-    const l1Norms = new Float32Array(codes.length);
-    const rowSlots = slots ? slots.slice() : new Int32Array(codes.length);
+    const signBits = new Uint8Array(allocBuffer(codes.length * rowBytes, shared));
+    const scales = new Float32Array(allocBuffer(codes.length * 4, shared));
+    const l1Norms = new Float32Array(allocBuffer(codes.length * 4, shared));
+    const rowSlots = new Int32Array(allocBuffer(codes.length * 4, shared));
     for (let r = 0; r < codes.length; r++) {
       const code = codes[r]!;
       if (code.dimensions !== dimensions || code.paddedDims !== paddedDims) {
@@ -553,7 +595,7 @@ export class ProgressiveBinaryMatrix {
       signBits.set(code.signBits, r * rowBytes);
       scales[r] = code.scale;
       l1Norms[r] = code.l1Norm;
-      if (!slots) rowSlots[r] = r;
+      rowSlots[r] = slots ? slots[r]! : r;
     }
     return new ProgressiveBinaryMatrix(
       dimensions,
@@ -563,6 +605,7 @@ export class ProgressiveBinaryMatrix {
       l1Norms,
       rowSlots,
       maxBytes,
+      shared,
     );
   }
 
@@ -572,9 +615,47 @@ export class ProgressiveBinaryMatrix {
     paddedDims: number,
     slots?: Int32Array,
     maxBytes = Infinity,
+    shared = false,
   ): ProgressiveBinaryMatrix {
     const codes = blobs.map((blob) => decodeHotBlob(blob, dimensions, paddedDims));
-    return ProgressiveBinaryMatrix.fromHotCodes(codes, slots, maxBytes);
+    return ProgressiveBinaryMatrix.fromHotCodes(codes, slots, maxBytes, shared);
+  }
+
+  static fromSharedSnapshot(snapshot: SharedProgressiveMatrixSnapshot): ProgressiveBinaryMatrix {
+    const packed = snapshot.packedBuffer
+      ? fromSharedBinaryRowsU1(snapshot.packedBuffer, snapshot.rows, snapshot.paddedDims)
+      : undefined;
+    return new ProgressiveBinaryMatrix(
+      snapshot.dimensions,
+      snapshot.paddedDims,
+      snapshot.signBits,
+      snapshot.scales,
+      snapshot.l1Norms,
+      snapshot.slots,
+      Infinity,
+      true,
+      {
+        docPopcounts: snapshot.docPopcounts,
+        packed,
+        reservedPackingBytes: packed ? snapshot.reservedPackingBytes : 0,
+      },
+    );
+  }
+
+  exportSharedSnapshot(): SharedProgressiveMatrixSnapshot {
+    this.#ensurePacking();
+    return {
+      dimensions: this.dimensions,
+      paddedDims: this.paddedDims,
+      rows: this.rows,
+      signBits: this.#signBits,
+      scales: this.#scales,
+      l1Norms: this.#l1Norms,
+      slots: this.slots,
+      docPopcounts: this.#docPopcounts,
+      ...(this.#packed ? { packedBuffer: this.#packed.buffer } : {}),
+      reservedPackingBytes: this.reservedPackingBytes,
+    };
   }
 
   get packingBytes(): number {
@@ -606,6 +687,7 @@ export class ProgressiveBinaryMatrix {
         this.rows,
         this.paddedDims,
         this.reservedPackingBytes,
+        this.#shared,
       );
     }
     return !!this.#packed;
