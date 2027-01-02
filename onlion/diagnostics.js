@@ -383,11 +383,16 @@ function formatSnapshot(data, capturedAt) {
     tenantPolicer,
     shed,
     queryCache,
+    build,
     uptimeSeconds,
     integrations,
   } = data;
   return [
-    "[NMG Admin Snapshot] " + capturedAt + " · uptime=" + formatUptime(uptimeSeconds),
+    "[NMG Admin Snapshot] " +
+      capturedAt +
+      " · uptime=" +
+      formatUptime(uptimeSeconds) +
+      (build?.commit ? " · commit=" + build.commit : ""),
     "runtime: rss=" +
       mibNum(rss) +
       "MiB heap=" +
@@ -498,6 +503,7 @@ async function refresh() {
       sweeper,
       batchBackfill,
       queryCache,
+      build,
       uptimeSeconds,
       integrations,
     } = data;
@@ -536,7 +542,11 @@ async function refresh() {
     renderIntegrations(integrations, queryCache);
     syncBackfillButtons(sweeper, batchBackfill);
     $("state").textContent =
-      "更新于 " + new Date().toLocaleTimeString() + " · 已运行 " + formatUptime(uptimeSeconds);
+      "更新于 " +
+      new Date().toLocaleTimeString() +
+      " · 已运行 " +
+      formatUptime(uptimeSeconds) +
+      (build?.commit ? " · 版本 " + build.commit : "");
     $("report").hidden = false;
     $("auto").hidden = false;
     $("copy").hidden = false;
