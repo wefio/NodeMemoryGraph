@@ -122,6 +122,61 @@ test("HTTP config validates backendPoolSize", () => {
   );
 });
 
+test("HTTP overload limits default off, resolve independently and prefer explicit JSON", () => {
+  const env = {
+    NMG_HTTP_MAX_IN_FLIGHT_REQUESTS: "8",
+    NMG_HTTP_EGRESS_BYTES_PER_SECOND: "625000",
+    NMG_HTTP_EGRESS_BURST_BYTES: "125000",
+  };
+  const defaults = parseLocalMemoryHttpConfig(base, path, {});
+  assert.deepEqual(parseLocalMemoryHttpConfig(base, path, env), {
+    ...defaults,
+    maxInFlightRequests: 8,
+    egressBytesPerSecond: 625_000,
+    egressBurstBytes: 125_000,
+  });
+  const limits = { maxInFlightRequests: 0, egressBytesPerSecond: 1, egressBurstBytes: 2 };
+  assert.deepEqual(parseLocalMemoryHttpConfig({ ...base, ...limits }, path, env), {
+    ...defaults,
+    ...limits,
+  });
+  const rate = parseLocalMemoryHttpConfig({ ...base, egressBytesPerSecond: 10 }, path, {});
+  assert.equal(rate.egressBurstBytes, 10);
+  assert.equal(rate.maxInFlightRequests, undefined);
+});
+
+test("HTTP overload rejects malformed JSON, env and a burst without a rate", () => {
+  for (const key of ["maxInFlightRequests", "egressBytesPerSecond", "egressBurstBytes"]) {
+    for (const invalid of [-1, 1.5, Number.MAX_SAFE_INTEGER + 1, null, true, "1"]) {
+      assert.throws(
+        () =>
+          parseLocalMemoryHttpConfig(
+            { ...base, egressBytesPerSecond: 1, [key]: invalid },
+            path,
+            {},
+          ),
+        new RegExp(key, "u"),
+      );
+    }
+  }
+  for (const invalid of ["", "1e5", "0x20", "1.5", "-1", "100MB", "9007199254740992"]) {
+    assert.throws(
+      () => parseLocalMemoryHttpConfig(base, path, { NMG_HTTP_EGRESS_BYTES_PER_SECOND: invalid }),
+      /NMG_HTTP_EGRESS_BYTES_PER_SECOND/u,
+    );
+  }
+  for (const invalid of [
+    { egressBurstBytes: 1 },
+    { egressBytesPerSecond: 0, egressBurstBytes: 1 },
+    { egressBytesPerSecond: 1, egressBurstBytes: 0 },
+  ]) {
+    assert.throws(
+      () => parseLocalMemoryHttpConfig({ ...base, ...invalid }, path, {}),
+      /egressBurstBytes/u,
+    );
+  }
+});
+
 test("HTTP config validates backpressure and sweeper options", () => {
   const parsed = parseLocalMemoryHttpConfig(
     {

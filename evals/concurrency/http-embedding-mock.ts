@@ -49,7 +49,7 @@ function vector(text: string) {
 
 // Windows timers can overshoot by a whole 15.6 ms tick. Yield to pending sockets until
 // the monotonic deadline for the final tick, without blocking the mock's other requests.
-async function respondAt(deadline: number) {
+export async function respondAt(deadline: number) {
   const early = deadline - performance.now() - (process.platform === "win32" ? 16 : 1);
   if (early > 0) await sleep(early);
   while (performance.now() < deadline) await yieldIO();

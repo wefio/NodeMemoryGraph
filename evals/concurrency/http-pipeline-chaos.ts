@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { DrrNamespaceScheduler } from "../../src/host/http/embedding-piggyback-batcher.ts";
 import { exercise, latency, type Pipeline } from "./http-pipeline.ts";
+import { measureEgress } from "./http-egress.ts";
 
 const repeat = (n: number, cost = 40): number[] => Array(n).fill(cost);
 const range = (n: number) => Array.from({ length: n }, (_, i) => i);
@@ -321,11 +322,12 @@ export async function main(args: string[]) {
     values.scenario === undefined
       ? Object.entries(scenarios)
       : Object.entries(all).filter(([name]) => name === values.scenario);
-  assert.ok(selected.length, `Expected --scenario ${Object.keys(all).join("|")}`);
   const revision = execFileSync("git", ["rev-parse", "HEAD"], {
     cwd: root,
     encoding: "utf8",
   }).trim();
+  if (values.scenario === "egress") return measureEgress(root, revision);
+  assert.ok(selected.length, `Expected --scenario ${Object.keys(all).join("|")}|egress`);
   for (const [scenario, run] of selected) {
     const meta = {
       scenario,

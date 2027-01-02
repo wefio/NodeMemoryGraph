@@ -8,6 +8,7 @@
 
 | 功能 | Gate／选项 | 默认值 | 含义 | owner | 状态 |
 | --- | --- | --- | --- | --- | --- |
+| HTTP 过载保护 | `maxInFlightRequests` / `NMG_HTTP_MAX_IN_FLIGHT_REQUESTS` 和 `egressBytesPerSecond` / `NMG_HTTP_EGRESS_BYTES_PER_SECOND`，可选 `egressBurstBytes` / `NMG_HTTP_EGRESS_BURST_BYTES` | 均关闭 | 每个监听器独立限制在途请求和搜索响应字节数。[配置](../../../../onlion/README.zh-CN.md#http-过载保护) | [HTTP 准入](../../../../src/host/http/http-overload.ts) | 已实现（`503`、`Retry-After` 和 `shed` 汇总计数） |
 | HTTP 租户限额 | `tenantPolicer` | 关闭 | 租户可设 `tenantRpm` 或 `tenantRps`，用户可设 `userRpm` 或 `userRps`。令牌桶初始满载，容量默认为相应周期的配额，可用 `tenantBurst` 或 `userBurst` 指定。`embeddingTokensPerWindow` 限制最近 `embeddingWindowMs`（默认 60,000 毫秒）内的用量，`embeddingTokensPerDay` 在 UTC 零点重置。 | [独立模块](../../../../src/host/http/tenant-policer.ts) · [HTTP 配置](../../../../src/host/http/local-memory-http-config.ts) | 已实现（在 `/add`、`/search`、`/delete` 返回 `429` + `Retry-After`，`/admin/status` 输出快照） |
 | 共享 L1 能力与策略 | `NMG_CONFIG_PATH`、`<dataDir>/nmg.config.json` 或 Onlion `NMG_CAPABILITY_CONFIG` JSON | 可选（使用 L0 默认） | 图配方及参数绑定、`allowedAlgorithmicVariants` 策略和结果身份 | `src/config/runtime-config.ts`，[统一记忆计算引擎](../../unified-architecture/compute-engine.zh-CN.md) | 已实现 |
 | 统一检索执行及回退 | `memory.search` 配方 `unified-search-shortlist-v1`、`unified-search-snapshot-v1`、`legacy-engine-search-v1`；`memory.candidate_rerank` 配方 `smooth-static-mean-curve-v1` | 默认 SQLite 快照 | SQLite 快照可在截断前评价，可选择旧路径回退及曲线均值排序 | [决策](../../../decisions/implemented/2026-12-08-unified-retrieval-execution.zh-CN.md) | 已实现 |

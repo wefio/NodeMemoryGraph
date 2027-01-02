@@ -133,8 +133,9 @@ Timeouts, network failures, HTTP 429 and server errors release claims before
 the worker backs off exponentially and rereads pending records. Closing the
 service cancels the wait. HTTP 400, 413 and 422 trigger record-level isolation.
 Rejected records remain pending and are skipped for the service lifetime.
-Other failures stop the pass. Inspect stderr or `pool.lastBackfillError` in
-`/admin/status` for the error name and message.
+Other failures stop the pass. Inspect stderr for the error name and message.
+To keep provider text out of copied diagnostics, `pool.lastBackfillError` in
+`/admin/status` reports only an HTTP error status or a generic failure.
 
 ## Local response format negotiation
 

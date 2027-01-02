@@ -109,6 +109,28 @@ Optional fields in `nmg-http.json`:
 | `sortResultsByTime`       | `boolean` (`false`)      | Display admitted single-clause search results chronologically in `data` and `rendered`. |
 | `runtime`                 | `object` (inherited)     | Override scheduler settings for the HTTP service. See the example below.                |
 
+#### HTTP overload protection
+
+Both limits are off by default. Set the following top-level JSON fields or their environment variables and restart the listener. JSON takes precedence per field. Use safe integers in JSON and decimal digits in the environment.
+
+| JSON field | Environment variable | Unit and default |
+| --- | --- | --- |
+| `maxInFlightRequests` | `NMG_HTTP_MAX_IN_FLIGHT_REQUESTS` | Requests across `/add`, `/delete` and `/search`. Zero disables the cap. |
+| `egressBytesPerSecond` | `NMG_HTTP_EGRESS_BYTES_PER_SECOND` | Successful `/search` body bytes per second. Zero disables the budget. |
+| `egressBurstBytes` | `NMG_HTTP_EGRESS_BURST_BYTES` | Positive bucket capacity in bytes. Requires a positive rate and defaults to one second of that rate. |
+
+For example, to try a 5 Mbps link with pages around 126 KB, merge these fields into the listener configuration.
+
+```json
+{ "maxInFlightRequests": 2, "egressBytesPerSecond": 600000, "egressBurstBytes": 190000 }
+```
+
+Size the burst above a typical encoded page. Leave room for headers, other routes and traffic sharing the link. Each listener has its own bucket. It starts full, reserves the previous page size for each encoding (a full bucket on first use), then charges the actual body. A page larger than the burst can run from a full bucket and leaves debt. The listener admits or rejects whole requests. Large or changing pages can temporarily exceed the rate.
+
+With a byte budget the listener negotiates gzip for search JSON of at least 1,024 bytes, using level 1 like the deployment proxy. It charges the body sent to the proxy, before any further transformations. With the budget off the proxy handles compression.
+
+Shared overload returns `503` with `error.code=service_overloaded` and `error.reason=inflight` or `egress`. Wait at least the integer seconds in `Retry-After`. A refused request spends no tenant credits. Tenant limits and the existing add backfill watermark return `429`. Health and local diagnostics stay available. When enabled, `/admin/status` and the copied snapshot show cumulative `shed` counts by reason since startup. Measure successful response latency at the client because the panel includes refusals and excludes network transfer.
+
 #### Trial configuration for sustained concurrent search
 
 Keep the default latency objective for interactive use. For sustained concurrency with memory to spare, merge the top-level `runtime` object below into `nmg-http.json`. Keep your database path, listener and authentication settings. Restart the HTTP service to apply the changes.

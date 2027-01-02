@@ -115,6 +115,8 @@ sudo chmod 640 /etc/nmg/nmg-http.json /etc/nmg/nmg.env
 
 `/etc/nmg/nmg-http.json` 默认启用多租户 `tenantKeysEnv` 与腾讯云 COS `imageS3`（`virtual-hosted`），记得把桶名和地域改成你的实际值。
 
+公网出口受限时，可在 `/etc/nmg/nmg.env` 中按需启用[HTTP 过载保护](../README.zh-CN.md#http-过载保护)。示例默认注释。根据实际响应大小和出口余量调整，执行 `sudo systemctl restart nmg` 后生效。
+
 `/etc/nmg/nmg.env` 配置示例：
 
 ```env

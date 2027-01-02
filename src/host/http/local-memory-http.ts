@@ -3,8 +3,9 @@ import { createServer } from "node:http";
 import { dirname } from "node:path";
 
 import { getRequestListener } from "@hono/node-server";
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { jsonResponse as json } from "./json-utf8.ts";
+import { createHttpOverload } from "./http-overload.ts";
 import { CrossNamespaceBackfillSweeper, HttpBackpressureController } from "./http-backpressure.ts";
 import {
   InFlightEmbeddingRegistry,
@@ -549,6 +550,7 @@ export function createLocalMemoryApp(
   const poolInstance = pool instanceof LocalBackendPool ? pool : undefined;
   const backpressure = options.backpressure;
   const tenantPolicer = options.tenantPolicer ?? createTenantPolicer(config.tenantPolicer);
+  const overload = createHttpOverload(config);
   app.onError(errorResponse);
   app.notFound(() => errorResponse(new HttpError(404, "not_found", "Unknown API route")));
   mountHttpPanels(app, config, poolInstance, {
@@ -557,6 +559,7 @@ export function createLocalMemoryApp(
     piggyback: options.piggyback,
     batchBackfill: options.batchBackfill,
     tenantPolicer,
+    overload,
     queryCache: options.queryCache,
   });
   app.get("/health", () => json({ status: "ok", storage: "sqlite" }));
@@ -565,7 +568,7 @@ export function createLocalMemoryApp(
     ? s3Images(config.imageS3)
     : fileImages(config.databasePath + ".images");
   app.post("/add", (c) =>
-    execute(c.req.raw, "add", (service, input, scopedImages) =>
+    execute(c, "add", (service, input, scopedImages) =>
       addMemory(service, input, scopedImages, {
         backpressure,
         globalPending: () => poolInstance?.snapshot().pendingVectors ?? 0,
@@ -574,30 +577,42 @@ export function createLocalMemoryApp(
     ),
   );
   app.post("/delete", (c) =>
-    execute(c.req.raw, "delete", (service, input, scopedImages) =>
+    execute(c, "delete", (service, input, scopedImages) =>
       deleteMemory(service, input, scopedImages),
     ),
   );
   app.post("/search", (c) =>
-    execute(c.req.raw, "search", (service, input, scopedImages) =>
+    execute(c, "search", (service, input, scopedImages) =>
       searchMemory(service, input, config, scopedImages, c.req.raw.signal),
     ),
   );
   return app;
 
-  async function execute(
-    request: Request,
-    route: "add" | "search" | "delete",
-    operation: (
-      service: HttpMemoryService,
-      input: JsonObject,
-      scopedImages: ImageObjects,
-    ) => Promise<object | Response>,
-  ) {
+  type Route = "add" | "search" | "delete";
+  type Operation = (
+    service: HttpMemoryService,
+    input: JsonObject,
+    scopedImages: ImageObjects,
+  ) => Promise<object | Response>;
+
+  async function execute(c: Context, route: Route, operation: Operation) {
+    const request = c.req.raw;
     let tenantId: string | undefined;
     if (config.apiKey || config.tenantKeys?.length) {
       ({ tenantId } = authenticateHttpRequest(request, config));
     }
+    const admission = overload?.admit(request, route === "search");
+    if (admission instanceof Response) return admission;
+    try {
+      const result = await dispatch(request, route, operation, tenantId);
+      if (result instanceof Response) return result;
+      return admission?.encode ? await admission.encode(result) : json(result);
+    } finally {
+      admission?.finish(c.env?.outgoing);
+    }
+  }
+
+  async function dispatch(request: Request, route: Route, operation: Operation, tenantId?: string) {
     const input = await readHttpJson(request, config.maxRequestBytes, BODY_TIMEOUT_MS);
     const userId = textField(input.user_id ?? input.userId, "user_id");
     if (tenantPolicer) {
@@ -617,10 +632,9 @@ export function createLocalMemoryApp(
         ? `http:${httpHash(`${tenantId}\0${userId}`)}`
         : `http:${httpHash(userId)}`;
     const scopedImages = tenantId !== undefined ? prefixImageObjects(images, tenantId) : images;
-    const result = await pool.withBackend(namespace, (_backend, service) =>
+    return pool.withBackend(namespace, (_backend, service) =>
       operation(service, input, scopedImages),
     );
-    return result instanceof Response ? result : json(result);
   }
 }
 

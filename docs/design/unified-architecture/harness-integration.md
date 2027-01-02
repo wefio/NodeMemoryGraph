@@ -101,6 +101,8 @@ The cloud application boundary serves the shared memory DTOs and Agent Surface t
 
 The NMG HTTP service provides Add and Search for importing and querying conversation history. The interactive memory interface and this service use the same engine. Imported history retains its source attribution. [Service README](../../../onlion/README.md)
 
+After authentication, [listener overload checks](../../../onlion/README.md#http-overload-protection) can return `503` before body parsing, tenant quotas (`429`) or storage access. Scheduler capacity stays independent.
+
 The cloud session owner may outlive an HTTP invocation. Its lifecycle must retain or deliberately invalidate AG/disclosure handles and leases; session-state writes are not implemented by opening a fresh unrelated session on every request. A service restart can expire a handle and return a typed refusal. The binding re-establishes an authorized session and performs a fresh read; it never borrows a newer writer fence to replay an old mutation.
 
 ## pi durable binding
