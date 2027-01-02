@@ -129,6 +129,15 @@ owns all eligible records, cold search waits for the next release in that
 namespace and checks the index again. This also applies when the optional
 backlog wait is zero. Hybrid retrieval requires a matching vector dimension.
 
+On a query cache miss, [HTTP search](../../src/host/http/http-vector-backfill.ts)
+gives the embedding request time to dispatch, then prepares the progressive
+hybrid FTS5 pass on a short-lived read snapshot. A cache hit schedules no
+extra read. The [SQLite backend](../../src/backends/sqlite/sqlite-backend.ts)
+reuses the pass only for the same backend, query text, resolved filters and
+revision. A memory write in any namespace can change global BM25 statistics
+and invalidates the pass. Publishing vectors alone keeps it valid. The final
+snapshot runs the ordinary lexical pass if preparation failed or expired.
+
 Timeouts, network failures, HTTP 429 and server errors release claims before
 the worker backs off exponentially and rereads pending records. Closing the
 service cancels the wait. HTTP 400, 413 and 422 trigger record-level isolation.

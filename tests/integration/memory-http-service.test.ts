@@ -6,6 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { EmbeddingClient } from "../../src/providers/embedding-provider.ts";
+import { withQueryCache } from "../../src/providers/embedding-providers/query-cache.ts";
 import { estimateEmbeddingTokens } from "../../src/providers/embedding-model-cards.ts";
 import { MemoryEngine } from "../../src/engine/engine.ts";
 import { openMemoryBackend } from "../../src/backends/open.ts";
@@ -16,6 +17,7 @@ import { emitJson } from "../../src/surface/emitters/json.ts";
 import { emitText } from "../../src/surface/emitters/text/index.ts";
 import { removeTempDirectory } from "../helpers/temp-directory.ts";
 import { latch } from "../helpers/latch.ts";
+import { observeLexicalScans, setupProgressive } from "../helpers/sqlite-vector-fixture.ts";
 
 function createStubEmbeddingClient(): EmbeddingClient {
   const vectorFor = (text: string): number[] => {
@@ -40,6 +42,141 @@ function createStubEmbeddingClient(): EmbeddingClient {
     },
   };
 }
+
+test("HTTP overlaps an 80 ms query embedding with a single progressive FTS pass and skips precompute on cache hits", async (t) => {
+  const { backend, clock, engine } = setupProgressive(t);
+  const serialEngine = new MemoryEngine(backend, clock);
+  serialEngine.precomputeProgressiveLexical = async () => undefined;
+  const stub = createStubEmbeddingClient();
+  await engine.rememberMany([{ statement: "quartz crystal" }, { statement: "ordinary granite" }]);
+  const docs = backend.vectorIndex.pending(stub.indexId, 8);
+  backend.vectorIndex.save(stub.indexId, docs, await stub.embedDocuments(docs.map((d) => d.text)));
+  await engine.search(
+    "quartz",
+    { limit: 2 },
+    { indexId: stub.indexId, vector: [1, 0], mode: "hybrid" },
+  );
+
+  const events: string[] = [];
+  const client = () =>
+    withQueryCache({
+      ...stub,
+      async embedQueries(inputs) {
+        // Transport admission can defer socket dispatch until the next event-loop turn.
+        await sleep(0);
+        events.push("dispatch");
+        await sleep(80);
+        events.push("response");
+        return stub.embedQueries(inputs);
+      },
+    });
+  const delay = new Int32Array(new SharedArrayBuffer(4));
+  observeLexicalScans(t, () => {
+    events.push("fts");
+    // Model a synchronous SQLite cursor on a large corpus, with real FTS5 underneath.
+    Atomics.wait(delay, 0, 0, 35);
+  });
+  const precompute = t.mock.method(engine, "precomputeProgressiveLexical");
+  const cache = client();
+  const service = new HttpMemoryService(engine, cache);
+  const serial = new HttpMemoryService(serialEngine, client());
+  const start = performance.now();
+  const control = await serial.searchFeature("quartz", 2);
+  const serialMs = performance.now() - start;
+  assert.deepEqual(events.splice(0), ["dispatch", "response", "fts"]);
+  const cold = performance.now();
+  const result = await service.searchFeature("quartz", 2);
+  const overlapMs = performance.now() - cold;
+  assert.deepEqual(events.splice(0), ["dispatch", "fts", "response"]);
+  assert.equal(result.retrieval?.mode, "hybrid");
+  assert.deepEqual(result.results, control.results);
+  assert.ok(overlapMs < serialMs, `overlapped ${overlapMs} ms, serial ${serialMs} ms`);
+  const opened = t.mock.method(backend, "openRead");
+  await service.searchFeature("quartz", 2);
+  assert.deepEqual(events, ["fts"]);
+  assert.equal(opened.mock.callCount(), 1);
+  assert.equal(precompute.mock.callCount(), 1);
+  assert.equal(cache.queryCacheSnapshot!().hits, 1);
+  assert.equal(cache.queryCacheSnapshot!().misses, 1);
+});
+
+test("HTTP query and document embedding uses the same cache decision for lexical overlap", async (t) => {
+  const { engine } = setupProgressive(t);
+  const stub = createStubEmbeddingClient();
+  const client = withQueryCache({
+    ...stub,
+    async embedQueryWithDocuments(query, documents) {
+      await sleep(15);
+      return {
+        query: (await stub.embedQueries([query]))[0]!,
+        documents: await stub.embedDocuments([...documents]),
+      };
+    },
+  });
+  const service = new HttpMemoryService(engine, client, {
+    asyncBackfill: true,
+    allowBackfill: false,
+  });
+  const precompute = t.mock.method(engine, "precomputeProgressiveLexical");
+  let scans = 0;
+  observeLexicalScans(t, () => scans++);
+  await engine.remember({ statement: "quartz storage" });
+  assert.equal((await service.searchFeature("quartz", 5)).retrieval?.mode, "hybrid");
+  assert.equal(precompute.mock.callCount(), 1);
+  assert.equal(scans, 1, "publishing the first vectors does not invalidate lexical scores");
+  await engine.remember({ statement: "quartz inventory" });
+  await service.searchFeature("quartz", 5);
+  assert.equal(client.queryCacheSnapshot!().hits, 1);
+  assert.equal(precompute.mock.callCount(), 1);
+  assert.equal(scans, 2);
+});
+
+test("HTTP reads writes made during embedding and keeps hybrid retrieval on a speculative error", async (t) => {
+  const { engine, backend } = setupProgressive(t);
+  const stub = createStubEmbeddingClient();
+  await engine.remember({ statement: "quartz crystal" });
+  backend.vectorIndex.save(stub.indexId, backend.vectorIndex.pending(stub.indexId, 8), [[1, 0]]);
+  const ready = latch();
+  const precompute = engine.precomputeProgressiveLexical.bind(engine);
+  t.mock.method(
+    engine,
+    "precomputeProgressiveLexical",
+    async (...args: Parameters<typeof precompute>) => {
+      const handle = await precompute(...args);
+      ready.resolve();
+      return handle;
+    },
+  );
+  const service = new HttpMemoryService(engine, {
+    ...stub,
+    async embedQueries(inputs) {
+      await ready.promise;
+      await engine.remember({ statement: "quartz inventory" });
+      return stub.embedQueries(inputs);
+    },
+  });
+  let scans = 0;
+  observeLexicalScans(t, () => scans++);
+  const fresh = await service.searchFeature("quartz", 5);
+  assert.equal(scans, 2);
+  assert.ok(fresh.results.some(({ memory }) => memory.statement === "quartz inventory"));
+
+  const failed = t.mock.method(backend, "precomputeProgressiveLexical", () => {
+    throw new Error("speculative read unavailable");
+  });
+  const fallback = new HttpMemoryService(engine, {
+    ...stub,
+    async embedQueries(inputs) {
+      await sleep(15);
+      return stub.embedQueries(inputs);
+    },
+  });
+  const retried = await fallback.searchFeature("quartz", 5);
+  assert.equal(failed.mock.callCount(), 1);
+  assert.equal(scans, 3);
+  assert.equal(retried.retrieval?.mode, "hybrid");
+  assert.ok(retried.results.some(({ memory }) => memory.statement === "quartz inventory"));
+});
 
 test("HTTP statement admission selects before assembly and enforces the rendered ceiling", async (t) => {
   const directory = mkdtempSync(join(tmpdir(), "nmg-http-statement-admission-"));

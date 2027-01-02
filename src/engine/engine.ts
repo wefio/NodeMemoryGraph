@@ -37,6 +37,7 @@ import type {
   MemoryReadView,
   MemoryVectorQuery,
   PrecomputedLexicalHits,
+  PrecomputedProgressiveLexical,
 } from "../backends/backend.ts";
 import { MemoryOperationConflict } from "../backends/backend.ts";
 import {
@@ -50,11 +51,10 @@ import {
   readHistoriesBatch,
   resolveCandidateNode,
   searchLimit,
-  searchNodeIds,
+  searchBaseQuery,
   type MemoryQueryOptions,
   type MemorySnapshotPort,
 } from "./hydration.ts";
-import { eventWindowEnd, eventWindowStart } from "./event-time.ts";
 import { recordClaimOutcomes } from "./claim-outcomes.ts";
 import {
   changeResolution,
@@ -403,17 +403,34 @@ export class MemoryEngine {
     if (this.secretPointers.findPointersInText(text).length) return undefined;
     return this.withSnapshot(async (port, view) =>
       this.backend.precomputeHybridLexical!(view, {
-        kind: "memory",
-        nodeIds: await searchNodeIds(port, options.nodeName),
-        scope: options.scope,
-        excludeScope: options.excludeScope,
-        sessionId: options.sessionId,
-        eventTimeFrom: eventWindowStart(options.eventTimeFrom) ?? undefined,
-        eventTimeTo: eventWindowEnd(options.eventTimeTo) ?? undefined,
+        ...(await searchBaseQuery(port, options)),
         text,
         limit: 100,
       }),
     );
+  }
+
+  /** Prepare only the primary lexical pass used by progressive hybrid snapshot reads. */
+  async precomputeProgressiveLexical(
+    text: string,
+    options: MemoryQueryOptions = {},
+  ): Promise<PrecomputedProgressiveLexical | undefined> {
+    const reader = this.searchResponseReader(options);
+    if (
+      !this.backend.precomputeProgressiveLexical ||
+      reader?.extent !== "snapshot" ||
+      (reader.channels !== undefined && reader.channels !== "hybrid") ||
+      reader.vectorRead !== undefined ||
+      options.evidenceShortlist ||
+      !text.trim() ||
+      this.secretPointers.findPointersInText(text).length
+    )
+      return undefined;
+    return this.withSnapshot(async (port, view) => {
+      const query = await searchBaseQuery(port, options);
+      options.signal?.throwIfAborted();
+      return this.backend.precomputeProgressiveLexical!(view, { ...query, text });
+    });
   }
 
   searchExactAnchor(

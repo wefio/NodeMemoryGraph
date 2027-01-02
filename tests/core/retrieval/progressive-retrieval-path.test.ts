@@ -9,6 +9,7 @@ import type { EvaluationTrace } from "../../../src/compute/evaluation-timing.ts"
 import { MemoryEngine } from "../../../src/engine/engine.ts";
 import { fitLocalLogOdds } from "../../../src/engine/operators/local-log-odds.ts";
 import { removeTempDirectory } from "../../helpers/temp-directory.ts";
+import { observeLexicalScans, setupProgressive } from "../../helpers/sqlite-vector-fixture.ts";
 
 const DIMS = 384;
 const MODEL = "prog-test-384";
@@ -595,6 +596,58 @@ test("progressive mode stores and scores MaxP sub-chunks without FP32 tables and
   }
 });
 
+test("progressive lexical reuse runs one primary FTS cursor and preserves the entire ranked page", async (t) => {
+  const { engine, backend } = setupProgressive(t);
+  const { queryVec } = await seedCorpus(engine, backend);
+  const semantic = { indexId: MODEL, vector: queryVec, mode: "hybrid" as const };
+  const text = "routine hallway";
+  const options = { limit: 10 };
+  const baseline = await engine.search(text, options, semantic);
+  let scans = 0;
+  observeLexicalScans(t, () => scans++);
+  const precomputedProgressiveLexical = await engine.precomputeProgressiveLexical(text, options);
+  assert.ok(precomputedProgressiveLexical);
+  assert.equal(scans, 1);
+  const prepared = { ...semantic, precomputedProgressiveLexical };
+  for (let i = 0; i < 2; i++) {
+    const reused = await engine.search(text, options, prepared);
+    assert.deepEqual(reused.results, baseline.results);
+    assert.equal(scans, 1, "reusing a handle must neither rescan nor add the NEAR bonus twice");
+  }
+  const other = await engine.search("sundial", options, prepared);
+  assert.equal(scans, 2);
+  assert.deepEqual(other.results, (await engine.search("sundial", options, semantic)).results);
+});
+
+test("progressive lexical precomputation validates filters and reads a later write on the same query", async (t) => {
+  const { engine, backend } = setupProgressive(t);
+  const { queryVec, privateId } = await seedCorpus(engine, backend);
+  const semantic = { indexId: MODEL, vector: queryVec, mode: "hybrid" as const };
+  const text = "obsidian";
+  const options = { excludeScope: { namespace: "private" }, limit: 10 };
+  let scans = 0;
+  observeLexicalScans(t, () => scans++);
+  const precomputedProgressiveLexical = await engine.precomputeProgressiveLexical(text, options);
+  assert.ok(precomputedProgressiveLexical);
+  const prepared = { ...semantic, precomputedProgressiveLexical };
+  const filtered = await engine.search(text, options, prepared);
+  assert.equal(scans, 1);
+  assert.ok(filtered.results.length > 0);
+  assert.ok(!filtered.results.some(({ memory }) => memory.id === privateId));
+  assert.deepEqual(filtered.results, (await engine.search(text, options, semantic)).results);
+  const changed = { scope: options.excludeScope, limit: 10 };
+  const priv = await engine.search(text, changed, prepared);
+  assert.equal(scans, 3, "changing the scope requires a new scan");
+  assert.equal(priv.results[0]?.memory.id, privateId);
+  assert.deepEqual(priv.results, (await engine.search(text, changed, semantic)).results);
+
+  const { memory } = await engine.remember({ statement: "obsidian", nodeName: "mineral" });
+  const after = await engine.search(text, options, prepared);
+  assert.equal(scans, 5, "the original filter still requires a new scan after a commit");
+  assert.ok(after.results.some((row) => row.memory.id === memory.id));
+  assert.deepEqual(after.results, (await engine.search(text, options, semantic)).results);
+});
+
 test("single-pass unfiltered progressive FTS preserves vector-shortlist BM25, NEAR bonus, and global moments", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "nmg-prog-singlepass-"));
   const dbPath = join(dir, "mem.sqlite");
@@ -648,6 +701,19 @@ test("single-pass unfiltered progressive FTS preserves vector-shortlist BM25, NE
     assert.equal(page.lexicalIds.length, 10);
     assert.equal(page.lexicalIds.includes(vecOnlyId), false);
     assert.ok(page.vectorIds.includes(vecOnlyId));
+
+    const query = { kind: "memory" as const, text: "alpha omega" };
+    const precomputedProgressiveLexical = backend.precomputeProgressiveLexical(view, query);
+    assert.ok(precomputedProgressiveLexical);
+    const reused = backend.allHybridCandidates(view, query, {
+      indexId: MODEL,
+      vector: queryVec,
+      mode: "hybrid",
+      precomputedProgressiveLexical,
+    });
+    assert.deepEqual(reused.globalLexicalMoments, page.globalLexicalMoments);
+    assert.deepEqual(reused.lexicalIds, page.lexicalIds);
+    assert.deepEqual(reused.candidates, page.candidates);
 
     const ro = new DatabaseSync(dbPath, { readOnly: true });
     try {
@@ -767,6 +833,37 @@ test("multi-namespace progressive DB falls back safely without cross-namespace l
     assert.equal(page.lexicalIds.length, 3);
     for (const id of page.lexicalIds) {
       assert.ok(localIds.has(id));
+    }
+    const query = { kind: "memory" as const, text: "beacon" };
+    const semantic = { indexId: MODEL, vector: queryVec, mode: "hybrid" as const };
+    const before = backendA.allHybridCandidates(view, query, semantic);
+    let scans = 0;
+    observeLexicalScans(t, () => scans++);
+    const precomputedProgressiveLexical = backendA.precomputeProgressiveLexical(view, query);
+    assert.ok(precomputedProgressiveLexical);
+    const prepared = { ...semantic, precomputedProgressiveLexical };
+    assert.deepEqual(
+      backendA.allHybridCandidates(view, query, prepared).candidates,
+      before.candidates,
+    );
+    assert.equal(scans, 1);
+
+    // A foreign write changes the database-wide BM25 statistics without bumping A's head.
+    await engineB.remember({
+      statement: "a longer unrelated foreign note about the mineral inventory",
+    });
+    const next = await backendA.openRead();
+    try {
+      assert.equal(next.revision, view.revision);
+      const refreshed = backendA.allHybridCandidates(next, query, prepared);
+      assert.equal(scans, 2);
+      assert.notEqual(refreshed.candidates[0]!.bm25, before.candidates[0]!.bm25);
+      assert.deepEqual(
+        refreshed.candidates,
+        backendA.allHybridCandidates(next, query, semantic).candidates,
+      );
+    } finally {
+      await backendA.closeRead(next);
     }
   } finally {
     await backendA.closeRead(view);

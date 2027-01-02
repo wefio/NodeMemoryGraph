@@ -747,9 +747,12 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
     this.datafusion.releaseResident();
   }
 
+  get supportsProgressive(): boolean {
+    return this.progressiveStore !== undefined;
+  }
+
   canScoreProgressive(view: MemoryReadView, model: string): boolean {
-    if (this.storageMode === "fp32" || !this.progressiveStore) return false;
-    return this.progressiveStore.count(model, this.reader(view)) > 0;
+    return !!this.progressiveStore && this.progressiveStore.count(model, this.reader(view)) > 0;
   }
 
   getProgressiveCoarseK(): number {

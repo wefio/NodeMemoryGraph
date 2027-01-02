@@ -516,7 +516,7 @@ export class HttpMemoryService {
       ...(context.now ? { now: context.now, dueReminders: true } : {}),
     };
     const semantic = this.engine.usesSearchEmbedding(options)
-      ? await this.backfill?.searchVector(text, context.signal)
+      ? await this.backfill?.searchVector(text, context.signal, options)
       : undefined;
     return this.engine.search(text, options, semantic);
   }

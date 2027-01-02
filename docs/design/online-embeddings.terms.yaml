@@ -32,4 +32,5 @@ terms:
     owner: docs/design/online-embeddings.md
     anchor: "Core embedding interface"
     status: canonical
-references: []
+references:
+  - contentless lexical FTS

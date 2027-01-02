@@ -310,12 +310,21 @@ function scanTermHitsViaPostings(
   axis = 0,
 ): void {
   const { list, exactBigram } = picked;
+  let count = 0;
+  let ordered = true;
   for (let j = 0; j < list.length; j++) {
     const i = candIdxOfProjRow[list[j]!]!;
     if (i < 0) continue;
-    const text = normalizedStatements[i]!;
-    if (!exactBigram && !text.includes(term)) continue;
-    recordTermHit(acc, i, text, term, avgLen, litFracRaw, supports, axis);
+    if (!exactBigram && !normalizedStatements[i]!.includes(term)) continue;
+    if (count && i < acc.hitIdx[count - 1]!) ordered = false;
+    acc.hitIdx[count++] = i;
+  }
+  // Accumulate fractional document frequency in the same order as a full scan.
+  // recordTermHit writes back to the same slot in the scratch prefix.
+  if (!ordered) acc.hitIdx.subarray(0, count).sort();
+  for (let h = 0; h < count; h++) {
+    const i = acc.hitIdx[h]!;
+    recordTermHit(acc, i, normalizedStatements[i]!, term, avgLen, litFracRaw, supports, axis);
   }
 }
 
@@ -465,7 +474,8 @@ function buildLiteralColumns(
   const litFracRaw = new Float64Array(n);
   if (terms.length) {
     const avgLen = averageStatementLength(normalizedStatements);
-    const hasCjk = Boolean(cjkPostings) && terms.some((t) => CJK_RUN_PATTERN.test(t));
+    // RegExp.test would advance the shared global pattern used by matchAll.
+    const hasCjk = Boolean(cjkPostings) && terms.some((t) => t.search(CJK_RUN_PATTERN) !== -1);
     const candIdxOfProjRow = hasCjk ? buildCandIdxOfProjRow(candidates, cjkPostings) : undefined;
     const hitBuf = scratch
       ? { hitIdx: scratch.order, hitSat: scratch.maxima }

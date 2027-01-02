@@ -821,6 +821,30 @@ test("rare bigrams use eligible posting rows and cannot displace the protected f
   assert.deepEqual(run(10, opt, "星尘"), run(10));
 });
 
+test("repeated CJK reads with remapped postings exactly match candidate-order scores", () => {
+  const queryText = "上海灯塔";
+  const candidates = Array.from({ length: 7 }, (_, i) => {
+    const term = i < 5 ? queryText : i === 5 ? "上海" : "普通";
+    return makeCandidate(String(i), term + "a".repeat(i * 2 + 1), 1 / (i + 1));
+  });
+  const cjkPostings = {
+    recordCount: candidates.length,
+    idToProjRow: new Map(candidates.map((c, i) => [c.id, 6 - i])),
+    postings: new Map([
+      ["上海", Int32Array.of(1, 2, 3, 4, 5, 6)],
+      ["海灯", Int32Array.of(2, 3, 4, 5, 6)],
+      ["灯塔", Int32Array.of(2, 3, 4, 5, 6)],
+    ]),
+  };
+  const expected = extractConvergedFeatureMatrix({ candidates, queryText });
+  for (let i = 0; i < 3; i++) {
+    assert.deepEqual(
+      extractConvergedFeatureMatrix({ candidates, queryText, cjkPostings }),
+      expected,
+    );
+  }
+});
+
 test("long CJK runs supply sliding bigrams to distinct unmet slots with remapped postings", () => {
   const { candidates, run } = marginalFixture();
   candidates[90] = { ...candidates[90]!, statement: "星尘" };
