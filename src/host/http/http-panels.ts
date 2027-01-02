@@ -1,4 +1,8 @@
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { getConnInfo } from "@hono/node-server/conninfo";
 import type { Hono } from "hono";
 import { getRuntimeScheduler } from "../../compute/runtime/scheduler.ts";
@@ -16,6 +20,57 @@ import type { PiggybackBackfillCoordinator } from "./embedding-piggyback-batcher
 import type { HttpBatchBackfillManager } from "./http-batch-backfill.ts";
 import type { TenantPolicer } from "./tenant-policer.ts";
 import type { createHttpOverload } from "./http-overload.ts";
+
+const BUILD_SHA_PATTERN = /^[0-9a-f]{7,40}$/i;
+const REPO_ROOT = fileURLToPath(new URL("../../../", import.meta.url));
+type BuildInfo = { commit: string | null; builtAt: string | null };
+let cachedBuildInfo: BuildInfo | undefined;
+
+function normalizeCommit(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  return BUILD_SHA_PATTERN.test(trimmed) ? trimmed.slice(0, 8).toLowerCase() : null;
+}
+
+function readBuildInfoFromFile(): BuildInfo | undefined {
+  try {
+    const parsed = JSON.parse(readFileSync(join(REPO_ROOT, "dist", "build-info.json"), "utf8")) as {
+      commit?: unknown;
+      builtAt?: unknown;
+    };
+    return {
+      commit: normalizeCommit(parsed.commit),
+      builtAt: typeof parsed.builtAt === "string" ? parsed.builtAt : null,
+    };
+  } catch {
+    return undefined;
+  }
+}
+
+function readBuildInfo(): BuildInfo {
+  if (cachedBuildInfo) return cachedBuildInfo;
+  const fromEnv = normalizeCommit(process.env.NMG_BUILD_COMMIT);
+  if (fromEnv) {
+    cachedBuildInfo = { commit: fromEnv, builtAt: null };
+    return cachedBuildInfo;
+  }
+  const fromFile = readBuildInfoFromFile();
+  if (fromFile) {
+    cachedBuildInfo = fromFile;
+    return cachedBuildInfo;
+  }
+  try {
+    const fromGit = execFileSync("git", ["rev-parse", "--short=8", "HEAD"], {
+      cwd: REPO_ROOT,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+    cachedBuildInfo = { commit: normalizeCommit(fromGit), builtAt: null };
+  } catch {
+    cachedBuildInfo = { commit: null, builtAt: null };
+  }
+  return cachedBuildInfo;
+}
 
 // Only filenames registered below are served, in both source and packaged builds.
 function asset(file: string, type: string) {
@@ -245,6 +300,7 @@ export function mountHttpPanels(
     const { rss, heapUsed } = process.memoryUsage();
     const poolStats = pool?.snapshot();
     return jsonResponse({
+      build: readBuildInfo(),
       uptimeSeconds: Math.floor(process.uptime()),
       rss,
       heapUsed,

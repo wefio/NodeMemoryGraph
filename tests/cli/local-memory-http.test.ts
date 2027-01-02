@@ -419,6 +419,16 @@ test(
         assert.equal(report.pool.hits, 1);
         assert.equal(report.pool.misses, 1);
         assert.ok(report.rss > 0 && report.cache.limit >= 0 && report.scheduler.activeReads === 0);
+        assert.equal(typeof report.build, "object");
+        assert.ok(report.build.commit === null || /^[0-9a-f]{7,12}$/i.test(report.build.commit));
+        assert.ok(
+          report.build.builtAt === null ||
+            (typeof report.build.builtAt === "string" &&
+              !Number.isNaN(Date.parse(report.build.builtAt))),
+        );
+        const diagnosticsJs = await (await fetch(base + "/admin/diagnostics.js")).text();
+        assert.ok(diagnosticsJs.includes(' · commit=" + build.commit'));
+        assert.ok(diagnosticsJs.includes(' · 版本 " + build.commit'));
         assert.deepEqual(report.integrations, {
           auth: { mode: "single-key", tenantCount: 0, tenantKeyCount: 0 },
           images: { storage: "local" },
