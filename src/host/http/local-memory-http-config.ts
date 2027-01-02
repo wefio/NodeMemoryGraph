@@ -52,6 +52,12 @@ export interface LocalMemoryHttpConfig {
   backpressureHardPending?: number;
   /** Per-tenant/user request rate and embedding token budget limits enforced on HTTP routes (disabled when unset). */
   tenantPolicer?: TenantPolicerOptions;
+  /** Shared by add, delete and search on this listener. Zero or absent disables the cap. */
+  maxInFlightRequests?: number;
+  /** Encoded search response bytes per second. Zero or absent disables accounting. */
+  egressBytesPerSecond?: number;
+  /** Token capacity in bytes, defaulting to one second of egress. */
+  egressBurstBytes?: number;
   /** Interval ms for cross-namespace background backfill sweeper (0 disables). */
   backfillSweepIntervalMs?: number;
   /** Optional L2 adapter overrides layered over shared L1 config. */
@@ -144,6 +150,40 @@ function parseDisableCandidateProjection(
   return undefined;
 }
 
+const overloadEnv = {
+  maxInFlightRequests: "NMG_HTTP_MAX_IN_FLIGHT_REQUESTS",
+  egressBytesPerSecond: "NMG_HTTP_EGRESS_BYTES_PER_SECOND",
+  egressBurstBytes: "NMG_HTTP_EGRESS_BURST_BYTES",
+} as const;
+
+function parseOverloadLimits(config: JsonObject, env: NodeJS.ProcessEnv) {
+  function limit(key: keyof typeof overloadEnv, min = 0) {
+    const configured = optionalIntegerOption(config, key, min, Number.MAX_SAFE_INTEGER);
+    if (configured !== undefined) return configured;
+    const name = overloadEnv[key];
+    const raw = env[name]?.trim();
+    if (raw === undefined) return;
+    const value = Number(raw);
+    if (!/^\d+$/u.test(raw) || !Number.isSafeInteger(value) || value < min) {
+      throw new Error(
+        `${name} must be a decimal integer between ${min} and ${Number.MAX_SAFE_INTEGER}`,
+      );
+    }
+    return value;
+  }
+  const maxInFlightRequests = limit("maxInFlightRequests");
+  const egressBytesPerSecond = limit("egressBytesPerSecond");
+  const burst = limit("egressBurstBytes", 1);
+  if (burst !== undefined && !egressBytesPerSecond) {
+    throw new Error("egressBurstBytes requires a positive egressBytesPerSecond");
+  }
+  return {
+    maxInFlightRequests,
+    egressBytesPerSecond,
+    egressBurstBytes: burst ?? (egressBytesPerSecond || undefined),
+  };
+}
+
 function parseHttpOptionalOptions(
   config: JsonObject,
   env: NodeJS.ProcessEnv = process.env,
@@ -182,12 +222,26 @@ function parseHttpOptionalOptions(
     backpressureSoftPending: optionalIntegerOption(config, "backpressureSoftPending", 0, 100_000),
     backpressureHardPending: optionalIntegerOption(config, "backpressureHardPending", 0, 1_000_000),
     tenantPolicer: parseTenantPolicerOptions(config.tenantPolicer),
+    ...parseOverloadLimits(config, env),
     backfillSweepIntervalMs: optionalIntegerOption(config, "backfillSweepIntervalMs", 0, 3_600_000),
   });
 }
 
 export function isLoopbackHost(host: string) {
   return ["127.0.0.1", "::1", "localhost"].includes(host);
+}
+
+function validateKeyIsolation(
+  apiKey: string | undefined,
+  adminKey: string | undefined,
+  tenantKeys: readonly TenantApiKeyEntry[] = [],
+) {
+  if (adminKey && adminKey === apiKey)
+    throw new Error("adminKeyEnv must use a different key from apiKeyEnv");
+  for (const { key } of tenantKeys) {
+    if (key === apiKey) throw new Error("tenantKeysEnv must not reuse the key from apiKeyEnv");
+    if (key === adminKey) throw new Error("tenantKeysEnv must not reuse the key from adminKeyEnv");
+  }
 }
 
 function listenerConfig(config: JsonObject, env: NodeJS.ProcessEnv) {
@@ -203,16 +257,7 @@ function listenerConfig(config: JsonObject, env: NodeJS.ProcessEnv) {
   const adminKey = configuredApiKey(config.adminKeyEnv, env, "adminKeyEnv");
   if (adminKey && !isLoopbackHost(host))
     throw new Error("adminKeyEnv requires a loopback HTTP listener");
-  if (adminKey && adminKey === apiKey)
-    throw new Error("adminKeyEnv must use a different key from apiKeyEnv");
-  if (tenantKeys) {
-    for (const entry of tenantKeys) {
-      if (apiKey && entry.key === apiKey)
-        throw new Error("tenantKeysEnv must not reuse the key from apiKeyEnv");
-      if (adminKey && entry.key === adminKey)
-        throw new Error("tenantKeysEnv must not reuse the key from adminKeyEnv");
-    }
-  }
+  validateKeyIsolation(apiKey, adminKey, tenantKeys);
 
   return {
     host,
@@ -257,6 +302,7 @@ export function parseLocalMemoryHttpConfig(
     "backpressureSoftPending",
     "backpressureHardPending",
     "tenantPolicer",
+    ...Object.keys(overloadEnv),
     "backfillSweepIntervalMs",
     "bindings",
     "runtime",
@@ -359,6 +405,10 @@ function configuredTenantKeys(
   }
   if (!isJsonObject(parsed) || Object.keys(parsed).length === 0)
     throw new Error("tenantKeysEnv must be a non-empty JSON object mapping tenant IDs to API keys");
+  return tenantKeyEntries(parsed);
+}
+
+function tenantKeyEntries(parsed: JsonObject): TenantApiKeyEntry[] {
   const entries: TenantApiKeyEntry[] = [];
   const seen = new Set<string>();
   for (const [tenantId, rawKeys] of Object.entries(parsed)) {

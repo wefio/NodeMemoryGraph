@@ -83,6 +83,28 @@ curl http://127.0.0.1:8787/search -H 'Content-Type: application/json' \
 | `sortResultsByTime`       | `boolean`（`false`）      | 单子句搜索在 `data` 和 `rendered` 中按时间顺序展示已选结果。                 |
 | `runtime`                 | `object`（继承上层配置）  | 覆盖 HTTP 服务的调度设置，示例见下文。                                       |
 
+#### HTTP 过载保护
+
+两项保护默认关闭。可在 JSON 顶层或环境变量中设置，重启监听器后生效。同一字段以 JSON 为准。JSON 只接受安全整数，环境变量只接受十进制数字。
+
+| JSON 字段 | 环境变量 | 单位与默认值 |
+| --- | --- | --- |
+| `maxInFlightRequests` | `NMG_HTTP_MAX_IN_FLIGHT_REQUESTS` | `/add`、`/delete`、`/search` 共用的在途请求上限，设为 0 关闭。 |
+| `egressBytesPerSecond` | `NMG_HTTP_EGRESS_BYTES_PER_SECOND` | 每秒允许的成功 `/search` 响应正文字节数，设为 0 关闭。 |
+| `egressBurstBytes` | `NMG_HTTP_EGRESS_BURST_BYTES` | 令牌桶容量，单位为字节。仅在速率为正时可设，必须为正，默认等于一秒的预算。 |
+
+例如，出口为 5 Mbps、每页约 126 KB 时，可将以下字段合并到监听器配置中试用。
+
+```json
+{ "maxInFlightRequests": 2, "egressBytesPerSecond": 600000, "egressBurstBytes": 190000 }
+```
+
+突发容量建议高于常见的编码后单页大小，速率需给响应头、其他接口及共享链路的流量留出余量。每个监听器独享一个初始满载的桶。按编码方式预留上一页的大小，首次预留整桶，响应生成后按实际正文结算。超过桶容量的单页可在满桶时放行，超出部分由后续补充的令牌偿还。保护按整条请求放行或拒绝，大页或大小突变时仍可能短时超出速率。
+
+启用字节预算后，监听器对至少 1,024 字节的搜索 JSON 与客户端协商 gzip，压缩等级与部署代理相同，均为 1。按交给代理的正文计费，后续代理转换不计入。关闭字节预算时由代理负责压缩。
+
+整体过载时返回 `503`，错误码为 `service_overloaded`，`error.reason` 为 `inflight` 或 `egress`。客户端应至少等待 `Retry-After` 指定的整秒数再试。被拒请求不消耗租户配额。租户超限和已有的写入回填硬水位仍返回 `429`。健康检查和本机诊断保持可用。开启保护后，`/admin/status` 和复制快照中的 `shed` 按原因统计本次启动以来的拒绝次数。面板耗时包含拒绝请求且不含网络传输，成功请求的端到端延迟请在客户端测量。
+
 #### 持续并发检索的试用配置
 
 交互式请求建议保留默认的延迟优先策略。持续并发且内存充足时，可将下面的顶层 `runtime` 合并到现有 `nmg-http.json`，保留原数据库路径、监听和鉴权设置，重启 HTTP 服务后生效。

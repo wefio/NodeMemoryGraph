@@ -15,6 +15,7 @@ import type {
 import type { PiggybackBackfillCoordinator } from "./embedding-piggyback-batcher.ts";
 import type { HttpBatchBackfillManager } from "./http-batch-backfill.ts";
 import type { TenantPolicer } from "./tenant-policer.ts";
+import type { createHttpOverload } from "./http-overload.ts";
 
 // Only filenames registered below are served, in both source and packaged builds.
 function asset(file: string, type: string) {
@@ -126,6 +127,7 @@ type AdminPanelTelemetry = {
   piggyback?: PiggybackBackfillCoordinator;
   batchBackfill?: HttpBatchBackfillManager;
   tenantPolicer?: TenantPolicer;
+  overload?: ReturnType<typeof createHttpOverload>;
   queryCache?: () => ReturnType<
     NonNullable<
       import("../../providers/embedding-providers/types.ts").EmbeddingClient["queryCacheSnapshot"]
@@ -137,13 +139,21 @@ function snapshotOrNull<T>(value: { snapshot(): T } | undefined): T | null {
   return value ? value.snapshot() : null;
 }
 
+// Provider and filesystem messages can echo credentials, request text or paths.
+function backfillError(error: string | null) {
+  if (!error) return null;
+  return /\bHTTP [45]\d\d\b/u.exec(error)?.[0] ?? "Backfill failed";
+}
+
 function collectAdminTelemetry(telemetry?: AdminPanelTelemetry) {
+  const batch = telemetry?.batchBackfill?.snapshot();
   return {
     backpressure: snapshotOrNull(telemetry?.backpressure),
     sweeper: snapshotOrNull(telemetry?.sweeper),
     piggyback: snapshotOrNull(telemetry?.piggyback),
-    batchBackfill: snapshotOrNull(telemetry?.batchBackfill),
+    batchBackfill: batch ? { ...batch, error: backfillError(batch.error) } : null,
     tenantPolicer: snapshotOrNull(telemetry?.tenantPolicer),
+    ...(telemetry?.overload ? { shed: telemetry.overload.snapshot() } : {}),
     queryCache: telemetry?.queryCache?.() ?? null,
   };
 }
@@ -233,13 +243,16 @@ export function mountHttpPanels(
     requireHttpApiKey(c.req.raw, key);
     const scheduler = getRuntimeScheduler();
     const { rss, heapUsed } = process.memoryUsage();
+    const poolStats = pool?.snapshot();
     return jsonResponse({
       uptimeSeconds: Math.floor(process.uptime()),
       rss,
       heapUsed,
       cache: scheduler.residentMemory.snapshot(),
       scheduler: scheduler.activeCounts,
-      pool: pool?.snapshot() ?? null,
+      pool: poolStats
+        ? { ...poolStats, lastBackfillError: backfillError(poolStats.lastBackfillError) }
+        : null,
       add: add.snapshot(),
       search: search.snapshot(),
       ...collectAdminTelemetry(telemetry),

@@ -381,6 +381,7 @@ function formatSnapshot(data, capturedAt) {
     piggyback,
     batchBackfill,
     tenantPolicer,
+    shed,
     queryCache,
     uptimeSeconds,
     integrations,
@@ -431,6 +432,7 @@ function formatSnapshot(data, capturedAt) {
     formatPoolLine(pool),
     formatFlowLine(backpressure, sweeper, piggyback, batchBackfill, queryCache),
     formatPolicerAndEmbedLine(tenantPolicer, integrations),
+    ...(shed ? ["shed: inflight=" + shed.inflight + " egress=" + shed.egress] : []),
   ].join("\n");
 }
 
@@ -491,6 +493,7 @@ async function refresh() {
       pool,
       search,
       add,
+      shed,
       backpressure,
       sweeper,
       batchBackfill,
@@ -506,6 +509,12 @@ async function refresh() {
       { label: "前台任务", value: scheduler.foreground },
       { label: "后台排队", value: scheduler.queuedBackground },
       { label: "HTTP 在途", value: add.active + search.active },
+      ...(shed
+        ? [
+            { label: "在途超限拒绝", value: shed.inflight },
+            { label: "出口超限拒绝", value: shed.egress },
+          ]
+        : []),
     ]);
     $("usage").textContent = mib(cache.total) + " / " + mib(cache.limit);
     setProgress("bar", cache.total, cache.limit);
