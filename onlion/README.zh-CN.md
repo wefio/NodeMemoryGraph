@@ -81,6 +81,7 @@ curl http://127.0.0.1:8787/search -H 'Content-Type: application/json' \
 | `searchBudgetAdmission`   | `string`（默认仅计正文）  | 预算口径：`"body"`、`"statement"` 或 `"rendered"`（硬性限制完整渲染文本）。  |
 | `preprocessMessages`      | `boolean`（`false`）      | 开启零 LLM 确定性写入预处理（`forget_directive` / 偏好提取与用户画像视图）。 |
 | `sortResultsByTime`       | `boolean`（`false`）      | 单子句搜索在 `data` 和 `rendered` 中按时间顺序展示已选结果。                 |
+| `readSearchWorkers`       | `integer`（`0`）          | 共享向量只读检索 Worker 数（`0..8`，环境变量 `NMG_HTTP_READ_WORKERS`）；通过 `SharedArrayBuffer` 零拷贝共享热向量，多核动态均衡。 |
 | `runtime`                 | `object`（继承上层配置）  | 覆盖 HTTP 服务的调度设置，示例见下文。                                       |
 
 #### HTTP 过载保护

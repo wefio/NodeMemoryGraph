@@ -6,6 +6,7 @@ import { getRequestListener } from "@hono/node-server";
 import { Hono, type Context } from "hono";
 import { jsonResponse as json } from "./json-utf8.ts";
 import { createHttpOverload } from "./http-overload.ts";
+import { HttpReadWorkerPool } from "./http-read-worker-pool.ts";
 import { CrossNamespaceBackfillSweeper, HttpBackpressureController } from "./http-backpressure.ts";
 import {
   InFlightEmbeddingRegistry,
@@ -78,6 +79,7 @@ export class LocalBackendPool {
   private readonly ghostLimit: number;
   private readonly idleTtlMs: number;
   private readonly disableCandidateProjection: boolean;
+  private readonly sharedVectors: boolean;
   private readonly createService: (backend: MemoryBackend) => HttpMemoryService;
   private readonly small = new Map<string, PoolEntry>();
   private readonly main = new Map<string, PoolEntry>();
@@ -94,6 +96,7 @@ export class LocalBackendPool {
     createService = (backend: MemoryBackend) => new HttpMemoryService(new MemoryEngine(backend)),
     idleTtlMs = DEFAULT_BACKEND_POOL_IDLE_TTL_MS,
     disableCandidateProjection = false,
+    sharedVectors = false,
   ) {
     this.databasePath = databasePath;
     this.maxSize = Math.max(1, Math.floor(maxSize));
@@ -104,6 +107,7 @@ export class LocalBackendPool {
     this.ghostLimit = Math.max(64, this.maxSize * 4);
     this.idleTtlMs = Math.max(0, Math.floor(idleTtlMs));
     this.disableCandidateProjection = disableCandidateProjection;
+    this.sharedVectors = sharedVectors;
     this.createService = createService;
     if (this.idleTtlMs > 0) {
       const intervalMs = Math.min(60_000, Math.max(50, Math.floor(this.idleTtlMs / 2)));
@@ -227,6 +231,7 @@ export class LocalBackendPool {
       namespace,
       sharedConnections: true,
       disableCandidateProjection: this.disableCandidateProjection,
+      ...(this.sharedVectors ? { vectorOptions: { sharedVectors: true } } : {}),
     }).catch((error: unknown) => {
       if (queue.get(namespace) === entry) queue.delete(namespace);
       throw error;
@@ -373,6 +378,46 @@ function maybeWarmupHttpPipelineWorkers(objective: string, maxWorkers: number): 
   }
 }
 
+function maybeCreateBatchBackfill(
+  config: LocalMemoryHttpConfig,
+  embeddingClient: ReturnType<typeof createEmbeddingClientFromEnv>,
+  pool: LocalBackendPool,
+  backpressure: HttpBackpressureController,
+  sweeper: CrossNamespaceBackfillSweeper | undefined,
+): HttpBatchBackfillManager | undefined {
+  if (!embeddingClient) return undefined;
+  const batchConfig = resolveBatchBackfillConfigFromEnv(
+    config.databasePath,
+    embeddingClient.indexId,
+    embeddingClient.batchSize,
+  );
+  if (!batchConfig) return undefined;
+  return new HttpBatchBackfillManager({
+    config: batchConfig,
+    withBackend: (namespace, fn) => pool.withBackend(namespace, (backend) => fn(backend)),
+    onVectorsEmbedded: (count) => backpressure.recordEgress(count),
+    onStartPauseSweeper: () => sweeper?.setPaused(true),
+  });
+}
+
+function maybeCreateReadWorkerPool(
+  config: LocalMemoryHttpConfig,
+  objective: string,
+  maxWorkers: number,
+): HttpReadWorkerPool | undefined {
+  const count = config.readSearchWorkers ?? 0;
+  if (count <= 0) {
+    maybeWarmupHttpPipelineWorkers(objective, maxWorkers);
+    return undefined;
+  }
+  return new HttpReadWorkerPool({
+    databasePath: config.databasePath,
+    workerCount: count,
+    disableCandidateProjection: config.disableCandidateProjection ?? true,
+    maxCachedNamespaces: config.backendPoolSize ?? DEFAULT_BACKEND_POOL_SIZE,
+  });
+}
+
 export async function serveLocalMemoryHttp(
   configPath: string,
   stdout: Pick<NodeJS.WriteStream, "write">,
@@ -384,7 +429,11 @@ export async function serveLocalMemoryHttp(
     l2Source: "http-config",
     dataDir: dirname(config.databasePath),
   });
-  maybeWarmupHttpPipelineWorkers(capabilities.runtime.objective, capabilities.runtime.maxWorkers);
+  const readWorkerPool = maybeCreateReadWorkerPool(
+    config,
+    capabilities.runtime.objective,
+    capabilities.runtime.maxWorkers,
+  );
   const engineConfig = bindMemoryEngineConfig(capabilities);
   const backpressure = new HttpBackpressureController({
     softGlobalPending: config.backpressureSoftPending,
@@ -412,10 +461,12 @@ export async function serveLocalMemoryHttp(
                 piggyback!.embedBatch(backend.namespace, vectorIndex, docs, signal),
             }
           : {}),
+        ...(readWorkerPool ? { readWorkerPool } : {}),
         capabilities,
       }),
     config.backendPoolIdleTtlMs ?? DEFAULT_BACKEND_POOL_IDLE_TTL_MS,
     config.disableCandidateProjection ?? true,
+    readWorkerPool !== undefined,
   );
   if (embeddingClient) {
     piggyback = new PiggybackBackfillCoordinator({
@@ -442,21 +493,13 @@ export async function serveLocalMemoryHttp(
           },
         })
       : undefined;
-  const batchConfig = embeddingClient
-    ? resolveBatchBackfillConfigFromEnv(
-        config.databasePath,
-        embeddingClient.indexId,
-        embeddingClient.batchSize,
-      )
-    : undefined;
-  const batchBackfill = batchConfig
-    ? new HttpBatchBackfillManager({
-        config: batchConfig,
-        withBackend: (namespace, fn) => pool.withBackend(namespace, (backend) => fn(backend)),
-        onVectorsEmbedded: (count) => backpressure.recordEgress(count),
-        onStartPauseSweeper: () => sweeper?.setPaused(true),
-      })
-    : undefined;
+  const batchBackfill = maybeCreateBatchBackfill(
+    config,
+    embeddingClient,
+    pool,
+    backpressure,
+    sweeper,
+  );
   const server = createLocalMemoryHttpServer(config, pool, {
     overrideGlobalObjects: true,
     backpressure,
@@ -484,6 +527,7 @@ export async function serveLocalMemoryHttp(
     sweeper?.close();
     batchBackfill?.close();
     if (server.listening) server.close();
+    await readWorkerPool?.close();
     await pool.closeAll();
   }
 }

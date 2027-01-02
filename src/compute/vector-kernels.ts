@@ -15,7 +15,7 @@ interface NumKong {
   ): { buffer: ArrayBuffer };
   dotsPacked(
     query: Float32Array | Uint8Array,
-    packed: ArrayBuffer,
+    packed: ArrayBufferLike,
     out: Float64Array | Uint32Array,
     queryRows: number,
     rows: number,
@@ -122,17 +122,32 @@ export class PackedVectorMatrix {
   readonly reservedPackingBytes: number;
   // null reserves a supported pack until dense scoring first needs it or after idle release.
   // undefined keeps the scalar fallback for unsupported or failed kernels.
-  #packed?: { native: NumKong; buffer: ArrayBuffer } | null;
+  #packed?: { native: NumKong; buffer: ArrayBufferLike } | null;
   #scratch?: Float64Array;
   readonly #values: Float32Array;
   readonly #dimensions: number;
+  readonly #shared: boolean;
   readonly rows: number;
 
-  private constructor(values: Float32Array, rows: number, dimensions: number, maxBytes: number) {
+  private constructor(
+    values: Float32Array,
+    rows: number,
+    dimensions: number,
+    maxBytes: number,
+    shared = false,
+    prebuiltPacked?: { native: NumKong; buffer: ArrayBufferLike },
+  ) {
     this.#values = values;
     this.rows = rows;
     this.#dimensions = dimensions;
+    this.#shared = shared;
     const baseBytes = values.byteLength + rows * 8;
+    if (prebuiltPacked) {
+      this.#packed = prebuiltPacked;
+      this.reservedPackingBytes = prebuiltPacked.buffer.byteLength;
+      this.byteLength = baseBytes + this.reservedPackingBytes;
+      return;
+    }
     const bytes = rows >= SIMD_MIN_ROWS ? packingSize(rows, dimensions) : 0;
     this.reservedPackingBytes = baseBytes + bytes <= maxBytes ? bytes : 0;
     if (this.reservedPackingBytes) this.#packed = null;
@@ -144,6 +159,7 @@ export class PackedVectorMatrix {
     rows: number,
     dimensions: number,
     maxBytes = Infinity,
+    shared = false,
   ): PackedVectorMatrix {
     if (
       !Number.isSafeInteger(rows) ||
@@ -153,7 +169,28 @@ export class PackedVectorMatrix {
       values.length !== rows * dimensions
     )
       throw new RangeError("Invalid vector matrix shape");
-    return new PackedVectorMatrix(values, rows, dimensions, maxBytes);
+    return new PackedVectorMatrix(values, rows, dimensions, maxBytes, shared);
+  }
+
+  static fromSharedBuffer(
+    values: Float32Array,
+    rows: number,
+    dimensions: number,
+    packedBuffer?: ArrayBufferLike,
+  ): PackedVectorMatrix {
+    const native = packedBuffer ? nativeAddon() : null;
+    const prebuilt = packedBuffer && native ? { native, buffer: packedBuffer } : undefined;
+    const matrix = new PackedVectorMatrix(values, rows, dimensions, Infinity, true, prebuilt);
+    if (!prebuilt) matrix.#packed = undefined;
+    return matrix;
+  }
+
+  get packedBuffer(): ArrayBufferLike | undefined {
+    return this.#packed?.buffer;
+  }
+
+  preparePacking(): void {
+    this.#ensurePacking();
   }
 
   get packingBytes(): number {
@@ -176,7 +213,13 @@ export class PackedVectorMatrix {
 
   #ensurePacking(): boolean {
     if (this.#packed === null) {
-      this.#packed = packRows(this.#values, this.rows, this.#dimensions, this.reservedPackingBytes);
+      this.#packed = packRows(
+        this.#values,
+        this.rows,
+        this.#dimensions,
+        this.reservedPackingBytes,
+        this.#shared,
+      );
     }
     return !!this.#packed;
   }
@@ -250,14 +293,29 @@ function packingSize(rows: number, dimensions: number) {
   }
 }
 
-function packRows(values: Float32Array, rows: number, dimensions: number, maxBytes: number) {
+function maybeShareBuffer(buffer: ArrayBuffer, shared: boolean): ArrayBufferLike {
+  if (!shared || typeof SharedArrayBuffer === "undefined") return buffer;
+  const sab = new SharedArrayBuffer(buffer.byteLength);
+  new Uint8Array(sab).set(new Uint8Array(buffer));
+  return sab;
+}
+
+function packRows(
+  values: Float32Array,
+  rows: number,
+  dimensions: number,
+  maxBytes: number,
+  shared = false,
+) {
   const native = nativeAddon();
   if (!native) return;
   try {
     const bytes = packingSize(rows, dimensions);
     if (!bytes || bytes > maxBytes) return;
     const { buffer } = native.dotsPack(values, rows, dimensions, dimensions * 4, "f32");
-    if (buffer instanceof ArrayBuffer && buffer.byteLength === bytes) return { native, buffer };
+    if (buffer instanceof ArrayBuffer && buffer.byteLength === bytes) {
+      return { native, buffer: maybeShareBuffer(buffer, shared) };
+    }
   } catch {
     // Unsupported kernels and failed packing leave the original rows usable.
   }
@@ -281,8 +339,53 @@ export function binaryPackingSizeU1(rows: number, paddedDims: number): number {
 }
 
 export interface PackedBinaryRowsU1 {
-  readonly buffer: ArrayBuffer;
+  readonly buffer: ArrayBufferLike;
   score(queryPlanes: Uint8Array, queryRows: number, out: Uint32Array): boolean;
+}
+
+function wrapBinaryRowsU1(
+  native: NumKong,
+  buffer: ArrayBufferLike,
+  rows: number,
+  paddedDims: number,
+): PackedBinaryRowsU1 {
+  const rowBytes = paddedDims / 8;
+  return {
+    buffer,
+    score(queryPlanes: Uint8Array, queryRows: number, out: Uint32Array): boolean {
+      if (queryPlanes.byteLength < queryRows * rowBytes || out.length < queryRows * rows) {
+        return false;
+      }
+      try {
+        native.dotsPacked(
+          queryPlanes,
+          buffer,
+          out,
+          queryRows,
+          rows,
+          paddedDims,
+          rowBytes,
+          rows * 4,
+          "u1",
+        );
+        return true;
+      } catch {
+        return false;
+      }
+    },
+  };
+}
+
+export function fromSharedBinaryRowsU1(
+  buffer: ArrayBufferLike,
+  rows: number,
+  paddedDims: number,
+): PackedBinaryRowsU1 | undefined {
+  const native = nativeAddon();
+  if (!native) return undefined;
+  const bytes = binaryPackingSizeU1(rows, paddedDims);
+  if (!bytes || buffer.byteLength !== bytes) return undefined;
+  return wrapBinaryRowsU1(native, buffer, rows, paddedDims);
 }
 
 export function packBinaryRowsU1(
@@ -290,6 +393,7 @@ export function packBinaryRowsU1(
   rows: number,
   paddedDims: number,
   maxBytes: number,
+  shared = false,
 ): PackedBinaryRowsU1 | undefined {
   const native = nativeAddon();
   if (!native) return undefined;
@@ -300,30 +404,7 @@ export function packBinaryRowsU1(
   try {
     const { buffer } = native.dotsPack(signBits, rows, paddedDims, rowBytes, "u1");
     if (!(buffer instanceof ArrayBuffer) || buffer.byteLength !== bytes) return undefined;
-    return {
-      buffer,
-      score(queryPlanes: Uint8Array, queryRows: number, out: Uint32Array): boolean {
-        if (queryPlanes.byteLength < queryRows * rowBytes || out.length < queryRows * rows) {
-          return false;
-        }
-        try {
-          native.dotsPacked(
-            queryPlanes,
-            buffer,
-            out,
-            queryRows,
-            rows,
-            paddedDims,
-            rowBytes,
-            rows * 4,
-            "u1",
-          );
-          return true;
-        } catch {
-          return false;
-        }
-      },
-    };
+    return wrapBinaryRowsU1(native, maybeShareBuffer(buffer, shared), rows, paddedDims);
   } catch {
     return undefined;
   }

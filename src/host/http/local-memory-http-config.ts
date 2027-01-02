@@ -46,6 +46,8 @@ export interface LocalMemoryHttpConfig {
   backendPoolSize?: number;
   /** Disable full JS-heap LiveCandidateProjection on HTTP backends (default true; progressive search uses lightweight FtsRowidFilter). */
   disableCandidateProjection?: boolean;
+  /** Homogeneous shared-vector read worker count for multi-core dynamic search balancing (0 disables). */
+  readSearchWorkers?: number;
   /** Soft pending-vector watermark triggering credit backpressure on /add (0 disables). */
   backpressureSoftPending?: number;
   /** Hard pending-vector watermark returning 429 before commit on /add (0 disables). */
@@ -150,6 +152,18 @@ function parseDisableCandidateProjection(
   return undefined;
 }
 
+function parseReadSearchWorkers(config: JsonObject, env: NodeJS.ProcessEnv): number | undefined {
+  const configured = optionalIntegerOption(config, "readSearchWorkers", 0, 8);
+  if (configured !== undefined) return configured;
+  const raw = env.NMG_HTTP_READ_WORKERS?.trim();
+  if (raw === undefined || raw === "") return undefined;
+  const value = Number(raw);
+  if (!/^\d+$/u.test(raw) || !Number.isInteger(value) || value < 0 || value > 8) {
+    throw new Error("NMG_HTTP_READ_WORKERS must be an integer between 0 and 8");
+  }
+  return value;
+}
+
 const overloadEnv = {
   maxInFlightRequests: "NMG_HTTP_MAX_IN_FLIGHT_REQUESTS",
   egressBytesPerSecond: "NMG_HTTP_EGRESS_BYTES_PER_SECOND",
@@ -219,6 +233,7 @@ function parseHttpOptionalOptions(
     backendPoolIdleTtlMs: optionalIntegerOption(config, "backendPoolIdleTtlMs", 0, 86_400_000),
     backendPoolSize: optionalIntegerOption(config, "backendPoolSize", 1, 512),
     disableCandidateProjection: parseDisableCandidateProjection(config, env),
+    readSearchWorkers: parseReadSearchWorkers(config, env),
     backpressureSoftPending: optionalIntegerOption(config, "backpressureSoftPending", 0, 100_000),
     backpressureHardPending: optionalIntegerOption(config, "backpressureHardPending", 0, 1_000_000),
     tenantPolicer: parseTenantPolicerOptions(config.tenantPolicer),
@@ -299,6 +314,7 @@ export function parseLocalMemoryHttpConfig(
     "backendPoolIdleTtlMs",
     "backendPoolSize",
     "disableCandidateProjection",
+    "readSearchWorkers",
     "backpressureSoftPending",
     "backpressureHardPending",
     "tenantPolicer",

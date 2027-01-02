@@ -25,6 +25,110 @@ export interface SegmentedVectorSoaOptions {
   readonly dimensions: number;
   readonly segmentCapacity?: number;
   readonly maxBytes?: number;
+  readonly shared?: boolean;
+}
+
+export interface SharedVectorSegmentSnapshot {
+  readonly baseBytes: number;
+  readonly capacity: number;
+  readonly count: number;
+  readonly aliveCount: number;
+  readonly alive: Uint8Array;
+  readonly eventTimes: Float64Array;
+  readonly minEventTime: number;
+  readonly maxEventTime: number;
+  readonly hasUnknownTime: boolean;
+  readonly flat: Float32Array;
+  readonly sumVec: Float64Array;
+  readonly packedBuffer?: ArrayBufferLike;
+  readonly prefixDims?: number;
+  readonly prefixFlat?: Float32Array;
+  readonly prefixTailNorms?: Float32Array;
+  readonly prefixPackedBuffer?: ArrayBufferLike;
+}
+
+export interface SharedVectorSoaSnapshot {
+  readonly dimensions: number;
+  readonly segmentCapacity: number;
+  readonly maxBytes: number;
+  readonly segments: Array<SharedVectorSegmentSnapshot | undefined>;
+  readonly entries: Array<[string, number, number]>;
+  readonly tailSegIdx: number;
+  readonly liveSegmentCount: number;
+  readonly totalSlots: number;
+  readonly aliveCount: number;
+  readonly mutationVersion: number;
+  readonly reservedBytes: number;
+}
+
+function allocBuffer(byteLength: number, shared: boolean): ArrayBufferLike {
+  return shared && typeof SharedArrayBuffer !== "undefined"
+    ? new SharedArrayBuffer(byteLength)
+    : new ArrayBuffer(byteLength);
+}
+
+function exportSharedSegment(seg: VectorSegment, dimensions: number): SharedVectorSegmentSnapshot {
+  seg.packed?.preparePacking();
+  seg.prefixPacked?.preparePacking();
+  const activeView = seg.flat.subarray(0, seg.count * dimensions);
+  const packedBuffer = seg.packed?.packedBuffer;
+  const prefixPackedBuffer = seg.prefixPacked?.packedBuffer;
+  return {
+    baseBytes: seg.baseBytes,
+    capacity: seg.capacity,
+    count: seg.count,
+    aliveCount: seg.aliveCount,
+    alive: seg.alive,
+    eventTimes: seg.eventTimes,
+    minEventTime: seg.minEventTime,
+    maxEventTime: seg.maxEventTime,
+    hasUnknownTime: seg.hasUnknownTime,
+    flat: activeView.buffer === seg.flat.buffer ? seg.flat : activeView,
+    sumVec: seg.sumVec,
+    ...(packedBuffer ? { packedBuffer } : {}),
+    ...(seg.prefixDims !== undefined ? { prefixDims: seg.prefixDims } : {}),
+    ...(seg.prefixFlat ? { prefixFlat: seg.prefixFlat } : {}),
+    ...(seg.prefixTailNorms ? { prefixTailNorms: seg.prefixTailNorms } : {}),
+    ...(prefixPackedBuffer ? { prefixPackedBuffer } : {}),
+  };
+}
+
+function hydrateSharedSegment(seg: SharedVectorSegmentSnapshot, dimensions: number): VectorSegment {
+  const packed = seg.packedBuffer
+    ? PackedVectorMatrix.fromSharedBuffer(
+        seg.flat.subarray(0, seg.count * dimensions),
+        seg.count,
+        dimensions,
+        seg.packedBuffer,
+      )
+    : undefined;
+  const prefixPacked =
+    seg.prefixPackedBuffer && seg.prefixFlat && seg.prefixDims !== undefined
+      ? PackedVectorMatrix.fromSharedBuffer(
+          seg.prefixFlat,
+          seg.count,
+          seg.prefixDims,
+          seg.prefixPackedBuffer,
+        )
+      : undefined;
+  return {
+    baseBytes: seg.baseBytes,
+    capacity: seg.capacity,
+    count: seg.count,
+    aliveCount: seg.aliveCount,
+    alive: seg.alive,
+    eventTimes: seg.eventTimes,
+    minEventTime: seg.minEventTime,
+    maxEventTime: seg.maxEventTime,
+    hasUnknownTime: seg.hasUnknownTime,
+    flat: seg.flat,
+    sumVec: seg.sumVec,
+    ...(packed ? { packed } : {}),
+    ...(seg.prefixDims !== undefined ? { prefixDims: seg.prefixDims } : {}),
+    ...(seg.prefixFlat ? { prefixFlat: seg.prefixFlat } : {}),
+    ...(seg.prefixTailNorms ? { prefixTailNorms: seg.prefixTailNorms } : {}),
+    ...(prefixPacked ? { prefixPacked } : {}),
+  };
 }
 
 export interface VectorEdgeQuery {
@@ -234,19 +338,24 @@ function scratchSlice(
   return { backing, view: backing.length === rows ? backing : backing.subarray(0, rows) };
 }
 
-function createSegment(capacity: number, dimensions: number, baseBytes: number): VectorSegment {
+function createSegment(
+  capacity: number,
+  dimensions: number,
+  baseBytes: number,
+  shared = false,
+): VectorSegment {
   return {
     baseBytes,
     capacity,
     count: 0,
     aliveCount: 0,
-    alive: new Uint8Array(capacity),
-    eventTimes: new Float64Array(capacity).fill(Number.NaN),
+    alive: new Uint8Array(allocBuffer(capacity, shared)),
+    eventTimes: new Float64Array(allocBuffer(capacity * 8, shared)).fill(Number.NaN),
     minEventTime: Infinity,
     maxEventTime: -Infinity,
     hasUnknownTime: false,
-    flat: new Float32Array(capacity * dimensions),
-    sumVec: new Float64Array(dimensions),
+    flat: new Float32Array(allocBuffer(capacity * dimensions * 4, shared)),
+    sumVec: new Float64Array(allocBuffer(dimensions * 8, shared)),
   };
 }
 
@@ -329,12 +438,17 @@ function segmentPrefixBytes(seg: VectorSegment): number {
   );
 }
 
-function buildSegmentPrefix(seg: VectorSegment, prefixDims: number, dims: number): void {
+function buildSegmentPrefix(
+  seg: VectorSegment,
+  prefixDims: number,
+  dims: number,
+  shared = false,
+): void {
   if (seg.prefixDims === prefixDims && seg.prefixFlat && seg.prefixTailNorms) return;
   clearSegmentPrefix(seg);
   const count = seg.count;
-  const prefixFlat = new Float32Array(count * prefixDims);
-  const tailNorms = new Float32Array(count);
+  const prefixFlat = new Float32Array(allocBuffer(count * prefixDims * 4, shared));
+  const tailNorms = new Float32Array(allocBuffer(count * 4, shared));
   for (let slot = 0; slot < count; slot++) {
     const srcOff = slot * dims;
     prefixFlat.set(seg.flat.subarray(srcOff, srcOff + prefixDims), slot * prefixDims);
@@ -344,7 +458,15 @@ function buildSegmentPrefix(seg: VectorSegment, prefixDims: number, dims: number
   seg.prefixFlat = prefixFlat;
   seg.prefixTailNorms = tailNorms;
   if (count >= 32 && prefixDims >= SIMD_MIN_DIMENSIONS) {
-    seg.prefixPacked = PackedVectorMatrix.fromNormalizedRows(prefixFlat, count, prefixDims);
+    const packed = PackedVectorMatrix.fromNormalizedRows(
+      prefixFlat,
+      count,
+      prefixDims,
+      Infinity,
+      shared,
+    );
+    if (shared) packed.preparePacking();
+    seg.prefixPacked = packed;
   }
 }
 
@@ -406,6 +528,7 @@ export class SegmentedVectorSoa {
   readonly dimensions: number;
   readonly segmentCapacity: number;
   readonly maxBytes: number;
+  readonly #shared: boolean;
   readonly #pageBytes: number;
   #segments: Array<VectorSegment | undefined> = [];
   #idToLoc = new Map<string, VectorLocation>();
@@ -429,9 +552,51 @@ export class SegmentedVectorSoa {
     }
     this.dimensions = options.dimensions;
     this.segmentCapacity = segCap;
+    this.#shared = options.shared === true;
     // Flat rows, alive flags, event times and Float64 sums. Check before allocating.
     this.#pageBytes = segCap * (this.dimensions * 4 + 1 + 8) + this.dimensions * 8;
     this.maxBytes = options.maxBytes ?? DEFAULT_SOA_MAX_BYTES;
+  }
+
+  static fromSharedSnapshot(snapshot: SharedVectorSoaSnapshot): SegmentedVectorSoa {
+    const soa = new SegmentedVectorSoa({
+      dimensions: snapshot.dimensions,
+      segmentCapacity: snapshot.segmentCapacity,
+      maxBytes: snapshot.maxBytes,
+      shared: true,
+    });
+    soa.#segments = snapshot.segments.map((seg) =>
+      seg ? hydrateSharedSegment(seg, snapshot.dimensions) : undefined,
+    );
+    for (const [id, segIdx, slot] of snapshot.entries) soa.#idToLoc.set(id, { segIdx, slot });
+    soa.#tailSegIdx = snapshot.tailSegIdx;
+    soa.#liveSegmentCount = snapshot.liveSegmentCount;
+    soa.#totalSlots = snapshot.totalSlots;
+    soa.#aliveCount = snapshot.aliveCount;
+    soa.#mutationVersion = snapshot.mutationVersion;
+    soa.#reservedBytes = snapshot.reservedBytes;
+    return soa;
+  }
+
+  exportSharedSnapshot(): SharedVectorSoaSnapshot {
+    const segments = this.#segments.map((seg) =>
+      seg ? exportSharedSegment(seg, this.dimensions) : undefined,
+    );
+    const entries: Array<[string, number, number]> = [];
+    for (const [id, loc] of this.#idToLoc) entries.push([id, loc.segIdx, loc.slot]);
+    return {
+      dimensions: this.dimensions,
+      segmentCapacity: this.segmentCapacity,
+      maxBytes: this.maxBytes,
+      segments,
+      entries,
+      tailSegIdx: this.#tailSegIdx,
+      liveSegmentCount: this.#liveSegmentCount,
+      totalSlots: this.#totalSlots,
+      aliveCount: this.#aliveCount,
+      mutationVersion: this.#mutationVersion,
+      reservedBytes: this.#reservedBytes,
+    };
   }
 
   /** Wrap an already-normalized flat vector slab as a single segment in O(N) without copying. */
@@ -539,7 +704,9 @@ export class SegmentedVectorSoa {
 
     const slot = seg.count;
     if (slot * this.dimensions === seg.flat.length) {
-      const expanded = new Float32Array(Math.min(seg.capacity, slot * 2) * this.dimensions);
+      const expanded = new Float32Array(
+        allocBuffer(Math.min(seg.capacity, slot * 2) * this.dimensions * 4, this.#shared),
+      );
       expanded.set(seg.flat);
       seg.flat = expanded;
     }
@@ -627,7 +794,15 @@ export class SegmentedVectorSoa {
     const tail = this.#segments[this.#tailSegIdx];
     if (tail && !tail.packed) {
       const length = Math.ceil(tail.count / 32) * 32 * this.dimensions;
-      if (length < tail.flat.length) tail.flat = tail.flat.slice(0, length);
+      if (length < tail.flat.length) {
+        if (this.#shared) {
+          const trimmed = new Float32Array(allocBuffer(length * 4, true));
+          trimmed.set(tail.flat.subarray(0, length));
+          tail.flat = trimmed;
+        } else {
+          tail.flat = tail.flat.slice(0, length);
+        }
+      }
     }
     for (const seg of this.#segments) if (seg) this.#sealSegment(seg);
   }
@@ -879,7 +1054,7 @@ export class SegmentedVectorSoa {
     let scratch: Float64Array | undefined;
     for (const bucket of lookup.buckets) {
       const seg = this.#segments[bucket.segIdx]!;
-      buildSegmentPrefix(seg, prefixDims, this.dimensions);
+      buildSegmentPrefix(seg, prefixDims, this.dimensions, this.#shared);
       const pFlat = seg.prefixFlat!;
       const pNorms = seg.prefixTailNorms!;
       if (seg.prefixPacked && bucket.count >= seg.count * DENSE_GATHER_SHARE) {
@@ -1115,7 +1290,12 @@ export class SegmentedVectorSoa {
     if (tail && tail.count < tail.capacity) return this.#tailSegIdx;
     if (this.#reservedBytes + this.#pageBytes > this.maxBytes) this.#dropPacking();
     if (this.#reservedBytes + this.#pageBytes > this.maxBytes) return -1;
-    const segment = createSegment(this.segmentCapacity, this.dimensions, this.#pageBytes);
+    const segment = createSegment(
+      this.segmentCapacity,
+      this.dimensions,
+      this.#pageBytes,
+      this.#shared,
+    );
     const idx = this.#freeSegIds.pop() ?? this.#segments.length;
     this.#segments[idx] = segment;
     this.#tailSegIdx = idx;
@@ -1179,7 +1359,9 @@ export class SegmentedVectorSoa {
       seg.count,
       this.dimensions,
       activeView.byteLength + available,
+      this.#shared,
     );
+    if (this.#shared) packed.preparePacking();
     const extraBytes = packed.byteLength - activeView.byteLength;
     if (!packed.reservedPackingBytes) return this.#dropPacking();
     seg.packed = packed;

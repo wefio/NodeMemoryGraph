@@ -32,6 +32,10 @@ import {
   storeImages,
   type ImageObjects,
 } from "./image-objects.ts";
+import { SqliteMemoryBackend } from "../../backends/sqlite/sqlite-backend.ts";
+import type { MemoryVectorQuery } from "../../backends/backend.ts";
+import type { SharedVectorReadState } from "../../backends/sqlite/sqlite-vectors.ts";
+import type { HttpReadWorkerPool } from "./http-read-worker-pool.ts";
 import type { PublicSurfaceRowJson } from "../../surface/emitters/json.ts";
 import { HttpVectorBackfill, type HttpBackfillOptions } from "./http-vector-backfill.ts";
 import type { HttpMemoryMessage } from "./memory-http-protocol.ts";
@@ -201,6 +205,7 @@ export class HttpMemoryService {
     profileGraph?: ComputeGraphSpec;
     preprocessMessages?: boolean;
     associativeTail?: boolean;
+    readWorkerPool?: HttpReadWorkerPool;
     capabilities?: EffectiveNmgConfig;
   };
 
@@ -518,6 +523,41 @@ export class HttpMemoryService {
     const semantic = this.engine.usesSearchEmbedding(options)
       ? await this.backfill?.searchVector(text, context.signal, options)
       : undefined;
+    const pool = this.options.readWorkerPool;
+    if (
+      pool &&
+      !semantic?.precomputedLexical &&
+      !semantic?.precomputedProgressiveLexical &&
+      this.engine.backend instanceof SqliteMemoryBackend
+    ) {
+      let sharedState: SharedVectorReadState | undefined;
+      let workerSemantic: MemoryVectorQuery | undefined;
+      if (semantic) {
+        const view = await this.engine.backend.openRead();
+        try {
+          sharedState = this.engine.backend.vectorIndex.exportSharedReadState(
+            view,
+            semantic.indexId,
+            semantic.vector.length,
+          );
+        } finally {
+          await this.engine.backend.closeRead(view);
+        }
+        workerSemantic = {
+          indexId: semantic.indexId,
+          vector: semantic.vector,
+          mode: semantic.mode,
+        };
+      }
+      return pool.search({
+        namespace: this.engine.backend.namespace,
+        text,
+        options,
+        ...(workerSemantic ? { semantic: workerSemantic } : {}),
+        ...(sharedState ? { sharedState } : {}),
+        signal: context.signal,
+      });
+    }
     return this.engine.search(text, options, semantic);
   }
 
