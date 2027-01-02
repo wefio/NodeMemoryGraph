@@ -7,6 +7,8 @@ import test from "node:test";
 import { SqliteMemoryBackend } from "../../../src/backends/sqlite/sqlite-backend.ts";
 import {
   buildLiveCandidateProjection,
+  filterLiveCandidateProjection,
+  pickLiveCandidateProjection,
   resolveCandidateProjectionLimits,
 } from "../../../src/backends/sqlite/sqlite-candidate-projection.ts";
 import { MemoryEngine } from "../../../src/engine/engine.ts";
@@ -147,4 +149,71 @@ test("standard hybrid search restores full MemoryRecord fields via hydrateSelect
   assert.equal(res.results[0]!.memory.importance, target.importance);
   assert.equal(res.results[0]!.memory.promotedAt, target.promotedAt);
   assert.equal(res.results[0]!.memory.writeReason, target.writeReason);
+});
+
+test("pickLiveCandidateProjection matches filtered scan across sparse gather, dense scan, clones, and stale map fallback", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "nmg-late-gather-"));
+  const dbPath = join(dir, "mem.sqlite");
+  const backend = new SqliteMemoryBackend(dbPath, "gather-ns");
+  const engine = new MemoryEngine(backend);
+  t.after(async () => {
+    await backend.close();
+    removeTempDirectory(dir);
+  });
+
+  await engine.rememberMany(
+    Array.from({ length: 12 }, (_, i) => ({
+      statement: `gather note ${i}`,
+      nodeName: i % 2 === 0 ? "even" : "odd",
+    })),
+  );
+  const ro = new DatabaseSync(dbPath, { readOnly: true });
+  try {
+    const proj = buildLiveCandidateProjection(ro, "gather-ns", 1, 1, 0, () => new Map(), true);
+    assert.ok(proj && proj.cjkPostings?.idToProjRow);
+    const ids = proj.records.map((r) => r.id);
+    const refPick = (wantedIds: string[], query: object) => {
+      const set = new Set(wantedIds);
+      return filterLiveCandidateProjection(proj, query).filter((r) => set.has(r.id));
+    };
+
+    // Sparse path (<= N/4): reverse order, duplicate, and unknown ID.
+    const sparseIds = [ids[10]!, ids[2]!, ids[2]!, "missing-id"];
+    const sparseExpected = refPick(sparseIds, {});
+    const sparseBorrowed = pickLiveCandidateProjection(proj, {}, sparseIds, true);
+    assert.equal(sparseBorrowed.length, sparseExpected.length);
+    for (let i = 0; i < sparseExpected.length; i++) {
+      assert.equal(sparseBorrowed[i], sparseExpected[i]);
+    }
+    const sparseCloned = pickLiveCandidateProjection(proj, {}, sparseIds, false);
+    assert.deepEqual(sparseCloned, sparseExpected);
+    assert.notEqual(sparseCloned[0], sparseExpected[0]);
+
+    // Dense path (> N/4).
+    const denseIds = [ids[11]!, ids[9]!, ids[7]!, ids[5]!, ids[3]!, ids[1]!];
+    const denseExpected = refPick(denseIds, {});
+    const denseActual = pickLiveCandidateProjection(proj, {}, denseIds, true);
+    assert.equal(denseActual.length, denseExpected.length);
+    for (let i = 0; i < denseExpected.length; i++) {
+      assert.equal(denseActual[i], denseExpected[i]);
+    }
+
+    // Corrupted idToProjRow falls back cleanly to physical scan.
+    const corrupted = {
+      ...proj,
+      cjkPostings: {
+        ...proj.cjkPostings,
+        idToProjRow: new Map([[ids[2]!, 999]]),
+      },
+    };
+    const fallbackActual = pickLiveCandidateProjection(corrupted, {}, sparseIds, true);
+    assert.equal(fallbackActual.length, sparseExpected.length);
+    for (let i = 0; i < sparseExpected.length; i++) {
+      assert.equal(fallbackActual[i], sparseExpected[i]);
+    }
+
+    assert.deepEqual(pickLiveCandidateProjection(proj, {}, [], true), []);
+  } finally {
+    ro.close();
+  }
 });

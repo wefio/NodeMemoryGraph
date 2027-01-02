@@ -2,7 +2,7 @@ import { measureEvaluation, type EvaluationTrace } from "../../compute/evaluatio
 import { currentResidentMemoryLimit } from "../../compute/runtime/scheduler.ts";
 import { existsSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import { DatabaseSync, type StatementSync } from "node:sqlite";
 import { MemoryOperationConflict } from "../backend.ts";
 import type {
   HybridCandidateColumns,
@@ -68,6 +68,7 @@ import {
   estimateCandidateBytes,
   fitsSnapshot,
   filterLiveCandidateProjection,
+  pickLiveCandidateProjection,
   resolveCandidateProjectionLimits,
   type LiveCandidateProjection,
 } from "./sqlite-candidate-projection.ts";
@@ -1695,15 +1696,7 @@ function pickProjectedMemories(
   wantedIds: readonly string[],
   borrowFrozen: boolean,
 ): MemoryRecord[] {
-  if (wantedIds.length === 0) return [];
-  const wanted = new Set(wantedIds);
-  const filtered = filterLiveCandidateProjection(proj, query);
-  const picked: MemoryRecord[] = [];
-  for (const record of filtered) {
-    if (!wanted.has(record.id)) continue;
-    picked.push(borrowFrozen ? record : structuredClone(record));
-  }
-  return picked;
+  return pickLiveCandidateProjection(proj, query, wantedIds, borrowFrozen);
 }
 
 type FtsMemoryTable = "nmg_memory_fts" | "nmg_memory_surface_fts";
@@ -1939,6 +1932,38 @@ export function pruneHighDfFtsExpression(
   return (informative.length > 0 ? informative : terms).join(" OR ");
 }
 
+const arrayStatementCache = new WeakMap<DatabaseSync, Map<string, StatementSync>>();
+
+function cachedArrayStatement(db: DatabaseSync, sql: string): StatementSync {
+  let bySql = arrayStatementCache.get(db);
+  if (!bySql) {
+    bySql = new Map();
+    arrayStatementCache.set(db, bySql);
+  }
+  let stmt = bySql.get(sql);
+  if (!stmt) {
+    stmt = db.prepare(sql);
+    stmt.setReturnArrays(true);
+    bySql.set(sql, stmt);
+  }
+  return stmt;
+}
+
+const noopRecordExtra = () => {};
+
+function buildExtraRowidLookup(
+  vectorCandidateIds: readonly string[],
+  idToFtsRowid: ReadonlyMap<string, number>,
+): Map<number, string> {
+  const out = new Map<number, string>();
+  for (let i = 0; i < vectorCandidateIds.length; i++) {
+    const id = vectorCandidateIds[i]!;
+    const rowid = idToFtsRowid.get(id);
+    if (rowid !== undefined) out.set(rowid, id);
+  }
+  return out;
+}
+
 function openMaskedLexicalCursor(
   db: DatabaseSync,
   primaryTable: FtsMemoryTable,
@@ -1954,27 +1979,26 @@ function openMaskedLexicalCursor(
     scores: Map<string, number>,
   ) => void;
 } {
-  const extraIdSet = new Set(vectorCandidateIds);
-  const stmt =
+  const sql =
     ftsFilter.mask === null
-      ? db.prepare(
-          `SELECT rowid, -rank FROM ${primaryTable} WHERE ${primaryTable} MATCH ? AND rowid BETWEEN ? AND ?`,
-        )
-      : db.prepare(
-          `SELECT rowid, -rank FROM ${primaryTable} WHERE ${primaryTable} MATCH ? AND rowid BETWEEN ? AND ? AND substr(?, rowid - ? + 1, 1) = x'01'`,
-        );
-  stmt.setReturnArrays(true);
+      ? `SELECT rowid, -rank FROM ${primaryTable} WHERE ${primaryTable} MATCH ? AND rowid BETWEEN ? AND ?`
+      : `SELECT rowid, -rank FROM ${primaryTable} WHERE ${primaryTable} MATCH ? AND rowid BETWEEN ? AND ? AND substr(?, rowid - ? + 1, 1) = x'01'`;
+  const stmt = cachedArrayStatement(db, sql);
   const iter = (
     ftsFilter.mask === null
       ? stmt.iterate(primaryExpr, ftsFilter.lo, ftsFilter.hi)
       : stmt.iterate(primaryExpr, ftsFilter.lo, ftsFilter.hi, ftsFilter.mask, ftsFilter.lo)
   ) as IterableIterator<unknown[]>;
+  const extraRowidToId = buildExtraRowidLookup(vectorCandidateIds, ftsFilter.idToFtsRowid);
   return {
     iter,
-    recordExtra: (_row, rowid, weightedScore, scores) => {
-      const id = ftsFilter.ftsRowidToId.get(rowid);
-      if (id !== undefined && extraIdSet.has(id)) scores.set(id, weightedScore);
-    },
+    recordExtra:
+      extraRowidToId.size === 0
+        ? noopRecordExtra
+        : (_row, rowid, weightedScore, scores) => {
+            const id = extraRowidToId.get(rowid);
+            if (id !== undefined) scores.set(id, weightedScore);
+          },
   };
 }
 
