@@ -1,7 +1,19 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import {
+  HostLoadGovernor,
+  LocalWorkerThreadPool,
+  SchedulingDomain,
+  UnifiedRuntimeScheduler,
+  withRuntimePolicy,
+} from "../../../src/compute/runtime/index.ts";
 import { SegmentedVectorSoa } from "../../../src/compute/segmented-vector-soa.ts";
+import { resolveEffectiveNmgConfig } from "../../../src/config/runtime-config.ts";
+import {
+  packCandidateFrame,
+  unpackCandidateFrame,
+} from "../../../src/engine/operators/candidate-frame.ts";
 import {
   addressConvergedResponses,
   evaluateConvergedColumns,
@@ -16,8 +28,12 @@ import {
   computeWhitenedScores,
   computeWhiteningBasis,
   createMlpV3Residual,
+  snapshotWhiteningFrame,
 } from "../../../src/engine/operators/dual-view-rerank.ts";
-import { rerankCandidatesWithGraph } from "../../../src/engine/operators/piecewise-rerank.ts";
+import {
+  rankCandidatesForSearch,
+  rerankCandidatesWithGraph,
+} from "../../../src/engine/operators/piecewise-rerank.ts";
 import type { RerankCandidate, RerankContext } from "../../../src/engine/operators/rerank-types.ts";
 
 function unexpectedBridge(): never {
@@ -559,4 +575,250 @@ test("computeWhitenedScores matches explicit residual norm and invalidates cache
   assert.equal(soa.upsert("c0", flipped), true);
   const afterMutate = computeWhitenedScores(ctx);
   assert.ok(Math.abs(afterMutate[0]! - first[0]!) > 0.1);
+});
+
+function buildOffloadCorpus(totalRows: number, dim: number) {
+  const soa = new SegmentedVectorSoa({ dimensions: dim, segmentCapacity: 128 });
+  const candidates: RerankCandidate[] = [];
+  for (let i = 0; i < totalRows; i++) {
+    const raw = Array.from({ length: dim }, (_, d) =>
+      d === 0 ? 1.0 : Math.sin((i + 1) * (d + 2) * 0.41) + Math.cos((i + 3) * (d + 1) * 0.17),
+    );
+    const id = `doc_${i}`;
+    soa.upsert(id, makeUnitVec(raw));
+    candidates.push({
+      id,
+      statement: `Session ${i % 6} turn ${i}: discussion about sqlite vector pipeline ${i % 5 === 0 ? "kyoto train" : "deploy budget"}`,
+      combinedScore: 2 - i * 0.005,
+      bm25: i % 3 === 0 ? 4.5 - i * 0.01 : 0,
+      vectorScore: 0.9 - i * 0.002,
+      eventTime: i % 4 === 0 ? "2026-06-01T10:00:00.000Z" : null,
+      createdAt: "2026-06-01T10:00:00.000Z",
+      sessionId: `s${i % 6}`,
+      turnOrdinal: i % 7 === 0 ? null : i,
+      nodeId: `n${i}`,
+    });
+  }
+  const queryVector = makeUnitVec([0.9, 0.4, -0.2, 0.3, 0.1, -0.5, 0.2, 0.1]);
+  return { soa, candidates, queryVector };
+}
+
+test("CandidateFrame round-trips all fields, whitening snapshot, and preserves caller queryVector", () => {
+  const { soa, candidates, queryVector } = buildOffloadCorpus(24, 8);
+  const queryCopy = new Float32Array(queryVector);
+  const sparseCandidate: RerankCandidate = {
+    id: candidates[1]!.id,
+    statement: candidates[1]!.statement,
+    combinedScore: candidates[1]!.combinedScore,
+    eventTime: null,
+    sessionId: null,
+    nodeId: candidates[1]!.nodeId,
+  };
+  const rich: RerankCandidate[] = [
+    {
+      ...candidates[0]!,
+      tailPick: true,
+      normalizedStatement: "norm 0",
+      markers: [{ kind: "aml_session", attributes: { session_id: "s0" } }],
+      matchedTerms: ["kyoto"],
+      evidenceId: "ev_0",
+      stateKey: "k0",
+      predicateKey: "p0",
+      supersedesId: "old_0",
+      relatedMemoryIds: ["doc_1"],
+    },
+    sparseCandidate,
+    { ...candidates[2]!, turnOrdinal: null },
+    { ...candidates[3]!, turnOrdinal: 0 },
+    ...candidates.slice(4),
+  ];
+  const whiteningSnapshot = snapshotWhiteningFrame(soa, rich, 8);
+  assert.ok(whiteningSnapshot);
+  const { frame, transferables } = packCandidateFrame(rich, {
+    queryVector,
+    vectorSoa: soa,
+    whiteningSnapshot,
+  });
+  assert.ok(transferables.every((buf) => buf !== queryVector.buffer));
+  assert.equal(queryVector.byteLength, queryCopy.byteLength);
+  assert.deepEqual(queryVector, queryCopy);
+
+  const unpacked = unpackCandidateFrame(frame);
+  assert.deepEqual(unpacked.candidates, rich);
+  assert.deepEqual(unpacked.queryVector, queryCopy);
+  assert.ok(unpacked.vectorSoa);
+  assert.ok(unpacked.whiteningFrame);
+  assert.deepEqual(unpacked.vectorSoa.computeMean(), soa.computeMean());
+
+  const zInline = computeWhitenedScores({
+    candidates: rich,
+    queryText: "kyoto train",
+    queryVector,
+    vectorSoa: soa,
+  });
+  const zFrame = computeWhitenedScores({
+    candidates: unpacked.candidates,
+    queryText: "kyoto train",
+    queryVector: unpacked.queryVector,
+    vectorSoa: unpacked.vectorSoa,
+    whiteningFrame: unpacked.whiteningFrame,
+  });
+  assert.deepEqual(zFrame, zInline);
+
+  // Feedback vectors round-trip preserves exact map entries without detaching queryVector.
+  const fbMap = new Map<string, Float32Array>();
+  for (let i = 0; i < 6; i++) fbMap.set(rich[i]!.id, soa.getNormalizedRow(rich[i]!.id)!);
+  const fbPacked = packCandidateFrame(rich, { queryVector, feedbackVectors: fbMap });
+  const fbUnpacked = unpackCandidateFrame(fbPacked.frame);
+  assert.equal(fbUnpacked.feedbackVectors?.size, 6);
+  for (const [id, vec] of fbMap) assert.deepEqual(fbUnpacked.feedbackVectors?.get(id), vec);
+});
+
+test("CONVERGED_BIDIR_CROSS_V3_GRAPH offloads bit-identically via CandidateFrame on exhaustive and shortlisted pools", async () => {
+  const governor = new HostLoadGovernor();
+  governor.sampleHost = () => ({
+    ...governor.evaluateSample({ eventLoopUtilization: 0, p99DelayMs: 0, nowMs: Date.now() }),
+    recommendedWorkers: 2,
+    preferWorkerOffload: true,
+  });
+  const pool = new LocalWorkerThreadPool({ maxWorkers: 1, minWarmWorkers: 1 });
+  pool.estimatedQueueWaitMs = () => 0;
+  const scheduler = new UnifiedRuntimeScheduler({
+    domain: new SchedulingDomain("bidir-host", [pool]),
+    governor,
+    objective: "throughput",
+    minOffloadCpuMs: 0.1,
+  });
+  const policy = resolveEffectiveNmgConfig({
+    l1: { runtime: { objective: "throughput", minOffloadCpuMs: 0.1, maxWorkers: 1 } },
+  }).runtime;
+  try {
+    for (const [totalRows, takeCount] of [
+      [48, 48],
+      [300, 180],
+    ] as const) {
+      // Seed deterministic CPU estimate per pool size (the dim=8 fixture runs in ~1ms).
+      scheduler.costModel.observe("converged_bidir_rank_batch", {
+        cpuMs: 2_000,
+        serializedBytes: 1_000_000,
+        communicationMs: 0.1,
+        itemCount: takeCount,
+      });
+      const { soa, candidates, queryVector } = buildOffloadCorpus(totalRows, 8);
+      const poolCandidates = candidates.slice(0, takeCount);
+      const inline = rerankCandidatesWithGraph(
+        poolCandidates,
+        "kyoto train sqlite",
+        CONVERGED_BIDIR_CROSS_V3_GRAPH,
+        undefined,
+        undefined,
+        20,
+        undefined,
+        undefined,
+        queryVector,
+        soa,
+        undefined,
+        undefined,
+        undefined,
+        soa,
+      );
+      const counts = new Map<string, number>();
+      const trace = Object.assign(() => {}, {
+        count: (key: string, value: number) => counts.set(key, value),
+      });
+      const offloaded = await withRuntimePolicy(
+        policy,
+        () =>
+          rankCandidatesForSearch(
+            poolCandidates,
+            "kyoto train sqlite",
+            CONVERGED_BIDIR_CROSS_V3_GRAPH,
+            trace,
+            undefined,
+            20,
+            undefined,
+            undefined,
+            queryVector,
+            soa,
+            undefined,
+            undefined,
+            undefined,
+            soa,
+          ),
+        scheduler,
+      );
+      assert.equal(counts.get("ranking.workerNodes"), 1);
+      assert.deepEqual(offloaded, inline);
+      assert.equal(queryVector.byteLength, 8 * 4);
+    }
+
+    // Verify CJK query parity when caller passes optional cjkPostings (worker scans full text).
+    const { soa, candidates, queryVector } = buildOffloadCorpus(48, 8);
+    const cjkCandidates: RerankCandidate[] = candidates.map((c, i) => ({
+      ...c,
+      statement: i % 3 === 0 ? `京都 新干线 sqlite 讨论 ${i}` : `部署 预算 vector pipeline ${i}`,
+    }));
+    const idToProjRow = new Map(cjkCandidates.map((c, i) => [c.id, i]));
+    const kyotoRows = Int32Array.from(cjkCandidates.flatMap((_, i) => (i % 3 === 0 ? [i] : [])));
+    const cjkPostings = {
+      recordCount: cjkCandidates.length,
+      idToProjRow,
+      postings: new Map([
+        ["京都", kyotoRows],
+        ["新干", kyotoRows],
+        ["干线", kyotoRows],
+      ]),
+    };
+    scheduler.costModel.observe("converged_bidir_rank_batch", {
+      cpuMs: 2_000,
+      serializedBytes: 1_000_000,
+      communicationMs: 0.1,
+      itemCount: 48,
+    });
+    const inlineCjk = rerankCandidatesWithGraph(
+      cjkCandidates,
+      "京都 新干线 sqlite",
+      CONVERGED_BIDIR_CROSS_V3_GRAPH,
+      undefined,
+      undefined,
+      20,
+      undefined,
+      undefined,
+      queryVector,
+      soa,
+      cjkPostings,
+      undefined,
+      undefined,
+      soa,
+    );
+    const cjkCounts = new Map<string, number>();
+    const cjkTrace = Object.assign(() => {}, {
+      count: (key: string, value: number) => cjkCounts.set(key, value),
+    });
+    const offloadedCjk = await withRuntimePolicy(
+      policy,
+      () =>
+        rankCandidatesForSearch(
+          cjkCandidates,
+          "京都 新干线 sqlite",
+          CONVERGED_BIDIR_CROSS_V3_GRAPH,
+          cjkTrace,
+          undefined,
+          20,
+          undefined,
+          undefined,
+          queryVector,
+          soa,
+          cjkPostings,
+          undefined,
+          undefined,
+          soa,
+        ),
+      scheduler,
+    );
+    assert.equal(cjkCounts.get("ranking.workerNodes"), 1);
+    assert.deepEqual(offloadedCjk, inlineCjk);
+  } finally {
+    await scheduler.close();
+  }
 });

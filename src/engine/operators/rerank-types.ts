@@ -65,12 +65,22 @@ export interface DataFusionVectorAccess {
   scoreQueryForIds(query: Float32Array, ids: readonly string[]): Float64Array;
 }
 
+export interface WhiteningFrame {
+  readonly dim: number;
+  readonly pcCount: number;
+  readonly mu: Float32Array;
+  readonly pcsFlat: Float32Array;
+  readonly muPcDots: Float64Array;
+  readonly invNorms: Float64Array;
+}
+
 export interface RerankContext {
   readonly rocchioProbe?: { readonly query: Float32Array; scores?: Float64Array };
   readonly sharedScan?: import("../../compute/shared-scan.ts").SharedScan;
   readonly feedbackVectors?: ReadonlyMap<string, Float32Array>;
   readonly vectorSoa?: import("../../compute/segmented-vector-soa.ts").SegmentedVectorSoa;
   readonly whiteningSoa?: import("../../compute/segmented-vector-soa.ts").SegmentedVectorSoa;
+  readonly whiteningFrame?: WhiteningFrame;
   readonly precomputedWhiteScores?: Pick<ReadonlyMap<string, number>, "get">;
   readonly datafusionVectors?: DataFusionVectorAccess;
   readonly cjkPostings?: CjkBigramPostings;

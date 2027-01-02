@@ -14,7 +14,10 @@ import {
   type ComputeGraphSpec,
 } from "../../compute/compute-graph.ts";
 import { normalize } from "../memory-normalization.ts";
-import { defineLocalWorkerOperator } from "../../compute/runtime/worker-pool.ts";
+import {
+  defineLocalWorkerOperator,
+  withWorkerTransferables,
+} from "../../compute/runtime/worker-pool.ts";
 import { currentScan, getRuntimeScheduler } from "../../compute/runtime/scheduler.ts";
 import {
   bm25fFieldScoreOperator,
@@ -38,6 +41,8 @@ import { incrementalBm25ScoreOperator } from "./incremental-bm25.ts";
 import { queryCoverageScoreOperator } from "./query-coverage.ts";
 import {
   CONVERGED_BIDIR_CROSS_RERANK_GRAPH,
+  CONVERGED_BIDIR_CROSS_V2_GRAPH,
+  CONVERGED_BIDIR_CROSS_V3_GRAPH,
   CONVERGED_RERANK_GRAPH,
   convergedRerankOperator,
   convergedResponsesOperator,
@@ -47,6 +52,15 @@ import {
   createConvergedRerankGraph,
   type ConvergedRerankGraphOptions,
 } from "./converged-rerank.ts";
+import {
+  applyCandidateFrameRanking,
+  packCandidateFrame,
+  packScoredRankingToFrame,
+  unpackCandidateFrame,
+  type CandidateFrame,
+  type CandidateFrameRanking,
+} from "./candidate-frame.ts";
+import { snapshotWhiteningFrame } from "./dual-view-rerank.ts";
 import {
   CONSERVATIVE_SMOOTH_KSENSITIVE_RERANK_GRAPH,
   createSmoothKSensitiveRankOperator,
@@ -844,6 +858,7 @@ function rankGraphResult(
   precomputedWhiteScores?: RerankContext["precomputedWhiteScores"],
   datafusionVectors?: RerankContext["datafusionVectors"],
   whiteningSoa?: RerankContext["whiteningSoa"],
+  whiteningFrame?: RerankContext["whiteningFrame"],
 ): string[] | ScoredRanking {
   return evaluateSyncComputeGraph<
     readonly ScoredCandidateId[],
@@ -858,6 +873,7 @@ function rankGraphResult(
     feedbackVectors,
     vectorSoa,
     whiteningSoa,
+    whiteningFrame,
     cjkPostings,
     queryVector,
     precomputedWhiteScores,
@@ -921,51 +937,86 @@ const rankingGraph: ComputeGraphSpec = {
 // A sealed pure subgraph is one placement decision. No engine, SQLite
 // handle, vocabulary cache or trace callback crosses a worker boundary.
 const CONVERGED_BATCH = "converged_rank_batch";
+const CONVERGED_BIDIR_BATCH = "converged_bidir_rank_batch";
 const batchCost = { baseMs: 0.1, perItemUs: 6 };
+const bidirBatchCost = { baseMs: 0.3, perItemUs: 18 };
 const batchRecipes = [
   createConvergedRerankGraph(),
   createConvergedRerankGraph({ id: "converged-bounded-v1", execution: "bounded" }),
   createConvergedRerankGraph({ id: "converged-columns-v1", execution: "bounded", columnar: true }),
+  CONVERGED_BIDIR_CROSS_RERANK_GRAPH,
+  CONVERGED_BIDIR_CROSS_V2_GRAPH,
+  CONVERGED_BIDIR_CROSS_V3_GRAPH,
 ];
-interface BatchRequest extends RankRequest {
-  recipe: number;
-  limit?: number;
-  profile: boolean;
+const FIRST_BIDIR_RECIPE = 3;
+interface BatchRequest {
+  readonly frame: CandidateFrame;
+  readonly queryText: string;
+  readonly recipe: number;
+  readonly limit?: number;
+  readonly profile: boolean;
 }
-// Only an inline fallback can reuse the engine's existing memo. A cloned
-// request has a new identity and the worker normalizes its own input.
-const localVocabulary = new WeakMap<BatchRequest, RetrievalVocabulary>();
-function rankBatch(inputs: Readonly<Record<string, unknown>>) {
-  const { candidates, queryText, recipe, limit, profile } = inputs.default as BatchRequest;
+interface BatchReply {
+  readonly frameRanking: CandidateFrameRanking;
+  readonly times: [string, number][];
+  readonly counts: [string, number][];
+}
+// Only an inline fallback can reuse the engine's existing memo and warm SoA.
+// A cloned request has a new identity and the worker normalizes its own input.
+const localInlineFallback = new WeakMap<BatchRequest, () => BatchReply>();
+function rankBatch(inputs: Readonly<Record<string, unknown>>): BatchReply {
+  const req = inputs.default as BatchRequest;
+  const inline = localInlineFallback.get(req);
+  if (inline) return inline();
+  const { frame, queryText, recipe, limit, profile } = req;
   const times: [string, number][] = [];
   const counts: [string, number][] = [];
-  const trace = profile
-    ? Object.assign(
-        (name: string, value: number) => {
-          times.push([name, value]);
-        },
-        {
-          count: (name: string, value: number) => {
-            counts.push([name, value]);
-          },
-        },
-      )
-    : undefined;
+  const trace = profile ? createBatchTrace(times, counts) : undefined;
+  const unpacked = unpackCandidateFrame(frame);
   const ranking = rankGraphResult(
-    candidates,
+    unpacked.candidates,
     queryText,
     batchRecipes[recipe]!,
     trace,
-    localVocabulary.get(inputs.default as BatchRequest),
+    undefined,
     limit,
+    undefined,
+    unpacked.feedbackVectors,
+    unpacked.queryVector,
+    unpacked.vectorSoa,
+    undefined,
+    unpacked.precomputedWhiteScores,
+    undefined,
+    undefined,
+    unpacked.whiteningFrame,
   ) as ScoredRanking;
-  return { ranking, times, counts };
+  const { frameRanking, transferables } = packScoredRankingToFrame(unpacked.candidates, ranking);
+  return withWorkerTransferables({ frameRanking, times, counts }, transferables);
+}
+
+function createBatchTrace(times: [string, number][], counts: [string, number][]) {
+  return Object.assign(
+    (name: string, value: number) => {
+      times.push([name, value]);
+    },
+    {
+      count: (name: string, value: number) => {
+        counts.push([name, value]);
+      },
+    },
+  );
 }
 defineLocalWorkerOperator(CONVERGED_BATCH, rankBatch, import.meta.url);
+defineLocalWorkerOperator(CONVERGED_BIDIR_BATCH, rankBatch, import.meta.url);
 rankingRegistry.register(CONVERGED_BATCH, rankBatch, {
   effect: "pure",
   resources: { execution: "cpu" },
   costHint: batchCost,
+});
+rankingRegistry.register(CONVERGED_BIDIR_BATCH, rankBatch, {
+  effect: "pure",
+  resources: { execution: "cpu" },
+  costHint: bidirBatchCost,
 });
 const batchGraph: ComputeGraphSpec = {
   id: "converged-ranking-batch",
@@ -973,43 +1024,209 @@ const batchGraph: ComputeGraphSpec = {
   edges: [],
   output: "rank",
 };
+const bidirBatchGraph: ComputeGraphSpec = {
+  id: "converged-bidir-ranking-batch",
+  nodes: [{ id: "rank", op: CONVERGED_BIDIR_BATCH }],
+  edges: [],
+  output: "rank",
+};
 
-function batchRecipe(graph: ComputeGraphSpec, size: number) {
+function matchBatchRecipe(graph: ComputeGraphSpec): number {
   if (graph === CONSERVATIVE_SMOOTH_KSENSITIVE_RERANK_GRAPH) return -1;
-  const scheduler = getRuntimeScheduler();
-  if (
-    !scheduler.canPlaceBatch() ||
-    !scheduler.exceedsOffloadFloor(CONVERGED_BATCH, batchCost, size)
-  )
-    return -1;
   // Id alone cannot authorize substituting the worker's built-in graph.
   return batchRecipes.findIndex((r) => r.id === graph.id && isDeepStrictEqual(graph, r));
 }
 
-async function rankConvergedBatch(
-  request: BatchRequest,
-  trace?: EvaluationTrace,
-  vocabulary?: RetrievalVocabulary,
+function batchOpForRecipe(recipe: number): {
+  readonly op: string;
+  readonly cost: { baseMs: number; perItemUs: number };
+  readonly graph: ComputeGraphSpec;
+} {
+  return recipe >= FIRST_BIDIR_RECIPE
+    ? { op: CONVERGED_BIDIR_BATCH, cost: bidirBatchCost, graph: bidirBatchGraph }
+    : { op: CONVERGED_BATCH, cost: batchCost, graph: batchGraph };
+}
+
+interface BatchContextInputs {
+  readonly queryVector?: Float32Array;
+  readonly vectorSoa?: RerankContext["vectorSoa"];
+  readonly whiteningSoa?: RerankContext["whiteningSoa"];
+  readonly feedbackVectors?: RerankContext["feedbackVectors"];
+  readonly precomputedWhiteScores?: RerankContext["precomputedWhiteScores"];
+}
+
+function resolveBatchWhiteningSnapshot(
+  candidates: readonly RerankCandidate[],
+  inputs: BatchContextInputs,
 ) {
-  if (vocabulary) localVocabulary.set(request, vocabulary);
-  const profile = trace && traceGraphExecution(trace, "ranking.");
-  const { ranking, times, counts } = await executeComputeGraph<
-    BatchRequest,
-    ReturnType<typeof rankBatch>
-  >(batchGraph, rankingRegistry, request, undefined, undefined, undefined, profile?.diagnostics, {
-    itemEstimate: request.candidates.length,
+  const basisSoa = inputs.whiteningSoa ?? inputs.vectorSoa;
+  if (
+    inputs.precomputedWhiteScores ||
+    !inputs.queryVector?.length ||
+    !basisSoa ||
+    basisSoa.dimensions !== inputs.queryVector.length
+  ) {
+    return undefined;
+  }
+  return snapshotWhiteningFrame(basisSoa, candidates, inputs.queryVector.length);
+}
+
+function forwardBatchTrace(
+  trace: EvaluationTrace | undefined,
+  times: readonly [string, number][],
+  counts: readonly [string, number][],
+): void {
+  if (!trace) return;
+  for (const [name, value] of times) trace(name, value);
+  for (const [name, value] of counts) trace.count?.(name, value);
+}
+
+function runInlineBatchFallback(
+  candidates: readonly RerankCandidate[],
+  queryText: string,
+  recipe: number,
+  limit: number | undefined,
+  profile: boolean,
+  vocabulary: RetrievalVocabulary | undefined,
+  contextInputs: BatchContextInputs,
+): BatchReply {
+  const times: [string, number][] = [];
+  const counts: [string, number][] = [];
+  const trace = profile ? createBatchTrace(times, counts) : undefined;
+  const ranking = rankGraphResult(
+    candidates,
+    queryText,
+    batchRecipes[recipe]!,
+    trace,
+    vocabulary,
+    limit,
+    undefined,
+    contextInputs.feedbackVectors,
+    contextInputs.queryVector,
+    contextInputs.vectorSoa,
+    undefined,
+    contextInputs.precomputedWhiteScores,
+    undefined,
+    contextInputs.whiteningSoa,
+  ) as ScoredRanking;
+  const { frameRanking } = packScoredRankingToFrame(candidates, ranking);
+  return { frameRanking, times, counts };
+}
+
+async function rankConvergedBatch(
+  candidates: readonly RerankCandidate[],
+  queryText: string,
+  recipe: number,
+  limit: number | undefined,
+  trace: EvaluationTrace | undefined,
+  vocabulary: RetrievalVocabulary | undefined,
+  contextInputs: BatchContextInputs,
+) {
+  const whiteningSnapshot = resolveBatchWhiteningSnapshot(candidates, contextInputs);
+  const { frame, transferables } = packCandidateFrame(candidates, {
+    queryVector: contextInputs.queryVector,
+    vectorSoa: contextInputs.vectorSoa,
+    feedbackVectors: contextInputs.feedbackVectors,
+    precomputedWhiteScores: contextInputs.precomputedWhiteScores,
+    whiteningSnapshot,
   });
+  const request: BatchRequest = withWorkerTransferables(
+    { frame, queryText, recipe, limit, profile: !!trace },
+    transferables,
+  );
+  localInlineFallback.set(request, () =>
+    runInlineBatchFallback(
+      candidates,
+      queryText,
+      recipe,
+      limit,
+      !!trace,
+      vocabulary,
+      contextInputs,
+    ),
+  );
+  const spec = batchOpForRecipe(recipe).graph;
+  const profile = trace && traceGraphExecution(trace, "ranking.");
+  const { frameRanking, times, counts } = await executeComputeGraph<BatchRequest, BatchReply>(
+    spec,
+    rankingRegistry,
+    request,
+    undefined,
+    undefined,
+    undefined,
+    profile?.diagnostics,
+    { itemEstimate: candidates.length },
+  );
   profile?.report();
-  for (const [name, value] of times) trace?.(name, value);
-  for (const [name, value] of counts) trace?.count?.(name, value);
-  const ordered = applyScoredRanking(request.candidates, ranking, request.limit);
-  return request.limit === undefined ? ordered : ordered.slice(0, request.limit);
+  forwardBatchTrace(trace, times, counts);
+  return applyCandidateFrameRanking(candidates, frameRanking, limit);
 }
 
 function builtinRanking(queryNeeds: RerankContext["queryNeeds"], size: number) {
   return (
     !queryNeeds && size >= 2 && RERANK_COMPUTE_REGISTRY.generation === builtinRankingGeneration
   );
+}
+
+function selectConvergedBatchRecipe(
+  graph: ComputeGraphSpec,
+  size: number,
+  sharedScan: unknown,
+  datafusionVectors: unknown,
+): number {
+  if (datafusionVectors) return -1;
+  const recipe = matchBatchRecipe(graph);
+  if (recipe < 0) return -1;
+  const target = batchOpForRecipe(recipe);
+  const scheduler = getRuntimeScheduler();
+  if (sharedScan && !scheduler.hasIdleWorker(target.op)) return -1;
+  const approxPayloadBytes = size * 180 + 512;
+  return scheduler.canOffloadBatch(target.op, target.cost, size, approxPayloadBytes) ? recipe : -1;
+}
+
+function shouldYieldForWorkerReply(
+  builtin: boolean,
+  sharedScan: unknown,
+  datafusionVectors: unknown,
+): boolean {
+  if (!builtin || sharedScan || datafusionVectors) return false;
+  const scheduler = getRuntimeScheduler();
+  return (
+    scheduler.isThroughputPipelineActive() &&
+    scheduler.hasConcurrentForegroundWork() &&
+    !scheduler.hasIdleWorker(CONVERGED_BIDIR_BATCH)
+  );
+}
+
+async function tryConvergedBatch(
+  candidates: readonly RerankCandidate[],
+  queryText: string,
+  graph: ComputeGraphSpec,
+  sharedScan: unknown,
+  datafusionVectors: unknown,
+  limit: number | undefined,
+  trace: EvaluationTrace | undefined,
+  vocabulary: RetrievalVocabulary | undefined,
+  contextInputs: BatchContextInputs,
+): Promise<RerankCandidate[] | undefined> {
+  if (shouldYieldForWorkerReply(true, sharedScan, datafusionVectors)) {
+    // Let libuv drain already-completed worker message events before deciding placement.
+    await new Promise<void>((resolve) => setImmediate(resolve));
+  }
+  // cjkPostings is only an optional inverted-index accelerator for full text scan.
+  const recipe = selectConvergedBatchRecipe(
+    graph,
+    candidates.length,
+    sharedScan,
+    datafusionVectors,
+  );
+  if (recipe < 0) {
+    if (!datafusionVectors && matchBatchRecipe(graph) >= 0) {
+      trace?.count?.("ranking.workerNodes", 0);
+    }
+    return undefined;
+  }
+  return rankConvergedBatch(candidates, queryText, recipe, limit, trace, vocabulary, contextInputs);
 }
 
 /** Search can share CPU placement across concurrent requests with larger candidate batches. */
@@ -1031,6 +1248,20 @@ export async function rankCandidatesForSearch(
 ): Promise<RerankCandidate[]> {
   const builtin = builtinRanking(queryNeeds, candidates.length);
   const sharedScan = vectorSoa && builtin && currentScan();
+  if (builtin) {
+    const batched = await tryConvergedBatch(
+      candidates,
+      queryText,
+      graph,
+      sharedScan,
+      datafusionVectors,
+      limit,
+      trace,
+      vocabulary,
+      { queryVector, vectorSoa, whiteningSoa, feedbackVectors, precomputedWhiteScores },
+    );
+    if (batched) return batched;
+  }
   if (sharedScan) {
     const result = await executeComputeGraph<
       readonly ScoredCandidateId[],
@@ -1053,15 +1284,6 @@ export async function rankCandidatesForSearch(
       terminalLimit: terminalDemand(graph, candidates, limit),
     });
     return orderedRanking(result, candidates, limit);
-  }
-  if (builtin) {
-    const recipe = batchRecipe(graph, candidates.length);
-    if (recipe >= 0)
-      return rankConvergedBatch(
-        { candidates, queryText, recipe, limit, profile: !!trace },
-        trace,
-        vocabulary,
-      );
   }
   if (
     !builtin ||

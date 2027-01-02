@@ -1,7 +1,7 @@
 import { performance } from "node:perf_hooks";
 import { pathToFileURL } from "node:url";
 import { parentPort, workerData } from "node:worker_threads";
-import { localWorkerOperator } from "./worker-pool.ts";
+import { extractWorkerTransferables, localWorkerOperator } from "./worker-pool.ts";
 
 interface WorkerMessage {
   readonly op: string;
@@ -10,6 +10,7 @@ interface WorkerMessage {
   readonly params: Readonly<Record<string, unknown>>;
   readonly background?: boolean;
   readonly moduleUrl?: string;
+  readonly sentEpochMs?: number;
 }
 
 const loadedModules = new Map<
@@ -44,6 +45,11 @@ if (parentPort) {
   void (async () => {
     await Promise.all(preloadModules.map((url) => import(url)));
     port.on("message", async (msg: WorkerMessage) => {
+      const recvEpochMs = performance.timeOrigin + performance.now();
+      const sendIpcMs =
+        typeof msg.sentEpochMs === "number"
+          ? Math.max(0, recvEpochMs - msg.sentEpochMs)
+          : undefined;
       try {
         const fn = msg.moduleUrl ? await loadModule(msg.moduleUrl) : localWorkerOperator(msg.op);
         if (!fn) throw new Error(`Unknown worker operator: ${msg.op}`);
@@ -52,12 +58,16 @@ if (parentPort) {
         const work = fn(msg.inputs, msg.context, msg.params);
         const cpu = process.threadCpuUsage(cpuStart);
         const value = await work;
-        port.postMessage({
+        const reply = {
           ok: true,
           value,
           cpuMs: (cpu.user + cpu.system) / 1000,
           executionMs: performance.now() - start,
-        });
+          ...(sendIpcMs !== undefined ? { sendIpcMs } : {}),
+        };
+        const transfers = extractWorkerTransferables(value);
+        if (transfers?.length) port.postMessage(reply, transfers);
+        else port.postMessage(reply);
       } catch (error) {
         port.postMessage({
           ok: false,

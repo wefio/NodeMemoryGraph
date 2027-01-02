@@ -348,6 +348,52 @@ function buildSegmentPrefix(seg: VectorSegment, prefixDims: number, dims: number
   }
 }
 
+function buildFlatSegment(
+  ids: readonly string[],
+  flat: Float32Array,
+  mask: Uint8Array,
+  dimensions: number,
+  cap: number,
+  pageBytes: number,
+  exactMean?: Float64Array,
+) {
+  const idToLoc = new Map<string, VectorLocation>();
+  const alive = new Uint8Array(cap);
+  let aliveCount = 0;
+  for (let i = 0; i < ids.length; i++) {
+    if (!mask[i]) continue;
+    const prev = idToLoc.get(ids[i]!);
+    if (prev) alive[prev.slot] = 0;
+    else aliveCount += 1;
+    alive[i] = 1;
+    idToLoc.set(ids[i]!, { segIdx: 0, slot: i });
+  }
+  const sumVec = new Float64Array(dimensions);
+  if (exactMean && exactMean.length === dimensions) {
+    for (let d = 0; d < dimensions; d++) sumVec[d] = exactMean[d]! * aliveCount;
+  } else {
+    for (let i = 0; i < ids.length; i++) {
+      if (!alive[i]) continue;
+      const off = i * dimensions;
+      for (let d = 0; d < dimensions; d++) sumVec[d] = sumVec[d]! + flat[off + d]!;
+    }
+  }
+  const seg: VectorSegment = {
+    baseBytes: pageBytes,
+    capacity: cap,
+    count: ids.length,
+    aliveCount,
+    alive,
+    eventTimes: new Float64Array(cap).fill(Number.NaN),
+    minEventTime: Number.POSITIVE_INFINITY,
+    maxEventTime: Number.NEGATIVE_INFINITY,
+    hasUnknownTime: aliveCount > 0,
+    flat,
+    sumVec,
+  };
+  return { seg, idToLoc, aliveCount };
+}
+
 function emptyTopK(): TopKResult {
   return { candIdx: new Int32Array(0), scores: new Float64Array(0), count: 0, stage2Evaluated: 0 };
 }
@@ -386,6 +432,46 @@ export class SegmentedVectorSoa {
     // Flat rows, alive flags, event times and Float64 sums. Check before allocating.
     this.#pageBytes = segCap * (this.dimensions * 4 + 1 + 8) + this.dimensions * 8;
     this.maxBytes = options.maxBytes ?? DEFAULT_SOA_MAX_BYTES;
+  }
+
+  /** Wrap an already-normalized flat vector slab as a single segment in O(N) without copying. */
+  static fromNormalizedFlat(
+    ids: readonly string[],
+    flat: Float32Array,
+    mask: Uint8Array,
+    dimensions: number,
+    exactMean?: Float64Array,
+  ): SegmentedVectorSoa {
+    const cap = Math.max(1, ids.length);
+    const pageBytes = cap * (dimensions * 4 + 1 + 8) + dimensions * 8;
+    const soa = new SegmentedVectorSoa({
+      dimensions,
+      segmentCapacity: cap,
+      maxBytes: Math.max(DEFAULT_SOA_MAX_BYTES, pageBytes * 2),
+    });
+    if (ids.length === 0) return soa;
+    const { seg, idToLoc, aliveCount } = buildFlatSegment(
+      ids,
+      flat,
+      mask,
+      dimensions,
+      cap,
+      pageBytes,
+      exactMean,
+    );
+    soa.#segments = [seg];
+    soa.#idToLoc = idToLoc;
+    soa.#tailSegIdx = 0;
+    soa.#liveSegmentCount = 1;
+    soa.#totalSlots = ids.length;
+    soa.#aliveCount = aliveCount;
+    soa.#mutationVersion = 1;
+    soa.#reservedBytes = pageBytes;
+    if (exactMean && exactMean.length === dimensions) {
+      const baseMean = soa.computeMean.bind(soa);
+      soa.computeMean = (subIds?: readonly string[]) => (subIds ? baseMean(subIds) : exactMean);
+    }
+    return soa;
   }
 
   get aliveCount(): number {

@@ -26,11 +26,41 @@ export function localWorkerOperator(op: string): WorkerOperator | undefined {
   return workerOperators.get(op);
 }
 
+export const WORKER_TRANSFERABLES = Symbol.for("nmg.workerTransferables");
+
+/** Attach zero-copy transferable buffers without exposing them to structured-clone property walks. */
+export function withWorkerTransferables<T extends object>(
+  value: T,
+  transferables: readonly ArrayBuffer[],
+): T {
+  if (transferables.length === 0) return value;
+  Object.defineProperty(value, WORKER_TRANSFERABLES, {
+    value: [...transferables],
+    enumerable: false,
+    configurable: true,
+    writable: true,
+  });
+  return value;
+}
+
+/** Extract deduplicated non-detached ArrayBuffers attached to a worker payload or reply. */
+export function extractWorkerTransferables(value: unknown): ArrayBuffer[] | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const raw = (value as { [WORKER_TRANSFERABLES]?: unknown })[WORKER_TRANSFERABLES];
+  if (!Array.isArray(raw) || raw.length === 0) return undefined;
+  const seen = new Set<ArrayBuffer>();
+  for (const item of raw) {
+    if (item instanceof ArrayBuffer && item.byteLength > 0) seen.add(item);
+  }
+  return seen.size > 0 ? [...seen] : undefined;
+}
+
 export interface WorkerTaskRequest {
   readonly op: string;
   readonly inputs: Readonly<Record<string, unknown>>;
   readonly context: unknown;
   readonly params: Readonly<Record<string, unknown>>;
+  readonly transferables?: readonly ArrayBuffer[];
   readonly background?: boolean;
   readonly moduleUrl?: string;
 }
@@ -77,6 +107,7 @@ interface WorkerReply {
   readonly error?: string;
   readonly cpuMs: number;
   readonly executionMs: number;
+  readonly sendIpcMs?: number;
 }
 
 function makeWorker(): Worker {
@@ -94,36 +125,86 @@ function makeWorker(): Worker {
 }
 
 /** Price a plain data transfer without allocating a serialized copy or invoking accessors. */
+function isSharedBuffer(value: unknown): value is SharedArrayBuffer {
+  return typeof SharedArrayBuffer !== "undefined" && value instanceof SharedArrayBuffer;
+}
+
+function priceBinaryValue(
+  value: ArrayBuffer | SharedArrayBuffer | ArrayBufferView,
+  transferred: Set<ArrayBufferLike> | undefined,
+  seen: Set<object>,
+): number {
+  if (isSharedBuffer(value)) return 16;
+  const buffer = ArrayBuffer.isView(value) ? value.buffer : value;
+  if (isSharedBuffer(buffer)) return 16;
+  if (transferred?.has(buffer)) {
+    if (seen.has(buffer)) return 0;
+    seen.add(buffer);
+    return 32;
+  }
+  return value.byteLength + 16;
+}
+
+function primitivePayloadBytes(value: unknown): number | undefined {
+  if (value === null || value === undefined || typeof value === "boolean") return 1;
+  if (typeof value === "number") return 8;
+  if (typeof value === "string") return Buffer.byteLength(value) + 4;
+  return undefined;
+}
+
+function isBinaryTransferValue(
+  value: object,
+): value is ArrayBuffer | SharedArrayBuffer | ArrayBufferView {
+  return value instanceof ArrayBuffer || isSharedBuffer(value) || ArrayBuffer.isView(value);
+}
+
+function visitPlainEntries(
+  value: object,
+  isRoot: boolean,
+  onEntry: (keyBytes: number, item: unknown) => boolean,
+): boolean {
+  const entries = transferableEntries(value);
+  if (!entries) return false;
+  for (const [key, item] of entries) {
+    if (isRoot && key === "transferables") continue;
+    if (!onEntry(Buffer.byteLength(key) + 4, item)) return false;
+  }
+  return true;
+}
+
 export function estimateWorkerPayloadBytes(request: WorkerTaskRequest): number | undefined {
   const seen = new Set<object>();
+  const transferred = request.transferables?.length
+    ? new Set<ArrayBufferLike>(request.transferables)
+    : undefined;
   let bytes = 0;
-  const visit = (value: unknown, depth: number): boolean => {
+  const visit = (value: unknown, depth: number, isRoot: boolean): boolean => {
     if (depth > 32 || bytes > 2 ** 20) return false;
-    if (value === null || value === undefined || typeof value === "boolean") {
-      bytes += 1;
+    const primBytes = primitivePayloadBytes(value);
+    if (primBytes !== undefined) {
+      bytes += primBytes;
       return true;
     }
-    if (typeof value === "number" || typeof value === "string") {
-      bytes += typeof value === "number" ? 8 : Buffer.byteLength(value) + 4;
-      return true;
+    if (typeof value !== "object" || value === null) return false;
+    if (isBinaryTransferValue(value)) {
+      bytes += priceBinaryValue(value, transferred, seen);
+      return bytes <= 2 ** 20;
     }
-    if (typeof value !== "object" || !plainTransferObject(value)) return false;
+    if (!plainTransferObject(value)) return false;
     if (seen.has(value)) return true;
     seen.add(value);
-    const entries = transferableEntries(value);
-    if (!entries) return false;
-    for (const [key, item] of entries) {
-      bytes += Buffer.byteLength(key) + 4;
-      if (!visit(item, depth + 1)) return false;
-    }
-    return true;
+    return visitPlainEntries(value, isRoot, (keyBytes, item) => {
+      bytes += keyBytes;
+      return visit(item, depth + 1, false);
+    });
   };
-  return visit(request, 0) ? bytes : undefined;
+  return visit(request, 0, true) ? bytes : undefined;
 }
 
 function transferableEntries(value: object): Array<[string, unknown]> | undefined {
   const entries: Array<[string, unknown]> = [];
   for (const key of Reflect.ownKeys(value)) {
+    if (key === WORKER_TRANSFERABLES) continue;
     const descriptor = Object.getOwnPropertyDescriptor(value, key)!;
     if (Array.isArray(value) && key === "length") continue;
     if (typeof key !== "string" || !descriptor.enumerable || !("value" in descriptor)) return;
@@ -141,15 +222,58 @@ export class LocalWorkerThreadPool implements RuntimeWorker {
   readonly id: string;
   readonly kind = "worker_thread" as const;
   readonly maxWorkers: number;
+  private minWarmWorkers: number;
   private readonly slots = new Set<WorkerSlot>();
   private readonly queue: WorkerCall[] = [];
   private nextId = 0;
   private startupEstimateMs = 35;
+  private taskEstimateMs = 8;
   private closed = false;
 
-  constructor(options: { readonly id?: string; readonly maxWorkers?: number } = {}) {
+  constructor(
+    options: {
+      readonly id?: string;
+      readonly maxWorkers?: number;
+      readonly minWarmWorkers?: number;
+    } = {},
+  ) {
     this.id = options.id ?? "local-worker-pool";
     this.maxWorkers = Math.max(1, Math.floor(options.maxWorkers ?? 2));
+    this.minWarmWorkers = Math.min(
+      this.maxWorkers,
+      Math.max(0, Math.floor(options.minWarmWorkers ?? 0)),
+    );
+    this.ensureWarmWorkers();
+  }
+
+  /** Retain and pre-spawn up to `count` ready worker threads (unref'd when idle). */
+  warmup(count = this.maxWorkers): void {
+    if (this.closed) return;
+    const target = Math.min(this.maxWorkers, Math.max(0, Math.floor(count)));
+    if (target > this.minWarmWorkers) this.minWarmWorkers = target;
+    this.ensureWarmWorkers();
+  }
+
+  hasWarmWorkers(): boolean {
+    return this.minWarmWorkers > 0 && this.slots.size > 0;
+  }
+
+  hasIdleReadySlot(): boolean {
+    if (this.queue.length > 0) return false;
+    for (const slot of this.slots) {
+      if (slot.ready && !slot.stopping && !slot.active) return true;
+    }
+    return false;
+  }
+
+  private ensureWarmWorkers(): void {
+    while (!this.closed && this.slots.size < this.minWarmWorkers) {
+      try {
+        this.spawn();
+      } catch {
+        break;
+      }
+    }
   }
 
   get capacity(): number {
@@ -171,8 +295,20 @@ export class LocalWorkerThreadPool implements RuntimeWorker {
   }
 
   estimatedQueueWaitMs(_payloadBytes: number): number {
-    for (const slot of this.slots) if (slot.ready && !slot.stopping && !slot.active) return 0;
-    return this.startupEstimateMs + this.queue.length;
+    let readyCount = 0;
+    let soonestMs = Number.POSITIVE_INFINITY;
+    const now = performance.now();
+    for (const slot of this.slots) {
+      if (!slot.ready || slot.stopping) continue;
+      readyCount += 1;
+      if (!slot.active) return 0;
+      const remaining = Math.max(0.5, this.taskEstimateMs - (now - slot.active.startedAt));
+      if (remaining < soonestMs) soonestMs = remaining;
+    }
+    if (readyCount === 0 || this.slots.size < this.maxWorkers) {
+      return this.startupEstimateMs + this.queue.length * this.taskEstimateMs;
+    }
+    return soonestMs + (this.queue.length * this.taskEstimateMs) / readyCount;
   }
 
   execute(request: WorkerTaskRequest, signal?: AbortSignal): Promise<WorkerTaskResponse> {
@@ -250,9 +386,9 @@ export class LocalWorkerThreadPool implements RuntimeWorker {
     }
     slot.worker.unref();
     this.pump();
-    if (!slot.active) {
+    if (!slot.active && this.slots.size > this.minWarmWorkers) {
       slot.idleTimer = setTimeout(() => {
-        void this.stop(slot);
+        if (!slot.active && this.slots.size > this.minWarmWorkers) void this.stop(slot);
       }, 15_000);
       slot.idleTimer.unref?.();
     }
@@ -268,12 +404,20 @@ export class LocalWorkerThreadPool implements RuntimeWorker {
       this.reject(call, new Error(message.error ?? "Worker task failed"));
       return;
     }
+    if (Number.isFinite(message.executionMs) && message.executionMs > 0) {
+      this.taskEstimateMs = 0.8 * this.taskEstimateMs + 0.2 * message.executionMs;
+    }
     call.signal?.removeEventListener("abort", call.cancel);
+    const wallIpcMs = Math.max(0, performance.now() - startedAt - message.executionMs);
+    const ipcMs =
+      typeof message.sendIpcMs === "number"
+        ? Math.min(wallIpcMs, message.sendIpcMs + 0.15)
+        : wallIpcMs;
     call.resolve({
       value: message.value,
       cpuMs: message.cpuMs,
       executionMs: message.executionMs,
-      ipcMs: Math.max(0, performance.now() - startedAt - message.executionMs),
+      ipcMs,
       queueMs: startedAt - call.enqueuedAt,
       workerId: slot.id,
     });
@@ -302,7 +446,19 @@ export class LocalWorkerThreadPool implements RuntimeWorker {
     slot.active = { call, startedAt: performance.now() };
     slot.worker.ref();
     try {
-      slot.worker.postMessage(call.request);
+      const sentEpochMs = performance.timeOrigin + performance.now();
+      const transfers = call.request.transferables;
+      const wire = {
+        op: call.request.op,
+        inputs: call.request.inputs,
+        context: call.request.context,
+        params: call.request.params,
+        sentEpochMs,
+        ...(call.request.background !== undefined ? { background: call.request.background } : {}),
+        ...(call.request.moduleUrl !== undefined ? { moduleUrl: call.request.moduleUrl } : {}),
+      };
+      if (transfers?.length) slot.worker.postMessage(wire, [...transfers]);
+      else slot.worker.postMessage(wire);
     } catch (error) {
       slot.active = undefined;
       slot.worker.unref();
