@@ -150,7 +150,10 @@ test("withQueryCache exposes hit/miss and size telemetry via queryCacheSnapshot"
     },
   });
 
-  await cached.embedQueries(["alpha", "beta"]);
+  let cacheHits = 0;
+  const options = { onQueryCacheHit: () => cacheHits++ };
+  await cached.embedQueries(["alpha", "beta"], options);
+  assert.equal(cacheHits, 0);
   assert.deepEqual(
     {
       size: cached.queryCacheSnapshot!().size,
@@ -161,7 +164,9 @@ test("withQueryCache exposes hit/miss and size telemetry via queryCacheSnapshot"
     { size: 2, hits: 0, misses: 2, providerCalls: 2 },
   );
 
-  await cached.embedQueries(["alpha", "beta"]);
+  const hit = cached.embedQueries(["alpha", "beta"], options);
+  assert.equal(cacheHits, 1, "a full hit is known before the caller schedules concurrent work");
+  await hit;
   assert.deepEqual(
     {
       size: cached.queryCacheSnapshot!().size,
@@ -171,6 +176,8 @@ test("withQueryCache exposes hit/miss and size telemetry via queryCacheSnapshot"
     },
     { size: 2, hits: 2, misses: 2, providerCalls: 2 },
   );
+  await cached.embedQueries(["alpha", "gamma"], options);
+  assert.equal(cacheHits, 1, "a partial hit still contacts the provider");
 });
 
 test("model card derives backfill limit, chunk concurrency, and scheduler background concurrency", () => {

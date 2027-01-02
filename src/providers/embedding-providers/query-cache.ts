@@ -124,7 +124,7 @@ export function withQueryCache(
           vectorsByText.set(text, vector);
           cache.set(missingKeys[index]!, vector);
         });
-      }
+      } else if (inputs.length) options?.onQueryCacheHit?.();
       return inputs.map((text) => [...vectorsByText.get(text)!]);
     },
     ...(client.embedQueryWithDocuments
@@ -137,7 +137,10 @@ export function withQueryCache(
             options?.signal?.throwIfAborted();
             const key = cacheKey(query);
             const cached = cache.get(key);
-            if (cached) return { query: [...cached], documents: [] };
+            if (cached) {
+              options?.onQueryCacheHit?.();
+              return { query: [...cached], documents: [] };
+            }
             const result = await client.embedQueryWithDocuments!(query, documents, options);
             options?.signal?.throwIfAborted();
             cache.set(key, result.query);

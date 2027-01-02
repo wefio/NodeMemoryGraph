@@ -244,6 +244,11 @@ export interface PrecomputedLexicalHits {
   >;
 }
 
+/** Opaque, request-local handle. Only the backend that prepared it can reuse the scores. */
+export interface PrecomputedProgressiveLexical {
+  readonly revision: number;
+}
+
 export interface MemoryBackend {
   /** Opt in only for stable read transactions over a shared projection. */
   readonly sharedScanRows?: number;
@@ -256,6 +261,10 @@ export interface MemoryBackend {
     view: MemoryReadView,
     query: MemoryEntityQuery & { text: string },
   ): PrecomputedLexicalHits;
+  precomputeProgressiveLexical?(
+    view: MemoryReadView,
+    query: MemoryEntityQuery & { text: string },
+  ): PrecomputedProgressiveLexical | undefined;
   adjacentSources?(
     view: MemoryReadView,
     source: HistoryRecord,
@@ -361,6 +370,7 @@ export interface MemoryVectorQuery {
   vector: readonly number[];
   mode: "vector" | "hybrid";
   readonly precomputedLexical?: PrecomputedLexicalHits;
+  readonly precomputedProgressiveLexical?: PrecomputedProgressiveLexical;
 }
 
 export interface MemoryVectorDocument {

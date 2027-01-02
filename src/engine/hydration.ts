@@ -37,6 +37,7 @@ import type {
   SourceNeighbor,
 } from "../backends/backend.ts";
 import { searchableMemory, unboundMemoryNode } from "./model.ts";
+import { eventWindowEnd, eventWindowStart } from "./event-time.ts";
 import type { ImplicitCfNeighbor } from "./operators/implicit-cf-graph.ts";
 import type { RegisterShiftOptions } from "./operators/query-register-shift.ts";
 
@@ -320,6 +321,23 @@ export async function searchNodeIds(
   return nodes.flatMap((node) =>
     node.kind === "node" && node.value.canonicalName === nodeName ? [node.value.id] : [],
   );
+}
+
+/** Resolve identical filters against each snapshot, including node names and date-only bounds. */
+export async function searchBaseQuery(
+  port: MemorySnapshotPort,
+  options: MemoryQueryOptions,
+): Promise<MemoryEntityQuery> {
+  return {
+    kind: "memory",
+    nodeIds: await searchNodeIds(port, options.nodeName),
+    scope: options.scope,
+    excludeScope: options.excludeScope,
+    sessionId: options.sessionId,
+    eventTimeFrom: eventWindowStart(options.eventTimeFrom) ?? undefined,
+    eventTimeTo: eventWindowEnd(options.eventTimeTo) ?? undefined,
+    limit: 512,
+  };
 }
 
 function hydrationPage(port: MemorySnapshotPort, kind: "node" | "history", ids: string[]) {

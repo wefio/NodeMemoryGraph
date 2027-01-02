@@ -140,11 +140,16 @@ test("withQueryCache returns cached query without HTTP call for embedQueryWithDo
   const cached = withQueryCache(
     new OpenAIEmbeddingClient({ baseUrl, profile: "plain", batchSize: 4 }),
   );
-  const first = await cached.embedQueryWithDocuments!("cached q", ["doc 1"]);
+  let cacheHits = 0;
+  const options = { onQueryCacheHit: () => cacheHits++ };
+  const first = await cached.embedQueryWithDocuments!("cached q", ["doc 1"], options);
+  assert.equal(cacheHits, 0);
   assert.equal(requests.length, 1);
   assert.deepEqual(first.query, [0]);
   assert.deepEqual(first.documents, [[1]]);
-  const second = await cached.embedQueryWithDocuments!("cached q", ["doc 2"]);
+  const hit = cached.embedQueryWithDocuments!("cached q", ["doc 2"], options);
+  assert.equal(cacheHits, 1);
+  const second = await hit;
   assert.equal(requests.length, 1);
   assert.deepEqual(second.query, [0]);
   assert.deepEqual(second.documents, []);

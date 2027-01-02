@@ -5,9 +5,10 @@ import type {
   MemoryVectorQuery,
 } from "../../backends/backend.ts";
 import { saveEmbeddedDocuments } from "../../backends/vector-backfill.ts";
-import type { MemoryEngine } from "../../engine/engine.ts";
+import type { MemoryEngine, MemoryQueryOptions } from "../../engine/engine.ts";
 import type { MemoryInput } from "../../engine/model.ts";
 import type { EmbeddingClient } from "../../providers/embedding-provider.ts";
+import type { EmbeddingRequestOptions } from "../../providers/embedding-providers/types.ts";
 import {
   deriveBackfillLimitFromCard,
   estimateEmbeddingTokens,
@@ -491,34 +492,78 @@ export class HttpVectorBackfill {
     return this.options.allowBackfill !== false && this.options.asyncBackfill === true;
   }
 
-  async searchVector(text: string, caller?: AbortSignal): Promise<MemoryVectorQuery | undefined> {
+  async searchVector(
+    text: string,
+    caller?: AbortSignal,
+    options: MemoryQueryOptions = {},
+  ): Promise<MemoryVectorQuery | undefined> {
     const signal = caller ? AbortSignal.any([caller, this.lifetime.signal]) : this.lifetime.signal;
     signal.throwIfAborted();
     const { indexId } = this.client;
     const hasVectors = this.index.has(indexId);
-    if (!hasVectors && this.pendingVectorCount() === 0) return;
+    if (!hasVectors && (!this.client.embedQueryWithDocuments || this.pendingVectorCount() === 0))
+      return;
     try {
-      const vector = await this.embedQuery(text, hasVectors, signal);
+      const { vector, precomputedProgressiveLexical } = await this.queryWithLexicalPass(
+        text,
+        hasVectors,
+        options,
+        signal,
+      );
       signal.throwIfAborted();
       if (vector?.length && this.index.has(indexId, vector.length)) {
-        return { indexId, vector, mode: "hybrid" };
+        return { indexId, vector, mode: "hybrid", precomputedProgressiveLexical };
       }
     } catch (error) {
       if (signal.aborted || this.options.isDeferredEmbedding?.(error)) throw error;
     }
   }
 
+  private async queryWithLexicalPass(
+    text: string,
+    hasVectors: boolean,
+    options: MemoryQueryOptions,
+    signal: AbortSignal,
+  ) {
+    let cached = false;
+    const request = this.embedQuery(text, hasVectors, {
+      signal,
+      onQueryCacheHit: () => {
+        cached = true;
+      },
+    });
+    if (cached) return { vector: await request };
+
+    // A fetch promise can precede socket dispatch. Yield to the transport before
+    // synchronous SQLite work and skip the pass if the response is already here.
+    let lexical: ReturnType<MemoryEngine["precomputeProgressiveLexical"]> | undefined;
+    const timer = setTimeout(() => {
+      if (!signal.aborted) {
+        lexical = this.engine
+          .precomputeProgressiveLexical(text, { ...options, signal })
+          .catch(() => undefined);
+      }
+    }, 0);
+    try {
+      const vector = await request;
+      return { vector, precomputedProgressiveLexical: lexical && (await lexical) };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   private async embedQuery(
     text: string,
     hasVectors: boolean,
-    signal: AbortSignal,
+    request: EmbeddingRequestOptions & { signal: AbortSignal },
   ): Promise<number[] | undefined> {
     const { client } = this;
+    const { signal } = request;
     const cold = !hasVectors;
     const needsDocuments = cold || (this.options.asyncBackfill && this.pendingVectorCount() > 0);
     if (!client.embedQueryWithDocuments || !needsDocuments) {
       if (cold) return undefined;
-      const [vector] = await client.embedQueries([text], { signal });
+      const [vector] = await client.embedQueries([text], request);
       return vector;
     }
     const slots = (client.batchSize ?? 10) - 1;
@@ -529,7 +574,7 @@ export class HttpVectorBackfill {
       const result = await client.embedQueryWithDocuments(
         text,
         docs.map((doc) => doc.text),
-        { signal },
+        request,
       );
       if (docs.length) {
         await this.saveSeed(docs, result.documents, cold, signal);

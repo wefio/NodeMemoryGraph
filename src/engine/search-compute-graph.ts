@@ -11,7 +11,7 @@ import {
 } from "../compute/compute-graph.ts";
 import { traceGraphExecution } from "../compute/evaluation-timing.ts";
 import { dotF32 } from "../compute/vector-kernels.ts";
-import { calendarDay, eventWindowEnd, eventWindowStart, futureDueDays } from "./event-time.ts";
+import { calendarDay, futureDueDays } from "./event-time.ts";
 import { normalize } from "./memory-normalization.ts";
 import { recallTriggersFromStoredMarkers } from "../recall/recall-triggers.ts";
 import { hostTimeZone, queryEventWindow, referenceTimeZone } from "./advanced-query.ts";
@@ -44,7 +44,7 @@ import {
   inEventWindow,
   projectResultChains,
   searchLimit,
-  searchNodeIds,
+  searchBaseQuery,
   type MemoryQueryOptions,
   type MemorySnapshotPort,
   type SearchCandidate,
@@ -1762,8 +1762,8 @@ function buildSearchRegistry(): ComputeRegistry<MemorySnapshotPort> {
       if (!req.text.trim()) throw new Error("Search query is required");
       const limit = searchLimit(req.options.limit);
       boundedGraphHops(req.options.graphHops);
-      const eventTimeFrom = eventWindowStart(req.options.eventTimeFrom) ?? undefined;
-      const eventTimeTo = eventWindowEnd(req.options.eventTimeTo) ?? undefined;
+      const baseQuery = await searchBaseQuery(port, req.options);
+      const { eventTimeFrom, eventTimeTo } = baseQuery;
       const options = { ...req.options, eventTimeFrom, eventTimeTo };
       const callerNow = req.callerNow ?? port.now;
       let temporalWindow: { from?: string; to?: string } | undefined;
@@ -1773,16 +1773,6 @@ function buildSearchRegistry(): ComputeRegistry<MemorySnapshotPort> {
         const temporal = queryEventWindow(req.text, reference, zone);
         if (temporal.from || temporal.to) temporalWindow = temporal;
       }
-      const baseQuery: MemoryEntityQuery = {
-        kind: "memory",
-        nodeIds: await searchNodeIds(port, options.nodeName),
-        scope: options.scope,
-        excludeScope: options.excludeScope,
-        sessionId: options.sessionId,
-        eventTimeFrom,
-        eventTimeTo,
-        limit: 512,
-      };
       return {
         text: req.text,
         limit,

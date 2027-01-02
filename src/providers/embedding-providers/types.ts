@@ -3,6 +3,8 @@ import type { EmbeddingModelCard } from "../embedding-model-cards.ts";
 
 export interface EmbeddingRequestOptions {
   signal?: AbortSignal;
+  /** Called synchronously when the entire query request is served from the cache. */
+  onQueryCacheHit?: () => void;
   /** An optional lower parallelism bound for this call's document chunks. */
   chunkConcurrency?: number;
   /** Use an already verified format, but skip new probes on a latency-sensitive request. */
