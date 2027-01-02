@@ -699,7 +699,9 @@ test("CONVERGED_BIDIR_CROSS_V3_GRAPH offloads bit-identically via CandidateFrame
     ] as const) {
       // Seed deterministic CPU estimate per pool size (the dim=8 fixture runs in ~1ms).
       scheduler.costModel.observe("converged_bidir_rank_batch", {
-        cpuMs: 120,
+        cpuMs: 2_000,
+        serializedBytes: 1_000_000,
+        communicationMs: 0.1,
         itemCount: takeCount,
       });
       const { soa, candidates, queryVector } = buildOffloadCorpus(totalRows, 8);
@@ -767,7 +769,12 @@ test("CONVERGED_BIDIR_CROSS_V3_GRAPH offloads bit-identically via CandidateFrame
         ["干线", kyotoRows],
       ]),
     };
-    scheduler.costModel.observe("converged_bidir_rank_batch", { cpuMs: 120, itemCount: 48 });
+    scheduler.costModel.observe("converged_bidir_rank_batch", {
+      cpuMs: 2_000,
+      serializedBytes: 1_000_000,
+      communicationMs: 0.1,
+      itemCount: 48,
+    });
     const inlineCjk = rerankCandidatesWithGraph(
       cjkCandidates,
       "京都 新干线 sqlite",
