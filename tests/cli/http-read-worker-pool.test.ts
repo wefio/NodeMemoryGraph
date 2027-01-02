@@ -179,3 +179,142 @@ test("HttpReadWorkerPool handles AbortSignal for queued requests", async () => {
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("HttpReadWorkerPool shares fullSoa across multiple namespaces with 2 workers", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nmg-rw-multi-ns-"));
+  const dbPath = join(dir, "memory.sqlite");
+  const namespaces = Array.from({ length: 6 }, (_, i) => `http:ns-${i}`);
+  const backends = namespaces.map(
+    (ns) =>
+      new SqliteMemoryBackend(
+        dbPath,
+        ns,
+        false,
+        { storageMode: "progressive", sharedVectors: true },
+        true,
+        true,
+      ),
+  );
+  const engines = backends.map((b) => new MemoryEngine(b));
+  const pool = new HttpReadWorkerPool({
+    databasePath: dbPath,
+    workerCount: 2,
+    disableCandidateProjection: true,
+  });
+  const queryText = "shared vector pool checkpoint";
+  const client = makeFakeClient(77, [queryText]);
+  const inlineServices = engines.map(
+    (engine, i) =>
+      new HttpMemoryService(engine, client, {
+        namespace: namespaces[i]!,
+        asyncBackfill: false,
+      }),
+  );
+  const workerServices = engines.map(
+    (engine, i) =>
+      new HttpMemoryService(engine, client, {
+        namespace: namespaces[i]!,
+        asyncBackfill: false,
+        readWorkerPool: pool,
+      }),
+  );
+
+  try {
+    for (let nsIdx = 0; nsIdx < namespaces.length; nsIdx++) {
+      const engine = engines[nsIdx]!;
+      const backend = backends[nsIdx]!;
+      const saved = await engine.rememberMany(
+        Array.from({ length: 20 }, (_, i) => ({
+          statement: `ns-${nsIdx} item ${i}: shared vector pool checkpoint test`,
+          sourceActor: "user" as const,
+          memoryType: "event" as const,
+        })),
+      );
+      backend.vectorIndex.save(
+        INDEX_ID,
+        saved.map((rec) => ({
+          id: rec.memory.id,
+          statement: rec.memory.statement,
+          text: rec.memory.statement,
+        })),
+        saved.map((_, i) => makeVec(nsIdx * 100 + i + 1)),
+      );
+      const view = await backend.openRead();
+      try {
+        const state = backend.vectorIndex.exportSharedReadState(view, INDEX_ID, DIMS);
+        assert.ok(state?.progressive.fullSoa);
+        const seg0 = state.progressive.fullSoa.segments.find(Boolean);
+        assert.ok(seg0?.flat.buffer instanceof SharedArrayBuffer);
+      } finally {
+        await backend.closeRead(view);
+      }
+    }
+
+    const inlineResults = await Promise.all(
+      inlineServices.map((svc) => svc.searchSingleClause(queryText, 10)),
+    );
+    const workerResults = await Promise.all(
+      workerServices.map((svc) => svc.searchSingleClause(queryText, 10)),
+    );
+
+    for (let i = 0; i < namespaces.length; i++) {
+      assert.equal(workerResults[i]!.raw.retrieval?.mode, inlineResults[i]!.raw.retrieval?.mode);
+      assert.deepEqual(
+        workerResults[i]!.raw.results.map((r) => r.memory.id),
+        inlineResults[i]!.raw.results.map((r) => r.memory.id),
+      );
+      for (let j = 0; j < inlineResults[i]!.raw.results.length; j++) {
+        assert.ok(
+          Math.abs(
+            workerResults[i]!.raw.results[j]!.combinedScore -
+              inlineResults[i]!.raw.results[j]!.combinedScore,
+          ) < 1e-6,
+        );
+      }
+    }
+
+    const syncs = pool.stats().sharedSyncs;
+    assert.ok(syncs >= namespaces.length && syncs <= namespaces.length * 2);
+
+    // Pre-warm both workers for namespaces[1..5], then write to namespaces[0] ONLY.
+    // Connection-wide total_changes / data_version bumps must not churn unchanged namespaces.
+    for (let round = 0; round < 3; round++) {
+      await Promise.all(
+        workerServices.slice(1).map((svc) => svc.searchSingleClause(queryText, 10)),
+      );
+    }
+    const syncsBeforeNs0Write = pool.stats().sharedSyncs;
+    assert.ok(syncsBeforeNs0Write <= namespaces.length * 2);
+
+    const added = await engines[0]!.remember({
+      statement: "ns-0 extra write: shared vector pool checkpoint test",
+      sourceActor: "user",
+      memoryType: "event",
+    });
+    backends[0]!.vectorIndex.save(
+      INDEX_ID,
+      [
+        {
+          id: added.memory.id,
+          statement: added.memory.statement,
+          text: added.memory.statement,
+        },
+      ],
+      [makeVec(9001)],
+    );
+
+    const unchangedBefore = pool.stats().sharedSyncs;
+    for (let round = 0; round < 3; round++) {
+      await Promise.all(
+        workerServices.slice(1).map((svc) => svc.searchSingleClause(queryText, 10)),
+      );
+    }
+    // At most the initial sync for any ns[1..5] slot not yet visited by both workers; never > 2 * N.
+    assert.ok(pool.stats().sharedSyncs <= namespaces.length * 2);
+    assert.equal(pool.stats().sharedSyncs, unchangedBefore);
+  } finally {
+    await pool.close();
+    for (const backend of backends) await backend.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

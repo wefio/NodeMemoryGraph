@@ -134,13 +134,14 @@ export interface ProgressiveScreenStage {
 const DEFAULT_PROGRESSIVE_COARSE_K = 500;
 const DEFAULT_PROGRESSIVE_TOTAL_BITS: ProgressiveBitWidth = 8;
 const MAX_RECONSTRUCTED_CACHE_SLOTS = 2048;
+const MAX_ATTACHED_SHARED_RECONSTRUCTED_SLOTS = 512;
 const LARGE_CORPUS_WHITENING_SAMPLES = 1024;
 const MIN_DEBIAS_PAIRS = 16;
 
 interface ProgressiveHotCache {
-  readonly db: DatabaseSync;
-  readonly version: number;
-  readonly changes: number;
+  db: DatabaseSync;
+  version: number;
+  changes: number;
   readonly model: string;
   readonly rowCount: number;
   readonly maxSlot: number;
@@ -812,13 +813,12 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
 
   private isProgressiveCacheFresh(
     cur: ProgressiveHotCache | undefined,
-    db: DatabaseSync,
     model: string,
     rowCount: number,
     maxSlot: number,
   ): cur is ProgressiveHotCache {
     if (!cur || cur.model !== model || cur.epoch !== this.progressiveEpoch) return false;
-    return db !== this.db && cur.rowCount === rowCount && cur.maxSlot === maxSlot;
+    return cur.rowCount === rowCount && cur.maxSlot === maxSlot;
   }
 
   private isWriterProgressiveCacheFresh(
@@ -895,7 +895,14 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
       .get(this.namespace, model) as { n: number; max_slot: number };
     const rowCount = Number(stats.n);
     const maxSlot = Number(stats.max_slot);
-    if (this.isProgressiveCacheFresh(cur, db, model, rowCount, maxSlot)) return cur;
+    if (this.isProgressiveCacheFresh(cur, model, rowCount, maxSlot)) {
+      if (db === this.db && !db.isTransaction) {
+        cur.db = db;
+        cur.version = version;
+        cur.changes = changes;
+      }
+      return cur;
+    }
     const limit = currentResidentMemoryLimit();
     const maxBytes =
       typeof limit === "number" && Number.isFinite(limit) && limit > 0 ? limit : Infinity;
@@ -958,7 +965,13 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
     // reader rotation never churns the cached SharedArrayBuffer snapshot key.
     const db = this.db.isTransaction ? this.reader(view) : this.db;
     const cache = this.ensureProgressiveHot(db, model);
-    return cache ? this.buildSharedProgressiveState(cache) : undefined;
+    if (!cache) return undefined;
+    if (cache.snapshot.ids.length <= MAX_RECONSTRUCTED_CACHE_SLOTS) {
+      ensureSmallCorpusFullSoa(cache, this.progressiveStore, model, db);
+    } else {
+      ensureLargeCorpusSampleSoa(cache, this.progressiveStore, model, db);
+    }
+    return this.buildSharedProgressiveState(cache);
   }
 
   /** Attach an immutable SharedArrayBuffer progressive vector snapshot produced by the coordinator thread. */
@@ -1066,13 +1079,9 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
     const fullSoa = isSmallCorpus
       ? ensureSmallCorpusFullSoa(cache, this.progressiveStore, semantic.indexId, db)
       : undefined;
-    const reconstructed = fetchWithReconstructedCache(
-      cache,
-      this.progressiveStore,
-      semantic.indexId,
-      unionSlots,
-      db,
-    );
+    const reconstructed = fullSoa
+      ? readSlotsFromFullSoa(snapshot, fullSoa, unionSlots)
+      : fetchWithReconstructedCache(cache, this.progressiveStore, semantic.indexId, unionSlots, db);
     const materialized = materializeShortlistVectors(
       cache,
       unionSlots,
@@ -1490,13 +1499,9 @@ export class SqliteMemoryVectors implements MemoryVectorIndex {
       if (slot !== undefined) slots.push(slot);
     }
     if (slots.length === 0) return out;
-    const reconstructed = fetchWithReconstructedCache(
-      cache,
-      this.progressiveStore,
-      indexId,
-      slots,
-      db,
-    );
+    const reconstructed = cache.fullSoa
+      ? readSlotsFromFullSoa(cache.snapshot, cache.fullSoa, slots)
+      : fetchWithReconstructedCache(cache, this.progressiveStore, indexId, slots, db);
     for (const slot of slots) {
       const row = cache.snapshot.slotToRow.get(slot);
       const vec = reconstructed.get(slot);
@@ -2096,9 +2101,28 @@ function ensureSmallCorpusFullSoa(
 ): SegmentedVectorSoa {
   if (cache.fullSoa) return cache.fullSoa;
   const { snapshot } = cache;
-  const reconstructed = fetchWithReconstructedCache(cache, store, model, snapshot.slots, db);
+  // Shared mode publishes fullSoa as the single immutable copy (RCU drops the cache on writes).
+  const reconstructed = cache.shared
+    ? store.reconstructSlots(model, snapshot, snapshot.slots, db)
+    : fetchWithReconstructedCache(cache, store, model, snapshot.slots, db);
   cache.fullSoa = buildFullProgressiveSoa(snapshot, reconstructed, cache.shared);
   return cache.fullSoa;
+}
+
+function readSlotsFromFullSoa(
+  snapshot: ProgressiveHotSnapshot,
+  fullSoa: SegmentedVectorSoa,
+  slots: readonly number[],
+): Map<number, Float32Array> {
+  const out = new Map<number, Float32Array>();
+  for (let i = 0; i < slots.length; i++) {
+    const slot = slots[i]!;
+    const row = snapshot.slotToRow.get(slot);
+    if (row === undefined) continue;
+    const vec = fullSoa.vectorView(snapshot.ids[row]!);
+    if (vec) out.set(slot, vec);
+  }
+  return out;
 }
 
 function materializeShortlistVectors(
@@ -2160,9 +2184,12 @@ function fetchWithReconstructedCache(
   }
   if (missing.length === 0) return out;
   const loaded = store.reconstructSlots(model, cache.snapshot, missing, db);
+  const maxSlots = cache.attachedShared
+    ? MAX_ATTACHED_SHARED_RECONSTRUCTED_SLOTS
+    : MAX_RECONSTRUCTED_CACHE_SLOTS;
   for (const [slot, vec] of loaded) {
     out.set(slot, vec);
-    if (cache.reconstructedCache.size >= MAX_RECONSTRUCTED_CACHE_SLOTS) {
+    if (cache.reconstructedCache.size >= maxSlots) {
       const oldest = cache.reconstructedCache.keys().next().value;
       if (oldest !== undefined) {
         const oldVec = cache.reconstructedCache.get(oldest);

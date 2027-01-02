@@ -1,10 +1,15 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
+import { SqliteMemoryBackend } from "../../../src/backends/sqlite/sqlite-backend.ts";
 import {
   ProgressiveBinaryMatrix,
   encodeProgressiveVector,
 } from "../../../src/compute/progressive-vectors.ts";
 import { SegmentedVectorSoa } from "../../../src/compute/segmented-vector-soa.ts";
+import { MemoryEngine } from "../../../src/engine/engine.ts";
 
 function makeVec(seed: number, dims: number): Float32Array {
   const vec = new Float32Array(dims);
@@ -89,4 +94,87 @@ test("ProgressiveBinaryMatrix shared snapshot preserves exact scores and reuses 
   const momB = hydrated.scoreAll(query, scoresB);
   assert.deepEqual(Array.from(scoresB), Array.from(scoresA));
   assert.deepEqual(momB, momA);
+});
+
+test("SqliteMemoryVectors exportSharedReadState shares fullSoa and avoids private reconstructedCache", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nmg-shared-fullsoa-"));
+  const dbPath = join(dir, "memory.sqlite");
+  const namespace = "http:fullsoa";
+  const dims = 128;
+  const indexId = "test-embed-128";
+  const coordinator = new SqliteMemoryBackend(
+    dbPath,
+    namespace,
+    false,
+    { storageMode: "progressive", sharedVectors: true },
+    true,
+    true,
+  );
+  const attached = new SqliteMemoryBackend(
+    dbPath,
+    namespace,
+    false,
+    { storageMode: "progressive", sharedVectors: true },
+    true,
+    true,
+  );
+  const engine = new MemoryEngine(coordinator);
+  try {
+    const saved = await engine.rememberMany(
+      Array.from({ length: 32 }, (_, i) => ({
+        statement: `Shared fullSoa note ${i}: memory retrieval latency`,
+        sourceActor: "user" as const,
+        memoryType: "event" as const,
+      })),
+    );
+    coordinator.vectorIndex.save(
+      indexId,
+      saved.map((rec) => ({
+        id: rec.memory.id,
+        statement: rec.memory.statement,
+        text: rec.memory.statement,
+      })),
+      saved.map((_, i) => makeVec(i + 1, dims)),
+    );
+
+    const query = { indexId, vector: Array.from(makeVec(123, dims)), mode: "hybrid" as const };
+    const coordView = await coordinator.openRead();
+    let baselineScores: Map<string, number>;
+    let sharedState;
+    try {
+      const baseline = coordinator.vectorIndex.coarseScreenProgressive(coordView, query, []);
+      assert.ok(baseline);
+      baselineScores = baseline.scores;
+      sharedState = coordinator.vectorIndex.exportSharedReadState(coordView, indexId, dims);
+    } finally {
+      await coordinator.closeRead(coordView);
+    }
+
+    assert.ok(sharedState?.progressive.fullSoa);
+    const seg0 = sharedState.progressive.fullSoa.segments.find(Boolean);
+    assert.ok(seg0);
+    assert.ok(seg0.flat.buffer instanceof SharedArrayBuffer);
+
+    attached.vectorIndex.attachSharedReadState(sharedState);
+    const vectorsBefore = attached.vectorIndex.residentBytes().vectors;
+    const attView = await attached.openRead();
+    try {
+      const screened = attached.vectorIndex.coarseScreenProgressive(attView, query, []);
+      assert.ok(screened);
+      const reExported = attached.vectorIndex.exportSharedReadState(attView, indexId, dims);
+      assert.equal(
+        reExported?.progressive.fullSoa?.segments.find(Boolean)?.flat.buffer,
+        seg0.flat.buffer,
+      );
+      assert.deepEqual(screened.scores, baselineScores);
+    } finally {
+      await attached.closeRead(attView);
+    }
+    const vectorsAfter = attached.vectorIndex.residentBytes().vectors;
+    assert.equal(vectorsAfter, vectorsBefore);
+  } finally {
+    await attached.close();
+    await coordinator.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

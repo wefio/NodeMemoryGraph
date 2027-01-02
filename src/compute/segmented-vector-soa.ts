@@ -674,6 +674,15 @@ export class SegmentedVectorSoa {
     return this.#idToLoc.has(id);
   }
 
+  vectorView(id: string): Float32Array | undefined {
+    const loc = this.#idToLoc.get(id);
+    if (!loc) return undefined;
+    const seg = this.#segments[loc.segIdx];
+    if (!seg || seg.alive[loc.slot] !== 1) return undefined;
+    const start = loc.slot * this.dimensions;
+    return seg.flat.subarray(start, start + this.dimensions);
+  }
+
   upsert(id: string, rawVector: Float32Array, eventTimeMs?: number): boolean {
     if (rawVector.length !== this.dimensions) return false;
     const norm = Math.sqrt(squaredL2Norm(rawVector));

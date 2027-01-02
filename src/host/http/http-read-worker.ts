@@ -61,7 +61,7 @@ function getOrOpenNamespace(namespace: string): CachedNamespace {
     namespace,
     false,
     { sharedVectors: true },
-    false,
+    true,
     init.disableCandidateProjection,
   );
   const engine = new MemoryEngine(backend, undefined, { scheduler: inlineScheduler });
